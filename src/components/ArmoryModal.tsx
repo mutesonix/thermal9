@@ -287,7 +287,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                           </span>
                           <span>{owned > 0 ? `OWNED ${owned}` : ''}</span>
                         </div>
-                        <WeaponCardSvg weaponId={w.id} optic={snap.optic} className="w-full h-12" />
+                        <WeaponCardSvg weaponId={w.id} optic={snap.optic} className="w-full h-16" />
                         <div className="text-[12px] truncate" style={{ fontWeight: 500 }}>
                           {w.name}
                         </div>
@@ -570,7 +570,7 @@ function WeaponInspector({
       </div>
 
       <div className="tp-frame tp-scan border mt-3 p-2" style={{ borderColor: 'var(--border-hair)' }}>
-        <WeaponCardSvg weaponId={weapon.baseId} optic={snap.optic} attachments={weapon.attachments} className="w-full h-20" />
+        <WeaponCardSvg weaponId={weapon.baseId} optic={snap.optic} attachments={weapon.attachments} className="w-full h-28" />
       </div>
 
       <div className="tp-grid grid-cols-3 mt-3">

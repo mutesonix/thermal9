@@ -164,15 +164,29 @@ export const OperatorPortraitVector: React.FC<{
 // ============================================================================
 // 2. WEAPON SIDE-PROFILE TECHNICAL SILHOUETTE SVG (All 15 Firearms)
 // ============================================================================
-/** All weapon art now comes from the part-based technical illustrator (art/weaponSvg.tsx) */
+/** Thermal product shots (cut out by scripts/cutout-guns.py → public/assets/weapons/<ID>.webp, 3:1 transparent) */
+export const WEAPON_PHOTOS = new Set(['M9A4', 'MP5', 'VEC', 'M4', 'AK74', 'H416', 'M870', 'BEN', 'SR25', 'M82', 'M249', 'RPK', 'PKM', 'M79', 'M32', 'CG84']);
+
+/** Weapon art: the photo when one exists, else the part-based technical illustrator (art/weaponSvg.tsx) */
 export const WeaponCardSvg: React.FC<{
   weaponId: string;
   optic: OpticMode;
   attachments?: readonly string[];
   className?: string;
-}> = ({ weaponId, optic, attachments = [], className = 'w-full h-16' }) => (
-  <GunSvg weaponId={weaponId} optic={optic} attachments={attachments} className={className} />
-);
+}> = ({ weaponId, optic, attachments = [], className = 'w-full h-16' }) => {
+  const [failed, setFailed] = React.useState(false);
+  if (failed || !WEAPON_PHOTOS.has(weaponId)) return <GunSvg weaponId={weaponId} optic={optic} attachments={attachments} className={className} />;
+  return (
+    <img
+      src={`/assets/weapons/${weaponId}.webp`}
+      alt=""
+      draggable={false}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className={`block object-contain ${className} ${optic === 'whot' ? '' : tintClass(optic)}`}
+    />
+  );
+};
 
 /** Previous simplified silhouettes (kept for reference) */
 export const WeaponCardSvgLegacy: React.FC<{

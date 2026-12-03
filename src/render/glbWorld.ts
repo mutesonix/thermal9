@@ -65,8 +65,14 @@ function pairWithOriginal(thermalPair: DualMaterialPair, original: THREE.Materia
   const std = original as THREE.MeshStandardMaterial;
   const nvg = std.isMeshStandardMaterial ? std : new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.85 });
   nvg.envMapIntensity = 0.35;
+  // Blended leaves/cards → alpha test: no sorting or stacked overdraw in NVG (the sensor is 640x512 anyway)
+  if (nvg.transparent && nvg.map && nvg.opacity >= 0.99) {
+    nvg.transparent = false;
+    nvg.alphaTest = 0.45;
+    nvg.depthWrite = true;
+  }
   // Oblique drone view: anisotropic filtering keeps road / facade textures sharp at grazing angles
-  for (const t of [std.map, std.normalMap, std.roughnessMap]) if (t) t.anisotropy = 8;
+  for (const t of [std.map, std.normalMap, std.roughnessMap]) if (t) t.anisotropy = 4;
 
   let thermal = thermalPair.thermal;
   if (detailAmp > 0 && std.map) {

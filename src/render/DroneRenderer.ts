@@ -387,6 +387,7 @@ export class DroneRenderer {
   private lastTime = 0;
   private elapsed = 0;
   private disposed = false;
+  private peqLaserMat = new THREE.LineBasicMaterial({ color: 0xb8ffaa, transparent: true, opacity: 0.72 });
 
   // Bound event listeners
   private onResizeBound: () => void;
@@ -490,8 +491,9 @@ export class DroneRenderer {
     this.moonLight.position.copy(SUN_OFFSET);
     this.scene.add(this.moonLight.target);
     this.moonLight.castShadow = !this.isSoftwareGl;
-    this.moonLight.shadow.mapSize.width = 4096;
-    this.moonLight.shadow.mapSize.height = 4096;
+    // 2048 is ~6 cm/texel over the 124 m frustum: already finer than a 640x512 sensor pixel
+    this.moonLight.shadow.mapSize.width = 2048;
+    this.moonLight.shadow.mapSize.height = 2048;
     this.moonLight.shadow.camera.near = 20;
     this.moonLight.shadow.camera.far = 260;
     // Shadow frustum follows the gimbal look point (see updateCameraAndSensors)
@@ -513,7 +515,8 @@ export class DroneRenderer {
     this.irSpotLight.target = this.irSpotTarget;
     this.scene.add(this.irSpotLight);
 
-    for (let i = 0; i < 6; i++) {
+    // Each pooled light is evaluated by every lit NVG fragment, even at intensity 0: keep the pool small
+    for (let i = 0; i < 3; i++) {
       const pl = new THREE.PointLight(0xd8ffd4, 0, 26, 1.5);
       this.scene.add(pl);
       this.muzzleLightPool.push({ light: pl, life: 0 });
@@ -633,6 +636,8 @@ export class DroneRenderer {
 
     this.applyOpticState(this.engine.optic);
     this.handleResize();
+    // Pre-link the NVG (lit) shader set once the GLB world is in, so the first switch to NVG doesn't hitch
+    void this.worldReady.then(() => this.prewarmOptic(this.currentOptic === 'nvg' ? 'whot' : 'nvg'));
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
@@ -751,6 +756,30 @@ export class DroneRenderer {
     this.goalZoomMult = DEFAULT_ZOOM_MULT;
   }
 
+  private prewarmOptic(mode: OpticMode) {
+    if (this.isSoftwareGl || this.disposed) return;
+    const keep = this.currentOptic;
+    try {
+      this.applyOpticState(mode);
+      // compile() keys programs on a slightly different light/shadow state than a real frame, so draw
+      // one real off-screen frame into the composer's own buffer instead (exact same program keys).
+      const prev = this.renderer.getRenderTarget();
+      this.renderer.setRenderTarget((mode === 'nvg' ? this.nvgComposer : this.thermalComposer).readBuffer);
+      const n0 = this.renderer.info.programs?.length ?? 0;
+      this.renderer.render(this.scene, this.camera);
+      this.renderer.setRenderTarget(prev);
+      // ...and run that composer's post chain once off-screen so its passes (bloom, trail, tube) link too
+      const comp = mode === 'nvg' ? this.nvgComposer : this.thermalComposer;
+      comp.renderToScreen = false;
+      comp.render(0);
+      comp.renderToScreen = true;
+      console.info(`[GL] prewarmed ${mode}: +${(this.renderer.info.programs?.length ?? 0) - n0} programs`);
+      this.renderer.setRenderTarget(prev);
+    } finally {
+      this.applyOpticState(keep);
+    }
+  }
+
   private applyOpticState(mode: OpticMode) {
     this.currentOptic = mode;
     this.reg.setMode(mode);
@@ -853,7 +882,8 @@ export class DroneRenderer {
     this.moonLight.castShadow = high;
     this.nvgBloomPass.enabled = high;
     this.thermalDof.enabled = high;
-    this.nvgDof.enabled = high;
+    // NVG DoF re-renders the whole scene into a depth buffer every frame; invisible on a soft tube image
+    this.nvgDof.enabled = false;
 
     // Both presets keep the 640x512 uncooled-sensor look (soft, compressed downlink feel);
     // HIGH adds real-time shadows, bloom and depth of field on top.
@@ -1975,8 +2005,7 @@ export class DroneRenderer {
 
     while (this.peqLaserGroup.children.length > 0) {
       const ch = this.peqLaserGroup.children[0] as THREE.Line;
-      ch.geometry.dispose();
-      (ch.material as THREE.Material).dispose();
+      ch.geometry.dispose(); // material is the shared peqLaserMat
       this.peqLaserGroup.remove(ch);
     }
 
@@ -1987,10 +2016,7 @@ export class DroneRenderer {
         const tx = this.engine.laserActive ? this.engine.laserWorldX : target ? target.x : op.x + Math.sin(op.yaw) * 35;
         const tz = this.engine.laserActive ? this.engine.laserWorldZ : target ? target.z : op.z + Math.cos(op.yaw) * 35;
         const pts = [new THREE.Vector3(op.x, 1.45, op.z), new THREE.Vector3(tx, 1.0, tz)];
-        const line = new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints(pts),
-          new THREE.LineBasicMaterial({ color: 0xb8ffaa, transparent: true, opacity: 0.72 })
-        );
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), this.peqLaserMat);
         this.peqLaserGroup.add(line);
       }
     }

@@ -1,4 +1,4 @@
-﻿import { useState } from 'react';
+import { useState } from 'react';
 import { WEAPON_BY_ID, type OpticMode } from '../config/balance';
 import {
   buyUpgrade,
@@ -11,7 +11,7 @@ import {
   WEAPON_TIERS,
   type Branch,
 } from '../game/meta';
-import { GunSvg } from '../art/weaponSvg';
+import { WeaponCardSvg } from '../art/tacticalSvg';
 
 const BRANCHES: { id: Branch; th: string }[] = [
   { id: 'FIREPOWER', th: 'อำนาจการยิง' },
@@ -163,7 +163,7 @@ export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: (
                         WAVE {String(v.foundWave).padStart(2, '0')}
                       </span>
                     </div>
-                    <GunSvg weaponId={v.baseId} optic={optic} className="w-full h-16" />
+                    <WeaponCardSvg weaponId={v.baseId} optic={optic} className="w-full h-16" />
                     <div className="text-[12px]" style={{ fontWeight: 500 }}>
                       {def?.name}
                     </div>
