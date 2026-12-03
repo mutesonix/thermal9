@@ -1,4 +1,4 @@
-# Deploying THERMAL-9 (GitHub â†’ Cloudflare Pages)
+# Deploying THERMAL-9 (GitHub -> Cloudflare)
 
 Every push to `main` on GitHub rebuilds and republishes the game on Cloudflare.
 
