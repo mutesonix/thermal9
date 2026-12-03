@@ -163,14 +163,14 @@ const TRACER_FRAG = /* glsl */ `
     float s = vLocal.x;
     float t = clamp(vLocal.y, 0.0, 1.0);
     // body fades and thins toward the tail (the burning compound cools behind the round)
-    float along = pow(t, 1.7);
-    float width = mix(0.35, 1.0, t);
-    float core = exp(-s * s / (0.06 * width));
-    float halo = exp(-s * s / (0.45 * width)) * 0.45;
-    float head = smoothstep(0.86, 1.0, t) * 1.6;
+    // a thin even streak: no bright blob at the head (round 17 feedback), the very tip tapers to a point
+    float along = mix(0.25, 1.0, pow(t, 1.2)) * (1.0 - smoothstep(0.94, 1.0, t));
+    float width = mix(0.45, 1.0, t);
+    float core = exp(-s * s / (0.025 * width));
+    float halo = exp(-s * s / (0.18 * width)) * 0.25;
     float flicker = 0.85 + 0.15 * sin(uTime * 90.0 + vSeed * 40.0);
-    float a = (core * (along + head) + halo * along) * flicker * uGain;
-    vec3 col = mix(vec3(1.0, 0.55, 0.25), vec3(1.0, 0.97, 0.9), clamp(core + head * 0.5, 0.0, 1.0));
+    float a = (core + halo) * along * flicker * uGain;
+    vec3 col = mix(vec3(1.0, 0.6, 0.3), vec3(1.0, 0.97, 0.9), clamp(core, 0.0, 1.0));
     gl_FragColor = vec4(col * a, a);
   }
 `;

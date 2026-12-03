@@ -30,6 +30,7 @@ import {
 import { buildGrass } from './procedural/vegetation';
 import { createImpactFlashMaterial, jitterMuzzleFlash, TracerSystem } from './fx/gunfx';
 import { FireballSystem, type BallOpts } from './fireball';
+import { SmokeTrailSystem } from './fx/smokeTrails';
 import { buildArenaMeshes, buildCivilianRig, type ArenaMeshes } from './procedural/arenaMesh';
 import { Cell } from './siteMask';
 import {
@@ -539,6 +540,7 @@ export class DroneRenderer {
     this.blastLight.shadow.autoUpdate = false;
     this.scene.add(this.blastLight);
     this.fireballs = new FireballSystem(this.scene);
+    this.smokeTrails = new SmokeTrailSystem(this.scene);
 
     // Build shared materials, 130m highway environment, and instanced zombie horde
     this.modelMats = createSharedModelMaterials(this.reg);
@@ -1329,8 +1331,10 @@ export class DroneRenderer {
   private blastMax = 0;
   private blastPeak = 0;
   private fireballs!: FireballSystem;
+  private smokeTrails!: SmokeTrailSystem;
   private cameraSnap = false;
   private opWalkPhase = new Map<number, number>();
+  private tracerFrames = new Map<number, number>();
 
   private spawnBlastLight(x: number, z: number, intensity: number, life: number) {
     if (this.currentOptic !== 'nvg') return; // FLIR materials don't take point lights; the fireball carries it there
@@ -1446,31 +1450,20 @@ export class DroneRenderer {
     }
 
     // 6. sparks: a short hot spray for grenades / HE; long smoke-trailed bomblets for cluster & thermobaric
-    const trailed = variant === 'cluster' || variant === 'thermo';
-    const sparks = trailed ? (lite ? 8 : 16) : heavy ? 20 : 12;
-    for (let i = 0; i < sparks && this.particles.length < 280; i++) {
-      const m = new THREE.Mesh(this.sparkGeo, this.sparkMat);
-      m.position.set(ev.x, 0.5, ev.z);
-      const s = trailed ? rnd(1.4, 2.2) : rnd(1.0, 2.2);
-      m.scale.set(s, s * 1.8, s);
-      this.scene.add(m);
-      const a = Math.random() * Math.PI * 2;
-      // cluster bomblets fan up and out in a wide crown like the reference shot
-      const up = trailed ? rnd(9, 17) : rnd(5.5, 16);
-      const out = trailed ? rnd(5, 12) : rnd(6.5, 19);
-      this.particles.push({
-        mesh: m,
-        vx: Math.cos(a) * out,
-        vy: up,
-        vz: Math.sin(a) * out,
-        gravity: trailed ? 11 : 18,
-        drag: trailed ? 0.985 : 0.96,
-        rx: 0,
-        rz: 0,
-        life: trailed ? rnd(0.9, 1.5) : rnd(0.4, 0.9),
-        maxLife: trailed ? 1.5 : 0.9,
-        alignToVelocity: true,
-        trail: trailed ? 0 : undefined,
+    // (round 17: small glowing hot points that arc out and lay long soft smoke ribbons, no white spikes)
+    const crown = variant === 'cluster' || variant === 'thermo';
+    const frags = crown ? (lite ? 9 : 16) : variant === 'grenade' ? (lite ? 3 : 5) : lite ? 6 : 10;
+    // most fly out to one side in a fan (the blast vents along the easiest path), a few go anywhere
+    const fan = Math.random() * Math.PI * 2;
+    for (let i = 0; i < frags; i++) {
+      const a = i < frags * 0.7 ? fan + rnd(-0.7, 0.7) : Math.random() * Math.PI * 2;
+      const up = crown ? rnd(9, 16) : rnd(6, 12);
+      const out = crown ? rnd(9, 18) : rnd(7, 15);
+      this.smokeTrails.spawn(ev.x, 0.8, ev.z, Math.cos(a) * out, up, Math.sin(a) * out, crown ? rnd(1.0, 1.7) : rnd(0.6, 1.2), {
+        nvg: isNvg,
+        cap: lite ? 24 : 48,
+        width: crown ? 0.3 : 0.22,
+        smokeLife: crown ? rnd(2.6, 3.6) : rnd(1.8, 2.6),
       });
     }
 
@@ -2182,11 +2175,27 @@ export class DroneRenderer {
   private syncProjectilesAndAcid() {
     // Motion-blurred tracer streaks: length ≈ distance travelled during a ~1/40 s camera exposure,
     // never shorter than the round's authored tracer length; width from the calibre.
+    // Round 17: like real sensor footage, each round only shows as a long thin streak for 1-3 frames,
+    // somewhere along its flight (rocket / grenade rounds stay visible the whole way)
     const projs = this.engine.projectiles;
     const rounds = this.tracerScratch;
     rounds.length = 0;
+    const seen = this.tracerFrames;
+    const alive = new Set<number>();
     for (const b of projs) {
+      alive.add(b.id);
       const v = Math.hypot(b.vx, b.vy, b.vz) || b.speed;
+      const slow = !!b.splash;
+      if (!slow) {
+        const h = ((b.id * 2654435761) >>> 0) / 4294967296;
+        const windowStart = h * 0.45 * Math.min(b.missDist, b.maxRange, 18);
+        if (b.traveled < windowStart) continue;
+        const shown = seen.get(b.id) ?? 0;
+        const maxFrames = 1 + (b.id % 3);
+        if (shown >= maxFrames) continue;
+        if (!this.engine.pausedByModal) seen.set(b.id, shown + 1);
+      }
+      const want = slow ? Math.max(b.tracerLen * 2.2, v * 0.045) : Math.max(7, v * 0.1);
       rounds.push({
         x: b.x,
         y: b.y,
@@ -2194,10 +2203,11 @@ export class DroneRenderer {
         dx: b.vx || b.dirX,
         dy: b.vy,
         dz: b.vz || b.dirZ,
-        len: THREE.MathUtils.clamp(Math.max(b.tracerLen * 2.2, v * 0.045), 1.6, 14),
-        width: 0.1 * b.tracerWidth * (b.isHeavyCaliber ? 1.35 : 1),
+        len: Math.max(0.8, Math.min(slow ? 14 : 18, want, b.traveled + 0.6)),
+        width: (slow ? 0.1 : 0.055) * b.tracerWidth * (b.isHeavyCaliber ? 1.35 : 1),
       });
     }
+    if (seen.size > 600) for (const id of seen.keys()) if (!alive.has(id)) seen.delete(id);
     this.tracers.update(this.camera, this.elapsed, rounds);
 
     const globs = this.engine.acidGlobs;
@@ -2220,6 +2230,7 @@ export class DroneRenderer {
   private syncParticlesAndDecals(dt: number) {
     this.updateBlastLight(dt);
     this.fireballs.update(dt);
+    this.smokeTrails.update(dt, this.camera, this.currentOptic === 'nvg');
     // 1. Kinetic particles (sparks, blood droplets, ejected brass, dropped mags)
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
