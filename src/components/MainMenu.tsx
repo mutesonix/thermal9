@@ -77,7 +77,7 @@ export function MainMenu({
     ...(paused ? [{ id: 'save' as Sec, label: 'Save operation', th: 'บันทึกช่อง Manual', count: canSave ? 'OK' : '—', disabled: !canSave }] : []),
     { id: 'new', label: 'New operation', th: 'เริ่มภารกิจใหม่', count: '+' },
     { id: 'load', label: 'Load', th: 'โหลดเซฟ', count: pad(slots.length), disabled: !slots.length },
-    { id: 'upgrades', label: 'Command upgrades', th: 'อัปเกรดถาวร · Intel', count: pad(meta.intel), act: () => setShowUpgrades(true) },
+    { id: 'upgrades', label: 'Command upgrades', th: 'อัปเกรดถาวร · เหรียญบัญชาการ', count: pad(meta.medals), act: () => setShowUpgrades(true) },
     { id: 'tutorial', label: 'How to play', th: 'วิธีเล่น · 10 บท', count: '?', act: () => setShowTutorial(true) },
     { id: 'intel', label: 'Infected index', th: 'ข้อมูลซอมบี้ · จุดอ่อน', count: '08', act: () => setShowIntel(true) },
     { id: 'settings', label: 'Settings', th: 'เซ็นเซอร์ · ภาพ · เสียง', count: snap.optic.toUpperCase() },
@@ -124,7 +124,7 @@ export function MainMenu({
           </div>
           <div className="flex items-end gap-6">
             <Stat label={paused ? 'Wave' : 'Last wave'} value={pad(paused ? snap.wave : latest?.wave ?? 0)} />
-            <Stat label="Intel" value={pad(meta.intel)} />
+            <Stat label="Medals" value={pad(meta.medals)} />
             <Stat label="Vault" value={pad(meta.vault.length)} />
             <Stat label="Best" value={pad(meta.bestWave)} />
             {paused && (
@@ -289,8 +289,8 @@ export function MainMenu({
               <Sheet>
                 <SpecGrid
                   rows={[
-                    ['Intel', pad(meta.intel)],
-                    ['Lifetime', pad(meta.lifetimeIntel)],
+                    ['Medals', pad(meta.medals)],
+                    ['Lifetime', pad(meta.lifetimeMedals)],
                     ['Vault', pad(meta.vault.length)],
                     ['Runs', pad(meta.runs)],
                   ]}

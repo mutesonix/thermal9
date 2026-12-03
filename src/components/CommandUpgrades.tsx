@@ -23,7 +23,7 @@ const BRANCHES: { id: Branch; th: string }[] = [
 
 /**
  * COMMAND UPGRADES (permanent, across runs) + VAULT of recovered tiered weapons.
- * INTEL is earned when a run ends; upgrades apply from the next operation.
+ * COMMAND MEDALS are earned when a run ends; upgrades apply from the next operation.
  */
 export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: () => void }) {
   const [, force] = useState(0);
@@ -46,15 +46,15 @@ export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: (
           </div>
           <div className="flex items-center gap-6 text-[11px] tracking-[0.12em]">
             <div className="text-right">
-              <div style={{ color: 'var(--text-muted)' }}>INTEL</div>
+              <div style={{ color: 'var(--text-muted)' }}>★ MEDALS</div>
               <div className="text-[20px]" style={{ fontWeight: 600 }}>
-                {meta.intel}
+                {meta.medals}
               </div>
             </div>
             <div className="text-right" style={{ color: 'var(--text-muted)' }}>
               RUNS {meta.runs} · BEST WAVE {meta.bestWave}
               <br />
-              LIFETIME INTEL {meta.lifetimeIntel}
+              LIFETIME MEDALS {meta.lifetimeMedals}
             </div>
             <div className="flex gap-1">
               <button className={`px-3 py-1 ${tab === 'tree' ? 'c2-btn-amber' : 'c2-btn'}`} onClick={() => setTab('tree')}>
@@ -126,7 +126,7 @@ export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: (
                           onClick={() => buyUpgrade(u.id) && refresh()}
                           className={`py-1 text-[10px] tracking-[0.12em] ${c.ok ? 'c2-btn-amber' : 'c2-btn'}`}
                         >
-                          {locked ? c.reason : `${c.cost} INTEL`}
+                          {locked ? c.reason : `${c.cost} ★ MEDAL${c.cost > 1 ? 'S' : ''}`}
                         </button>
                       ) : (
                         <div className="text-[10px] tracking-[0.15em] text-center py-1" style={{ color: 'var(--text-muted)' }}>
@@ -187,7 +187,7 @@ export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: (
         )}
 
         <div className="flex justify-between items-center px-6 py-3 border-t text-[10px] tracking-[0.12em]" style={{ borderColor: 'var(--border-hair)', color: 'var(--text-dim)' }}>
-          <span>INTEL = (WAVES REACHED × 12) + (KILLS × 0.5) + (BOSSES × 40) · EARNED WHEN AN OPERATION ENDS · APPLIES FROM THE NEXT OPERATION</span>
+          <span>★ COMMAND MEDALS = 1 PER 5 WAVES HELD + 1 PER BOSS + 1 PER 150 KILLS · EARNED WHEN AN OPERATION ENDS · APPLIES FROM THE NEXT OPERATION</span>
           <button
             className="c2-btn px-3 py-1"
             onClick={() => {

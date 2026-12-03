@@ -2,7 +2,8 @@ import type { WeaponCategory } from '../config/balance';
 
 // ============================================================================
 // META PROGRESSION (persists across runs, localStorage 'thermal9.meta.v1')
-//  • INTEL: earned when a run ends (FOB overrun), spent in COMMAND UPGRADES
+//  • COMMAND MEDALS (★): a scarce currency of its own (not salvage, not intel), earned only for milestones
+//    when a run ends (every 5 waves held, each boss, every 150 kills), spent in COMMAND UPGRADES
 //  • Command Upgrades: 5 branches (firepower / logistics / fortification / squad / support skills)
 //  • Vault: tiered weapons recovered on waves 5 & 10 — permanently owned, issued every new run
 // ============================================================================
@@ -64,8 +65,9 @@ export const UPGRADES: UpgradeNode[] = [
 
 export const UPGRADE_BY_ID: Record<string, UpgradeNode> = Object.fromEntries(UPGRADES.map((u) => [u.id, u]));
 
+/** Price in COMMAND MEDALS (round 20: Tawan found INTEL far too easy, ~900 per run) */
 export function upgradeCost(node: UpgradeNode, currentLevel: number) {
-  return Math.round(node.baseCost * Math.pow(1.6, currentLevel));
+  return Math.max(1, Math.round((node.baseCost / 20) * Math.pow(1.5, currentLevel)));
 }
 
 export interface VaultWeapon {
@@ -77,9 +79,9 @@ export interface VaultWeapon {
 }
 
 export interface MetaState {
-  v: 1;
-  intel: number;
-  lifetimeIntel: number;
+  v: 2;
+  medals: number;
+  lifetimeMedals: number;
   levels: Record<string, number>;
   vault: VaultWeapon[];
   runs: number;
@@ -90,14 +92,23 @@ const KEY = 'thermal9.meta.v1';
 let cache: MetaState | null = null;
 
 function fresh(): MetaState {
-  return { v: 1, intel: 0, lifetimeIntel: 0, levels: {}, vault: [], runs: 0, bestWave: 0 };
+  return { v: 2, medals: 0, lifetimeMedals: 0, levels: {}, vault: [], runs: 0, bestWave: 0 };
 }
 
 export function getMeta(): MetaState {
   if (cache) return cache;
   try {
     const raw = localStorage.getItem(KEY);
-    cache = raw ? { ...fresh(), ...(JSON.parse(raw) as MetaState) } : fresh();
+    const parsed = raw ? (JSON.parse(raw) as Partial<MetaState> & { v?: number; intel?: number }) : null;
+    cache = parsed ? { ...fresh(), ...parsed } : fresh();
+    if (parsed && (parsed.v ?? 1) < 2) {
+      // v1 saves held INTEL; bought levels stay, leftover intel converts at 60 : 1
+      cache.v = 2;
+      cache.medals = Math.floor((parsed.intel ?? 0) / 60);
+      cache.lifetimeMedals = cache.medals;
+      delete (cache as { intel?: number }).intel;
+      delete (cache as { lifetimeIntel?: number }).lifetimeIntel;
+    }
   } catch {
     cache = fresh();
   }
@@ -125,7 +136,7 @@ export function canBuyUpgrade(id: string): { ok: boolean; reason?: string; cost:
   if (node.requires && lvl(node.requires.id) < node.requires.level) {
     return { ok: false, reason: `REQUIRES ${UPGRADE_BY_ID[node.requires.id].name} ${node.requires.level}`, cost };
   }
-  if (getMeta().intel < cost) return { ok: false, reason: 'NOT ENOUGH INTEL', cost };
+  if (getMeta().medals < cost) return { ok: false, reason: 'NOT ENOUGH MEDALS', cost };
   return { ok: true, cost };
 }
 
@@ -133,7 +144,7 @@ export function buyUpgrade(id: string) {
   const c = canBuyUpgrade(id);
   if (!c.ok) return false;
   const m = getMeta();
-  m.intel -= c.cost;
+  m.medals -= c.cost;
   m.levels[id] = lvl(id) + 1;
   saveMeta();
   return true;
@@ -149,20 +160,21 @@ export function refundAll() {
     for (let i = 0; i < l; i++) back += upgradeCost(node, i);
   }
   m.levels = {};
-  m.intel += back;
+  m.medals += back;
   saveMeta();
   return back;
 }
 
-export function intelForRun(wave: number, kills: number, bosses: number) {
-  return Math.floor(Math.max(0, wave - 1) * 12 + kills * 0.5 + bosses * 40);
+/** COMMAND MEDALS for a finished run: 1 per 5 waves held, 1 per boss killed, 1 per 150 kills */
+export function medalsForRun(wave: number, kills: number, bosses: number) {
+  return Math.floor(Math.max(0, wave - 1) / 5) + bosses + Math.floor(kills / 150);
 }
 
 export function awardRun(wave: number, kills: number, bosses: number) {
   const m = getMeta();
-  const gained = intelForRun(wave, kills, bosses);
-  m.intel += gained;
-  m.lifetimeIntel += gained;
+  const gained = medalsForRun(wave, kills, bosses);
+  m.medals += gained;
+  m.lifetimeMedals += gained;
   m.runs += 1;
   m.bestWave = Math.max(m.bestWave, wave);
   saveMeta();

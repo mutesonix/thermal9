@@ -53,6 +53,31 @@ import { IS_PHONE, LITE_RENDER } from '../game/device';
 import { GlbSoldierKit, driveSoldier } from './glbSoldier';
 import { MaterialRegistry, NvgPostShader, SUN_OFFSET, THERMAL_FLASH, THERMAL_HAZE, ThermalPostShader, type DualMaterialPair } from './thermalShaders';
 
+/**
+ * GTAO renders the whole scene into its own depth/normal buffer with an override material, so smoke
+ * sprites, fireballs, flashes and other see-through effects became solid quads there and cast black
+ * occlusion boxes around every shot (Tawan, v0.20.0). Only opaque, depth-writing geometry may occlude.
+ */
+function aoSkipTransparent(pass: GTAOPass) {
+  const p = pass as unknown as { scene: THREE.Scene; _visibilityCache: THREE.Object3D[]; _overrideVisibility: () => void };
+  p._overrideVisibility = function () {
+    const cache = this._visibilityCache;
+    this.scene.traverse((o) => {
+      if (!o.visible) return;
+      const any = o as THREE.Mesh & { isPoints?: boolean; isLine?: boolean; isLine2?: boolean; isSprite?: boolean };
+      let skip = !!(any.isPoints || any.isLine || any.isLine2 || any.isSprite);
+      if (!skip && any.material) {
+        const mats = Array.isArray(any.material) ? any.material : [any.material];
+        skip = mats.some((m) => m.transparent || !m.depthWrite || m.blending === THREE.AdditiveBlending);
+      }
+      if (skip) {
+        o.visible = false;
+        cache.push(o);
+      }
+    });
+  };
+}
+
 interface CoolingDecal {
   obj: THREE.Object3D;
   meshes: THREE.Mesh[];
@@ -612,6 +637,7 @@ export class DroneRenderer {
       this.thermalAo = new GTAOPass(this.scene, this.camera, 640, 512);
       this.thermalAo.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.5, thickness: 2.0, scale: 1.0, samples: 12 });
       this.thermalAo.blendIntensity = 0.75;
+      aoSkipTransparent(this.thermalAo);
       this.thermalComposer.addPass(this.thermalAo);
     }
     // Telephoto depth of field: the look point is sharp, the near wall edge and the far avenue soften
@@ -635,6 +661,7 @@ export class DroneRenderer {
       this.nvgAo = new GTAOPass(this.scene, this.camera, 640, 512);
       this.nvgAo.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.5, thickness: 2.0, scale: 1.0, samples: 12 });
       this.nvgAo.blendIntensity = 0.9;
+      aoSkipTransparent(this.nvgAo);
       this.nvgComposer.addPass(this.nvgAo);
     }
     this.nvgDof = new BokehPass(this.scene, this.camera, { focus: 80, aperture: 0.00011, maxblur: 0.004 });

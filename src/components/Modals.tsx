@@ -374,13 +374,13 @@ export const GameOverModal: React.FC<{ snap: UISnapshot; engine: GameEngine; onU
             <strong>{snap.bossesKilled}</strong>
           </div>
           <div className="flex justify-between pt-1.5 mt-1.5 border-t" style={{ borderColor: 'var(--border-hair)' }}>
-            <span>INTEL EARNED (PERMANENT):</span>
+            <span>★ COMMAND MEDALS (PERMANENT):</span>
             <strong style={{ color: 'var(--accent-amber)' }}>+{snap.lastRunIntel}</strong>
           </div>
         </div>
         {onUpgrades && (
           <button onClick={onUpgrades} className="w-full py-2.5 mb-2 c2-btn-amber font-bold tracking-wider text-xs">
-            SPEND INTEL · COMMAND UPGRADES
+            SPEND MEDALS · COMMAND UPGRADES
           </button>
         )}
         <button onClick={() => engine.resetGame()} className="w-full py-2.5 c2-btn font-bold tracking-wider text-xs">

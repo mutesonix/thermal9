@@ -82,16 +82,31 @@ export class GlbSoldierKit {
   async load() {
     const gltf = await loadOptionalGlb('soldier.glb');
     if (!gltf) return;
+    gltf.scene.updateMatrixWorld(true);
     for (const clip of gltf.animations) {
-      // in place: the squad's movement comes from the game, so drop the hips' horizontal travel
+      // in place: the squad's movement comes from the game, so drop the hips' horizontal travel.
+      // The hips' parent (armature) is rotated Z-up -> Y-up, so "horizontal" has to be worked out in the
+      // parent's local frame; stripping local X/Z only left the forward travel in, and soldiers walked
+      // ahead then snapped back every loop (Tawan, v0.20.0).
       for (const tr of clip.tracks) {
         if (/Hips\.position$/.test(tr.name)) {
+          const nodeName = tr.name.slice(0, tr.name.lastIndexOf('.'));
+          const hips = gltf.scene.getObjectByName(nodeName);
+          const up = new THREE.Vector3(0, 1, 0);
+          if (hips?.parent) {
+            const inv = new THREE.Matrix3().setFromMatrix4(hips.parent.matrixWorld).invert();
+            up.applyMatrix3(inv).normalize();
+          }
           const v = tr.values;
-          const x0 = v[0];
-          const z0 = v[2];
+          const p0 = new THREE.Vector3(v[0], v[1], v[2]);
+          const base = p0.clone().addScaledVector(up, -p0.dot(up)); // first key's horizontal part
+          const p = new THREE.Vector3();
           for (let i = 0; i < v.length; i += 3) {
-            v[i] = x0;
-            v[i + 2] = z0;
+            p.set(v[i], v[i + 1], v[i + 2]);
+            const h = p.dot(up);
+            v[i] = base.x + up.x * h;
+            v[i + 1] = base.y + up.y * h;
+            v[i + 2] = base.z + up.z * h;
           }
         }
       }
