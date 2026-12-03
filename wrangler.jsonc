@@ -4,6 +4,8 @@
   "name": "thermal9",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
+  // keep variables added in the Cloudflare dashboard when a Git push redeploys
+  "keep_vars": true,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

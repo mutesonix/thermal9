@@ -77,9 +77,16 @@ let ready: Promise<void> | null = null;
 async function init(env: Env) {
   ready ??= (async () => {
     for (const stmt of SCHEMA.split(';').map((s) => s.trim()).filter(Boolean)) await env.DB.prepare(stmt).run();
-    const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first<{ n: number }>();
-    if (!count?.n && env.SEED_USERS) {
-      for (const u of parseSeed(env.SEED_USERS)) await upsertUser(env, u.username, u.password, u.role);
+    // Apply SEED_USERS whenever its value changes (fingerprint kept in config). This also repairs a
+    // first boot that ran before the secret existed, or with a typo in it. Accounts added later in
+    // the admin console are untouched unless the same name is in the seed.
+    if (env.SEED_USERS && env.SEED_USERS.trim()) {
+      const fp = b64(await crypto.subtle.digest('SHA-256', enc.encode(env.SEED_USERS.trim())));
+      const seen = await env.DB.prepare("SELECT v FROM config WHERE k = 'seed_fp'").first<{ v: string }>();
+      if (seen?.v !== fp) {
+        for (const u of parseSeed(env.SEED_USERS)) if (u.username && u.password) await upsertUser(env, u.username, u.password, u.role);
+        await env.DB.prepare("INSERT INTO config (k, v) VALUES ('seed_fp', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(fp).run();
+      }
     }
   })().catch((e) => {
     ready = null;
@@ -88,11 +95,12 @@ async function init(env: Env) {
   return ready;
 }
 function parseSeed(raw: string): { username: string; password: string; role: string }[] {
-  const t = raw.trim();
+  // tolerate a value pasted with surrounding quotes / backticks or spaces
+  const t = raw.trim().replace(/^[`'"]+|[`'"]+$/g, '').trim();
   if (t.startsWith('[')) return JSON.parse(t);
-  return t.split(/[,\n]/).map((s) => s.trim()).filter(Boolean).map((entry) => {
-    const [username, password, role] = entry.split(':');
-    return { username, password, role: role || 'player' };
+  return t.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean).map((entry) => {
+    const [username, password, role] = entry.split(':').map((x) => (x ?? '').trim());
+    return { username, password, role: (role || 'player').toLowerCase() };
   });
 }
 async function upsertUser(env: Env, username: string, password: string, role: string) {
@@ -153,6 +161,13 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ user: { name: u.username, role: u.role } }, 200, { 'set-cookie': cookie(token, SESSION_DAYS * 86400) });
   }
   if (path === '/api/logout' && method === 'POST') return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
+
+  // Setup check (no secrets): is the database there, how many accounts, is SEED_USERS visible to the Worker
+  if (path === '/api/health') {
+    const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first<{ n: number }>();
+    const admins = await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").first<{ n: number }>();
+    return json({ ok: true, users: n?.n ?? 0, admins: admins?.n ?? 0, seedUsersSet: !!env.SEED_USERS?.trim() });
+  }
 
   const s = await readSession(env, req);
   if (!s) return json({ error: 'auth' }, 401);
