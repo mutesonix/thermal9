@@ -6,6 +6,7 @@ import { CommandUpgrades } from './CommandUpgrades';
 import { AccountBar } from './AccountScreens';
 import { VERSION_LABEL } from '../version';
 import { TutorialModal } from './Tutorial';
+import { ZombieIndex } from './ZombieIndex';
 
 /**
  * Main menu / pause menu — same technical-poster frame as the armory:
@@ -15,7 +16,7 @@ import { TutorialModal } from './Tutorial';
  * The live FLIR feed keeps running behind the translucent frame.
  */
 type Mode = 'title' | 'pause';
-type Sec = 'continue' | 'resume' | 'save' | 'new' | 'load' | 'upgrades' | 'tutorial' | 'settings' | 'mainmenu';
+type Sec = 'continue' | 'resume' | 'save' | 'new' | 'load' | 'upgrades' | 'tutorial' | 'intel' | 'settings' | 'mainmenu';
 
 function fmtAgo(ts: number) {
   const s = Math.max(0, (Date.now() - ts) / 1000);
@@ -50,6 +51,7 @@ export function MainMenu({
   const [confirmNew, setConfirmNew] = useState(false);
   const [showUpgrades, setShowUpgrades] = useState(openUpgrades ?? false);
   const [showTutorial, setShowTutorial] = useState(false);
+  const [showIntel, setShowIntel] = useState(false);
   const refresh = () => {
     setAuto(GameEngine.readSave('auto'));
     setManual(GameEngine.readSave('manual'));
@@ -77,6 +79,7 @@ export function MainMenu({
     { id: 'load', label: 'Load', th: 'โหลดเซฟ', count: pad(slots.length), disabled: !slots.length },
     { id: 'upgrades', label: 'Command upgrades', th: 'อัปเกรดถาวร · Intel', count: pad(meta.intel), act: () => setShowUpgrades(true) },
     { id: 'tutorial', label: 'How to play', th: 'วิธีเล่น · 10 บท', count: '?', act: () => setShowTutorial(true) },
+    { id: 'intel', label: 'Infected index', th: 'ข้อมูลซอมบี้ · จุดอ่อน', count: '08', act: () => setShowIntel(true) },
     { id: 'settings', label: 'Settings', th: 'เซ็นเซอร์ · ภาพ · เสียง', count: snap.optic.toUpperCase() },
     ...(paused ? [{ id: 'mainmenu' as Sec, label: 'Main menu', th: 'ออกสู่หน้าหลัก', count: '←', act: onMainMenu }] : []),
   ];
@@ -86,6 +89,7 @@ export function MainMenu({
 
   if (showUpgrades) return <CommandUpgrades optic={snap.optic} onBack={() => setShowUpgrades(false)} />;
   if (showTutorial) return <TutorialModal onClose={() => setShowTutorial(false)} />;
+  if (showIntel) return <ZombieIndex optic={snap.optic} onClose={() => setShowIntel(false)} />;
 
   const startNew = () => {
     if ((latest || paused) && !confirmNew) {
@@ -304,6 +308,15 @@ export function MainMenu({
                   คู่มือภาคสนาม 10 บท: เป้าหมาย · กล้อง · ทีม · คลังแสง · ของแต่ง · การสนับสนุน · ยศ · ศัตรู · ภารกิจเสริม · เซฟ
                 </p>
                 <Primary onClick={() => setShowTutorial(true)}>OPEN FIELD MANUAL ▶</Primary>
+              </Sheet>
+            )}
+
+            {cur.id === 'intel' && (
+              <Sheet>
+                <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  ซอมบี้ 8 ชนิด: ค่าพลัง พฤติกรรม และจุดอ่อนต่อปืนแต่ละประเภท กระสุน AP / หัวเปิด และระเบิด
+                </p>
+                <Primary onClick={() => setShowIntel(true)}>OPEN INFECTED INDEX ▶</Primary>
               </Sheet>
             )}
 

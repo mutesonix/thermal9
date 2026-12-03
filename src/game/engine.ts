@@ -7,6 +7,9 @@
   rollLootTier,
   type AttachmentTier,
   CAPS,
+  AMMO_TYPE_OF,
+  explosiveMult,
+  weaknessMult,
   CLASSES,
   DOCTRINES,
   DOCTRINE_BY_ID,
@@ -981,6 +984,29 @@ export class GameEngine {
     }
   }
 
+  /** Launcher round impact: blast at (x, z), credited to the shooter for XP / kills via damageEnemy */
+  private detonateRound(b: ProjectileEntity, x: number, z: number) {
+    const r = b.splash ?? 3;
+    const owner = this.operators.find((o) => o.id === b.ownerId) ?? null;
+    this.thermalEvents.push({ type: 'explosion', x, y: 0.3, z, radius: r, heavy: r >= 4 });
+    SoundEngine.playExplosion(r >= 4);
+    this.agcWhiteoutPulse = Math.max(this.agcWhiteoutPulse, r >= 4 ? 0.4 : 0.22);
+    for (let j = this.enemies.length - 1; j >= 0; j--) {
+      const e = this.enemies[j];
+      if (!e) continue;
+      const d = Math.hypot(e.x - x, e.z - z);
+      if (d > r + e.radius) continue;
+      const fall = d <= r * 0.45 + e.radius ? 1 : 0.55;
+      const effArmor = e.type === 'RIOT' ? ENEMIES.RIOT.topExplosiveArmor ?? 25 : e.armor;
+      const dmg = b.dmg * fall * computeArmorFactor(effArmor, b.pen) * explosiveMult(e.type);
+      if (owner) {
+        owner.shotsHit++;
+        owner.damageDealt += dmg;
+      }
+      this.damageEnemy(e, dmg, owner, false, e.x - x, e.z - z);
+    }
+  }
+
   private applyExplosiveDamage(x: number, z: number, innerR: number, outerR: number, damage: number, pen: number) {
     for (let j = this.enemies.length - 1; j >= 0; j--) {
       const e = this.enemies[j];
@@ -990,7 +1016,7 @@ export class GameEngine {
         // Riot shield is frontal only; explosives hit from above with armor 25
         const effArmor = e.type === 'RIOT' ? ENEMIES.RIOT.topExplosiveArmor ?? 25 : e.armor;
         const armorFactor = computeArmorFactor(effArmor, pen);
-        this.damageEnemy(e, damage * mult * armorFactor, null, false, 0, -1);
+        this.damageEnemy(e, damage * mult * armorFactor * explosiveMult(e.type), null, false, 0, -1);
       }
     }
   }
@@ -1203,7 +1229,10 @@ export class GameEngine {
     });
 
     const hitProb = hitPct / 100;
-    const speed = 130;
+    const splash = wDef?.splash;
+    const speed = splash ? 58 : 130; // grenades / rockets are slow enough to see
+    const ammoId = op.weapon?.attachments.find((a) => AMMO_TYPE_OF[a]);
+    const ammo = ammoId ? AMMO_TYPE_OF[ammoId] : null;
     const isMg = op.unitClass === 'GUNNER';
     const hasVulnScan = op.perks.includes('vulnerability_scan');
     const isHeavy = stats.caliber.includes('.50');
@@ -1245,6 +1274,9 @@ export class GameEngine {
       } else if (cat === 'LMG') {
         tracerLen = (1.35 + Math.random() * 1.55);
         tracerWidth = 0.92;
+      } else if (cat === 'LAUNCHER') {
+        tracerLen = 0.6;
+        tracerWidth = 1.6;
       }
       if (stats.suppressed) {
         tracerLen *= 0.72;
@@ -1276,6 +1308,9 @@ export class GameEngine {
         hasVulnerabilityScan: hasVulnScan,
         tracerLen,
         tracerWidth,
+        cat,
+        ammo,
+        splash,
         pierce: !isIntentionalMiss && hasClassSkill(op, 'beaten_zone') && Math.random() < 0.35 ? 1 : 0,
       });
     }
@@ -1299,6 +1334,12 @@ export class GameEngine {
           // Segment-to-point distance so fast bullets never tunnel at 30 Hz
           const dist = pointToSegmentDist(e.x, e.z, prevX, prevZ, b.x, b.z);
           if (dist <= e.radius + 0.32) {
+            if (b.splash) {
+              // launcher round: bursts on the first body it meets
+              this.detonateRound(b, e.x, e.z);
+              hit = true;
+              break;
+            }
             const minPen = ENEMIES[e.type].minPen;
             const ricochet = minPen !== undefined && b.pen < minPen;
             const armorFactor = ricochet ? 0.12 : computeArmorFactor(e.armor, b.pen);
@@ -1318,7 +1359,9 @@ export class GameEngine {
                 e.slowTimer = Math.max(e.slowTimer ?? 0, 1.0);
               }
             }
-            let finalDmg = b.dmg * armorFactor * (isCrit ? CAPS.CRIT_MULT : 1.0) * vulnMult * skillMult;
+            // weak points: weapon class × ammo type (see WEAKNESS)
+            const weakMult = weaknessMult(e.type, b.cat, b.ammo);
+            let finalDmg = b.dmg * armorFactor * (isCrit ? CAPS.CRIT_MULT : 1.0) * vulnMult * skillMult * weakMult;
             if (isCrit && owner && !e.isBoss && !e.isMiniBoss && hasClassSkill(owner, 'one_shot')) {
               finalDmg = Math.max(finalDmg, e.hp + 1);
             }
@@ -1349,7 +1392,10 @@ export class GameEngine {
       }
 
       if (hit || b.traveled >= b.missDist || b.traveled >= b.maxRange || b.z < -WAVE_CONFIG.CORRIDOR_LENGTH - 5) {
-        if (!hit && b.isIntentionalMiss) {
+        if (!hit && b.splash) {
+          // a missed grenade still lands and bursts in the crowd
+          this.detonateRound(b, b.x, b.z);
+        } else if (!hit && b.isIntentionalMiss) {
           this.thermalEvents.push({
             type: 'miss_spark',
             x: b.x,
@@ -1446,7 +1492,22 @@ export class GameEngine {
   /** Round 12 loot: attachment classes above BASIC only come from kills (see LOOT_TABLES) */
   public lootFeed: { id: number; attachmentId: string; tier: AttachmentTier; source: string; at: number }[] = [];
   private lootSeq = 0;
+  /** Launchers are never sold: a mini-boss / boss (or a good side op) may leave one behind */
+  private rollLauncher(chance: number, source: string) {
+    if (Math.random() >= chance) return;
+    const pool = WEAPONS.filter((w) => w.category === 'LAUNCHER' && w.unlockWave <= this.wave + 2);
+    if (!pool.length) return;
+    // the heavier the launcher, the rarer
+    const weights = pool.map((w) => (w.rarity === 'proto' ? 1 : w.rarity === 'tier1' ? 2.5 : 5));
+    let r = Math.random() * weights.reduce((s, v) => s + v, 0);
+    const def = pool.find((_, i) => (r -= weights[i]) <= 0) ?? pool[0];
+    this.inventoryWeapons.push(this.createWeapon(def.id, 1));
+    SoundEngine.playUpgrade(true);
+    this.showRadio(`RARE WEAPON RECOVERED // ${def.name} — FROM ${source}`);
+  }
+
   private rollLoot(e: EnemyEntity) {
+    if (e.isBoss || e.isMiniBoss) this.rollLauncher(e.isBoss ? 0.45 : this.sideOp ? 0.3 : 0.2, ENEMIES[e.type].name.toUpperCase());
     const table: keyof typeof LOOT_TABLES = e.isBoss ? 'boss' : e.isMiniBoss ? 'miniboss' : e.type === 'SHAM' || e.type === 'RUN' ? 'common' : 'special';
     const t = LOOT_TABLES[table];
     // side ops are where loot is farmed: higher odds, and a Salvage Run gets richer the longer it lasts
@@ -1493,7 +1554,7 @@ export class GameEngine {
       if (!this.enemies.includes(o)) continue;
       const d = Math.hypot(o.x - e.x, o.z - e.z);
       const fall = 1 - 0.5 * (d / r);
-      this.damageEnemy(o, (def.blastDamage ?? 260) * fall * computeArmorFactor(o.armor, 40), null, false, o.x - e.x, o.z - e.z);
+      this.damageEnemy(o, (def.blastDamage ?? 260) * fall * computeArmorFactor(o.armor, 40) * explosiveMult(o.type), null, false, o.x - e.x, o.z - e.z);
     }
     if (this.baseHp <= 0) this.triggerGameOver();
   }
@@ -1835,6 +1896,7 @@ export class GameEngine {
       if (s.id === 'convoy') {
         roll('boss', 'elite');
         salvage = 120 + this.wave * 10;
+        this.rollLauncher(0.25, 'CONVOY');
       }
       if (s.id === 'hunt') roll('miniboss', 'spec');
       if (s.id === 'blacksite') {
@@ -2177,7 +2239,7 @@ export class GameEngine {
 
   public buyWeapon(weaponId: string) {
     const def = WEAPON_BY_ID[weaponId];
-    if (!def) return;
+    if (!def || def.lootOnly) return;
     if (this.wave < def.unlockWave) return;
     if (this.scrap < def.cost) return;
 
@@ -2261,6 +2323,38 @@ export class GameEngine {
     this.repositionOperators();
     SoundEngine.playClick(880);
     this.notifyUI(true);
+  }
+
+  /** Loadout drag & drop: hand soldier A's gun to soldier B (B's gun, if any, goes back to A) */
+  public swapWeapons(fromOpId: number, toOpId: number) {
+    const a = this.operators.find((o) => o.id === fromOpId);
+    const b = this.operators.find((o) => o.id === toOpId);
+    if (!a || !b || a === b || !a.weapon) return;
+    const emplaceOk = (op: OperatorEntity, w: WeaponInstance | null) =>
+      !w || !WEAPON_BY_ID[w.baseId]?.isEmplacement || (op.unitClass === 'GUNNER' && op.level >= 4);
+    if (!emplaceOk(b, a.weapon) || !emplaceOk(a, b.weapon)) {
+      this.showRadio('ต้องเป็น Machine Gunner ยศ SGT (LV.4+) เท่านั้น');
+      return;
+    }
+    [a.weapon, b.weapon] = [b.weapon, a.weapon];
+    for (const op of [a, b]) {
+      op.reloading = 0;
+      if (!op.weapon) continue;
+      const st = computeEffectiveWeaponStats(op.weapon, op, this.doctrines, false);
+      op.ammo = st.mag;
+      op.burstRemaining = st.burst;
+      op.currentHitPct = st.baseHitPct;
+    }
+    this.repositionOperators();
+    SoundEngine.playClick(880);
+    this.notifyUI(true);
+  }
+
+  /** Dismantle a gun wherever it is (storage or in a soldier's hands) */
+  public scrapWeapon(weaponUid: string) {
+    const holder = this.operators.find((o) => o.weapon?.uid === weaponUid);
+    if (holder) this.unequipWeapon(holder.id);
+    this.dismantleWeapon(weaponUid);
   }
 
   public unequipWeapon(opId: number) {

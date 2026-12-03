@@ -1,4 +1,4 @@
-﻿import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ATTACHMENTS,
   ATTACHMENT_BY_ID,
@@ -24,6 +24,7 @@ import type { UISnapshot, WeaponInstance } from '../game/types';
 import { WeaponCardSvg } from '../art/tacticalSvg';
 import { ClassIcon } from '../art/classIcon';
 import { GunsmithBench } from './GunsmithBench';
+import { LoadoutBoard } from './LoadoutBoard';
 
 /**
  * ARMORY — technical-poster layout.
@@ -38,7 +39,7 @@ interface ArmoryModalProps {
 }
 
 type Section = 'SQUAD' | 'STORAGE' | 'GUNS' | 'MODS' | 'FOB';
-const CATS: (WeaponCategory | 'ALL')[] = ['ALL', 'AR', 'SMG', 'LMG', 'SNIPER', 'SHOTGUN', 'HANDGUN'];
+const CATS: (WeaponCategory | 'ALL')[] = ['ALL', 'AR', 'SMG', 'LMG', 'SNIPER', 'SHOTGUN', 'HANDGUN', 'LAUNCHER'];
 const SLOTS: (AttachmentSlot | 'ALL')[] = ['ALL', 'optic', 'muzzle', 'rail', 'underbarrel', 'magazine', 'trigger', 'ammo'];
 
 const pad = (n: number, w = 2) => String(Math.max(0, Math.floor(n))).padStart(w, '0');
@@ -167,7 +168,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
           <main className="min-w-0 lg:overflow-y-auto px-3 sm:px-5 py-4" key={section}>
             {section === 'SQUAD' && (
               <>
-                <SectionHead no="01" title="Squad loadout" sub="คลิกปืนเพื่อเปิดในช่างปืนด้านขวา">
+                <SectionHead no="01" title="Squad loadout" sub="ใครถือปืนอะไร · ลากวางเพื่อติดตั้ง สลับ หรือแยกชิ้นส่วน">
                   <button
                     onClick={() => engine.recruitOperator()}
                     disabled={snap.operators.length >= CAPS.MAX_SQUAD_SIZE || snap.scrap < recruitCost}
@@ -176,98 +177,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                     {snap.operators.length >= CAPS.MAX_SQUAD_SIZE ? 'Squad full' : `+ Recruit · ${recruitCost}`}
                   </button>
                 </SectionHead>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {snap.operators.map((op, i) => {
-                    const rank = getRankDef(op.level);
-                    const cls = CLASSES[op.unitClass];
-                    const accent = CLASS_STYLE[op.unitClass].accent;
-                    const st = op.weapon ? computeEffectiveWeaponStats(op.weapon, op, snap.doctrines, false) : null;
-                    const isSel = !!op.weapon && selectedUid === op.weapon.uid;
-                    const skills = classSkillsFor(op.unitClass);
-                    return (
-                      <div
-                        key={op.id}
-                        className="tp-item tp-reveal p-3 flex flex-col gap-2"
-                        data-on={isSel}
-                        style={{ ['--i' as string]: i, boxShadow: `inset 2px 0 0 ${accent}` }}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <ClassIcon cls={op.unitClass} size={26} />
-                            <div className="min-w-0">
-                              <div className="text-[13px] truncate" style={{ fontWeight: 500 }}>
-                                {rank.code} {op.callsign}
-                              </div>
-                              <div className="tp-label" style={{ color: accent }}>
-                                {cls.name} · LV {op.level}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="text-right">
-                            <div className="tp-num text-[22px]">{pad(op.kills, 3)}</div>
-                            <div className="tp-label">Kills</div>
-                          </div>
-                        </div>
-
-                        {op.weapon && st ? (
-                          <button className="text-left" onClick={() => select('WEAPON', op.weapon!.uid)}>
-                            <WeaponCardSvg weaponId={op.weapon.baseId} optic={snap.optic} attachments={op.weapon.attachments} className="w-full h-12" />
-                            <div className="flex items-baseline justify-between gap-2 mt-1">
-                              <span className="text-[12px] truncate" style={{ fontWeight: 500 }}>
-                                {st.name} <span style={{ color: 'var(--text-muted)' }}>Mk.{MK_TIERS[st.mk].roman}</span>
-                              </span>
-                              <span
-                                className="tp-label shrink-0"
-                                style={{ color: st.proficiency === 'PENALTY' ? 'var(--accent-crimson)' : st.proficiency === 'OPTIMAL' ? accent : undefined }}
-                              >
-                                {st.proficiency}
-                              </span>
-                            </div>
-                            <div className="grid grid-cols-4 gap-2 mt-1.5">
-                              <Mini label="Hit" v={`${st.baseHitPct}%`} />
-                              <Mini label="Pen" v={st.pen} />
-                              <Mini label="Rng" v={`${st.range}m`} />
-                              <Mini label="Mods" v={`${op.weapon.attachments.length}/${st.attachmentSlots}`} />
-                            </div>
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => setSection('STORAGE')}
-                            className="text-left text-[11px] py-3 border border-dashed px-2"
-                            style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}
-                          >
-                            UNARMED — เปิดคลัง (STORAGE) เพื่อเลือกปืน →
-                          </button>
-                        )}
-
-                        <div className="flex flex-wrap gap-1">
-                          {skills.map((sk) => {
-                            const on = op.level >= sk.level;
-                            return (
-                              <span
-                                key={sk.id}
-                                title={sk.th}
-                                className="text-[9.5px] tracking-[0.1em] px-1.5 py-0.5 border"
-                                style={{
-                                  borderColor: on ? accent : 'var(--border-hair)',
-                                  color: on ? accent : 'var(--text-dim)',
-                                }}
-                              >
-                                {sk.name}
-                                {!on && ` · LV${sk.level}`}
-                              </span>
-                            );
-                          })}
-                          {op.weapon && (
-                            <button onClick={() => engine.unequipWeapon(op.id)} className="tp-chip ml-auto !py-0.5">
-                              Unequip
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <LoadoutBoard snap={snap} engine={engine} selectedUid={selectedUid} onSelect={(uid) => select('WEAPON', uid)} />
 
                 {snap.doctrines.length > 0 && (
                   <div className="mt-4">
@@ -364,7 +274,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                     const owned =
                       snap.inventoryWeapons.filter((x) => x.baseId === w.id).length +
                       snap.operators.filter((o) => o.weapon?.baseId === w.id).length;
-                    const canAfford = snap.scrap >= w.cost && !locked && !m2Owned;
+                    const canAfford = snap.scrap >= w.cost && !locked && !m2Owned && !w.lootOnly;
                     return (
                       <div
                         key={w.id}
@@ -391,7 +301,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                           disabled={!canAfford}
                           className="mt-1 py-1.5 text-[11px] tracking-[0.12em] c2-btn-amber disabled:opacity-35"
                         >
-                          {locked ? `LOCKED · WAVE ${w.unlockWave}` : m2Owned ? 'EMPLACEMENT OWNED' : `BUY · ${w.cost}`}
+                          {w.lootOnly ? 'LOOT ONLY · BOSS / SIDE OPS' : locked ? `LOCKED · WAVE ${w.unlockWave}` : m2Owned ? 'EMPLACEMENT OWNED' : `BUY · ${w.cost}`}
                         </button>
                       </div>
                     );

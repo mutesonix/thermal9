@@ -233,6 +233,17 @@ export function buildWeaponMeshV2(
     barrel.rotation.x = Math.PI / 2;
     barrel.position.set(0, 0.09, 0.96);
     muzzleZ = 1.40;
+  } else if (category === 'LAUNCHER') {
+    // fat tube (recoilless / grenade launcher) carried on the shoulder line
+    const tube = addBoundMesh(grp, new THREE.CylinderGeometry(0.075, 0.075, 1.0, 10), mats.weaponBody, reg);
+    tube.rotation.x = Math.PI / 2;
+    tube.position.set(0, 0.08, 0.42);
+    const grip = addBoundMesh(grp, createBeveledPlate(0.06, 0.18, 0.09, 0.012), mats.soldierDarkGear, reg);
+    grip.position.set(0, -0.06, 0.30);
+    const muzzle = addBoundMesh(grp, new THREE.CylinderGeometry(0.085, 0.08, 0.1, 10), barrelPair, reg);
+    muzzle.rotation.x = Math.PI / 2;
+    muzzle.position.set(0, 0.08, 0.95);
+    muzzleZ = 1.02;
   } else if (category === 'SNIPER') {
     const stock = addBoundMesh(grp, createBeveledPlate(0.095, 0.16, 0.50, 0.02), mats.soldierDarkGear, reg);
     stock.position.set(0, 0.02, -0.12);

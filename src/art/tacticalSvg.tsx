@@ -246,6 +246,32 @@ export const WeaponCardSvgLegacy: React.FC<{
             {weaponId === 'M2' && <line x1="100" y1="40" x2="88" y2="68" stroke="#808b85" strokeWidth="2.8" />}
           </g>
         );
+      case 'M79':
+        return (
+          <g>
+            <path d="M18 30 H58 L64 26 H150 V40 H70 L64 56 H55 L58 40 H18 Z" fill="#cfd6d2" stroke="#535e58" strokeWidth="1.2" />
+            <rect x="80" y="24" width="72" height="18" rx="2" fill="#a9b3ad" stroke="#4b544f" strokeWidth="1.2" />
+          </g>
+        );
+      case 'M32':
+        return (
+          <g>
+            <path d="M14 30 H50 V26 H66 V44 H58 L54 58 H46 L48 44 H14 Z" fill="#cfd6d2" stroke="#535e58" strokeWidth="1.2" />
+            <circle cx="86" cy="36" r="15" fill="#9ea8a2" stroke="#454f49" strokeWidth="1.4" />
+            <circle cx="86" cy="36" r="5" fill="#6f7a74" />
+            <rect x="100" y="28" width="62" height="14" fill="#b8c1bc" stroke="#4b544f" strokeWidth="1.2" />
+          </g>
+        );
+      case 'CG84':
+        return (
+          <g>
+            <rect x="20" y="24" width="160" height="20" rx="4" fill="#cfd6d2" stroke="#535e58" strokeWidth="1.2" />
+            <path d="M10 22 L24 26 V42 L10 46 Z" fill="#a9b3ad" stroke="#4b544f" strokeWidth="1" />
+            <rect x="74" y="44" width="10" height="16" fill="#9ba6a0" />
+            <rect x="104" y="44" width="10" height="14" fill="#9ba6a0" />
+            <rect x="86" y="14" width="26" height="9" fill="#9ea8a2" stroke="#4b544f" strokeWidth="1" />
+          </g>
+        );
       default:
         // ARs (M4, AK74, H416, SPEAR)
         return (

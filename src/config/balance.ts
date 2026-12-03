@@ -4,7 +4,7 @@ import { metaRepairDiscountPct } from '../game/meta';
 // Single source of truth for all combat, squad, enemy, wave, and economy math.
 // ============================================================================
 
-export type WeaponCategory = 'HANDGUN' | 'SMG' | 'AR' | 'SHOTGUN' | 'SNIPER' | 'LMG';
+export type WeaponCategory = 'HANDGUN' | 'SMG' | 'AR' | 'SHOTGUN' | 'SNIPER' | 'LMG' | 'LAUNCHER';
 export type SoldierClassId = 'RECRUIT' | 'RIFLEMAN' | 'MARKSMAN' | 'GUNNER' | 'BREACHER';
 export type EnemyTypeId = 'SHAM' | 'RUN' | 'RIOT' | 'SPIT' | 'BOMB' | 'ARMR' | 'JUG' | 'TYR';
 export type WeaponRarity = 'standard' | 'milspec' | 'custom' | 'tier1' | 'proto';
@@ -125,7 +125,7 @@ export const CLASSES: Record<SoldierClassId, SoldierClassDef> = {
     shortTag: 'MG',
     name: 'Machine Gunner',
     thaiName: 'พลปืนกลหนัก/เบา',
-    proficient: ['LMG'],
+    proficient: ['LMG', 'LAUNCHER'],
     rpmBonusPct: 15,
     accPp: 8,
     rangeBonusPct: 0,
@@ -282,6 +282,10 @@ export interface WeaponDef {
   unlockWave: number;
   isStarter?: boolean;
   isEmplacement?: boolean;
+  /** Explosive round: blast radius in metres (launchers) */
+  splash?: number;
+  /** Never sold: only recovered from mini-bosses, bosses and side ops */
+  lootOnly?: boolean;
   spreadRad: number;
   desc: string;
 }
@@ -303,6 +307,10 @@ export const WEAPONS: readonly WeaponDef[] = [
   { id: 'RPK', name: 'RPK-74M Squad LMG', category: 'LMG', caliber: '5.45x39mm', rarity: 'milspec', dmg: 38, pellets: 1, rpm: 600, burst: 5, pause: 0.5, mag: 45, reload: 3.6, acc: 50, pen: 40, range: 48, cost: 300, unlockWave: 2, spreadRad: 0.05, desc: 'ปืนกลเบาราคาประหยัด แม็กยาว 45 นัด รีโหลดเร็วกว่าปืนกลสายพาน ใช้ได้ตั้งแต่ wave แรก' },
   { id: 'PKM', name: 'PKM Pecheneg 7.62', category: 'LMG', caliber: '7.62x54mmR', rarity: 'tier1', dmg: 54, pellets: 1, rpm: 650, burst: 5, pause: 0.55, mag: 100, reload: 6.5, acc: 46, pen: 55, range: 55, cost: 1000, unlockWave: 7, spreadRad: 0.055, desc: 'ปืนกลขนาดหนัก 7.62mm แรงปะทะและเจาะเกราะสูง' },
   { id: 'M2', name: 'Browning M2HB .50', category: 'LMG', caliber: '.50 BMG M33', rarity: 'proto', dmg: 130, pellets: 1, rpm: 500, burst: 5, pause: 0.70, mag: 100, reload: 9.0, acc: 42, pen: 90, range: 80, cost: 2200, unlockWave: 12, isEmplacement: true, spreadRad: 0.048, desc: 'ปืนกลหนักติดฐานกลางบังเกอร์ (1 กระบอก, ต้องใช้ MG ยศ SGT+)' },
+  // ---- Launchers (round 14): loot-only, rare. Explosive rounds burst on impact (splash radius).
+  { id: 'M79', name: 'M79 Thumper', category: 'LAUNCHER', caliber: '40x46mm HE', rarity: 'custom', dmg: 150, pellets: 1, rpm: 60, burst: 1, pause: 0.2, mag: 1, reload: 2.4, acc: 60, pen: 30, range: 55, cost: 600, unlockWave: 3, splash: 3.2, lootOnly: true, spreadRad: 0.03, desc: 'เครื่องยิงลูกระเบิด 40mm นัดเดียว ระเบิดกระจายใส่กลุ่มซอมบี้' },
+  { id: 'M32', name: 'M32A1 MGL', category: 'LAUNCHER', caliber: '40x46mm HEDP', rarity: 'tier1', dmg: 140, pellets: 1, rpm: 110, burst: 2, pause: 0.5, mag: 6, reload: 6.0, acc: 58, pen: 40, range: 60, cost: 1200, unlockWave: 5, splash: 3.5, lootOnly: true, spreadRad: 0.034, desc: 'เครื่องยิงลูกโม่ 6 นัด ถล่มฝูงหนาแน่นได้ต่อเนื่อง' },
+  { id: 'CG84', name: 'Carl Gustaf M4 84mm', category: 'LAUNCHER', caliber: '84mm HEAT', rarity: 'proto', dmg: 560, pellets: 1, rpm: 30, burst: 1, pause: 0.6, mag: 1, reload: 4.5, acc: 62, pen: 95, range: 90, cost: 1800, unlockWave: 8, splash: 4.5, lootOnly: true, spreadRad: 0.02, desc: 'ปืนไร้แรงสะท้อน 84mm หัวรบเจาะเกราะ ล้มบอสและตัวเกราะหนัก' },
 ];
 
 export const WEAPON_BY_ID: Record<string, WeaponDef> = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));
@@ -342,6 +350,7 @@ export const WEAPON_SLOTS: Record<WeaponCategory, readonly AttachmentSlot[]> = {
   SHOTGUN: ['optic', 'rail', 'trigger'],
   SNIPER: ['muzzle', 'optic', 'rail', 'trigger', 'ammo'],
   LMG: ['muzzle', 'optic', 'rail', 'ammo'],
+  LAUNCHER: ['optic', 'rail'],
 };
 
 export interface AttachmentDef {
@@ -796,6 +805,45 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
   },
 };
 
+// ---------------------------------------------------------------------------------------------
+// Weak points (round 14). Damage multiplier by weapon class, ammo type and explosives.
+// > 1 = weak to it, < 1 = resists it. Category and ammo stack (multiply). Shown in the Intel index.
+// ---------------------------------------------------------------------------------------------
+export type AmmoType = 'AP' | 'OTM';
+export const AMMO_TYPE_OF: Record<string, AmmoType> = { tungsten_ap: 'AP', m855: 'AP', mk318: 'OTM' };
+export const AMMO_LABEL: Record<AmmoType, { en: string; th: string }> = {
+  AP: { en: 'AP ROUNDS', th: 'กระสุนเจาะเกราะ (Tungsten AP, M855)' },
+  OTM: { en: 'OPEN-TIP', th: 'หัวเปิด/หัวแตก (Mk318)' },
+};
+export type WeakKey = WeaponCategory | AmmoType | 'EXPLOSIVE';
+export const WEAK_LABEL: Record<WeakKey, string> = {
+  HANDGUN: 'ปืนพก',
+  SMG: 'ปืนกลมือ',
+  AR: 'ไรเฟิล',
+  SHOTGUN: 'ลูกซอง',
+  SNIPER: 'ซุ่มยิง/DMR',
+  LMG: 'ปืนกล',
+  LAUNCHER: 'เครื่องยิงระเบิด',
+  AP: 'กระสุน AP',
+  OTM: 'กระสุนหัวเปิด',
+  EXPLOSIVE: 'ระเบิด (ครก A-10 ระเบิดมือ ลูกระเบิด)',
+};
+export const WEAKNESS: Record<EnemyTypeId, Partial<Record<WeakKey, number>>> = {
+  SHAM: { SHOTGUN: 1.25, OTM: 1.25, EXPLOSIVE: 1.3 },
+  RUN: { SMG: 1.3, SHOTGUN: 1.2, SNIPER: 0.85, EXPLOSIVE: 1.15 },
+  RIOT: { AP: 1.4, SNIPER: 1.25, SHOTGUN: 0.7, HANDGUN: 0.7, OTM: 0.8 },
+  SPIT: { SNIPER: 1.35, AR: 1.15, EXPLOSIVE: 1.25, SHOTGUN: 0.85 },
+  BOMB: { EXPLOSIVE: 2.0, HANDGUN: 1.2, SMG: 1.2 },
+  ARMR: { AP: 1.45, LMG: 1.2, EXPLOSIVE: 1.5, SMG: 0.6, HANDGUN: 0.5, OTM: 0.7 },
+  JUG: { EXPLOSIVE: 1.5, SNIPER: 1.2, AP: 1.15, SHOTGUN: 0.7, HANDGUN: 0.6 },
+  TYR: { EXPLOSIVE: 1.35, AP: 1.25, SNIPER: 1.15, SMG: 0.7, HANDGUN: 0.5 },
+};
+export function weaknessMult(type: EnemyTypeId, cat?: WeaponCategory | null, ammo?: AmmoType | null) {
+  const w = WEAKNESS[type];
+  return (cat ? w[cat] ?? 1 : 1) * (ammo ? w[ammo] ?? 1 : 1);
+}
+export const explosiveMult = (type: EnemyTypeId) => WEAKNESS[type].EXPLOSIVE ?? 1;
+
 export const WAVE_CONFIG = {
   CORRIDOR_LENGTH: 130,
   SPAWN_DISTANCE: 125,
@@ -819,13 +867,14 @@ export const WAVE_CONFIG = {
   baseEnemyCount(wave: number): number {
     const isBoss = wave % 5 === 0;
     // WWZ-style swarms: roughly 2x the old body count, capped so the sim/renderer stays smooth
-    const raw = Math.min(240, Math.round(22 + 8 * wave + 0.3 * wave * wave));
-    // Pistol start (round 12): the first three waves are thinner while the squad buys its rifles
-    const early = wave === 1 ? 0.7 : wave === 2 ? 0.82 : wave === 3 ? 0.92 : 1;
+    // Round 14: ~1.5x bigger hordes (Tawan wanted more pressure); income scales with kills
+    const raw = Math.min(260, Math.round(30 + 11 * wave + 0.4 * wave * wave));
+    // Pistol start (round 12): the first three waves are a little thinner while the squad buys its rifles
+    const early = wave === 1 ? 0.8 : wave === 2 ? 0.88 : wave === 3 ? 0.95 : 1;
     return isBoss ? Math.round(raw * 0.75) : Math.round(raw * early);
   },
   spawnWindow(wave: number): number {
-    return 24 + 1.6 * wave;
+    return 26 + 1.8 * wave;
   },
   clearBonusSalvage(wave: number): number {
     return 60 + 20 * wave;

@@ -21,6 +21,7 @@ import { LoadingScreen, type LoadState } from './components/LoadingScreen';
 import { LootFeed } from './components/LootFeed';
 import { SideOpHud, SideOpResultModal, SideOpsModal } from './components/SideOps';
 import { TutorialModal } from './components/Tutorial';
+import { ZombieIndex } from './components/ZombieIndex';
 import { soundsDownloaded } from './game/audio';
 import { EnemyIntelSvg, OperatorPortraitSvg, WeaponCardSvg } from './art/tacticalSvg';
 import { ArmoryModal } from './components/ArmoryModal';
@@ -54,6 +55,7 @@ function GameApp() {
   const [showBriefing, setShowBriefing] = useState(false);
   const [showSideOps, setShowSideOps] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
+  const [showIntel, setShowIntel] = useState(false);
   // Title menu on launch; pause menu (ESC / MENU button) in game
   const [menuMode, setMenuMode] = useState<'title' | 'pause' | null>('title');
   const menuModeRef = useRef(menuMode);
@@ -144,8 +146,8 @@ function GameApp() {
 
   // Sync modal pause flag to engine
   useEffect(() => {
-    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || menuMode !== null);
-  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, menuMode]);
+    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null);
+  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode]);
 
   // Global tactical hotkeys
   useEffect(() => {
@@ -191,7 +193,7 @@ function GameApp() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [engine]);
 
-  overlaysRef.current = { armory: showArmory, briefing: showBriefing, debug: showDebug, sideOps: showSideOps || showTutorial };
+  overlaysRef.current = { armory: showArmory, briefing: showBriefing, debug: showDebug, sideOps: showSideOps || showTutorial || showIntel };
   const selectedOp = snap.operators.find((o) => o.id === snap.selectedOperatorId) ?? snap.operators[0];
   const hpPct = Math.max(0, Math.min(100, (snap.baseHp / Math.max(1, snap.baseMaxHp)) * 100));
   const recruitCost = ECONOMY.recruitCost(snap.operators.length);
@@ -321,7 +323,7 @@ function GameApp() {
           >
             F3
           </button>
-          <button onClick={() => setShowTutorial(true)} className="px-2 py-1 c2-btn hide-compact" title="How to play">
+          <button onClick={() => setShowIntel(true)} className="px-2 py-1 c2-btn hide-compact" title="Infected index">`n            IX`n          </button>`n          <button onClick={() => setShowTutorial(true)} className="px-2 py-1 c2-btn hide-compact" title="How to play">
             ?
           </button>
           <button onClick={() => setMenuMode('pause')} className="px-2 py-1 c2-btn whitespace-nowrap" title="Menu / Save (Esc)">
@@ -917,6 +919,7 @@ function GameApp() {
       {showSideOps && <SideOpsModal snap={snap} engine={engine} onClose={() => setShowSideOps(false)} />}
       <SideOpResultModal snap={snap} engine={engine} />
       {showTutorial && <TutorialModal onClose={() => setShowTutorial(false)} />}
+      {showIntel && <ZombieIndex optic={snap.optic} onClose={() => setShowIntel(false)} />}
       <PromotionModal snap={snap} engine={engine} />
       <AirdropModal snap={snap} engine={engine} />
       {showBriefing && (

@@ -97,6 +97,10 @@ export interface EnemyEntity {
 
 export interface ProjectileEntity {
   id: number;
+  /** weapon class / ammo type for weak points, blast radius for launcher rounds */
+  cat?: import('../config/balance').WeaponCategory;
+  ammo?: import('../config/balance').AmmoType | null;
+  splash?: number;
   x: number;
   y: number;
   z: number;
