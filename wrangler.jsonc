@@ -1,0 +1,10 @@
+// Cloudflare Workers (static assets) config: the build writes the game to ./dist,
+// `npx wrangler deploy` uploads that folder. _headers in dist is applied as-is.
+{
+  "name": "thermal9",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  }
+}
