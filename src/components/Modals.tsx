@@ -4,6 +4,8 @@ import {
   CLASS_STYLE,
   classSkillsFor,
   SOLDIER_PERKS,
+  ATTACHMENT_TIERS,
+  TIER_ORDER,
   type EnemyTypeId,
   type SoldierClassId,
 } from '../config/balance';
@@ -232,55 +234,114 @@ export const AirdropModal: React.FC<{ snap: UISnapshot; engine: GameEngine }> = 
 // ============================================================================
 // 3. BRIEFING MODAL
 // ============================================================================
+const BRIEF_SECTIONS: { title: string; th: string; items: [string, string][] }[] = [
+  {
+    title: 'Squad & arms',
+    th: 'ทีมและอาวุธ',
+    items: [
+      ['Sidearms only', 'ทีมเริ่มด้วยปืนพก · ซื้อไรเฟิลในคลังแสงด้วย Salvage'],
+      ['Rank up', 'แชร์ XP 30% หลังจบระลอก · PFC เลือกสายอาชีพได้ 4 สาย'],
+      ['Merge', 'ซื้อปืนซ้ำเพื่อ Merge Mk.I → Mk.III เพิ่มช่องแต่งและพลังทำลาย'],
+    ],
+  },
+  {
+    title: 'Drone controls',
+    th: 'กล้องโดรน FLIR / NVG',
+    items: [
+      ['Hold LMB', 'ชี้เป้า IR Designator (+5 HIT / +12 กับ PEQ-15)'],
+      ['1 · 2 · 3', 'WHOT / BHOT / NVG · Z สลับซูม WFOV / NFOV'],
+      ['Q · E · R', 'ครก 60mm / A-10 / Rapid Fire · TAB คลังแสง · SPACE 1x/2x'],
+    ],
+  },
+];
+
 export const BriefingModal: React.FC<{ onClose: (autoStart: boolean) => void }> = ({ onClose }) => (
-  <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 sm:p-6">
-    <div className="c2-surface border w-full max-w-2xl p-5" style={{ borderColor: 'var(--border-strong)' }}>
-      <div className="flex items-center justify-between border-b pb-2.5 mb-3" style={{ borderColor: 'var(--border-hair)' }}>
-        <div>
-          <div className="text-[11px] font-mono-tech" style={{ color: 'var(--accent-amber)' }}>
-            JSOC // 3D THERMAL DRONE OVERWATCH
+  <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 tp-fade" style={{ background: 'rgba(4,4,4,0.86)', fontFamily: 'var(--font-ui)' }}>
+    <div className="w-full max-w-[860px] max-h-[94dvh] flex flex-col border" style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.94)' }}>
+      <div className="px-5 pt-4 pb-3 flex flex-wrap items-end justify-between gap-4 border-b" style={{ borderColor: 'var(--border-hair)' }}>
+        <div className="flex items-end gap-4">
+          <div className="tp-display text-[48px]">T9</div>
+          <div className="pb-1">
+            <div className="text-[10px] tracking-[0.3em]" style={{ color: 'var(--text-muted)' }}>
+              JSOC // MISSION BRIEFING
+            </div>
+            <div className="tp-head mt-1">Operation overwatch</div>
+            <div className="tp-label mt-0.5">ป้องกัน FOB บนทางหลวง 130 ม. จากฝูงผู้ติดเชื้อและบอส</div>
           </div>
-          <h1 className="text-lg sm:text-xl font-bold tracking-wider">OVERWATCH // THERMAL-9 (SPEC v2)</h1>
         </div>
-        <span className="px-2 py-0.5 c2-card font-mono-tech text-xs">CORRIDOR 130M</span>
-      </div>
-
-      <div className="space-y-2.5 text-xs sm:text-sm leading-relaxed max-h-[62vh] overflow-y-auto pr-1">
-        <p>
-          <strong>ภารกิจ:</strong> บัญชาการผ่านกล้องโดรน MQ-9 เลนส์ซูมระยะไกล ป้องกันบังเกอร์ FOB บนทางหลวงยาว 130 เมตรจากฝูงซอมบี้และบอสยักษ์ด้วยระบบสมดุล SPEC v2
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-          <div className="p-2.5 c2-card">
-            <div className="font-bold mb-1" style={{ color: 'var(--accent-amber)' }}>
-              ระบบยศ สายรบ และอาวุธ v2
+        <div className="flex items-end gap-6">
+          {[
+            ['130', 'Metres'],
+            ['03', 'Operators'],
+            ['01', 'Wave'],
+          ].map(([v, k]) => (
+            <div key={k} className="text-right">
+              <div className="tp-num text-[28px] leading-none">{v}</div>
+              <div className="tp-label mt-1">{k}</div>
             </div>
-            <ul className="space-y-1" style={{ color: 'var(--text-muted)' }}>
-              <li>• พลทหารยิงเป็นชุดคุมจังหวะ (Controlled Burst) และแชร์ XP 30% หลังจบระลอก</li>
-              <li>• เลื่อนเป็น <strong>PFC</strong> เพื่อเลือก 4 สายอาชีพ (MG เน้นปืนกลหนัก, Breacher เน้นลูกซอง/SMG)</li>
-              <li>• ซื้อปืนซ้ำในคลังเพื่อ Merge <strong>Mk.I → Mk.III</strong> เพิ่มช่องแต่งปืนและพลังทำลาย</li>
-              <li>• ติด <strong>SOCOM Suppressor</strong> เพื่อให้ Spitter มองไม่เห็น หรือ <strong>AN/PEQ-15</strong> เพื่อโบนัสเลเซอร์ในโหมด NVG</li>
-            </ul>
-          </div>
-          <div className="p-2.5 c2-card">
-            <div className="font-bold mb-1" style={{ color: 'var(--accent-amber)' }}>
-              คีย์ลัดและกล้องโดรน FLIR/NVG
-            </div>
-            <ul className="space-y-1" style={{ color: 'var(--text-muted)' }}>
-              <li>• <strong>คลิกซ้ายค้างบนพื้น:</strong> ชี้เป้า IR Designator (+5 HIT / +12 เมื่อติด PEQ-15)</li>
-              <li>• <strong>[1] WHOT / [2] BHOT / [3] NVG:</strong> สลับเซ็นเซอร์ความร้อนและกล้องมองกลางคืน</li>
-              <li>• <strong>[Z]:</strong> สลับซูม WFOV / NFOV · <strong>[Q]/[E]/[R]:</strong> ครก 60mm / A-10 / Rapid Fire</li>
-              <li>• <strong>[TAB]:</strong> คลังแสง · <strong>[SPACE]:</strong> ความเร็ว 1x/2x · <strong>[F3]:</strong> หน้าต่างเช็ค Balance & TTK</li>
-            </ul>
-          </div>
+          ))}
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap justify-end gap-2.5">
-        <button onClick={() => onClose(false)} className="c2-btn px-4 py-2 font-bold tracking-wider text-xs">
-          ENTER C2 MAP (PREP)
+      <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 flex flex-col gap-5">
+        {BRIEF_SECTIONS.map((s, si) => (
+          <section key={s.title} className="tp-reveal" style={{ ['--i' as string]: si }}>
+            <div className="flex items-end gap-3 mb-2">
+              <span className="tp-display text-[28px]">{String(si + 1).padStart(2, '0')}</span>
+              <div className="pb-0.5">
+                <div className="tp-head">{s.title}</div>
+                <div className="tp-label">{s.th}</div>
+              </div>
+            </div>
+            <div className="tp-grid grid-cols-1 sm:grid-cols-3">
+              {s.items.map(([k, v]) => (
+                <div key={k} className="tp-cell">
+                  <div className="text-[12px] tracking-[0.12em]">{k.toUpperCase()}</div>
+                  <div className="text-[11.5px] leading-relaxed mt-1" style={{ color: 'var(--text-muted)' }}>
+                    {v}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
+
+        <section className="tp-reveal" style={{ ['--i' as string]: 2 }}>
+          <div className="flex items-end gap-3 mb-2">
+            <span className="tp-display text-[28px]">03</span>
+            <div className="pb-0.5">
+              <div className="tp-head">Attachment loot</div>
+              <div className="tp-label">ร้านขายแค่ BASIC · ที่เหลือต้อง loot จากซอมบี้ / miniboss / boss</div>
+            </div>
+          </div>
+          <div className="tp-grid grid-cols-2 sm:grid-cols-5">
+            {TIER_ORDER.map((t) => {
+              const d = ATTACHMENT_TIERS[t];
+              return (
+                <div key={t} className="tp-cell" style={{ borderLeft: `2px solid ${d.color}` }}>
+                  <div className="text-[12px] tracking-[0.12em]" style={{ color: d.color }}>
+                    {d.label}
+                  </div>
+                  <div className="text-[10.5px] leading-snug mt-1" style={{ color: 'var(--text-muted)' }}>
+                    {d.source}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+
+      <div className="px-5 py-3 border-t flex flex-wrap justify-end gap-2.5" style={{ borderColor: 'var(--border-hair)' }}>
+        <button onClick={() => onClose(false)} className="tp-chip !px-4 !py-2.5">
+          ENTER C2 MAP · PREP
         </button>
-        <button onClick={() => onClose(true)} className="c2-btn-amber px-5 py-2 font-bold tracking-wider text-xs">
-          DEPLOY // START WAVE 01 ▶
+        <button
+          onClick={() => onClose(true)}
+          className="px-6 py-2.5 text-[12px] tracking-[0.22em] border transition-colors hover:bg-white hover:text-black"
+          style={{ borderColor: 'var(--border-strong)' }}
+        >
+          DEPLOY · START WAVE 01 ▶
         </button>
       </div>
     </div>

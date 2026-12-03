@@ -1,4 +1,4 @@
-﻿import * as THREE from 'three';
+import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -533,7 +533,7 @@ export class DroneRenderer {
     this.glbVehicles = new GlbVehicles(this.reg);
     this.glbAircraft = new GlbAircraft(this.reg);
     this.scene.add(this.glbAircraft.group);
-    void this.loadGlbWorld();
+    this.worldReady = this.loadGlbWorld().catch((e) => console.warn('[GLB] world load failed', e));
 
     // Tactical ground rings
     this.selectionRing = new THREE.Mesh(
@@ -637,11 +637,20 @@ export class DroneRenderer {
 
   private async loadGlbWorld() {
     // Each asset fails soft on its own so one bad file never blocks the others
-    const soft = <T,>(p: Promise<T>, what: string) =>
-      p.catch((err) => {
-        console.warn(`[GLB] ${what} skipped`, err);
-        return null;
-      });
+    const soft = <T,>(p: Promise<T>, what: string) => {
+      this.loadTotal++;
+      this.emitLoad();
+      return p
+        .catch((err) => {
+          console.warn(`[GLB] ${what} skipped`, err);
+          return null;
+        })
+        .finally(() => {
+          this.loadDone++;
+          this.loadLabel = what;
+          this.emitLoad();
+        });
+    };
     // Ground layout is order-dependent (site mask): city roads -> buildings -> vegetation
     const groundChain = (async () => {
       const city = await soft(loadCityLayout(this.scene, this.reg), 'city');
@@ -686,6 +695,30 @@ export class DroneRenderer {
     if (import.meta.env.DEV) {
       (window as unknown as Record<string, unknown>).__thermal = { scene: this.scene, camera: this.camera, renderer: this.renderer, r: this };
     }
+    // Pre-compile every new material now (behind the loading screen) instead of hitching mid-wave
+    if (!this.isSoftwareGl) {
+      try {
+        await this.renderer.compileAsync(this.scene, this.camera);
+      } catch {
+        /* optional */
+      }
+    }
+  }
+
+  /** Resolves when every GLB pack has loaded (or failed soft) and shaders are compiled */
+  public worldReady: Promise<void> = Promise.resolve();
+  private loadTotal = 0;
+  private loadDone = 0;
+  private loadLabel = '';
+  private loadListeners = new Set<(p: { done: number; total: number; label: string }) => void>();
+  public onLoadProgress(fn: (p: { done: number; total: number; label: string }) => void) {
+    this.loadListeners.add(fn);
+    fn({ done: this.loadDone, total: this.loadTotal, label: this.loadLabel });
+    return () => this.loadListeners.delete(fn);
+  }
+  private emitLoad() {
+    const p = { done: this.loadDone, total: this.loadTotal, label: this.loadLabel };
+    this.loadListeners.forEach((fn) => fn(p));
   }
 
   // Public Gimbal Controls (callable from HUD buttons & hotkeys)
@@ -775,7 +808,8 @@ export class DroneRenderer {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const mat = new THREE.LineBasicMaterial({ color: 0x9a9a9a, transparent: true, opacity: 0.38, depthWrite: false, fog: false });
+    // Lines are 1 px in the 640x512 sensor target (then upscaled), so "thinner" = half the coverage/opacity
+    const mat = new THREE.LineBasicMaterial({ color: 0x9a9a9a, transparent: true, opacity: 0.19, depthWrite: false, fog: false });
     this.rain = new THREE.LineSegments(geo, mat);
     this.rain.frustumCulled = false;
     this.rain.renderOrder = 5;

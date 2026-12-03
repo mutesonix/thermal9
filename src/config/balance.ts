@@ -287,11 +287,11 @@ export interface WeaponDef {
 }
 
 export const WEAPONS: readonly WeaponDef[] = [
-  { id: 'G19', name: 'Glock 19 Gen5 MOS', category: 'HANDGUN', caliber: '9x19mm', rarity: 'standard', dmg: 24, pellets: 1, rpm: 420, burst: 2, pause: 0.35, mag: 15, reload: 1.6, acc: 62, pen: 10, range: 25, cost: 120, unlockWave: 1, isStarter: true, spreadRad: 0.042, desc: 'ปืนพกมาตรฐานประจำหน่วย คล่องตัว รีโหลดเร็ว' },
-  { id: 'M9A4', name: 'Beretta M9A4 Tactical', category: 'HANDGUN', caliber: '9x19mm +P', rarity: 'milspec', dmg: 27, pellets: 1, rpm: 380, burst: 2, pause: 0.35, mag: 18, reload: 1.7, acc: 64, pen: 12, range: 27, cost: 120, unlockWave: 1, spreadRad: 0.036, desc: 'ปืนพกยุทธวิธีรางติดศูนย์เล็ง แม่นยำและจุลูกมากขึ้น' },
-  { id: 'MP5', name: 'HK MP5A5', category: 'SMG', caliber: '9x19mm NATO', rarity: 'milspec', dmg: 22, pellets: 1, rpm: 800, burst: 3, pause: 0.30, mag: 30, reload: 2.2, acc: 60, pen: 15, range: 30, cost: 120, unlockWave: 1, isStarter: true, spreadRad: 0.038, desc: 'ปืนกลมือ Roller-Delayed คุมแรงดีดเป็นชุดได้ดีเยี่ยม' },
+  { id: 'G19', name: 'Glock 19 Gen5 MOS', category: 'HANDGUN', caliber: '9x19mm', rarity: 'standard', dmg: 24, pellets: 1, rpm: 420, burst: 2, pause: 0.35, mag: 15, reload: 1.6, acc: 62, pen: 10, range: 25, cost: 70, unlockWave: 1, isStarter: true, spreadRad: 0.042, desc: 'ปืนพกมาตรฐานประจำหน่วย คล่องตัว รีโหลดเร็ว' },
+  { id: 'M9A4', name: 'Beretta M9A4 Tactical', category: 'HANDGUN', caliber: '9x19mm +P', rarity: 'milspec', dmg: 27, pellets: 1, rpm: 380, burst: 2, pause: 0.35, mag: 18, reload: 1.7, acc: 64, pen: 12, range: 27, cost: 90, unlockWave: 1, isStarter: true, spreadRad: 0.036, desc: 'ปืนพกยุทธวิธีรางติดศูนย์เล็ง แม่นยำและจุลูกมากขึ้น' },
+  { id: 'MP5', name: 'HK MP5A5', category: 'SMG', caliber: '9x19mm NATO', rarity: 'milspec', dmg: 22, pellets: 1, rpm: 800, burst: 3, pause: 0.30, mag: 30, reload: 2.2, acc: 60, pen: 15, range: 30, cost: 180, unlockWave: 1, spreadRad: 0.038, desc: 'ปืนกลมือ Roller-Delayed คุมแรงดีดเป็นชุดได้ดีเยี่ยม' },
   { id: 'VEC', name: 'KRISS Vector .45 ACP', category: 'SMG', caliber: '.45 ACP', rarity: 'custom', dmg: 26, pellets: 1, rpm: 1100, burst: 4, pause: 0.35, mag: 25, reload: 2.0, acc: 54, pen: 12, range: 24, cost: 380, unlockWave: 4, spreadRad: 0.052, desc: 'อัตราการยิง 1,100 นัด/นาที สกัด Runner ระยะประชิด' },
-  { id: 'M4', name: 'Colt M4A1 Block II', category: 'AR', caliber: '5.56x45mm', rarity: 'milspec', dmg: 44, pellets: 1, rpm: 720, burst: 3, pause: 0.45, mag: 30, reload: 2.4, acc: 58, pen: 40, range: 45, cost: 120, unlockWave: 1, isStarter: true, spreadRad: 0.028, desc: 'ไรเฟิลจู่โจมหลักหน่วยปฏิบัติการพิเศษ สมดุลทุกสถานการณ์' },
+  { id: 'M4', name: 'Colt M4A1 Block II', category: 'AR', caliber: '5.56x45mm', rarity: 'milspec', dmg: 44, pellets: 1, rpm: 720, burst: 3, pause: 0.45, mag: 30, reload: 2.4, acc: 58, pen: 40, range: 45, cost: 240, unlockWave: 1, spreadRad: 0.028, desc: 'ไรเฟิลจู่โจมหลักหน่วยปฏิบัติการพิเศษ สมดุลทุกสถานการณ์' },
   { id: 'AK74', name: 'AK-74M Zenitco', category: 'AR', caliber: '5.45x39mm', rarity: 'custom', dmg: 46, pellets: 1, rpm: 650, burst: 3, pause: 0.45, mag: 30, reload: 2.6, acc: 55, pen: 45, range: 45, cost: 300, unlockWave: 2, spreadRad: 0.034, desc: 'ไรเฟิล AK แต่งราง Zenitco เจาะเกราะสูงกว่า M4' },
   { id: 'H416', name: 'HK416D DEVGRU', category: 'AR', caliber: '5.56mm M855A1', rarity: 'tier1', dmg: 46, pellets: 1, rpm: 780, burst: 3, pause: 0.42, mag: 30, reload: 2.3, acc: 62, pen: 42, range: 48, cost: 650, unlockWave: 6, spreadRad: 0.022, desc: 'ลูกสูบแก๊สช่วงสั้น ยิงแม่นและเร็วกว่าไรเฟิลทั่วไป' },
   { id: 'SPEAR', name: 'SIG MCX Spear XM7', category: 'AR', caliber: '6.8x51mm Fury', rarity: 'proto', dmg: 68, pellets: 1, rpm: 600, burst: 2, pause: 0.45, mag: 20, reload: 2.7, acc: 60, pen: 65, range: 60, cost: 1100, unlockWave: 11, spreadRad: 0.020, desc: 'ไรเฟิลแรงดันสูง 6.8mm เจาะเกราะ SWAT และบอสได้ดีเยี่ยม' },
@@ -300,7 +300,7 @@ export const WEAPONS: readonly WeaponDef[] = [
   { id: 'SR25', name: 'KAC SR-25 ECC', category: 'SNIPER', caliber: '7.62x51mm', rarity: 'custom', dmg: 110, pellets: 1, rpm: 180, burst: 1, pause: 0.35, mag: 20, reload: 2.8, acc: 68, pen: 60, range: 75, cost: 550, unlockWave: 3, spreadRad: 0.012, desc: 'ไรเฟิล DMR ระยะกลาง-ไกล เจาะเกราะ SWAT ได้ดีมาก' },
   { id: 'M82', name: 'Barrett M82A1 .50', category: 'SNIPER', caliber: '.50 BMG APIT', rarity: 'proto', dmg: 420, pellets: 1, rpm: 60, burst: 1, pause: 0.60, mag: 10, reload: 3.8, acc: 64, pen: 95, range: 110, cost: 1400, unlockWave: 9, spreadRad: 0.008, desc: 'ไรเฟิลต่อต้านยุทโธปกรณ์ .50 BMG พิชิตบอสตั้งแต่ปากทาง' },
   { id: 'M249', name: 'FN M249 SAW Para', category: 'LMG', caliber: '5.56mm Belt', rarity: 'custom', dmg: 40, pellets: 1, rpm: 800, burst: 6, pause: 0.55, mag: 100, reload: 6.0, acc: 48, pen: 38, range: 50, cost: 700, unlockWave: 4, spreadRad: 0.058, desc: 'ปืนกลเบาบรรจุ 100 นัด ยิงชุดยาวกดดันฝูงซอมบี้' },
-  { id: 'RPK', name: 'RPK-74M Squad LMG', category: 'LMG', caliber: '5.45x39mm', rarity: 'milspec', dmg: 38, pellets: 1, rpm: 600, burst: 5, pause: 0.5, mag: 45, reload: 3.6, acc: 50, pen: 40, range: 48, cost: 260, unlockWave: 1, spreadRad: 0.05, desc: 'ปืนกลเบาราคาประหยัด แม็กยาว 45 นัด รีโหลดเร็วกว่าปืนกลสายพาน ใช้ได้ตั้งแต่ wave แรก' },
+  { id: 'RPK', name: 'RPK-74M Squad LMG', category: 'LMG', caliber: '5.45x39mm', rarity: 'milspec', dmg: 38, pellets: 1, rpm: 600, burst: 5, pause: 0.5, mag: 45, reload: 3.6, acc: 50, pen: 40, range: 48, cost: 300, unlockWave: 2, spreadRad: 0.05, desc: 'ปืนกลเบาราคาประหยัด แม็กยาว 45 นัด รีโหลดเร็วกว่าปืนกลสายพาน ใช้ได้ตั้งแต่ wave แรก' },
   { id: 'PKM', name: 'PKM Pecheneg 7.62', category: 'LMG', caliber: '7.62x54mmR', rarity: 'tier1', dmg: 54, pellets: 1, rpm: 650, burst: 5, pause: 0.55, mag: 100, reload: 6.5, acc: 46, pen: 55, range: 55, cost: 1000, unlockWave: 7, spreadRad: 0.055, desc: 'ปืนกลขนาดหนัก 7.62mm แรงปะทะและเจาะเกราะสูง' },
   { id: 'M2', name: 'Browning M2HB .50', category: 'LMG', caliber: '.50 BMG M33', rarity: 'proto', dmg: 130, pellets: 1, rpm: 500, burst: 5, pause: 0.70, mag: 100, reload: 9.0, acc: 42, pen: 90, range: 80, cost: 2200, unlockWave: 12, isEmplacement: true, spreadRad: 0.048, desc: 'ปืนกลหนักติดฐานกลางบังเกอร์ (1 กระบอก, ต้องใช้ MG ยศ SGT+)' },
 ];
@@ -346,6 +346,8 @@ export const WEAPON_SLOTS: Record<WeaponCategory, readonly AttachmentSlot[]> = {
 
 export interface AttachmentDef {
   id: string;
+  /** Loot class: only BASIC is sold in the shop, the rest drop from infected / mini-bosses / bosses */
+  tier: AttachmentTier;
   name: string;
   slot: AttachmentSlot;
   partsCost: number;
@@ -369,7 +371,7 @@ export interface AttachmentDef {
 
 export const ATTACHMENTS: readonly AttachmentDef[] = [
   {
-    id: 'lpvo',
+    id: 'lpvo', tier: 'spec',
     name: 'Vortex Razor LPVO',
     slot: 'optic',
     partsCost: 3,
@@ -381,7 +383,7 @@ export const ATTACHMENTS: readonly AttachmentDef[] = [
     tradeoffText: 'AR/DMR เท่านั้น · Burst Pause +10%',
   },
   {
-    id: 'tungsten_ap',
+    id: 'tungsten_ap', tier: 'spec',
     name: 'Tungsten AP Rounds',
     slot: 'ammo',
     partsCost: 4,
@@ -392,7 +394,7 @@ export const ATTACHMENTS: readonly AttachmentDef[] = [
     tradeoffText: 'DMG -8% · ห้ามใช้กับ Shotgun',
   },
   {
-    id: 'surefire_60',
+    id: 'surefire_60', tier: 'spec',
     name: 'SureFire 60-Rd Mag',
     slot: 'magazine',
     partsCost: 3,
@@ -404,7 +406,7 @@ export const ATTACHMENTS: readonly AttachmentDef[] = [
     tradeoffText: 'AR เท่านั้น · Reload +35%, HIT -3',
   },
   {
-    id: 'socom_rc2',
+    id: 'socom_rc2', tier: 'spec',
     name: 'SOCOM RC2 Suppressor',
     slot: 'muzzle',
     partsCost: 3,
@@ -415,7 +417,7 @@ export const ATTACHMENTS: readonly AttachmentDef[] = [
     tradeoffText: 'DMG -5%',
   },
   {
-    id: 'geissele',
+    id: 'geissele', tier: 'tactical',
     name: 'Geissele Match Trigger',
     slot: 'trigger',
     partsCost: 2,
@@ -425,7 +427,7 @@ export const ATTACHMENTS: readonly AttachmentDef[] = [
     tradeoffText: 'ไม่มีข้อเสีย',
   },
   {
-    id: 'peq15',
+    id: 'peq15', tier: 'tactical',
     name: 'AN/PEQ-15 IR Laser',
     slot: 'rail',
     partsCost: 2,
@@ -434,7 +436,7 @@ export const ATTACHMENTS: readonly AttachmentDef[] = [
     tradeoffText: 'เห็นลำแสงเฉพาะโหมด NVG',
   },
   {
-    id: 't2_reddot',
+    id: 't2_reddot', tier: 'basic',
     name: 'Aimpoint T-2 Red Dot',
     slot: 'optic',
     partsCost: 2,
@@ -445,7 +447,7 @@ export const ATTACHMENTS: readonly AttachmentDef[] = [
     tradeoffText: 'ไม่ใช้กับ Sniper · ระยะไม่เพิ่ม',
   },
   {
-    id: 'vfg',
+    id: 'vfg', tier: 'basic',
     name: 'BCM Vertical Foregrip',
     slot: 'underbarrel',
     partsCost: 2,
@@ -455,8 +457,112 @@ export const ATTACHMENTS: readonly AttachmentDef[] = [
     statText: 'HIT +4 (คุมแรงถีบ)',
     tradeoffText: 'AR/SMG เท่านั้น · Reload +5%',
   },
+  // ---- BASIC (FOB shop) ---------------------------------------------------------------------
   {
-    id: 'xm157',
+    id: 'a2_comp', tier: 'basic',
+    name: 'A2 Birdcage Flash Hider',
+    slot: 'muzzle',
+    partsCost: 1,
+    accPp: 2,
+    statText: 'HIT +2',
+    tradeoffText: 'ไม่มีข้อเสีย · ไม่เก็บเสียง',
+  },
+  {
+    id: 'm600', tier: 'basic',
+    name: 'SureFire M600 Weapon Light',
+    slot: 'rail',
+    partsCost: 1,
+    accPp: 3,
+    statText: 'HIT +3 (ส่องเป้าระยะใกล้)',
+    tradeoffText: 'ไม่มีข้อเสีย',
+  },
+  {
+    id: 'pmag40', tier: 'basic',
+    name: 'Magpul PMAG 40',
+    slot: 'magazine',
+    partsCost: 2,
+    allowedCategories: ['AR'],
+    magMult: 1.33,
+    reloadModPct: 10,
+    statText: 'Mag ×1.33',
+    tradeoffText: 'AR เท่านั้น · Reload +10%',
+  },
+  {
+    id: 'm855', tier: 'basic',
+    name: 'M855 Green Tip Ball',
+    slot: 'ammo',
+    partsCost: 2,
+    disallowedCategories: ['SHOTGUN'],
+    penBonus: 8,
+    statText: 'PEN +8',
+    tradeoffText: 'ห้ามใช้กับ Shotgun',
+  },
+  {
+    id: 'polish_trig', tier: 'basic',
+    name: 'Polished Stock Trigger',
+    slot: 'trigger',
+    partsCost: 1,
+    rpmBonusPct: 5,
+    statText: 'RPM +5%',
+    tradeoffText: 'ไม่มีข้อเสีย',
+  },
+  // ---- TACTICAL (infected drop) --------------------------------------------------------------
+  {
+    id: 'eotech_exps3', tier: 'tactical',
+    name: 'EOTech EXPS3 Holographic',
+    slot: 'optic',
+    partsCost: 0,
+    disallowedCategories: ['SNIPER'],
+    accPp: 7,
+    burstPauseModPct: -6,
+    statText: 'HIT +7, Burst Pause -6%',
+    tradeoffText: 'ไม่ใช้กับ Sniper',
+  },
+  {
+    id: 'warcomp', tier: 'tactical',
+    name: 'SureFire WarComp',
+    slot: 'muzzle',
+    partsCost: 0,
+    accPp: 4,
+    penBonus: 4,
+    statText: 'HIT +4, PEN +4',
+    tradeoffText: 'ไม่เก็บเสียง',
+  },
+  // ---- ELITE (mini-boss / boss) ---------------------------------------------------------------
+  {
+    id: 'g33_combo', tier: 'elite',
+    name: 'EOTech EXPS3 + G33 Magnifier',
+    slot: 'optic',
+    partsCost: 0,
+    accPp: 10,
+    rangeBonusPct: 12,
+    statText: 'HIT +10, Range +12%',
+    tradeoffText: 'ไม่มีข้อเสีย',
+  },
+  {
+    id: 'hyperion', tier: 'elite',
+    name: 'CGS Hyperion Suppressor',
+    slot: 'muzzle',
+    partsCost: 0,
+    accPp: 5,
+    suppressed: true,
+    statText: 'HIT +5 · เก็บเสียง · Spitter ไม่เล็ง',
+    tradeoffText: 'ไม่ลดดาเมจ',
+  },
+  {
+    id: 'mk318', tier: 'elite',
+    name: 'Mk318 Mod 1 SOST',
+    slot: 'ammo',
+    partsCost: 0,
+    disallowedCategories: ['SHOTGUN'],
+    penBonus: 20,
+    dmgModPct: 6,
+    statText: 'PEN +20, DMG +6%',
+    tradeoffText: 'ห้ามใช้กับ Shotgun',
+  },
+  // ---- PROTOTYPE (boss) -------------------------------------------------------------------------
+  {
+    id: 'xm157', tier: 'proto',
     name: 'XM157 Fire Control Optic',
     slot: 'optic',
     partsCost: 0,
@@ -469,6 +575,42 @@ export const ATTACHMENTS: readonly AttachmentDef[] = [
 ];
 
 export const ATTACHMENT_BY_ID: Record<string, AttachmentDef> = Object.fromEntries(ATTACHMENTS.map((a) => [a.id, a]));
+
+// ---------------------------------------------------------------------------------------------
+// ATTACHMENT LOOT CLASSES (round 12)
+// BASIC is the only class the FOB fabricator sells. Everything above it has to be looted:
+// common infected rarely drop TACTICAL kit, specials (SWAT / spitter / bloater / plated) carry
+// SPEC-OPS gear, the mini-boss guarantees SPEC-OPS or better, the boss guarantees ELITE or better.
+// ---------------------------------------------------------------------------------------------
+export type AttachmentTier = 'basic' | 'tactical' | 'spec' | 'elite' | 'proto';
+export const ATTACHMENT_TIERS: Record<AttachmentTier, { label: string; th: string; color: string; source: string }> = {
+  basic: { label: 'BASIC', th: 'พื้นฐาน', color: '#b4b4b4', source: 'FOB SHOP' },
+  tactical: { label: 'TACTICAL', th: 'ยุทธวิธี', color: '#5fd07a', source: 'INFECTED DROP' },
+  spec: { label: 'SPEC-OPS', th: 'หน่วยพิเศษ', color: '#4aa8ff', source: 'SPECIAL INFECTED / MINI-BOSS' },
+  elite: { label: 'ELITE', th: 'ระดับสูง', color: '#b47cff', source: 'MINI-BOSS / BOSS' },
+  proto: { label: 'PROTOTYPE', th: 'ต้นแบบ', color: '#f2b33d', source: 'BOSS' },
+};
+export const TIER_ORDER: readonly AttachmentTier[] = ['basic', 'tactical', 'spec', 'elite', 'proto'];
+
+/** Drop chance per kill and which class it rolls (weights) */
+export const LOOT_TABLES: Record<'common' | 'special' | 'miniboss' | 'boss', { chance: number; rolls: number; weights: Partial<Record<AttachmentTier, number>> }> = {
+  common: { chance: 0.012, rolls: 1, weights: { basic: 55, tactical: 40, spec: 5 } },
+  special: { chance: 0.09, rolls: 1, weights: { tactical: 50, spec: 42, elite: 8 } },
+  miniboss: { chance: 1, rolls: 1, weights: { spec: 55, elite: 38, proto: 7 } },
+  boss: { chance: 1, rolls: 2, weights: { spec: 20, elite: 60, proto: 20 } },
+};
+export function rollLootTier(table: keyof typeof LOOT_TABLES, rnd = Math.random): AttachmentTier {
+  const w = LOOT_TABLES[table].weights;
+  const total = TIER_ORDER.reduce((s, t) => s + (w[t] ?? 0), 0);
+  let r = rnd() * total;
+  for (const t of TIER_ORDER) {
+    r -= w[t] ?? 0;
+    if (r < 0) return t;
+  }
+  return 'basic';
+}
+export const attachmentTier = (id: string): AttachmentTier => ATTACHMENT_BY_ID[id]?.tier ?? 'basic';
+export const tierColor = (id: string) => ATTACHMENT_TIERS[attachmentTier(id)].color;
 
 export interface EnemyDef {
   id: EnemyTypeId;
@@ -678,7 +820,9 @@ export const WAVE_CONFIG = {
     const isBoss = wave % 5 === 0;
     // WWZ-style swarms: roughly 2x the old body count, capped so the sim/renderer stays smooth
     const raw = Math.min(240, Math.round(22 + 8 * wave + 0.3 * wave * wave));
-    return isBoss ? Math.round(raw * 0.75) : raw;
+    // Pistol start (round 12): the first three waves are thinner while the squad buys its rifles
+    const early = wave === 1 ? 0.7 : wave === 2 ? 0.82 : wave === 3 ? 0.92 : 1;
+    return isBoss ? Math.round(raw * 0.75) : Math.round(raw * early);
   },
   spawnWindow(wave: number): number {
     return 24 + 1.6 * wave;
@@ -751,7 +895,7 @@ export const SUPPORTS = {
 } as const;
 
 export const ECONOMY = {
-  STARTING_SCRAP: 280,
+  STARTING_SCRAP: 220, // round 12: pistol start, first rifle is a real decision
   STARTING_PARTS: 3,
   BASE_MAX_HP: 1000,
   REPAIR_HP: 250,

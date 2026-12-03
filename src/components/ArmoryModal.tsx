@@ -2,6 +2,8 @@
 import {
   ATTACHMENTS,
   ATTACHMENT_BY_ID,
+  ATTACHMENT_TIERS,
+  TIER_ORDER,
   CAPS,
   CLASSES,
   CLASS_STYLE,
@@ -327,10 +329,13 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                         onClick={() => select('MOD', a.uid)}
                         data-on={selectedUid === a.uid}
                         className="tp-item tp-reveal p-2.5 flex flex-col gap-1"
-                        style={{ ['--i' as string]: i }}
+                        style={{ ['--i' as string]: i, borderLeft: `2px solid ${ATTACHMENT_TIERS[def.tier].color}` }}
                       >
-                        <span className="tp-label">{SLOT_LABELS[def.slot].en}</span>
-                        <span className="text-[12px]" style={{ fontWeight: 500 }}>
+                        <span className="tp-label flex justify-between gap-2">
+                          <span>{SLOT_LABELS[def.slot].en}</span>
+                          <span style={{ color: ATTACHMENT_TIERS[def.tier].color }}>{ATTACHMENT_TIERS[def.tier].label}</span>
+                        </span>
+                        <span className="text-[12px]" style={{ fontWeight: 500, color: def.tier === 'basic' ? undefined : ATTACHMENT_TIERS[def.tier].color }}>
                           {def.name}
                         </span>
                         <span className="text-[10.5px]" style={{ color: 'var(--text-main)' }}>
@@ -397,30 +402,67 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
 
             {section === 'MODS' && (
               <>
-                <SectionHead no="04" title="Attachments" sub="ซื้อด้วย Parts → ไปอยู่ใน Storage → ติดตั้งในช่างปืน" />
+                <SectionHead no="04" title="Attachments" sub="ร้านขายแค่ BASIC · class อื่นต้อง loot จากซอมบี้ / มินิบอส / บอส" />
                 <SlotFilter slot={slot} setSlot={setSlot} />
-                <div className="tp-grid grid-cols-1">
-                  {ATTACHMENTS.filter((a) => !a.prototypeOnly && (slot === 'ALL' || a.slot === slot)).map((att, i) => (
-                    <div key={att.id} className="tp-cell tp-reveal flex items-center gap-3" style={{ ['--i' as string]: i }}>
-                      <div className="w-[92px] shrink-0 tp-label">{SLOT_LABELS[att.slot].en}</div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[12px]" style={{ fontWeight: 500 }}>
-                          {att.name}
-                        </div>
-                        <div className="text-[10.5px]">{att.statText}</div>
-                        <div className="text-[10px]" style={{ color: 'var(--text-dim)' }}>
-                          {att.tradeoffText}
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => engine.buyAttachment(att.id)}
-                        disabled={snap.parts < att.partsCost}
-                        className="px-3 py-1.5 text-[11px] tracking-[0.1em] c2-btn-amber shrink-0 disabled:opacity-35"
-                      >
-                        {att.partsCost} PARTS
-                      </button>
-                    </div>
+                {/* Loot class legend */}
+                <div className="flex flex-wrap gap-x-4 gap-y-1 mb-3 text-[10px] tracking-[0.12em]">
+                  {TIER_ORDER.map((t) => (
+                    <span key={t} className="flex items-center gap-1.5">
+                      <i className="inline-block w-2 h-2" style={{ background: ATTACHMENT_TIERS[t].color }} />
+                      <span style={{ color: ATTACHMENT_TIERS[t].color }}>{ATTACHMENT_TIERS[t].label}</span>
+                      <span style={{ color: 'var(--text-dim)' }}>· {ATTACHMENT_TIERS[t].source}</span>
+                    </span>
                   ))}
+                </div>
+                <div className="tp-grid grid-cols-1">
+                  {[...ATTACHMENTS]
+                    .filter((a) => slot === 'ALL' || a.slot === slot)
+                    .sort((a, b) => TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier))
+                    .map((att, i) => {
+                      const tier = ATTACHMENT_TIERS[att.tier];
+                      const owned = snap.inventoryAttachments.filter((x) => x.baseId === att.id).length;
+                      return (
+                        <div
+                          key={att.id}
+                          className="tp-cell tp-reveal flex items-center gap-3"
+                          style={{ ['--i' as string]: i, borderLeft: `2px solid ${tier.color}` }}
+                        >
+                          <div className="w-[92px] shrink-0">
+                            <div className="tp-label">{SLOT_LABELS[att.slot].en}</div>
+                            <div className="text-[9.5px] tracking-[0.14em] mt-0.5" style={{ color: tier.color }}>
+                              {tier.label}
+                            </div>
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[12px]" style={{ fontWeight: 500, color: att.tier === 'basic' ? undefined : tier.color }}>
+                              {att.name}
+                              {owned > 0 && (
+                                <span className="ml-2 text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                                  ×{owned} IN STORAGE
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10.5px]">{att.statText}</div>
+                            <div className="text-[10px]" style={{ color: 'var(--text-dim)' }}>
+                              {att.tradeoffText}
+                            </div>
+                          </div>
+                          {att.tier === 'basic' ? (
+                            <button
+                              onClick={() => engine.buyAttachment(att.id)}
+                              disabled={snap.parts < att.partsCost}
+                              className="px-3 py-1.5 text-[11px] tracking-[0.1em] c2-btn-amber shrink-0 disabled:opacity-35"
+                            >
+                              {att.partsCost} PARTS
+                            </button>
+                          ) : (
+                            <span className="px-3 py-1.5 text-[10px] tracking-[0.12em] shrink-0 border text-center w-[112px]" style={{ borderColor: 'var(--border-hair)', color: 'var(--text-dim)' }}>
+                              LOOT ONLY
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
                 </div>
               </>
             )}

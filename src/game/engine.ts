@@ -2,6 +2,10 @@
   AIRDROP_WEIGHTS,
   ATTACHMENTS,
   ATTACHMENT_BY_ID,
+  ATTACHMENT_TIERS,
+  LOOT_TABLES,
+  rollLootTier,
+  type AttachmentTier,
   CAPS,
   CLASSES,
   DOCTRINES,
@@ -275,12 +279,14 @@ export class GameEngine {
     this.agcWhiteoutPulse = 0;
 
     this.operators = [
-      this.createOperator(0, OPERATOR_CALLSIGNS[0], 'M4', 101),
-      this.createOperator(1, OPERATOR_CALLSIGNS[1], 'MP5', 202),
+      // Round 12: everyone deploys with a sidearm only; rifles are bought or looted
+      this.createOperator(0, OPERATOR_CALLSIGNS[0], 'G19', 101),
+      this.createOperator(1, OPERATOR_CALLSIGNS[1], 'M9A4', 202),
       this.createOperator(2, OPERATOR_CALLSIGNS[2], 'G19', 303),
     ];
     // ---- permanent COMMAND UPGRADES applied at the start of every run
-    if (metaExtraOperator()) this.operators.push(this.createOperator(3, OPERATOR_CALLSIGNS[3], 'RPK', 404));
+    if (metaExtraOperator()) this.operators.push(this.createOperator(3, OPERATOR_CALLSIGNS[3], 'M9A4', 404));
+    this.lootFeed = [];
     this.scrap += metaStartSalvage();
     this.parts += metaStartParts();
     this.baseMaxHp = Math.round(ECONOMY.BASE_MAX_HP * (1 + metaFobHpPct() / 100));
@@ -1386,6 +1392,7 @@ export class GameEngine {
       });
 
       if (e.type === 'BOMB') this.detonateBomber(e, false);
+      this.rollLoot(e);
 
       if (e.isBoss || e.isMiniBoss) {
         this.bossesKilled++;
@@ -1394,6 +1401,26 @@ export class GameEngine {
         this.thermalEvents.push({ type: 'explosion', x: e.x, y: 0.4, z: e.z, radius: 5.5, heavy: true });
         this.openBossAirdrop(e.isBoss);
       }
+    }
+  }
+
+  /** Round 12 loot: attachment classes above BASIC only come from kills (see LOOT_TABLES) */
+  public lootFeed: { id: number; attachmentId: string; tier: AttachmentTier; source: string; at: number }[] = [];
+  private lootSeq = 0;
+  private rollLoot(e: EnemyEntity) {
+    const table: keyof typeof LOOT_TABLES = e.isBoss ? 'boss' : e.isMiniBoss ? 'miniboss' : e.type === 'SHAM' || e.type === 'RUN' ? 'common' : 'special';
+    const t = LOOT_TABLES[table];
+    if (Math.random() >= t.chance) return;
+    for (let i = 0; i < t.rolls; i++) {
+      const tier = rollLootTier(table);
+      const pool = ATTACHMENTS.filter((a) => a.tier === tier);
+      const att = pool[Math.floor(Math.random() * pool.length)];
+      if (!att) continue;
+      this.inventoryAttachments.push(this.createAttachment(att.id));
+      const source = e.isBoss || e.isMiniBoss ? ENEMIES[e.type].name.toUpperCase() : e.type === 'SHAM' || e.type === 'RUN' ? 'INFECTED' : ENEMIES[e.type].name.toUpperCase();
+      this.lootFeed = [{ id: ++this.lootSeq, attachmentId: att.id, tier, source, at: performance.now() }, ...this.lootFeed].slice(0, 5);
+      if (tier === 'elite' || tier === 'proto') SoundEngine.playUpgrade(true);
+      this.showRadio(`LOOT RECOVERED // ${ATTACHMENT_TIERS[tier].label}: ${att.name}`);
     }
   }
 
@@ -1897,7 +1924,7 @@ export class GameEngine {
 
   public buyAttachment(attachmentId: string) {
     const def = ATTACHMENT_BY_ID[attachmentId];
-    if (!def || def.prototypeOnly) return;
+    if (!def || def.tier !== 'basic') return; // higher classes are loot-only
     if (this.parts < def.partsCost) return;
     this.parts -= def.partsCost;
     this.inventoryAttachments.push(this.createAttachment(def.id));
@@ -1909,7 +1936,7 @@ export class GameEngine {
   /** Gunsmith: fabricate an attachment and mount it straight onto the weapon's slot */
   public buyAndMountAttachment(attachmentId: string, weaponUid: string) {
     const def = ATTACHMENT_BY_ID[attachmentId];
-    if (!def || def.prototypeOnly || this.parts < def.partsCost) return;
+    if (!def || def.tier !== 'basic' || this.parts < def.partsCost) return;
     const weapon =
       this.inventoryWeapons.find((w) => w.uid === weaponUid) ?? this.operators.find((o) => o.weapon?.uid === weaponUid)?.weapon;
     if (!weapon) return;
@@ -2196,7 +2223,8 @@ export class GameEngine {
           });
         }
       } else {
-        const pool = ATTACHMENTS.filter((a) => !a.prototypeOnly && !usedIds.has(a.id));
+        // Airdrop kit is SPEC-OPS or better (ELITE on the major boss)
+        const pool = ATTACHMENTS.filter((a) => (isMajorBoss ? a.tier === 'elite' : a.tier === 'spec' || a.tier === 'elite') && !usedIds.has(a.id));
         const att = pool[Math.floor(Math.random() * pool.length)] ?? ATTACHMENTS[0];
         usedIds.add(att.id);
         const bonusSalvage = isMajorBoss ? 220 : 120;
@@ -2311,6 +2339,7 @@ export class GameEngine {
       nucActive: this.nucActive,
       radioMessage: this.radioMessage,
       radioSeq: this.radioSeq,
+      lootFeed: this.lootFeed.map((l) => ({ ...l })),
       doctrines: [...this.doctrines],
       operators: this.operators.map((o) => ({
         ...o,

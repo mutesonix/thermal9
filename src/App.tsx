@@ -17,6 +17,9 @@ import type { UISnapshot } from './game/types';
 import { DroneRenderer } from './render/DroneRenderer';
 import { ClassTag } from './art/classIcon';
 import { IS_TOUCH } from './game/device';
+import { LoadingScreen, type LoadState } from './components/LoadingScreen';
+import { LootFeed } from './components/LootFeed';
+import { soundsDownloaded } from './game/audio';
 import { EnemyIntelSvg, OperatorPortraitSvg, WeaponCardSvg } from './art/tacticalSvg';
 import { ArmoryModal } from './components/ArmoryModal';
 import { FlirHud } from './components/FlirHud';
@@ -61,6 +64,8 @@ function GameApp() {
   const [compact, setCompact] = useState(() => IS_TOUCH && window.matchMedia(compactQuery).matches);
   const [drawer, setDrawer] = useState<'squad' | 'unit' | null>(null);
   const [dismissRotate, setDismissRotate] = useState(false);
+  const [booted, setBooted] = useState(false);
+  const [load, setLoad] = useState<LoadState>({ world: { done: 0, total: 0, label: '' }, sound: { done: 0, total: 0 }, fonts: false });
   useEffect(() => {
     const mq = window.matchMedia(compactQuery);
     const on = () => setCompact(IS_TOUCH && mq.matches);
@@ -90,10 +95,24 @@ function GameApp() {
   // Subscribe UI to engine snapshots & mount WebGL canvas once
   useEffect(() => {
     const unsub = engine.subscribe((nextSnap) => setSnap(nextSnap));
+    let unsubLoad: (() => void) | undefined;
+    let alive = true;
     if (canvasMountRef.current && !rendererRef.current) {
-      rendererRef.current = new DroneRenderer(canvasMountRef.current, engine);
+      const r = new DroneRenderer(canvasMountRef.current, engine);
+      rendererRef.current = r;
+      unsubLoad = r.onLoadProgress((world) => setLoad((l) => ({ ...l, world })));
+      // Hold the menu until the whole world, every sound file and the fonts are in
+      void Promise.all([
+        r.worldReady,
+        soundsDownloaded((done, total) => setLoad((l) => ({ ...l, sound: { done, total } }))),
+        (document.fonts?.ready ?? Promise.resolve()).then(() => setLoad((l) => ({ ...l, fonts: true }))),
+      ]).then(() => {
+        if (alive) window.setTimeout(() => setBooted(true), 350);
+      });
     }
     return () => {
+      alive = false;
+      unsubLoad?.();
       unsub();
       if (rendererRef.current) {
         rendererRef.current.dispose();
@@ -509,6 +528,7 @@ function GameApp() {
             TOC // {snap.radioMessage}
           </div>
         </div>
+        <LootFeed feed={snap.lootFeed} />
       </main>
 
       {/* 4. RIGHT PANEL: UNIT INSPECTOR & XCOM PROMOTION */}
@@ -904,7 +924,8 @@ function GameApp() {
         rendererRef={rendererRef}
         hidden={!!menuMode || showArmory || showBriefing || (compact && drawer !== 'squad')}
       />
-      {menuMode && (
+      {!booted && <LoadingScreen state={load} />}
+      {booted && menuMode && (
         <MainMenu
           mode={menuMode}
           snap={snap}

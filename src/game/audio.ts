@@ -52,6 +52,13 @@ if (typeof window !== 'undefined') {
   }
 }
 
+/** Resolves once every sound file has been downloaded (used by the loading screen) */
+export function soundsDownloaded(onEach?: (done: number, total: number) => void): Promise<void> {
+  const all = [...PREFETCH.values()];
+  let done = 0;
+  return Promise.all(all.map((p) => p.finally(() => onEach?.(++done, all.length)))).then(() => undefined);
+}
+
 class SoundEngineImpl {
   private ctx: AudioContext | null = null;
   private shotNoiseBuffer: AudioBuffer | null = null;
@@ -302,14 +309,16 @@ class SoundEngineImpl {
   }
 
   public playReload() {
-    this.playSample('reload', 0.28, { maxDur: 1.2 });
+    this.playSample('reload', 0.28, { maxDur: 1.2, lowpass: 3000, echo: 0.1 });
   }
   private lastHit = 0;
   public playHit() {
     const t = performance.now();
     if (t - this.lastHit < 40) return; // 40 ms throttle like wwz_project
     this.lastHit = t;
-    this.playSample('hit', 0.55);
+    // bullet strikes / blood splats are heard from the drone's altitude too: duller, further away,
+    // with a short tail off the open ground (same chain as the gunshots)
+    this.playSample('hit', 0.62, { lowpass: 2400, echo: 0.24 });
   }
   public playWaveStart() {
     if (!this.playSample('waveStart', 0.5)) this.playAlarm();
@@ -382,7 +391,7 @@ class SoundEngineImpl {
       gain.gain.setValueAtTime(0.011, now);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.feedIn ?? this.ctx.destination);
       osc.start(now);
       osc.stop(now + 0.032);
     } catch {
@@ -410,7 +419,7 @@ class SoundEngineImpl {
 
       noise.connect(filter);
       filter.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.feedIn ?? this.ctx.destination);
       noise.start(now);
     } catch {
       // Ignore
@@ -437,7 +446,7 @@ class SoundEngineImpl {
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.92);
       osc.connect(filter);
       filter.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.feedIn ?? this.ctx.destination);
       osc.start(now);
       osc.stop(now + 0.95);
     } catch {
@@ -458,7 +467,7 @@ class SoundEngineImpl {
       gain.gain.setValueAtTime(0.03, now);
       gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.022);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.feedIn ?? this.ctx.destination);
       osc.start(now);
       osc.stop(now + 0.025);
     } catch {
@@ -479,7 +488,7 @@ class SoundEngineImpl {
       gain.gain.setValueAtTime(0.05, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.feedIn ?? this.ctx.destination);
       osc.start(now);
       osc.stop(now + 0.044);
     } catch {
@@ -501,7 +510,7 @@ class SoundEngineImpl {
       gain.gain.setValueAtTime(0.06, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.43);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.feedIn ?? this.ctx.destination);
       osc.start(now);
       osc.stop(now + 0.44);
     } catch {

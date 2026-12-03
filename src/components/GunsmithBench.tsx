@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ATTACHMENTS,
   ATTACHMENT_BY_ID,
+  ATTACHMENT_TIERS,
   MK_TIERS,
   SLOT_LABELS,
   WEAPON_BY_ID,
@@ -26,7 +27,8 @@ export function GunsmithBench({ snap, engine, weapon }: { snap: UISnapshot; engi
   const mounted = weapon.attachments.find((a) => ATTACHMENT_BY_ID[a]?.slot === active);
   const cap = MK_TIERS[weapon.mk].attachmentSlots;
 
-  const fitting = ATTACHMENTS.filter((a) => a.slot === active);
+  // only BASIC parts can be fabricated; higher classes come from loot (they show up under IN STORAGE)
+  const fitting = ATTACHMENTS.filter((a) => a.slot === active && a.tier === 'basic');
   const owned = snap.inventoryAttachments.filter((a) => ATTACHMENT_BY_ID[a.baseId]?.slot === active);
 
   return (
@@ -75,7 +77,7 @@ export function GunsmithBench({ snap, engine, weapon }: { snap: UISnapshot; engi
         {mounted ? (
           <div className="flex items-center justify-between gap-2 px-2 py-1 border text-[10px] font-mono-tech" style={{ borderColor: 'var(--border-strong)' }}>
             <div className="min-w-0">
-              <div className="font-bold truncate">{ATTACHMENT_BY_ID[mounted]?.name}</div>
+              <div className="font-bold truncate" style={{ color: ATTACHMENT_TIERS[ATTACHMENT_BY_ID[mounted]?.tier ?? 'basic'].color }}>{ATTACHMENT_BY_ID[mounted]?.name}</div>
               <div style={{ color: 'var(--text-muted)' }}>{ATTACHMENT_BY_ID[mounted]?.statText}</div>
             </div>
             <button className="c2-btn px-2 py-1 shrink-0" onClick={() => engine.unmountAttachment(weapon.uid, mounted)}>
@@ -102,9 +104,12 @@ export function GunsmithBench({ snap, engine, weapon }: { snap: UISnapshot; engi
                   disabled={!check.ok}
                   onClick={() => engine.mountAttachmentOnWeapon(a.uid, weapon.uid)}
                   className="w-full c2-btn px-2 py-1 text-left text-[10px] font-mono-tech"
+                  style={{ borderLeft: `2px solid ${ATTACHMENT_TIERS[d.tier].color}` }}
                 >
                   <div className="flex justify-between">
-                    <span className="font-bold truncate">{d.name}</span>
+                    <span className="font-bold truncate" style={{ color: ATTACHMENT_TIERS[d.tier].color }}>
+                      {d.name} · {ATTACHMENT_TIERS[d.tier].label}
+                    </span>
                     <span>{mounted ? 'SWAP ▶' : 'MOUNT ▶'}</span>
                   </div>
                   <div style={{ color: check.ok ? 'var(--text-muted)' : 'var(--accent-crimson)' }}>{check.ok ? d.statText : check.reason}</div>
@@ -125,7 +130,7 @@ export function GunsmithBench({ snap, engine, weapon }: { snap: UISnapshot; engi
           )}
           {fitting.map((d) => {
             const check = engine.canMountAttachment(weapon, d.id);
-            const can = check.ok && !d.prototypeOnly && snap.parts >= d.partsCost && mounted !== d.id;
+            const can = check.ok && snap.parts >= d.partsCost && mounted !== d.id;
             return (
               <button
                 key={d.id}

@@ -237,6 +237,8 @@ export interface UISnapshot {
   nucActive: boolean;
   radioMessage: string;
   radioSeq: number;
+  /** Most recent attachment drops (newest first) */
+  lootFeed: { id: number; attachmentId: string; tier: 'basic' | 'tactical' | 'spec' | 'elite' | 'proto'; source: string; at: number }[];
   doctrines: DoctrineId[];
   operators: OperatorEntity[];
   selectedOperatorId: number;

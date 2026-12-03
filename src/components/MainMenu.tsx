@@ -6,10 +6,14 @@ import { CommandUpgrades } from './CommandUpgrades';
 import { AccountBar } from './AccountScreens';
 
 /**
- * Main menu / pause menu. Sits over the live FLIR viewport (the drone keeps loitering behind it),
- * left-aligned like an ISR terminal: title block, menu stack, save slots, settings.
+ * Main menu / pause menu — same technical-poster frame as the armory:
+ *   header   : T9 title block + big numerals (wave / intel / vault / best)
+ *   left rail: numbered sections with a live count (hover = preview, click = act)
+ *   stage    : the selected section's detail sheet and its primary action
+ * The live FLIR feed keeps running behind the translucent frame.
  */
 type Mode = 'title' | 'pause';
+type Sec = 'continue' | 'resume' | 'save' | 'new' | 'load' | 'upgrades' | 'settings' | 'mainmenu';
 
 function fmtAgo(ts: number) {
   const s = Math.max(0, (Date.now() - ts) / 1000);
@@ -18,15 +22,7 @@ function fmtAgo(ts: number) {
   if (s < 86400) return `${Math.floor(s / 3600)} H AGO`;
   return new Date(ts).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }).toUpperCase();
 }
-
-function SlotLine({ s }: { s: SaveSummary }) {
-  return (
-    <div className="text-[11px] tracking-[0.08em] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-      {s.slot === 'auto' ? 'AUTOSAVE' : 'MANUAL SAVE'} · WAVE {String(s.wave).padStart(2, '0')} · {s.squad} OPS · {s.kills} KIA ·
-      FOB {Math.round((s.baseHp / Math.max(1, s.baseMaxHp)) * 100)}% · {fmtAgo(s.savedAt)}
-    </div>
-  );
-}
+const pad = (n: number | string) => String(n).padStart(2, '0');
 
 export function MainMenu({
   mode,
@@ -49,7 +45,6 @@ export function MainMenu({
 }) {
   const [auto, setAuto] = useState<SaveSummary | null>(() => GameEngine.readSave('auto'));
   const [manual, setManual] = useState<SaveSummary | null>(() => GameEngine.readSave('manual'));
-  const [panel, setPanel] = useState<'main' | 'load' | 'settings'>('main');
   const [confirmNew, setConfirmNew] = useState(false);
   const [showUpgrades, setShowUpgrades] = useState(openUpgrades ?? false);
   const refresh = () => {
@@ -58,234 +53,371 @@ export function MainMenu({
   };
   useEffect(refresh, [mode]);
   const latest = auto && manual ? (auto.savedAt >= manual.savedAt ? auto : manual) : auto ?? manual;
-
-  const Item = ({
-    label,
-    sub,
-    onClick,
-    disabled,
-    primary,
-  }: {
-    label: string;
-    sub?: ReactNode;
-    onClick: () => void;
-    disabled?: boolean;
-    primary?: boolean;
-  }) => (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className="group w-full text-left py-2.5 pl-4 pr-3 border-l-2 transition-colors disabled:opacity-30 disabled:cursor-not-allowed tp-reveal hover:bg-white/[0.03]"
-      style={{
-        borderColor: primary ? 'var(--accent-amber)' : 'var(--border-strong)',
-        background: 'transparent',
-      }}
-    >
-      <div className="flex items-baseline gap-3 group-hover:translate-x-1.5 transition-transform duration-300">
-        <span className="tp-mi text-[10px] tracking-[0.2em] tabular-nums" style={{ color: 'var(--text-dim)' }} />
-        <span className="text-[15px] tracking-[0.18em]" style={{ fontWeight: 450 }}>
-          {label}
-        </span>
-      </div>
-      {sub}
-    </button>
-  );
-
-  const resumeOrContinue = mode === 'pause';
+  const meta = getMeta();
+  const paused = mode === 'pause';
   const canSave = engine.canSave();
+  const slots = [auto, manual].filter(Boolean) as SaveSummary[];
+
+  const sections: { id: Sec; label: string; th: string; count: string; disabled?: boolean; act?: () => void }[] = [
+    paused
+      ? { id: 'resume', label: 'Resume', th: 'กลับสู่ภารกิจ', count: pad(snap.wave), act: onResume }
+      : {
+          id: 'continue',
+          label: 'Continue operation',
+          th: 'เล่นต่อจากเซฟล่าสุด',
+          count: latest ? pad(latest.wave) : '—',
+          disabled: !latest,
+          act: () => latest && engine.loadGame(latest.slot) && onLoaded(),
+        },
+    ...(paused ? [{ id: 'save' as Sec, label: 'Save operation', th: 'บันทึกช่อง Manual', count: canSave ? 'OK' : '—', disabled: !canSave }] : []),
+    { id: 'new', label: 'New operation', th: 'เริ่มภารกิจใหม่', count: '+' },
+    { id: 'load', label: 'Load', th: 'โหลดเซฟ', count: pad(slots.length), disabled: !slots.length },
+    { id: 'upgrades', label: 'Command upgrades', th: 'อัปเกรดถาวร · Intel', count: pad(meta.intel), act: () => setShowUpgrades(true) },
+    { id: 'settings', label: 'Settings', th: 'เซ็นเซอร์ · ภาพ · เสียง', count: snap.optic.toUpperCase() },
+    ...(paused ? [{ id: 'mainmenu' as Sec, label: 'Main menu', th: 'ออกสู่หน้าหลัก', count: '←', act: onMainMenu }] : []),
+  ];
+  const firstOk = sections.find((s) => !s.disabled)?.id ?? 'new';
+  const [sel, setSel] = useState<Sec>(firstOk);
+  const cur = sections.find((s) => s.id === sel) ?? sections[0];
 
   if (showUpgrades) return <CommandUpgrades optic={snap.optic} onBack={() => setShowUpgrades(false)} />;
 
+  const startNew = () => {
+    if ((latest || paused) && !confirmNew) {
+      setConfirmNew(true);
+      return;
+    }
+    setConfirmNew(false);
+    onNewGame();
+  };
+
   return (
-    <div className="fixed inset-0 z-[80] flex select-none" style={{ fontFamily: 'var(--font-ui)' }}>
-      {/* Darken left 45% for legibility; the live sensor feed stays visible on the right */}
+    <div className="fixed inset-0 z-[80] flex items-center justify-center lg:justify-start p-2 sm:p-4 lg:pl-10 select-none tp-fade" style={{ fontFamily: 'var(--font-ui)' }}>
       <div
         className="absolute inset-0"
-        style={{
-          background:
-            'linear-gradient(90deg, rgba(4,4,4,0.985) 0%, rgba(4,4,4,0.95) 30%, rgba(4,4,4,0.62) 55%, rgba(4,4,4,0.45) 100%)',
-        }}
+        style={{ background: 'linear-gradient(90deg, rgba(4,4,4,0.92) 0%, rgba(4,4,4,0.82) 45%, rgba(4,4,4,0.45) 100%)' }}
       />
-      <div className="relative z-10 w-[440px] max-w-[92vw] h-full flex flex-col justify-between gap-6 px-6 sm:px-12 py-5 sm:py-10 overflow-y-auto" style={{ paddingLeft: 'max(24px, env(safe-area-inset-left))' }}>
-        {/* Title block */}
-        <div>
-          <div className="text-[10px] tracking-[0.3em]" style={{ color: 'var(--text-muted)' }}>
-            JSOC // ISR TASK FORCE · MQ-9 ISR-04
-          </div>
-          <div className="mt-4 flex items-start justify-between tp-reveal">
-            <div className="tp-display text-[64px] menu-big">T9</div>
-            <div className="pt-1.5 text-right">
-              <div className="tp-head">Overwatch</div>
-              <div className="tp-label">Thermal module</div>
+      <div
+        className="relative w-full max-w-[1080px] h-[96dvh] lg:h-[min(760px,90vh)] flex flex-col overflow-hidden border"
+        style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.86)', paddingLeft: 'env(safe-area-inset-left)' }}
+      >
+        {/* ── Header ───────────────────────────────────────────────────────── */}
+        <div className="px-5 pt-4 pb-3 flex flex-wrap items-end justify-between gap-4 border-b" style={{ borderColor: 'var(--border-hair)' }}>
+          <div className="flex items-end gap-4">
+            <div className="tp-display text-[56px] menu-big">T9</div>
+            <div className="pb-1.5">
+              <div className="text-[10px] tracking-[0.3em]" style={{ color: 'var(--text-muted)' }}>
+                JSOC // ISR TASK FORCE · MQ-9 ISR-04
+              </div>
+              <div className="tp-head mt-1">Overwatch · thermal module</div>
+              <div className="tp-label mt-0.5">ป้องกันฐาน FOB จากฝูงผู้ติดเชื้อผ่านกล้องโดรน</div>
             </div>
-            <div className="tp-display text-[64px] menu-big">{String(latest?.wave ?? 1).padStart(2, '0')}</div>
           </div>
-          <div className="mt-3 tp-rule" />
-          <div className="mt-3 text-[11px] tracking-[0.12em] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-            DRONE OVERWATCH · FOB DEFENSE · CORRIDOR-B
-            <br />
-            ป้องกันฐาน FOB จากฝูงผู้ติดเชื้อผ่านกล้องโดรน
+          <div className="flex items-end gap-6">
+            <Stat label={paused ? 'Wave' : 'Last wave'} value={pad(paused ? snap.wave : latest?.wave ?? 0)} />
+            <Stat label="Intel" value={pad(meta.intel)} />
+            <Stat label="Vault" value={pad(meta.vault.length)} />
+            <Stat label="Best" value={pad(meta.bestWave)} />
+            {paused && (
+              <button onClick={onResume} className="tp-chip mb-1">
+                ESC · Resume
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Menu stack */}
-        {panel === 'main' && (
-          <div className="flex flex-col gap-1.5 tp-mi-list">
-            {resumeOrContinue ? (
-              <Item label="RESUME" primary onClick={onResume} />
-            ) : (
-              <Item
-                label="CONTINUE OPERATION"
-                primary
-                disabled={!latest}
-                sub={latest ? <SlotLine s={latest} /> : <div className="text-[11px]" style={{ color: 'var(--text-dim)' }}>NO SAVED OPERATION</div>}
+        <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)]">
+          {/* ── Left rail ─────────────────────────────────────────────────── */}
+          <nav
+            className="border-b lg:border-b-0 lg:border-r flex lg:flex-col overflow-x-auto lg:overflow-visible lg:py-3 h-[74px] min-h-[74px] lg:h-auto lg:min-h-0"
+            style={{ borderColor: 'var(--border-hair)' }}
+          >
+            {sections.map((s, i) => (
+              <button
+                key={s.id}
+                data-on={sel === s.id}
+                disabled={s.disabled}
+                onMouseEnter={() => !s.disabled && setSel(s.id)}
+                onFocus={() => !s.disabled && setSel(s.id)}
                 onClick={() => {
-                  if (latest && engine.loadGame(latest.slot)) onLoaded();
+                  setSel(s.id);
+                  if (s.id !== 'new') setConfirmNew(false);
+                  if (s.id === 'new') startNew();
+                  else s.act?.();
                 }}
-              />
-            )}
-            {resumeOrContinue && (
-              <Item
-                label="SAVE OPERATION"
-                disabled={!canSave}
-                sub={
-                  <div className="text-[11px] tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
-                    {canSave ? 'MANUAL SLOT · OVERWRITES PREVIOUS' : 'AVAILABLE BETWEEN WAVES ONLY'}
-                  </div>
-                }
-                onClick={() => {
-                  engine.saveGame('manual');
-                  refresh();
-                }}
-              />
-            )}
-            {!confirmNew ? (
-              <Item
-                label="NEW OPERATION"
-                primary={!latest && !resumeOrContinue}
-                onClick={() => (latest || resumeOrContinue ? setConfirmNew(true) : onNewGame())}
-              />
-            ) : (
-              <Item
-                label="CONFIRM NEW OPERATION"
-                sub={
-                  <div className="text-[11px] tracking-[0.08em]" style={{ color: 'var(--accent-crimson)' }}>
-                    CURRENT PROGRESS SINCE THE LAST SAVE WILL BE LOST
-                  </div>
-                }
-                onClick={() => {
-                  setConfirmNew(false);
-                  onNewGame();
-                }}
-              />
-            )}
-            <Item label="LOAD" disabled={!auto && !manual} onClick={() => setPanel('load')} />
-            <Item
-              label="COMMAND UPGRADES"
-              sub={
-                <div className="text-[11px] tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
-                  {getMeta().intel} INTEL · VAULT {getMeta().vault.length} WEAPONS
-                </div>
-              }
-              onClick={() => setShowUpgrades(true)}
-            />
-            <Item label="SETTINGS" onClick={() => setPanel('settings')} />
-            {resumeOrContinue && <Item label="MAIN MENU" onClick={onMainMenu} />}
-          </div>
-        )}
-
-        {panel === 'load' && (
-          <div className="flex flex-col gap-1.5 tp-mi-list">
-            {[auto, manual].map(
-              (s) =>
-                s && (
-                  <div key={s.slot} className="flex items-stretch gap-2">
-                    <div className="flex-1">
-                      <Item
-                        label={s.slot === 'auto' ? 'AUTOSAVE' : 'MANUAL SAVE'}
-                        sub={<SlotLine s={s} />}
-                        onClick={() => {
-                          if (engine.loadGame(s.slot)) onLoaded();
-                        }}
-                      />
-                    </div>
-                    <button
-                      className="px-3 text-[10px] tracking-[0.15em] border-l"
-                      style={{ color: 'var(--text-muted)', borderColor: 'var(--border-hair)' }}
-                      onClick={() => {
-                        GameEngine.deleteSave(s.slot);
-                        refresh();
-                      }}
-                    >
-                      DELETE
-                    </button>
-                  </div>
-                )
-            )}
-            <Item label="BACK" onClick={() => setPanel('main')} />
-          </div>
-        )}
-
-        {panel === 'settings' && (
-          <div className="flex flex-col gap-3 text-[12px] tracking-[0.12em]">
-            <Row label="SENSOR">
-              {(['whot', 'bhot', 'nvg'] as const).map((m) => (
-                <Chip key={m} on={snap.optic === m} onClick={() => engine.setOptic(m)}>
-                  {m.toUpperCase()}
-                </Chip>
-              ))}
-            </Row>
-            <Row label="RENDER">
-              {(['HIGH', 'LOW'] as const).map((q) => (
-                <Chip key={q} on={snap.quality === q} onClick={() => snap.quality !== q && engine.toggleQuality()}>
-                  {q}
-                </Chip>
-              ))}
-            </Row>
-            <Row label="AUDIO">
-              <Chip on={!snap.muted} onClick={() => snap.muted && engine.toggleMute()}>
-                ON
-              </Chip>
-              <Chip on={snap.muted} onClick={() => !snap.muted && engine.toggleMute()}>
-                OFF
-              </Chip>
-            </Row>
-            <div className="mt-1">
-              <Item label="BACK" onClick={() => setPanel('main')} />
+                className="tp-tab tp-reveal shrink-0 !w-auto min-w-[170px] lg:!w-full lg:min-w-0 disabled:opacity-30"
+                style={{ ['--i' as string]: i }}
+              >
+                <span className="flex flex-col">
+                  <span className="text-[10px] tracking-[0.2em]" style={{ color: 'var(--text-dim)' }}>
+                    {pad(i + 1)}
+                  </span>
+                  <span className="text-[14px] tracking-[0.04em]" style={{ fontWeight: 450 }}>
+                    {s.label}
+                  </span>
+                  <span className="text-[10px]" style={{ color: 'var(--text-dim)' }}>
+                    {s.th}
+                  </span>
+                </span>
+                <span className="tp-num text-[20px]">{s.count}</span>
+              </button>
+            ))}
+            <div className="hidden lg:block mt-auto px-4 pt-4 tp-label leading-relaxed">
+              ESC = MENU · TAB = ARMORY
+              <br />
+              1/2/3 SENSOR · Q MORTAR · E A-10
             </div>
-          </div>
-        )}
+          </nav>
 
-        {/* Footer */}
-        <div className="text-[10px] tracking-[0.16em] leading-relaxed" style={{ color: 'var(--text-dim)' }}>
-          <div className="mb-2">
-            <AccountBar />
-          </div>
-          AUTOSAVE AFTER EVERY CLEARED WAVE · ESC = MENU
-          <br />
-          1/2/3 SENSOR · Q MORTAR · E A-10 · R FIRE DISCIPLINE · TAB ARMORY
-          <br />
-          BUILD SPEC v2.1 · {new Date().getFullYear()}
+          {/* ── Stage ────────────────────────────────────────────────────── */}
+          <main className="lg:overflow-y-auto px-4 sm:px-6 py-4 flex flex-col">
+            <div className="flex items-end gap-3 mb-4">
+              <span className="tp-display text-[40px]">{pad(sections.indexOf(cur) + 1)}</span>
+              <div className="pb-1">
+                <div className="tp-head">{cur.label}</div>
+                <div className="tp-label">{cur.th}</div>
+              </div>
+            </div>
+            <div className="tp-rule mb-4" />
+
+            {(cur.id === 'continue' || cur.id === 'resume') && (
+              <Sheet>
+                {cur.id === 'resume' ? (
+                  <SpecGrid
+                    rows={[
+                      ['Wave', pad(snap.wave)],
+                      ['Squad', pad(snap.operators.length)],
+                      ['FOB', `${Math.round((snap.baseHp / Math.max(1, snap.baseMaxHp)) * 100)}%`],
+                      ['Kills', String(snap.kills)],
+                    ]}
+                  />
+                ) : latest ? (
+                  <SlotSheet s={latest} />
+                ) : (
+                  <Empty>ยังไม่มีเซฟ · เริ่ม NEW OPERATION</Empty>
+                )}
+                <Primary onClick={cur.act} disabled={cur.disabled}>
+                  {cur.id === 'resume' ? 'RESUME OPERATION ▶' : 'CONTINUE ▶'}
+                </Primary>
+              </Sheet>
+            )}
+
+            {cur.id === 'save' && (
+              <Sheet>
+                <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  {canSave ? 'บันทึกลงช่อง MANUAL (ทับของเดิม) · เซฟจะซิงก์เข้าบัญชีอัตโนมัติ' : 'บันทึกได้เฉพาะช่วงพักระหว่าง wave (PREP)'}
+                </p>
+                {manual && <SlotSheet s={manual} />}
+                <Primary
+                  disabled={!canSave}
+                  onClick={() => {
+                    engine.saveGame('manual');
+                    refresh();
+                  }}
+                >
+                  SAVE TO MANUAL SLOT
+                </Primary>
+              </Sheet>
+            )}
+
+            {cur.id === 'new' && (
+              <Sheet>
+                <SpecGrid
+                  rows={[
+                    ['Loadout', 'SIDEARMS'],
+                    ['Squad', pad(3 + (meta.levels?.extra_operator ? 1 : 0))],
+                    ['Salvage', String(220)],
+                    ['Corridor', '130 M'],
+                  ]}
+                />
+                <p className="text-[12px] leading-relaxed mt-3" style={{ color: 'var(--text-muted)' }}>
+                  ทีมออกปฏิบัติการด้วยปืนพกเท่านั้น · ซื้อไรเฟิลในคลังแสง หรือเก็บของแต่งจากซากผู้ติดเชื้อ
+                  <br />
+                  ของแต่งระดับสูงได้จากการ loot เท่านั้น (TACTICAL / SPEC-OPS / ELITE / PROTOTYPE)
+                </p>
+                {confirmNew && (
+                  <div className="text-[11px] tracking-[0.08em] mt-3" style={{ color: 'var(--accent-crimson)' }}>
+                    ความคืบหน้าหลังเซฟล่าสุดจะหายไป · กดอีกครั้งเพื่อยืนยัน
+                  </div>
+                )}
+                <Primary onClick={startNew}>{confirmNew ? 'CONFIRM · NEW OPERATION ▶' : 'START NEW OPERATION ▶'}</Primary>
+              </Sheet>
+            )}
+
+            {cur.id === 'load' && (
+              <Sheet>
+                {slots.length === 0 && <Empty>ไม่มีเซฟ</Empty>}
+                <div className="tp-grid grid-cols-1">
+                  {slots.map((s) => (
+                    <div key={s.slot} className="tp-cell flex items-center gap-4">
+                      <div className="tp-display text-[34px] w-14">{pad(s.wave)}</div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[13px] tracking-[0.06em]">{s.slot === 'auto' ? 'AUTOSAVE' : 'MANUAL SAVE'}</div>
+                        <div className="tp-label mt-0.5">
+                          {s.squad} OPS · {s.kills} KIA · FOB {Math.round((s.baseHp / Math.max(1, s.baseMaxHp)) * 100)}% · {fmtAgo(s.savedAt)}
+                        </div>
+                      </div>
+                      <button className="tp-chip" onClick={() => engine.loadGame(s.slot) && onLoaded()}>
+                        LOAD ▶
+                      </button>
+                      <button
+                        className="tp-chip"
+                        style={{ color: 'var(--text-muted)' }}
+                        onClick={() => {
+                          GameEngine.deleteSave(s.slot);
+                          refresh();
+                        }}
+                      >
+                        DELETE
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </Sheet>
+            )}
+
+            {cur.id === 'upgrades' && (
+              <Sheet>
+                <SpecGrid
+                  rows={[
+                    ['Intel', pad(meta.intel)],
+                    ['Lifetime', pad(meta.lifetimeIntel)],
+                    ['Vault', pad(meta.vault.length)],
+                    ['Runs', pad(meta.runs)],
+                  ]}
+                />
+                <p className="text-[12px] leading-relaxed mt-3" style={{ color: 'var(--text-muted)' }}>
+                  ใช้ Intel ที่ได้จากแต่ละรอบปลดล็อกอัปเกรดถาวร · ปืนใน Vault ติดตัวไปทุกภารกิจ
+                </p>
+                <Primary onClick={() => setShowUpgrades(true)}>OPEN COMMAND UPGRADES ▶</Primary>
+              </Sheet>
+            )}
+
+            {cur.id === 'settings' && (
+              <Sheet>
+                <div className="tp-grid grid-cols-1">
+                  <Row label="Sensor" th="เซ็นเซอร์">
+                    {(['whot', 'bhot', 'nvg'] as const).map((m) => (
+                      <Chip key={m} on={snap.optic === m} onClick={() => engine.setOptic(m)}>
+                        {m.toUpperCase()}
+                      </Chip>
+                    ))}
+                  </Row>
+                  <Row label="Render" th="คุณภาพภาพ">
+                    {(['HIGH', 'LOW'] as const).map((q) => (
+                      <Chip key={q} on={snap.quality === q} onClick={() => snap.quality !== q && engine.toggleQuality()}>
+                        {q}
+                      </Chip>
+                    ))}
+                  </Row>
+                  <Row label="Audio" th="เสียง">
+                    <Chip on={!snap.muted} onClick={() => snap.muted && engine.toggleMute()}>
+                      ON
+                    </Chip>
+                    <Chip on={snap.muted} onClick={() => !snap.muted && engine.toggleMute()}>
+                      OFF
+                    </Chip>
+                  </Row>
+                </div>
+              </Sheet>
+            )}
+
+            {cur.id === 'mainmenu' && (
+              <Sheet>
+                <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                  ออกสู่หน้าหลัก · ความคืบหน้าหลังเซฟล่าสุดยังอยู่ในเกมนี้จนกว่าจะเริ่มใหม่
+                </p>
+                <Primary onClick={onMainMenu}>EXIT TO MAIN MENU</Primary>
+              </Sheet>
+            )}
+          </main>
+        </div>
+
+        {/* ── Footer ───────────────────────────────────────────────────────── */}
+        <div className="px-5 py-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-[10px] tracking-[0.16em]" style={{ borderColor: 'var(--border-hair)', color: 'var(--text-dim)' }}>
+          <AccountBar />
+          <span>AUTOSAVE AFTER EVERY CLEARED WAVE · BUILD SPEC v2.2 · {new Date().getFullYear()}</span>
         </div>
       </div>
     </div>
   );
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center gap-3">
-      <div className="w-20" style={{ color: 'var(--text-muted)' }}>
-        {label}
+    <div className="text-right">
+      <div className="tp-num text-[30px] leading-none">{value}</div>
+      <div className="tp-label mt-1">{label}</div>
+    </div>
+  );
+}
+function Sheet({ children }: { children: ReactNode }) {
+  return <div className="tp-reveal flex flex-col gap-2 max-w-[620px]">{children}</div>;
+}
+function Empty({ children }: { children: ReactNode }) {
+  return (
+    <div className="py-8 text-[12px] tracking-[0.1em]" style={{ color: 'var(--text-dim)' }}>
+      {children}
+    </div>
+  );
+}
+function Primary({ children, onClick, disabled }: { children: ReactNode; onClick?: () => void; disabled?: boolean }) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className="mt-4 self-start px-6 py-3 text-[12px] tracking-[0.22em] border transition-colors hover:bg-white hover:text-black disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-inherit"
+      style={{ borderColor: 'var(--border-strong)' }}
+    >
+      {children}
+    </button>
+  );
+}
+function SpecGrid({ rows }: { rows: [string, string][] }) {
+  return (
+    <div className="tp-grid grid-cols-2 sm:grid-cols-4">
+      {rows.map(([k, v]) => (
+        <div key={k} className="tp-cell">
+          <div className="tp-num leading-none truncate" style={{ fontSize: v.length > 5 ? 20 : 28 }}>
+            {v}
+          </div>
+          <div className="tp-label mt-1.5">{k}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+function SlotSheet({ s }: { s: SaveSummary }) {
+  return (
+    <>
+      <SpecGrid
+        rows={[
+          ['Wave', pad(s.wave)],
+          ['Squad', pad(s.squad)],
+          ['FOB', `${Math.round((s.baseHp / Math.max(1, s.baseMaxHp)) * 100)}%`],
+          ['KIA', String(s.kills)],
+        ]}
+      />
+      <div className="tp-label mt-1">
+        {s.slot === 'auto' ? 'AUTOSAVE' : 'MANUAL SAVE'} · {fmtAgo(s.savedAt)}
+      </div>
+    </>
+  );
+}
+function Row({ label, th, children }: { label: string; th: string; children: ReactNode }) {
+  return (
+    <div className="tp-cell flex items-center gap-3 text-[12px] tracking-[0.12em]">
+      <div className="w-28">
+        <div>{label.toUpperCase()}</div>
+        <div className="tp-label">{th}</div>
       </div>
       <div className="flex gap-1">{children}</div>
     </div>
   );
 }
-
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button onClick={onClick} className={`px-3 py-1 ${on ? 'c2-btn-amber' : 'c2-btn'}`}>
+    <button onClick={onClick} data-on={on} className="tp-chip">
       {children}
     </button>
   );
