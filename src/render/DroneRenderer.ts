@@ -1,0 +1,2174 @@
+﻿import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { WEAPON_BY_ID, type FovMode, type OpticMode, type QualityMode } from '../config/balance';
+import { SoundEngine } from '../game/audio';
+import { computeEffectiveWeaponStats } from '../game/combat';
+import type { GameEngine } from '../game/engine';
+import type { ThermalEvent } from '../game/types';
+import { buildEnvironment3D, type EnvironmentHandles } from './environment';
+import { buildMapFortifications, MAP_HIGHWAY_FOB } from './procedural/maps';
+import { buildSceneDressing, type DressingHandles } from './procedural/dressing';
+import {
+  GlbAircraft,
+  GlbVehicles,
+  GlbZombieHorde,
+  loadBuildings,
+  loadCityLayout,
+  loadForest,
+  loadFobProps,
+  loadHumvees,
+  loadStreetProps,
+  site,
+} from './glbWorld';
+import { buildGrass } from './procedural/vegetation';
+import { createImpactFlashMaterial, jitterMuzzleFlash, TracerSystem } from './fx/gunfx';
+import { Cell } from './siteMask';
+import {
+  buildWeaponMeshV2,
+  createArticulatedDeathRigV2,
+  createBossRigV2,
+  createOperatorRigV2,
+  createSharedModelMaterials,
+  GlbModelRegistry,
+  updateArticulatedDeathRig,
+  ZombieHordeInstancedRenderer,
+  type ArticulatedDeathRig,
+  type BossRig,
+  type OperatorRig,
+  type SharedModelMaterials,
+} from './models';
+import { IS_PHONE, LITE_RENDER } from '../game/device';
+import { MaterialRegistry, NvgPostShader, SUN_OFFSET, THERMAL_HAZE, ThermalPostShader, type DualMaterialPair } from './thermalShaders';
+
+interface CoolingDecal {
+  obj: THREE.Object3D;
+  meshes: THREE.Mesh[];
+  pair: DualMaterialPair;
+  age: number;
+  maxAge: number;
+  startTemp: number;
+  endTemp: number;
+  deathRig?: ArticulatedDeathRig;
+}
+
+interface KineticParticle {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  gravity: number;
+  drag: number;
+  rx: number;
+  rz: number;
+  life: number;
+  maxLife: number;
+  alignToVelocity?: boolean;
+  bounced?: boolean;
+  isCasing?: boolean;
+  fadeOut?: boolean;
+  baseScale?: number;
+}
+
+interface SmokePuff {
+  sprite: THREE.Sprite;
+  mat: THREE.SpriteMaterial;
+  vx: number;
+  vy: number;
+  vz: number;
+  startScale: number;
+  endScale: number;
+  life: number;
+  maxLife: number;
+  baseOpacity: number;
+}
+
+interface ShockRing {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  life: number;
+  maxLife: number;
+  startScale: number;
+  endScale: number;
+}
+
+// ============================================================================
+// PROCEDURAL CANVAS ALPHA TEXTURES (Organic Blood, Smoke, Craters, Footprints)
+// ============================================================================
+function createSoftSmokeTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  // Layered offset radial puffs for organic cloud shape
+  const puffs = [
+    [64, 64, 54, 0.72],
+    [48, 56, 38, 0.55],
+    [78, 58, 36, 0.55],
+    [60, 76, 34, 0.5],
+    [66, 46, 32, 0.45],
+  ];
+  for (const [x, y, r, a] of puffs) {
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    g.addColorStop(0, `rgba(255,255,255,${a})`);
+    g.addColorStop(0.55, `rgba(235,235,235,${a * 0.48})`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createBloodSplatterTexture(seed: number): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  let s = seed * 9301 + 49297;
+  const rnd = () => {
+    s = (s * 9301 + 49297) % 233280;
+    return s / 233280;
+  };
+
+  // Directional organic central pool + jagged exit streaks + micro droplets
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.beginPath();
+  const cx = 64;
+  const cy = 54;
+  for (let i = 0; i <= 18; i++) {
+    const ang = (i / 18) * Math.PI * 2;
+    const stretch = Math.sin(ang) > 0 ? 1.45 : 0.85;
+    const rad = (16 + rnd() * 14) * stretch;
+    const px = cx + Math.cos(ang) * rad * 0.85;
+    const py = cy + Math.sin(ang) * rad;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  // Exit-spray streaks shooting along +Y (which maps to bullet exit dir)
+  for (let i = 0; i < 11; i++) {
+    const spread = (rnd() - 0.5) * 1.1;
+    const dist = 16 + rnd() * 42;
+    const sx = cx + Math.sin(spread) * dist * 0.72;
+    const sy = cy + Math.cos(spread) * dist;
+    const rx = 2.0 + rnd() * 4.5;
+    const ry = rx * (1.5 + rnd() * 2.1);
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(-spread);
+    ctx.fillStyle = `rgba(255,255,255,${0.55 + rnd() * 0.42})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Fine mist droplets
+  for (let i = 0; i < 18; i++) {
+    const px = cx + (rnd() - 0.5) * 86;
+    const py = cy + (rnd() - 0.3) * 92;
+    const r = 1.2 + rnd() * 2.6;
+    ctx.fillStyle = `rgba(255,255,255,${0.4 + rnd() * 0.5})`;
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  return tex;
+}
+
+function createCraterTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 58);
+  g.addColorStop(0, 'rgba(255,255,255,0.95)');
+  g.addColorStop(0.45, 'rgba(255,255,255,0.72)');
+  g.addColorStop(0.75, 'rgba(255,255,255,0.22)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(64, 64, 58, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Jagged radial blast rays
+  ctx.strokeStyle = 'rgba(255,255,255,0.52)';
+  for (let i = 0; i < 14; i++) {
+    const ang = (i / 14) * Math.PI * 2 + (i % 3) * 0.12;
+    const len = 36 + (i % 4) * 7;
+    ctx.lineWidth = 2 + (i % 3);
+    ctx.beginPath();
+    ctx.moveTo(64 + Math.cos(ang) * 10, 64 + Math.sin(ang) * 10);
+    ctx.lineTo(64 + Math.cos(ang) * len, 64 + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+  return new THREE.CanvasTexture(c);
+}
+
+function createFootprintTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 24);
+  g.addColorStop(0, 'rgba(255,255,255,0.75)');
+  g.addColorStop(0.65, 'rgba(255,255,255,0.32)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.ellipse(32, 32, 14, 24, 0, 0, Math.PI * 2);
+  ctx.fill();
+  return new THREE.CanvasTexture(c);
+}
+
+const _tmpVec = new THREE.Vector3();
+const _upAxis = new THREE.Vector3(0, 1, 0);
+const _projVec = new THREE.Vector3();
+
+// Default tactical gimbal framing: shows ALL soldiers + FOB barricades at bottom & 68m of highway kill-zone!
+// Locked sensor framing (Tawan's chosen shot): oblique ~34° look over the FOB wall down the
+// avenue, heading ~327°T, WFOV ~24°. Only orbit (yaw) and a narrow zoom band are user-controlled.
+const DEFAULT_TARGET_X = 1.5;
+const DEFAULT_TARGET_Z = -14;
+const DEFAULT_YAW_RAD = 0.57;
+const DEFAULT_PITCH_DEG = 34;
+const DEFAULT_ZOOM_MULT = 0.7;
+const ZOOM_MIN = 0.58;
+const ZOOM_MAX = 0.84;
+
+export class DroneRenderer {
+  private container: HTMLElement;
+  private engine: GameEngine;
+  private isSoftwareGl: boolean;
+
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private reg = new MaterialRegistry();
+  private modelMats: SharedModelMaterials;
+  public glbRegistry = new GlbModelRegistry();
+
+  // Composers & Passes
+  private thermalRT: THREE.WebGLRenderTarget;
+  private thermalComposer: EffectComposer;
+  private thermalPostPass: ShaderPass;
+  private thermalDof: BokehPass;
+  private dressing: DressingHandles;
+  private nvgDof: BokehPass;
+  private nvgComposer: EffectComposer;
+  private nvgBloomPass: UnrealBloomPass;
+  private nvgPostPass: ShaderPass;
+
+  // NVG real lighting rig + pooled muzzle/explosion lights
+  private moonLight: THREE.DirectionalLight;
+  private hemiLight: THREE.HemisphereLight;
+  private irSpotLight: THREE.SpotLight;
+  private irSpotTarget: THREE.Object3D;
+  private muzzleLightPool: { light: THREE.PointLight; life: number }[] = [];
+
+  // Entities & Visuals
+  private operatorRigs = new Map<number, OperatorRig>();
+  private bossRigs = new Map<number, BossRig>();
+  private zombieHorde: ZombieHordeInstancedRenderer;
+  private glbZombies: GlbZombieHorde;
+  private glbVehicles: GlbVehicles;
+  private glbAircraft: GlbAircraft;
+  private envHandles: EnvironmentHandles;
+  private lastRealDt = 0.016;
+
+  // Tactical ground overlays
+  private selectionRing: THREE.Mesh;
+  private rangeArcMesh: THREE.Mesh;
+  private laserTargetRing: THREE.Mesh;
+  private peqLaserGroup = new THREE.Group();
+  private strikeMarkersGroup = new THREE.Group();
+
+  // Dynamic visual pools
+  private tracerPool: THREE.Group[] = [];
+  private tracers = new TracerSystem(512);
+  // Ground-impact debris (shared): low-poly rock chips / soil clods + a tiny additive impact flash
+  private debrisGeo = new THREE.IcosahedronGeometry(1, 0);
+  private chipMat = new THREE.MeshBasicMaterial({ color: 0x5a5a58 });
+  private clodMat = new THREE.MeshBasicMaterial({ color: 0x2e2820 });
+  private impactFlashMat = createImpactFlashMaterial();
+  private tracerScratch: { x: number; y: number; z: number; dx: number; dy: number; dz: number; len: number; width: number }[] = [];
+  private acidPool: THREE.Mesh[] = [];
+  private particles: KineticParticle[] = [];
+  private smokePuffs: SmokePuff[] = [];
+  private decals: CoolingDecal[] = [];
+  private shockRings: ShockRing[] = [];
+
+  // Procedural textures
+  private smokeTex: THREE.CanvasTexture;
+  private bloodSplatterTextures: THREE.CanvasTexture[];
+  private craterTex: THREE.CanvasTexture;
+  private footprintTex: THREE.CanvasTexture;
+
+  // Shared geometries & materials
+  private tracerCoreGeo: THREE.ConeGeometry;
+  private tracerHaloGeo: THREE.ConeGeometry;
+  private tracerCoreMat: THREE.MeshBasicMaterial;
+  private tracerHaloMat: THREE.MeshBasicMaterial;
+  private acidGeo = new THREE.SphereGeometry(0.24, 7, 7);
+  private acidMat = new THREE.MeshBasicMaterial({ color: 0xbfffb8 });
+  private casingGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.13, 6);
+  private casingMat = new THREE.MeshBasicMaterial({ color: 0xffd896 });
+  private magGeo = new THREE.BoxGeometry(0.09, 0.30, 0.14);
+  private magMat = new THREE.MeshBasicMaterial({ color: 0x3b443e });
+  private sparkGeo: THREE.ConeGeometry;
+  private sparkMat: THREE.MeshBasicMaterial;
+  private bloodDropGeo: THREE.ConeGeometry;
+  private bloodDropMat: THREE.MeshBasicMaterial;
+  private decalPlaneGeo = new THREE.PlaneGeometry(1.0, 1.0);
+
+  // Raycasting
+  private raycaster = new THREE.Raycaster();
+  private mouseNDC = new THREE.Vector2();
+  private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private hitPoint = new THREE.Vector3();
+
+  // Interactive Stabilized Drone Gimbal State
+  private targetX = DEFAULT_TARGET_X;
+  private targetZ = DEFAULT_TARGET_Z;
+  private goalTargetX = DEFAULT_TARGET_X;
+  private goalTargetZ = DEFAULT_TARGET_Z;
+  private yawRad = DEFAULT_YAW_RAD;
+  private goalYawRad = DEFAULT_YAW_RAD;
+  private pitchDeg = DEFAULT_PITCH_DEG;
+  private goalPitchDeg = DEFAULT_PITCH_DEG;
+  private zoomMult = DEFAULT_ZOOM_MULT;
+  private goalZoomMult = DEFAULT_ZOOM_MULT;
+
+  private dragMode: 'none' | 'pan' | 'orbit' = 'none';
+  private dragLastX = 0;
+  private dragLastY = 0;
+  private heldKeys = new Set<string>();
+  private wreckSmokeTimer = 0;
+
+  // Camera & Sensor state
+  private currentOptic: OpticMode = 'whot';
+  private currentFovMode: FovMode = 'WFOV';
+  private currentQuality: QualityMode = 'HIGH';
+  private currentFov = 34;
+  private agcTimer = 0;
+  private agcLevel = 0.28;
+  private agcGain = 1.42;
+  private nucCountdown = 72;
+  private nucFreezeTimer = 0;
+
+  // Loop
+  private frameId = 0;
+  private lastTime = 0;
+  private elapsed = 0;
+  private disposed = false;
+
+  // Bound event listeners
+  private onResizeBound: () => void;
+  private onPointerDownBound: (e: PointerEvent) => void;
+  private onPointerMoveBound: (e: PointerEvent) => void;
+  private onPointerUpBound: (e: PointerEvent) => void;
+  private onWheelBound: (e: WheelEvent) => void;
+  private onContextMenuBound: (e: MouseEvent) => void;
+  private onKeyDownBound: (e: KeyboardEvent) => void;
+  private onKeyUpBound: (e: KeyboardEvent) => void;
+  private onContextLostBound: (e: Event) => void;
+
+  constructor(container: HTMLElement, engine: GameEngine) {
+    this.container = container;
+    this.engine = engine;
+    this.isSoftwareGl = detectSoftwareWebGL();
+
+    // Procedural alpha-masked textures for organic splatters, billowing smoke & blast craters
+    this.smokeTex = createSoftSmokeTexture();
+    this.bloodSplatterTextures = [
+      createBloodSplatterTexture(11),
+      createBloodSplatterTexture(37),
+      createBloodSplatterTexture(73),
+    ];
+    this.craterTex = createCraterTexture();
+    this.footprintTex = createFootprintTexture();
+
+    // Razor-slim ballistic tracer needle (+Z forward, unit length 1.0 scaled per shot by b.tracerLen & b.tracerWidth)
+    this.tracerCoreGeo = new THREE.ConeGeometry(0.012, 1.0, 5, 1, false);
+    this.tracerCoreGeo.rotateX(Math.PI / 2);
+    this.tracerHaloGeo = new THREE.ConeGeometry(0.028, 1.18, 5, 1, true);
+    this.tracerHaloGeo.rotateX(Math.PI / 2);
+    this.tracerCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.94,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.tracerHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xffe4aa,
+      transparent: true,
+      opacity: 0.28,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
+    // Velocity-aligned ricochet spark needle (+Y aligned so quaternion sets direction)
+    this.sparkGeo = new THREE.ConeGeometry(0.028, 0.58, 4);
+    this.sparkMat = new THREE.MeshBasicMaterial({
+      color: 0xfff0c2,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    // Velocity-aligned elongated blood droplet
+    this.bloodDropGeo = new THREE.ConeGeometry(0.038, 0.36, 5);
+    this.bloodDropMat = new THREE.MeshBasicMaterial({
+      color: 0xe6e6e6,
+      transparent: true,
+      opacity: 0.88,
+    });
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x181818);
+    this.scene.fog = new THREE.FogExp2(0x1b1b1b, 0.0026);
+
+    const rect = container.getBoundingClientRect();
+    const aspect = Math.max(1, rect.width) / Math.max(1, rect.height);
+    this.camera = new THREE.PerspectiveCamera(34, aspect, 4, 380);
+    this.camera.position.set(0, 62, 32);
+    this.camera.lookAt(DEFAULT_TARGET_X, 0, DEFAULT_TARGET_Z);
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isSoftwareGl && !LITE_RENDER,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    // Phones/tablets: the scene itself renders at 640x512 anyway, so a high DPR only costs fill-rate on the final upscale
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, IS_PHONE ? 1 : LITE_RENDER ? 1.25 : 2));
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(this.renderer.domElement);
+
+    // Mandatory studio environment reflection map for NVG metallic surfaces
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    // NVG Lighting Rig
+    // Lower ambient, stronger key light: hard moon shadows give NVG its depth
+    this.hemiLight = new THREE.HemisphereLight(0x46634d, 0x0b160d, 0.24);
+    this.scene.add(this.hemiLight);
+
+    this.moonLight = new THREE.DirectionalLight(0xa3c9ac, 1.15);
+    this.moonLight.position.copy(SUN_OFFSET);
+    this.scene.add(this.moonLight.target);
+    this.moonLight.castShadow = !this.isSoftwareGl;
+    this.moonLight.shadow.mapSize.width = 4096;
+    this.moonLight.shadow.mapSize.height = 4096;
+    this.moonLight.shadow.camera.near = 20;
+    this.moonLight.shadow.camera.far = 260;
+    // Shadow frustum follows the gimbal look point (see updateCameraAndSensors)
+    const d = 62;
+    this.moonLight.shadow.camera.left = -d;
+    this.moonLight.shadow.camera.right = d;
+    this.moonLight.shadow.camera.top = d;
+    this.moonLight.shadow.camera.bottom = -d;
+    this.moonLight.shadow.bias = -0.0005;
+    this.moonLight.shadow.normalBias = 0.03;
+    this.scene.add(this.moonLight);
+
+    this.irSpotTarget = new THREE.Object3D();
+    this.irSpotTarget.position.set(0, 0, -24);
+    this.scene.add(this.irSpotTarget);
+
+    this.irSpotLight = new THREE.SpotLight(0xa3ffb0, 52, 220, Math.PI / 6.2, 0.58, 1.0);
+    this.irSpotLight.position.set(0, 82, 42);
+    this.irSpotLight.target = this.irSpotTarget;
+    this.scene.add(this.irSpotLight);
+
+    for (let i = 0; i < 6; i++) {
+      const pl = new THREE.PointLight(0xd8ffd4, 0, 26, 1.5);
+      this.scene.add(pl);
+      this.muzzleLightPool.push({ light: pl, life: 0 });
+    }
+
+    // Build shared materials, 130m highway environment, and instanced zombie horde
+    this.modelMats = createSharedModelMaterials(this.reg);
+    this.envHandles = buildEnvironment3D(this.scene, this.reg);
+    // Procedural fortification kit + seeded map layout (HESCO, jersey, tyres, sandbags)
+    buildMapFortifications(this.scene, this.reg, MAP_HIGHWAY_FOB);
+    this.dressing = buildSceneDressing(this.scene, this.reg);
+    this.envHandles.fobWall.forEach((m) => (m.visible = false));
+    this.envHandles.jerseyBarriers.visible = false;
+    this.zombieHorde = new ZombieHordeInstancedRenderer(this.modelMats, this.reg);
+    this.scene.add(this.zombieHorde.group);
+
+    // GLB drop-in assets (zombies / city / vehicles / forest); each falls back silently
+    this.glbZombies = new GlbZombieHorde(this.reg);
+    this.scene.add(this.glbZombies.group);
+    this.glbVehicles = new GlbVehicles(this.reg);
+    this.glbAircraft = new GlbAircraft(this.reg);
+    this.scene.add(this.glbAircraft.group);
+    void this.loadGlbWorld();
+
+    // Tactical ground rings
+    this.selectionRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.95, 1.18, 28),
+      new THREE.MeshBasicMaterial({ color: 0xeef1ef, side: THREE.DoubleSide })
+    );
+    this.selectionRing.rotation.x = -Math.PI / 2;
+    this.selectionRing.position.y = 0.06;
+    this.scene.add(this.selectionRing);
+
+    this.rangeArcMesh = new THREE.Mesh(
+      new THREE.RingGeometry(24.75, 25.1, 64, 1, Math.PI * 0.08, Math.PI * 0.84),
+      new THREE.MeshBasicMaterial({ color: 0xeef1ef, transparent: true, opacity: 0.36, side: THREE.DoubleSide })
+    );
+    this.rangeArcMesh.rotation.x = -Math.PI / 2;
+    this.rangeArcMesh.position.y = 0.05;
+    this.scene.add(this.rangeArcMesh);
+
+    this.laserTargetRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.4, 1.72, 28),
+      new THREE.MeshBasicMaterial({ color: 0xeef1ef, side: THREE.DoubleSide })
+    );
+    this.laserTargetRing.rotation.x = -Math.PI / 2;
+    this.laserTargetRing.position.y = 0.08;
+    this.laserTargetRing.visible = false;
+    this.scene.add(this.laserTargetRing);
+
+    this.scene.add(this.tracers.mesh);
+    this.scene.add(this.peqLaserGroup);
+    this.scene.add(this.strikeMarkersGroup);
+
+    // Post-processing pipelines (keep on-top sensor effects crisp!)
+    this.thermalRT = new THREE.WebGLRenderTarget(640, 512, {
+      samples: this.isSoftwareGl || IS_PHONE ? 0 : LITE_RENDER ? 2 : 4, // MSAA: clean silhouettes instead of stair-stepped edges
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+    });
+    this.thermalComposer = new EffectComposer(this.renderer, this.thermalRT);
+    this.thermalComposer.addPass(new RenderPass(this.scene, this.camera));
+    // Telephoto depth of field: the look point is sharp, the near wall edge and the far avenue soften
+    this.thermalDof = new BokehPass(this.scene, this.camera, { focus: 80, aperture: 0.00011, maxblur: 0.0045 });
+    this.thermalComposer.addPass(this.thermalDof);
+    this.thermalPostPass = new ShaderPass(ThermalPostShader);
+    this.thermalComposer.addPass(this.thermalPostPass);
+
+    // NVG renders at the same low 640x512 sensor resolution as FLIR (soft intensified-tube look, cheap)
+    const nvgRT = new THREE.WebGLRenderTarget(640, 512, {
+      samples: this.isSoftwareGl || IS_PHONE ? 0 : 2,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+    });
+    this.nvgComposer = new EffectComposer(this.renderer, nvgRT);
+    this.nvgComposer.addPass(new RenderPass(this.scene, this.camera));
+    this.nvgDof = new BokehPass(this.scene, this.camera, { focus: 80, aperture: 0.00011, maxblur: 0.004 });
+    this.nvgComposer.addPass(this.nvgDof);
+    this.nvgBloomPass = new UnrealBloomPass(
+      new THREE.Vector2(320, 256),
+      0.62,
+      0.55,
+      0.66
+    );
+    this.nvgComposer.addPass(this.nvgBloomPass);
+    this.nvgPostPass = new ShaderPass(NvgPostShader);
+    this.nvgComposer.addPass(this.nvgPostPass);
+
+    // Bind events (including RMB Pan, Shift+RMB / MMB Orbit, Wheel Zoom, WASD Pan)
+    this.onResizeBound = () => this.handleResize();
+    this.onPointerDownBound = (e) => this.handlePointerDown(e);
+    this.onPointerMoveBound = (e) => this.handlePointerMove(e);
+    this.onPointerUpBound = (e) => this.handlePointerUp(e);
+    this.onWheelBound = (e) => this.handleWheel(e);
+    this.onContextMenuBound = (e) => e.preventDefault();
+    this.onKeyDownBound = (e) => this.handleKeyDown(e);
+    this.onKeyUpBound = (e) => this.heldKeys.delete(e.code);
+    this.onContextLostBound = (e) => e.preventDefault();
+
+    const dom = this.renderer.domElement;
+    dom.style.touchAction = 'none'; // the page must not scroll/zoom under finger gestures
+    window.addEventListener('resize', this.onResizeBound);
+    window.addEventListener('orientationchange', this.onResizeBound);
+    dom.addEventListener('pointercancel', this.onPointerUpBound);
+    dom.addEventListener('pointerdown', this.onPointerDownBound);
+    dom.addEventListener('pointermove', this.onPointerMoveBound);
+    dom.addEventListener('wheel', this.onWheelBound, { passive: false });
+    dom.addEventListener('contextmenu', this.onContextMenuBound);
+    window.addEventListener('pointerup', this.onPointerUpBound);
+    window.addEventListener('keydown', this.onKeyDownBound);
+    window.addEventListener('keyup', this.onKeyUpBound);
+    dom.addEventListener('webglcontextlost', this.onContextLostBound);
+
+    this.applyOpticState(this.engine.optic);
+    this.handleResize();
+
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.camera);
+    }
+
+    this.lastTime = performance.now();
+    this.scheduleNextFrame();
+  }
+
+  private async loadGlbWorld() {
+    // Each asset fails soft on its own so one bad file never blocks the others
+    const soft = <T,>(p: Promise<T>, what: string) =>
+      p.catch((err) => {
+        console.warn(`[GLB] ${what} skipped`, err);
+        return null;
+      });
+    // Ground layout is order-dependent (site mask): city roads -> buildings -> vegetation
+    const groundChain = (async () => {
+      const city = await soft(loadCityLayout(this.scene, this.reg), 'city');
+      await soft(loadBuildings(this.scene, this.reg), 'buildings');
+      // Mobile: the 40 MB forest pack and dense grass are the main memory/thermal hogs on iPhone Safari
+      const [forest] = await Promise.all([
+        IS_PHONE ? Promise.resolve(null) : soft(loadForest(this.scene, this.reg), 'forest'),
+        soft(Promise.resolve().then(() => buildGrass(this.scene, this.reg, site, { count: this.isSoftwareGl || IS_PHONE ? 5000 : LITE_RENDER ? 12000 : 26000 })), 'grass'),
+      ]);
+      return { city, forest };
+    })();
+    const [, , , ground, props] = await Promise.all([
+      soft(this.glbZombies.load(), 'zombies'),
+      soft(this.glbVehicles.load(), 'vehicles'),
+      soft(this.glbAircraft.load(), 'a10'),
+      groundChain,
+      LITE_RENDER ? Promise.resolve(null) : soft(loadStreetProps(this.scene, this.reg), 'street props'),
+      soft(loadHumvees(this.scene, this.reg), 'humvee').then((h) => {
+        if (h) this.envHandles.mrap.visible = false;
+        return h;
+      }),
+      soft(loadFobProps(this.scene, this.reg), 'fob props').then((p) => {
+        if (p?.tents) this.envHandles.tent.forEach((m) => (m.visible = false));
+        return p;
+      }),
+    ]);
+    const { city, forest } = ground;
+    if (this.disposed) return;
+    this.glbVehicles.populate(this.scene);
+    if (this.glbVehicles.ready) {
+      // GLB wrecks take the procedural sedans' / trucks' spots (see GlbVehicles.populate)
+      this.envHandles.proceduralVehicles.forEach((v) => (v.visible = false));
+    }
+    if (city) {
+      // The GLB avenue IS the kill-zone road now: drop the flat procedural asphalt, shoulders & paint
+      this.envHandles.corridorSurfaces.forEach((m) => (m.visible = false));
+    }
+    void props;
+    if (forest) {
+      this.envHandles.proceduralTrees.forEach((m) => (m.visible = false));
+    }
+    if (import.meta.env.DEV) {
+      (window as unknown as Record<string, unknown>).__thermal = { scene: this.scene, camera: this.camera, renderer: this.renderer, r: this };
+    }
+  }
+
+  // Public Gimbal Controls (callable from HUD buttons & hotkeys)
+  public nudgeOrbit(deltaDeg: number) {
+    const rad = deltaDeg * (Math.PI / 180);
+    this.goalYawRad = THREE.MathUtils.clamp(this.goalYawRad + rad, -0.74, 0.74);
+  }
+
+  public nudgePitch(deltaDeg: number) {
+    this.goalPitchDeg = THREE.MathUtils.clamp(this.goalPitchDeg + deltaDeg, 34, 70);
+  }
+
+  public nudgePan(dx: number, dz: number) {
+    this.goalTargetX = THREE.MathUtils.clamp(this.goalTargetX + dx, -22, 22);
+    this.goalTargetZ = THREE.MathUtils.clamp(this.goalTargetZ + dz, -85, 6);
+  }
+
+  public resetCamera() {
+    this.goalTargetX = DEFAULT_TARGET_X;
+    this.goalTargetZ = DEFAULT_TARGET_Z;
+    this.goalYawRad = DEFAULT_YAW_RAD;
+    this.goalPitchDeg = DEFAULT_PITCH_DEG;
+    this.goalZoomMult = DEFAULT_ZOOM_MULT;
+  }
+
+  private applyOpticState(mode: OpticMode) {
+    this.currentOptic = mode;
+    this.reg.setMode(mode);
+    const isNvg = mode === 'nvg';
+    this.thermalPostPass.uniforms.uInvert.value = mode === 'bhot' ? 1.0 : 0.0;
+
+    // Tune droplet / tracer color contrast for FLIR vs NVG
+    this.bloodDropMat.color.setHex(isNvg ? 0x202b22 : 0xf2f2f2);
+
+    if (isNvg) {
+      this.scene.background = new THREE.Color(0x030804);
+      this.scene.fog = new THREE.FogExp2(0x030804, 0.0038);
+      this.moonLight.visible = true;
+      this.hemiLight.visible = true;
+      this.irSpotLight.visible = true;
+    } else {
+      this.scene.background = new THREE.Color(0x1a1a1a);
+      this.scene.fog = new THREE.FogExp2(0x1c1c1c, 0.0025);
+      // The sun light stays on in FLIR: thermal materials ignore its colour but read its shadow map
+      this.moonLight.visible = true;
+      this.hemiLight.visible = false;
+      this.irSpotLight.visible = false;
+    }
+    this.applyNight();
+  }
+
+  // ---------------------------------------------------------------- special nights
+  private currentNight: 'CLEAR' | 'FOG' | 'RAIN' | 'BLACKOUT' = 'CLEAR';
+  private rain: THREE.LineSegments | null = null;
+  private rainVel: Float32Array | null = null;
+
+  private applyNight() {
+    const night = this.engine.night;
+    this.currentNight = night;
+    const isNvg = this.currentOptic === 'nvg';
+    const fog = this.scene.fog as THREE.FogExp2 | null;
+    if (fog) {
+      // Ground fog chokes the sensor to ~40 m; rain washes contrast out over distance
+      const base = isNvg ? 0.0038 : 0.0025;
+      fog.density = night === 'FOG' ? (isNvg ? 0.034 : 0.026) : night === 'RAIN' ? (isNvg ? 0.011 : 0.0085) : base;
+      if (night === 'FOG') fog.color.setHex(isNvg ? 0x16241a : 0x4a4a4a);
+      if (night === 'RAIN') fog.color.setHex(isNvg ? 0x0c140e : 0x2e2e2e);
+      if (this.scene.background instanceof THREE.Color && night !== 'CLEAR') this.scene.background.copy(fog.color);
+    }
+    // FLIR materials ignore scene.fog: drive the shared thermal haze uniform instead
+    THERMAL_HAZE.value.set(night === 'FOG' ? 0.032 : night === 'RAIN' ? 0.012 : 0, night === 'FOG' ? 0.46 : 0.28, night === 'RAIN' ? 0.28 : 0);
+    if (night === 'RAIN' && !this.rain) this.buildRain();
+    if (this.rain) this.rain.visible = night === 'RAIN';
+    if (this.rain) (this.rain.material as THREE.LineBasicMaterial).color.setHex(isNvg ? 0x7f9f84 : 0x9a9a9a);
+  }
+
+  private buildRain() {
+    const N = this.isSoftwareGl ? 500 : 1600;
+    const pos = new Float32Array(N * 6);
+    this.rainVel = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const x = (Math.random() - 0.5) * 70;
+      const y = Math.random() * 26;
+      const z = -95 + Math.random() * 110;
+      pos.set([x, y, z, x + 0.18, y - 1.5, z + 0.08], i * 6);
+      this.rainVel[i] = 22 + Math.random() * 10;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.LineBasicMaterial({ color: 0x9a9a9a, transparent: true, opacity: 0.38, depthWrite: false, fog: false });
+    this.rain = new THREE.LineSegments(geo, mat);
+    this.rain.frustumCulled = false;
+    this.rain.renderOrder = 5;
+    this.scene.add(this.rain);
+  }
+
+  private updateRain(dt: number) {
+    if (!this.rain || !this.rain.visible || !this.rainVel) return;
+    const attr = this.rain.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const a = attr.array as Float32Array;
+    const n = this.rainVel.length;
+    for (let i = 0; i < n; i++) {
+      const o = i * 6;
+      const dy = this.rainVel[i] * dt;
+      a[o + 1] -= dy;
+      a[o + 4] -= dy;
+      a[o] += dy * 0.13;
+      a[o + 3] += dy * 0.13;
+      if (a[o + 4] < 0) {
+        // Splash-down: respawn at the top
+        const x = (Math.random() - 0.5) * 70;
+        const z = -95 + Math.random() * 110;
+        a[o] = x; a[o + 1] = 26; a[o + 2] = z;
+        a[o + 3] = x + 0.18; a[o + 4] = 24.5; a[o + 5] = z + 0.08;
+      }
+    }
+    attr.needsUpdate = true;
+  }
+
+  private applyQualityState(q: QualityMode) {
+    this.currentQuality = q;
+    const high = q === 'HIGH' && !this.isSoftwareGl;
+    this.renderer.shadowMap.enabled = high;
+    this.moonLight.castShadow = high;
+    this.nvgBloomPass.enabled = high;
+    this.thermalDof.enabled = high;
+    this.nvgDof.enabled = high;
+
+    // Both presets keep the 640x512 uncooled-sensor look (soft, compressed downlink feel);
+    // HIGH adds real-time shadows, bloom and depth of field on top.
+    const tw = 640;
+    const th = 512;
+    this.thermalRT.setSize(tw, th);
+    this.thermalPostPass.uniforms.uResolution.value.set(tw, th);
+  }
+
+  public handleResize() {
+    const rect = this.container.getBoundingClientRect();
+    const w = Math.max(300, Math.floor(rect.width));
+    const h = Math.max(240, Math.floor(rect.height));
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+    // NVG composer stays at its fixed 640x512 sensor resolution and is upscaled to the canvas
+    this.nvgPostPass.uniforms.uResolution.value.set(640, 512);
+  }
+
+  private screenToGround(e: PointerEvent): boolean {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.mouseNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    this.mouseNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.mouseNDC, this.camera);
+    return this.raycaster.ray.intersectPlane(this.groundPlane, this.hitPoint) !== null;
+  }
+
+  // ---------------------------------------------------------------- touch gestures
+  // 1 finger  : tap / hold / drag = IR designator & strike placement (same as left mouse)
+  // 2 fingers : pinch = zoom, drag = pan the gimbal, twist = orbit
+  private touches = new Map<number, { x: number; y: number }>();
+  private pinch: { dist: number; midX: number; midY: number; ang: number } | null = null;
+
+  private pinchState() {
+    const [a, b] = [...this.touches.values()];
+    return {
+      dist: Math.hypot(a.x - b.x, a.y - b.y),
+      midX: (a.x + b.x) / 2,
+      midY: (a.y + b.y) / 2,
+      ang: Math.atan2(b.y - a.y, b.x - a.x),
+    };
+  }
+
+  private handleTouchDown(e: PointerEvent): boolean {
+    if (e.pointerType !== 'touch') return false;
+    this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.touches.size === 2) {
+      // Second finger: cancel the designator press and start a camera gesture
+      this.engine.onPointerUp();
+      this.pinch = this.pinchState();
+      return true;
+    }
+    return this.touches.size > 2;
+  }
+
+  private handleTouchMove(e: PointerEvent): boolean {
+    if (e.pointerType !== 'touch' || !this.touches.has(e.pointerId)) return false;
+    this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.touches.size < 2 || !this.pinch) return false;
+    const now = this.pinchState();
+    const prev = this.pinch;
+    this.pinch = now;
+    if (prev.dist > 10 && now.dist > 10) {
+      this.goalZoomMult = THREE.MathUtils.clamp(this.goalZoomMult * (prev.dist / now.dist), 0.55, 1.38);
+    }
+    const dx = now.midX - prev.midX;
+    const dy = now.midY - prev.midY;
+    const panScale = 0.085 * this.goalZoomMult;
+    const cosY = Math.cos(this.yawRad);
+    const sinY = Math.sin(this.yawRad);
+    this.goalTargetX = THREE.MathUtils.clamp(this.goalTargetX + (-dx * cosY - dy * sinY) * panScale, -22, 22);
+    this.goalTargetZ = THREE.MathUtils.clamp(this.goalTargetZ + (dx * sinY - dy * cosY) * panScale, -85, 6);
+    let dAng = now.ang - prev.ang;
+    dAng = Math.atan2(Math.sin(dAng), Math.cos(dAng));
+    this.goalYawRad = THREE.MathUtils.clamp(this.goalYawRad - dAng, -0.74, 0.74);
+    return true;
+  }
+
+  private handleTouchUp(e: PointerEvent): boolean {
+    if (e.pointerType !== 'touch') return false;
+    const wasGesture = this.touches.size >= 2 || this.pinch !== null;
+    this.touches.delete(e.pointerId);
+    if (this.touches.size < 2) this.pinch = null;
+    // Lifting the 2nd finger must not fire a designator release for the 1st
+    return wasGesture;
+  }
+
+  private handlePointerDown(e: PointerEvent) {
+    if (this.handleTouchDown(e)) return;
+    // Middle-click OR Shift+Right-click OR Alt+Left-click => Orbit/Tilt Gimbal
+    if (e.button === 1 || (e.button === 2 && e.shiftKey) || (e.button === 0 && e.altKey)) {
+      e.preventDefault();
+      this.dragMode = 'orbit';
+      this.dragLastX = e.clientX;
+      this.dragLastY = e.clientY;
+      return;
+    }
+    // Right-click drag => Pan Gimbal across FOB & Highway
+    if (e.button === 2) {
+      e.preventDefault();
+      this.dragMode = 'pan';
+      this.dragLastX = e.clientX;
+      this.dragLastY = e.clientY;
+      return;
+    }
+    // Left-click => IR Laser Designator or Call Strike
+    if (e.button === 0 && this.screenToGround(e)) {
+      this.engine.onPointerDown(this.hitPoint.x, this.hitPoint.z);
+    }
+  }
+
+  private handlePointerMove(e: PointerEvent) {
+    if (this.handleTouchMove(e)) return;
+    if (this.dragMode === 'pan') {
+      const dx = e.clientX - this.dragLastX;
+      const dy = e.clientY - this.dragLastY;
+      this.dragLastX = e.clientX;
+      this.dragLastY = e.clientY;
+      const panScale = 0.085 * this.goalZoomMult;
+      const cosY = Math.cos(this.yawRad);
+      const sinY = Math.sin(this.yawRad);
+      // Drag moves ground naturally relative to current camera yaw
+      const worldDx = (-dx * cosY - dy * sinY) * panScale;
+      const worldDz = (dx * sinY - dy * cosY) * panScale;
+      this.goalTargetX = THREE.MathUtils.clamp(this.goalTargetX + worldDx, -22, 22);
+      this.goalTargetZ = THREE.MathUtils.clamp(this.goalTargetZ + worldDz, -85, 6);
+      return;
+    }
+    if (this.dragMode === 'orbit') {
+      const dx = e.clientX - this.dragLastX;
+      const dy = e.clientY - this.dragLastY;
+      this.dragLastX = e.clientX;
+      this.dragLastY = e.clientY;
+      this.goalYawRad = THREE.MathUtils.clamp(this.goalYawRad - dx * 0.0055, -0.74, 0.74);
+      this.goalPitchDeg = THREE.MathUtils.clamp(this.goalPitchDeg + dy * 0.16, 34, 70);
+      return;
+    }
+
+    if (this.screenToGround(e)) {
+      this.engine.setLaserCoords(this.hitPoint.x, this.hitPoint.z);
+    }
+  }
+
+  private handlePointerUp(e: PointerEvent) {
+    if (this.handleTouchUp(e)) return;
+    if (this.dragMode !== 'none') {
+      this.dragMode = 'none';
+    }
+    if (e.button === 0) {
+      this.engine.onPointerUp();
+    }
+  }
+
+  private handleWheel(e: WheelEvent) {
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 1.08 : 0.92;
+    this.goalZoomMult = THREE.MathUtils.clamp(this.goalZoomMult * factor, 0.55, 1.38);
+  }
+
+  private handleKeyDown(e: KeyboardEvent) {
+    if (this.engine.pausedByModal) return;
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'BracketLeft', 'BracketRight'].includes(e.code)) {
+      this.heldKeys.add(e.code);
+    } else if (e.code === 'KeyC') {
+      this.resetCamera();
+    }
+  }
+
+  private scheduleNextFrame() {
+    if (this.disposed) return;
+    if (this.isSoftwareGl) {
+      this.afterDraw(() => this.tick());
+    } else {
+      this.frameId = requestAnimationFrame(() => this.tick());
+    }
+  }
+
+  private afterDraw(cb: () => void) {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const sync = gl.fenceSync ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+    gl.flush();
+    if (!sync) {
+      this.frameId = window.setTimeout(cb, 80);
+      return;
+    }
+    const poll = () => {
+      if (this.disposed) {
+        gl.deleteSync(sync);
+        return;
+      }
+      const state = gl.getSyncParameter(sync, gl.SYNC_STATUS);
+      if (state === gl.UNSIGNALED) {
+        this.frameId = window.setTimeout(poll, 5);
+      } else {
+        gl.deleteSync(sync);
+        this.frameId = window.setTimeout(cb, 80);
+      }
+    };
+    this.frameId = window.setTimeout(poll, 5);
+  }
+
+  private tick() {
+    if (this.disposed) return;
+    const now = performance.now();
+    const realDt = Math.min(0.06, Math.max(0.001, (now - this.lastTime) / 1000));
+    this.lastTime = now;
+    this.elapsed += realDt;
+    this.lastRealDt = realDt;
+
+    // Step 30Hz simulation
+    this.engine.advanceFrame(realDt);
+
+    // Sync optic/quality/fov modes
+    if (this.currentOptic !== this.engine.optic || this.currentNight !== this.engine.night) {
+      this.applyOpticState(this.engine.optic);
+    }
+    this.updateRain(realDt);
+    if (this.currentQuality !== this.engine.quality) {
+      this.applyQualityState(this.engine.quality);
+    }
+    this.currentFovMode = this.engine.fovMode;
+
+    // Periodic NUC thermal calibration freeze (every 65-90s for 0.18s in WHOT/BHOT)
+    if (this.currentOptic !== 'nvg' && this.engine.phase === 'COMBAT') {
+      if (this.nucFreezeTimer > 0) {
+        this.nucFreezeTimer -= realDt;
+        if (this.nucFreezeTimer <= 0) {
+          this.engine.nucActive = false;
+          this.engine.notifyUI(true);
+        }
+        this.scheduleNextFrame();
+        return;
+      }
+      this.nucCountdown -= realDt;
+      if (this.nucCountdown <= 0) {
+        this.nucFreezeTimer = 0.18;
+        this.nucCountdown = 68 + Math.random() * 25;
+        this.engine.nucActive = true;
+        SoundEngine.playNucShutter();
+        this.engine.notifyUI(true);
+        this.scheduleNextFrame();
+        return;
+      }
+    } else if (this.engine.nucActive) {
+      this.engine.nucActive = false;
+      this.engine.notifyUI(true);
+    }
+
+    // Subtle rising smoke plume from the burned military truck wreck at (10.6, -42)
+    this.wreckSmokeTimer -= realDt;
+    if (this.wreckSmokeTimer <= 0 && !this.engine.pausedByModal) {
+      this.wreckSmokeTimer = 0.42;
+      this.spawnSmokePuff(
+        10.6 + (Math.random() - 0.5) * 0.6,
+        1.45,
+        -42.6 + (Math.random() - 0.5) * 0.6,
+        0.4 + Math.random() * 0.25,
+        1.15 + Math.random() * 0.4,
+        -0.25,
+        0.9,
+        3.2,
+        2.4,
+        this.currentOptic === 'nvg' ? 0x1c2a1e : 0xb0b0b0,
+        0.24
+      );
+      // burn barrels: thin, warm, wavering smoke threads
+      for (const p of this.dressing.smokeSources) {
+        if (Math.random() < 0.55) {
+          this.spawnSmokePuff(
+            p.x + (Math.random() - 0.5) * 0.2,
+            p.y,
+            p.z + (Math.random() - 0.5) * 0.2,
+            0.25 + Math.random() * 0.2,
+            0.9 + Math.random() * 0.4,
+            -0.15,
+            0.35,
+            1.9,
+            2.2,
+            this.currentOptic === 'nvg' ? 0x1c2a1e : 0xa8a8a8,
+            0.2
+          );
+        }
+      }
+    }
+
+    this.processThermalEvents();
+    this.syncOperators(realDt);
+    this.syncEnemies();
+    this.syncProjectilesAndAcid();
+    this.syncParticlesAndDecals(realDt);
+    this.syncTacticalOverlays();
+    this.updateCameraAndSensors(realDt);
+
+    if (this.isSoftwareGl) {
+      this.renderer.render(this.scene, this.camera);
+    } else if (this.currentOptic === 'nvg') {
+      this.nvgComposer.render();
+    } else {
+      this.thermalComposer.render();
+    }
+
+    this.scheduleNextFrame();
+  }
+
+  private processThermalEvents() {
+    while (this.engine.thermalEvents.length > 0) {
+      const ev = this.engine.thermalEvents.shift()!;
+      this.handleThermalEvent(ev);
+    }
+  }
+
+  /**
+   * Bullet strike on the ground, surface-aware (site mask: road/sidewalk = hard, everything else = soil).
+   *  Hard (asphalt/concrete): 1-frame impact flash, a few low fast ricochet sparks, grey chips skipping
+   *    forward, a flat dust fan blown along the shot line + slow lingering haze, small hot pockmark.
+   *  Soft (soil/grass): no flash, a vertical fountain of dark dirt clods, a tall brown dust column
+   *    that mushrooms out, a cooler scuffed divot.
+   * Heavy calibres scale everything up.
+   */
+  private spawnGroundImpact(ev: ThermalEvent, isNvg: boolean) {
+    const dx = ev.dirX ?? 0;
+    const dz = ev.dirZ ?? -1;
+    const heavy = !!ev.heavy;
+    const k = heavy ? 1.6 : 1;
+    const hard = site.get(ev.x, ev.z) >= Cell.Path;
+    const budget = () => this.particles.length < 260;
+    const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+
+    if (hard) {
+      // impact flash: tiny additive star, lives ~2 frames
+      const flash = new THREE.Sprite(this.impactFlashMat);
+      flash.position.set(ev.x, 0.12, ev.z);
+      const fs = rnd(0.35, 0.55) * k;
+      flash.scale.set(fs, fs, 1);
+      this.scene.add(flash);
+      this.particles.push({ mesh: flash as unknown as THREE.Mesh, vx: 0, vy: 0, vz: 0, gravity: 0, drag: 1, rx: 0, rz: 0, life: 0.045, maxLife: 0.045, alignToVelocity: false });
+
+      // ricochet sparks: few, fast, low, mostly continuing along the shot
+      for (let i = 0; i < (heavy ? 5 : 3) && budget(); i++) {
+        const m = new THREE.Mesh(this.sparkGeo, this.sparkMat);
+        m.position.set(ev.x, 0.06, ev.z);
+        const s = 0.55 * k * rnd(0.7, 1.2);
+        m.scale.set(s, s * rnd(1.4, 2.4), s);
+        this.scene.add(m);
+        const v = rnd(9, 16);
+        this.particles.push({
+          mesh: m,
+          vx: dx * v + rnd(-2.5, 2.5),
+          vy: rnd(0.8, 3.0),
+          vz: dz * v + rnd(-2.5, 2.5),
+          gravity: 14,
+          drag: 0.95,
+          rx: 0,
+          rz: 0,
+          life: rnd(0.08, 0.2),
+          maxLife: 0.2,
+          alignToVelocity: true,
+        });
+      }
+      // asphalt / concrete chips skipping forward
+      for (let i = 0; i < (heavy ? 7 : 4) && budget(); i++) {
+        const m = new THREE.Mesh(this.debrisGeo, this.chipMat);
+        m.position.set(ev.x, 0.05, ev.z);
+        m.scale.setScalar(rnd(0.025, 0.05) * k);
+        this.scene.add(m);
+        const v = rnd(3, 7);
+        this.particles.push({
+          mesh: m,
+          vx: dx * v * 0.6 + rnd(-2, 2),
+          vy: rnd(1.5, 3.5),
+          vz: dz * v * 0.6 + rnd(-2, 2),
+          gravity: 16,
+          drag: 0.97,
+          rx: rnd(-14, 14),
+          rz: rnd(-14, 14),
+          life: rnd(0.45, 0.8),
+          maxLife: 0.8,
+          alignToVelocity: false,
+        });
+      }
+      // flat dust fan along the shot line + a slow haze that hangs
+      this.spawnSmokePuff(ev.x, 0.1, ev.z, dx * 2.2, 0.35, dz * 2.2, 0.18 * k, 1.1 * k, 0.32, isNvg ? 0x55685a : 0xcfcfcf, 0.42);
+      this.spawnSmokePuff(ev.x, 0.18, ev.z, dx * 0.5 + rnd(-0.3, 0.3), 0.25, dz * 0.5 + rnd(-0.3, 0.3), 0.35 * k, 1.7 * k, rnd(1.1, 1.6), isNvg ? 0x4b5e4d : 0xbdbdbd, 0.18);
+      // small hot pockmark that cools
+      this.spawnCoolingDecal(ev.x, ev.z, (heavy ? 0.42 : 0.24), 0.78, 0.28, 8.0, this.craterTex, Math.random() * Math.PI * 2, 0x161a17);
+      if (heavy) this.spawnMuzzlePointLight(ev.x, 0.4, ev.z, 10, 0.04);
+    } else {
+      // dirt fountain: clods thrown mostly straight up, slight lean along the shot
+      for (let i = 0; i < (heavy ? 14 : 8) && budget(); i++) {
+        const m = new THREE.Mesh(this.debrisGeo, this.clodMat);
+        m.position.set(ev.x + rnd(-0.05, 0.05), 0.04, ev.z + rnd(-0.05, 0.05));
+        m.scale.setScalar(rnd(0.035, 0.08) * k);
+        this.scene.add(m);
+        this.particles.push({
+          mesh: m,
+          vx: dx * rnd(0.4, 1.2) + rnd(-1.1, 1.1),
+          vy: rnd(3.2, 6.5) * (heavy ? 1.25 : 1),
+          vz: dz * rnd(0.4, 1.2) + rnd(-1.1, 1.1),
+          gravity: 15,
+          drag: 0.985,
+          rx: rnd(-10, 10),
+          rz: rnd(-10, 10),
+          life: rnd(0.6, 1.0),
+          maxLife: 1.0,
+          alignToVelocity: false,
+        });
+      }
+      // brown dust column that rises then mushrooms out and drifts
+      this.spawnSmokePuff(ev.x, 0.15, ev.z, dx * 0.3, 2.6 * k, dz * 0.3, 0.2 * k, 1.0 * k, 0.55, isNvg ? 0x4a5a46 : 0x9a8c74, 0.5);
+      this.spawnSmokePuff(ev.x, 0.4, ev.z, rnd(-0.4, 0.4), 1.2, rnd(-0.4, 0.4), 0.45 * k, 2.1 * k, rnd(1.2, 1.8), isNvg ? 0x405040 : 0x8a7e68, 0.24);
+      // cooler scuffed divot (fresh soil is colder than the sun-warmed surface)
+      this.spawnCoolingDecal(ev.x, ev.z, (heavy ? 0.6 : 0.35), 0.12, 0.16, 12.0, this.craterTex, Math.random() * Math.PI * 2, 0x14130f);
+    }
+  }
+
+  private spawnMuzzlePointLight(x: number, y: number, z: number, intensity: number, life: number) {
+    if (this.currentOptic !== 'nvg') return;
+    let slot = this.muzzleLightPool.find((p) => p.life <= 0);
+    if (!slot) slot = this.muzzleLightPool[0];
+    slot.light.position.set(x, y, z);
+    slot.light.intensity = intensity;
+    slot.life = life;
+  }
+
+  private spawnSmokePuff(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    startScale: number,
+    endScale: number,
+    maxLife: number,
+    colorHex: number,
+    baseOpacity: number
+  ) {
+    const cap = this.currentQuality === 'HIGH' ? 110 : 48;
+    if (this.smokePuffs.length >= cap) {
+      const old = this.smokePuffs.shift()!;
+      this.scene.remove(old.sprite);
+      old.mat.dispose();
+    }
+    const mat = new THREE.SpriteMaterial({
+      map: this.smokeTex,
+      color: colorHex,
+      transparent: true,
+      opacity: baseOpacity,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(x, y, z);
+    sprite.scale.set(startScale, startScale, 1);
+    this.scene.add(sprite);
+    this.smokePuffs.push({
+      sprite,
+      mat,
+      vx,
+      vy,
+      vz,
+      startScale,
+      endScale,
+      life: maxLife,
+      maxLife,
+      baseOpacity,
+    });
+  }
+
+  private handleThermalEvent(ev: ThermalEvent) {
+    const isNvg = this.currentOptic === 'nvg';
+
+    if (ev.type === 'a10_pass') {
+      this.glbAircraft.startPass(ev.x, ev.z);
+      return;
+    }
+
+    if (ev.type === 'muzzle') {
+      const yaw = ev.yaw ?? Math.PI;
+      const sx = Math.sin(yaw);
+      const sz = Math.cos(yaw);
+      if (!ev.suppressed) {
+        // Short, moderate light pulse: the textured flash carries the look, the light only kisses the ground
+        this.spawnMuzzlePointLight(ev.x, ev.y, ev.z, ev.heavy ? 22 : 12, 0.04);
+      }
+      // Realistic warm gunsmoke gas plume drifting from muzzle
+      const puffScale = ev.heavy ? 0.95 : ev.suppressed ? 0.42 : 0.65;
+      this.spawnSmokePuff(
+        ev.x + sx * 0.25,
+        ev.y + 0.04,
+        ev.z + sz * 0.25,
+        sx * (ev.suppressed ? 1.2 : 2.6) + (Math.random() - 0.5) * 0.5,
+        0.55 + Math.random() * 0.4,
+        sz * (ev.suppressed ? 1.2 : 2.6) + (Math.random() - 0.5) * 0.5,
+        puffScale * 0.45,
+        puffScale * 1.9,
+        ev.heavy ? 0.72 : 0.48,
+        isNvg ? 0x5c7860 : 0xd8d8d8,
+        ev.suppressed ? 0.22 : 0.36
+      );
+    } else if (ev.type === 'casing') {
+      if (this.particles.length > 180) return;
+      const mesh = new THREE.Mesh(this.casingGeo, this.casingMat);
+      mesh.position.set(ev.x, ev.y, ev.z);
+      this.scene.add(mesh);
+      // Ejection port is on the RIGHT side: brass flies right and slightly rearward of the shooter
+      const yaw = ev.yaw ?? Math.PI;
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      const rx = -Math.cos(yaw);
+      const rz = Math.sin(yaw);
+      const sp = 2.1 + Math.random() * 1.4;
+      this.particles.push({
+        mesh,
+        vx: rx * sp - fx * 0.6,
+        vy: 2.4 + Math.random() * 1.1,
+        vz: rz * sp - fz * 0.6,
+        gravity: 14,
+        drag: 0.99,
+        rx: Math.random() * 18,
+        rz: Math.random() * 18,
+        life: 1.7,
+        maxLife: 1.7,
+        isCasing: true,
+      });
+    } else if (ev.type === 'mag_drop') {
+      const mesh = new THREE.Mesh(this.magGeo, this.magMat);
+      mesh.position.set(ev.x + 0.12, ev.y, ev.z - 0.15);
+      this.scene.add(mesh);
+      this.particles.push({
+        mesh,
+        vx: (Math.random() - 0.5) * 0.7,
+        vy: 0.4,
+        vz: (Math.random() - 0.5) * 0.7,
+        gravity: 14,
+        drag: 0.98,
+        rx: 5,
+        rz: 2,
+        life: 5.0,
+        maxLife: 5.0,
+      });
+    } else if (ev.type === 'blood') {
+      const dx = ev.dirX ?? 0;
+      const dz = ev.dirZ ?? -1;
+      const dropCount = ev.isCrit ? 10 : 5;
+      // 1. High-velocity exit blood droplets aligned along flight vector
+      for (let i = 0; i < dropCount; i++) {
+        if (this.particles.length > 210) break;
+        const m = new THREE.Mesh(this.bloodDropGeo, this.bloodDropMat);
+        m.position.set(ev.x + dx * 0.18, ev.y + (Math.random() - 0.5) * 0.25, ev.z + dz * 0.18);
+        const s = (ev.isCrit ? 1.25 : 0.85) * (0.65 + Math.random() * 0.75);
+        m.scale.set(s, s * 1.4, s);
+        this.scene.add(m);
+        const speed = 4.2 + Math.random() * 6.5;
+        this.particles.push({
+          mesh: m,
+          vx: dx * speed + (Math.random() - 0.5) * 3.4,
+          vy: 1.6 + Math.random() * 3.2,
+          vz: dz * speed + (Math.random() - 0.5) * 3.4,
+          gravity: 16,
+          drag: 0.95,
+          rx: 0,
+          rz: 0,
+          life: 0.36 + Math.random() * 0.22,
+          maxLife: 0.58,
+          alignToVelocity: true,
+        });
+      }
+
+      // 2. Warm arterial blood mist cloud (bright thermal puff in FLIR, dark aerosol in NVG)
+      this.spawnSmokePuff(
+        ev.x + dx * 0.35,
+        ev.y,
+        ev.z + dz * 0.35,
+        dx * 2.2,
+        0.35,
+        dz * 2.2,
+        ev.isCrit ? 0.55 : 0.35,
+        ev.isCrit ? 1.95 : 1.15,
+        ev.isCrit ? 0.52 : 0.36,
+        isNvg ? 0x1d2b1e : 0xf4f4f4,
+        ev.isCrit ? 0.62 : 0.42
+      );
+
+      // 3. Organic jagged directional blood splatter decal behind exit wound
+      const splatTex = this.bloodSplatterTextures[Math.floor(Math.random() * this.bloodSplatterTextures.length)];
+      const exitAngle = Math.atan2(dx, dz);
+      this.spawnCoolingDecal(
+        ev.x + dx * (0.55 + Math.random() * 0.65),
+        ev.z + dz * (0.55 + Math.random() * 0.65),
+        ev.isCrit ? 2.15 : 1.35,
+        0.90,
+        0.31,
+        26.0,
+        splatTex,
+        exitAngle,
+        0x161d17
+      );
+    } else if (ev.type === 'miss_spark') {
+      this.spawnGroundImpact(ev, isNvg);
+    } else if (ev.type === 'footprint') {
+      this.spawnCoolingDecal(ev.x, ev.z, 0.52, 0.45, 0.33, 6.0, this.footprintTex, 0, 0x1f2620);
+    } else if (ev.type === 'crater') {
+      this.spawnCoolingDecal(
+        ev.x,
+        ev.z,
+        (ev.radius ?? 2.0) * 1.85,
+        0.95,
+        0.24,
+        40.0,
+        this.craterTex,
+        Math.random() * Math.PI * 2,
+        0x101411
+      );
+    } else if (ev.type === 'corpse') {
+      const scale = ev.enemyType === 'TYR' ? 2.35 : ev.enemyType === 'JUG' ? 1.52 : 1.0;
+      this.spawnCoolingCorpse(ev.x, ev.z, scale, ev.dirX ?? 0, ev.dirZ ?? -1, !!ev.isCrit);
+    } else if (ev.type === 'explosion') {
+      // VOLUMETRIC MULTI-STAGE MILSIM DETONATION (Mortar 60mm / A-10 30mm)
+      const radius = ev.radius ?? 5.0;
+      const heavy = !!ev.heavy;
+
+      // 1. Intense thermal / NVG light flash
+      this.spawnMuzzlePointLight(ev.x, 2.8, ev.z, heavy ? 115 : 75, 0.24);
+
+      // 2. White-hot core fireball puff
+      this.spawnSmokePuff(
+        ev.x,
+        0.7,
+        ev.z,
+        0,
+        2.2,
+        0,
+        radius * 0.42,
+        radius * 1.15,
+        0.26,
+        0xffffff,
+        0.92
+      );
+
+      // 3. Billowing rising smoke & debris column (10-15 clouds)
+      const cloudCount = heavy ? 12 : 9;
+      for (let i = 0; i < cloudCount; i++) {
+        const ang = (i / cloudCount) * Math.PI * 2 + Math.random() * 0.4;
+        const spread = (0.3 + Math.random() * 0.8) * radius * 0.38;
+        this.spawnSmokePuff(
+          ev.x + Math.cos(ang) * spread * 0.6,
+          0.35 + Math.random() * 0.8,
+          ev.z + Math.sin(ang) * spread * 0.6,
+          Math.cos(ang) * (1.2 + Math.random() * 2.2),
+          2.2 + Math.random() * 3.8,
+          Math.sin(ang) * (1.2 + Math.random() * 2.2),
+          radius * (0.28 + Math.random() * 0.18),
+          radius * (0.85 + Math.random() * 0.55),
+          1.25 + Math.random() * 1.1,
+          isNvg ? 0x3b4d3c : i < 4 ? 0xf0f0f0 : 0xa6a6a6,
+          0.62
+        );
+      }
+
+      // 4. Ballistic shrapnel / hot debris sparks arcing high
+      const shrapnelCount = heavy ? 22 : 14;
+      for (let i = 0; i < shrapnelCount; i++) {
+        if (this.particles.length > 220) break;
+        const m = new THREE.Mesh(this.sparkGeo, this.sparkMat);
+        m.position.set(ev.x, 0.35, ev.z);
+        const s = 1.0 + Math.random() * 1.2;
+        m.scale.set(s, s * 1.8, s);
+        this.scene.add(m);
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 6.5 + Math.random() * 13.0;
+        this.particles.push({
+          mesh: m,
+          vx: Math.cos(ang) * spd,
+          vy: 5.5 + Math.random() * 10.5,
+          vz: Math.sin(ang) * spd,
+          gravity: 18,
+          drag: 0.96,
+          rx: 0,
+          rz: 0,
+          life: 0.42 + Math.random() * 0.45,
+          maxLife: 0.87,
+          alignToVelocity: true,
+        });
+      }
+
+      // 5. Fast thin ground shockwave ring
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.68,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1.0, 32), mat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(ev.x, 0.12, ev.z);
+      this.scene.add(ring);
+      this.shockRings.push({
+        mesh: ring,
+        mat,
+        life: 0.28,
+        maxLife: 0.28,
+        startScale: 0.6,
+        endScale: radius * 1.45,
+      });
+    } else if (ev.type === 'acid_splash') {
+      // Toxic vapor cloud + organic splatter decal
+      for (let i = 0; i < 4; i++) {
+        this.spawnSmokePuff(
+          ev.x + (Math.random() - 0.5) * 0.9,
+          0.35,
+          ev.z + (Math.random() - 0.5) * 0.9,
+          (Math.random() - 0.5) * 1.4,
+          1.1 + Math.random() * 0.9,
+          (Math.random() - 0.5) * 1.4,
+          0.45,
+          1.75,
+          0.85,
+          isNvg ? 0x8eff84 : 0xffffff,
+          0.52
+        );
+      }
+      this.spawnCoolingDecal(
+        ev.x,
+        ev.z,
+        1.8,
+        0.92,
+        0.35,
+        14.0,
+        this.bloodSplatterTextures[0],
+        Math.random() * Math.PI * 2,
+        0x366939
+      );
+    }
+  }
+
+  private spawnCoolingDecal(
+    x: number,
+    z: number,
+    scale: number,
+    startTemp: number,
+    endTemp: number,
+    maxAge: number,
+    alphaMap: THREE.Texture,
+    rotY: number,
+    nvgColor: number
+  ) {
+    const cap = this.currentQuality === 'HIGH' ? 115 : 48;
+    if (this.decals.length >= cap) {
+      this.removeOldestDecal();
+    }
+    const pair = this.reg.createDualMaterial({
+      temp: startTemp,
+      nvgColor,
+      roughness: 0.72,
+      transparent: true,
+      opacity: 0.88,
+      polygonOffset: true,
+      alphaMap,
+    });
+    const mesh = new THREE.Mesh(this.decalPlaneGeo, pair.thermal);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = -rotY;
+    mesh.position.set(x, 0.032, z);
+    mesh.scale.set(scale, scale, 1);
+    this.reg.bind(mesh, pair);
+    this.scene.add(mesh);
+    this.decals.push({ obj: mesh, meshes: [mesh], pair, age: 0, maxAge, startTemp, endTemp });
+  }
+
+  private spawnCoolingCorpse(x: number, z: number, scale: number, dirX: number, dirZ: number, isCrit: boolean) {
+    const cap = this.currentQuality === 'HIGH' ? 115 : 48;
+    if (this.decals.length >= cap) {
+      this.removeOldestDecal();
+    }
+    const pair = this.reg.createDualMaterial({
+      temp: 0.56,
+      nvgColor: 0x2d362f,
+      roughness: 0.92,
+      transparent: true,
+      opacity: 0.96,
+    });
+    const deathRig = createArticulatedDeathRigV2(scale, pair, this.reg, dirX, dirZ, isCrit);
+    // Face +Z toward FOB (same orientation zombie was walking) with slight random twist on death
+    deathRig.root.position.set(x, 0, z);
+    deathRig.root.rotation.y = (Math.random() - 0.5) * 0.45;
+    this.scene.add(deathRig.root);
+
+    const meshes: THREE.Mesh[] = [];
+    deathRig.root.traverse((ch) => {
+      if (ch instanceof THREE.Mesh) meshes.push(ch);
+    });
+    this.decals.push({
+      obj: deathRig.root,
+      meshes,
+      pair,
+      age: 0,
+      maxAge: 36,
+      startTemp: 0.56,
+      endTemp: 0.25,
+      deathRig,
+    });
+
+    // Organic dark blood pool spreading under the collapsed body
+    const splatTex = this.bloodSplatterTextures[Math.floor(Math.random() * this.bloodSplatterTextures.length)];
+    const poolAngle = Math.atan2(dirX, dirZ);
+    this.spawnCoolingDecal(x + dirX * 0.35, z + dirZ * 0.35, 1.55 * scale, 0.86, 0.30, 32, splatTex, poolAngle, 0x141a15);
+  }
+
+  private removeOldestDecal() {
+    const oldest = this.decals.shift();
+    if (!oldest) return;
+    for (const m of oldest.meshes) {
+      this.reg.unbind(m);
+    }
+    this.scene.remove(oldest.obj);
+    oldest.pair.thermal.dispose();
+    oldest.pair.nvg.dispose();
+  }
+
+  private syncOperators(dt: number) {
+    const activeIds = new Set<number>();
+
+    for (const op of this.engine.operators) {
+      activeIds.add(op.id);
+      let rig = this.operatorRigs.get(op.id);
+      if (!rig) {
+        rig = createOperatorRigV2(this.modelMats, this.reg);
+        rig.currentYaw = op.yaw;
+        this.scene.add(rig.root);
+        this.operatorRigs.set(op.id, rig);
+      }
+
+      rig.root.position.set(op.x, 0, op.z);
+
+      // Smooth damped target tracking rotation (no robotic instant snapping!)
+      let yawDiff = op.yaw - rig.currentYaw;
+      while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+      while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+      rig.currentYaw += yawDiff * (1 - Math.exp(-14 * dt));
+      rig.root.rotation.y = rig.currentYaw;
+
+      // Rebuild weapon mesh if weapon or attachments changed
+      const sig = op.weapon ? `${op.weapon.uid}:${op.weapon.attachments.join(',')}` : 'NONE';
+      if (sig !== rig.currentWeaponSig) {
+        if (rig.weaponGroup) {
+          rig.weaponPivot.remove(rig.weaponGroup);
+          rig.weaponGroup = null;
+          rig.barrelPair = null;
+        }
+        rig.currentWeaponSig = sig;
+        if (op.weapon) {
+          const def = WEAPON_BY_ID[op.weapon.baseId];
+          const built = buildWeaponMeshV2(def?.category ?? 'AR', op.weapon, this.modelMats, this.reg);
+          rig.weaponPivot.add(built.group);
+          rig.weaponGroup = built.group;
+          rig.barrelPair = built.barrelPair;
+          rig.muzzleZ = built.muzzleZ;
+          rig.flashGroup.position.set(0, 0.08, built.muzzleZ + 0.04);
+          rig.tripodGroup.visible = !!def?.isEmplacement;
+        } else {
+          rig.tripodGroup.visible = false;
+        }
+      }
+
+      // Dynamic barrel heat
+      if (rig.barrelPair) {
+        rig.barrelPair.setTemperature(0.30 + op.barrelHeat * 0.70);
+      }
+
+      // Tactical breathing, recoil shoulder kick, crouch-reload & idle sector scan
+      const isReloading = op.reloading > 0;
+      const breath = Math.sin(this.elapsed * 2.3 + op.id * 1.4) * 0.018;
+      const targetY = isReloading ? 0.76 : 1.0 + breath;
+      rig.upperBody.position.y = THREE.MathUtils.damp(rig.upperBody.position.y, targetY, 11, dt);
+      // Shoulder kickback into torso & slight upward muzzle climb on recoil
+      rig.upperBody.rotation.x = THREE.MathUtils.damp(
+        rig.upperBody.rotation.x,
+        isReloading ? 0.24 : 0.08 - op.recoilOffset * 0.55,
+        14,
+        dt
+      );
+      rig.weaponPivot.position.z = 0.18 - op.recoilOffset * 0.9;
+      rig.weaponPivot.rotation.x = THREE.MathUtils.damp(
+        rig.weaponPivot.rotation.x,
+        isReloading ? 0.58 : -op.recoilOffset * 0.65,
+        14,
+        dt
+      );
+      rig.weaponPivot.rotation.y = Math.sin(this.elapsed * 1.4 + op.id) * 0.022;
+      // Subtle sector scan with head when idle
+      const headScan = op.currentTargetId === null ? Math.sin(this.elapsed * 0.85 + op.id * 2.1) * 0.26 : 0;
+      rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, headScan, 6, dt);
+
+      // Multi-fin star muzzle flash with per-frame random roll & scale
+      const suppressed = op.weapon?.attachments.includes('socom_rc2') ?? false;
+      const showFlash = op.muzzleFlash > 0 && !suppressed;
+      rig.flashGroup.visible = showFlash;
+      if (showFlash) {
+        const heavy = !!op.weapon && ['LMG', 'SNIPER'].includes(WEAPON_BY_ID[op.weapon.baseId]?.category ?? '');
+        jitterMuzzleFlash(rig.flashGroup, heavy);
+      }
+    }
+
+    for (const [id, rig] of this.operatorRigs.entries()) {
+      if (!activeIds.has(id)) {
+        this.scene.remove(rig.root);
+        this.operatorRigs.delete(id);
+      }
+    }
+  }
+
+  private syncEnemies() {
+    const animDt = this.engine.pausedByModal ? 0 : this.lastRealDt * this.engine.gameSpeed;
+    const glbCap = this.currentQuality === 'LOW' || this.isSoftwareGl ? 30 : 90;
+    const glbIds = this.glbZombies.sync(this.engine.enemies, animDt, glbCap);
+    this.zombieHorde.sync(this.engine.enemies, glbIds);
+    this.glbAircraft.update(this.lastRealDt);
+
+    const activeBossIds = new Set<number>();
+    for (const e of this.engine.enemies) {
+      if (!e.isBoss && !e.isMiniBoss) continue;
+      activeBossIds.add(e.id);
+      let rig = this.bossRigs.get(e.id);
+      if (!rig) {
+        rig = createBossRigV2(e.type === 'TYR' ? 'TYR' : 'JUG', this.modelMats, this.reg);
+        this.scene.add(rig.root);
+        this.bossRigs.set(e.id, rig);
+      }
+      rig.root.position.set(e.x, 0, e.z);
+      const stride = e.stridePhase;
+      rig.leftLeg.rotation.x = Math.sin(stride) * 0.45;
+      rig.rightLeg.rotation.x = -Math.sin(stride) * 0.45;
+      rig.leftArm.rotation.x = Math.cos(stride) * 0.35;
+      rig.rightArm.rotation.x = -Math.cos(stride) * 0.35;
+      rig.torso.rotation.x = (e.chargeTimer > 0 ? 0.34 : 0.14) - e.hitFlinch * 0.55;
+      rig.torso.rotation.z = Math.sin(stride) * 0.08;
+
+      if (e.armorBroken) {
+        rig.armorMeshes.forEach((m) => (m.visible = false));
+      }
+    }
+
+    for (const [id, rig] of this.bossRigs.entries()) {
+      if (!activeBossIds.has(id)) {
+        this.scene.remove(rig.root);
+        this.bossRigs.delete(id);
+      }
+    }
+  }
+
+  private createTracerBundle(): THREE.Group {
+    const grp = new THREE.Group();
+    const core = new THREE.Mesh(this.tracerCoreGeo, this.tracerCoreMat);
+    const halo = new THREE.Mesh(this.tracerHaloGeo, this.tracerHaloMat);
+    grp.add(core, halo);
+    return grp;
+  }
+
+  private syncProjectilesAndAcid() {
+    // Motion-blurred tracer streaks: length ≈ distance travelled during a ~1/40 s camera exposure,
+    // never shorter than the round's authored tracer length; width from the calibre.
+    const projs = this.engine.projectiles;
+    const rounds = this.tracerScratch;
+    rounds.length = 0;
+    for (const b of projs) {
+      const v = Math.hypot(b.vx, b.vy, b.vz) || b.speed;
+      rounds.push({
+        x: b.x,
+        y: b.y,
+        z: b.z,
+        dx: b.vx || b.dirX,
+        dy: b.vy,
+        dz: b.vz || b.dirZ,
+        len: THREE.MathUtils.clamp(Math.max(b.tracerLen * 2.2, v * 0.045), 1.6, 14),
+        width: 0.1 * b.tracerWidth * (b.isHeavyCaliber ? 1.35 : 1),
+      });
+    }
+    this.tracers.update(this.camera, this.elapsed, rounds);
+
+    const globs = this.engine.acidGlobs;
+    while (this.acidPool.length < globs.length) {
+      const m = new THREE.Mesh(this.acidGeo, this.acidMat);
+      this.scene.add(m);
+      this.acidPool.push(m);
+    }
+    for (let i = 0; i < this.acidPool.length; i++) {
+      const m = this.acidPool[i];
+      if (i < globs.length) {
+        m.visible = true;
+        m.position.set(globs[i].x, globs[i].y, globs[i].z);
+      } else {
+        m.visible = false;
+      }
+    }
+  }
+
+  private syncParticlesAndDecals(dt: number) {
+    // 1. Kinetic particles (sparks, blood droplets, ejected brass, dropped mags)
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life -= dt;
+      if (p.mesh.position.y > 0.04 || p.vy > 0) {
+        p.vy -= p.gravity * dt;
+        p.vx *= Math.pow(p.drag, dt * 60);
+        p.vz *= Math.pow(p.drag, dt * 60);
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+
+        if (p.alignToVelocity) {
+          _tmpVec.set(p.vx, p.vy, p.vz);
+          if (_tmpVec.lengthSq() > 0.01) {
+            _tmpVec.normalize();
+            p.mesh.quaternion.setFromUnitVectors(_upAxis, _tmpVec);
+          }
+        } else {
+          p.mesh.rotation.x += p.rx * dt;
+          p.mesh.rotation.z += p.rz * dt;
+        }
+
+        if (p.mesh.position.y <= 0.04) {
+          p.mesh.position.y = 0.04;
+          if (p.isCasing && !p.bounced) {
+            p.bounced = true;
+            p.vy = 1.05;
+            p.vx *= 0.42;
+            p.vz *= 0.42;
+            SoundEngine.playCasingClink();
+          } else {
+            p.vx *= 0.2;
+            p.vy = 0;
+            p.vz *= 0.2;
+          }
+        }
+      }
+      if (p.life <= 0) {
+        this.scene.remove(p.mesh);
+        this.particles.splice(i, 1);
+      }
+    }
+
+    // 2. Soft billboard smoke / gunsmoke / dust / blood mist / fire puffs
+    for (let i = this.smokePuffs.length - 1; i >= 0; i--) {
+      const s = this.smokePuffs[i];
+      s.life -= dt;
+      const t = 1 - Math.max(0, s.life / s.maxLife);
+      s.sprite.position.x += s.vx * dt;
+      s.sprite.position.y += s.vy * dt;
+      s.sprite.position.z += s.vz * dt;
+      s.vx *= Math.pow(0.95, dt * 60);
+      s.vy *= Math.pow(0.97, dt * 60);
+      s.vz *= Math.pow(0.95, dt * 60);
+      const curScale = THREE.MathUtils.lerp(s.startScale, s.endScale, Math.pow(t, 0.72));
+      s.sprite.scale.set(curScale, curScale, 1);
+      s.mat.opacity = s.baseOpacity * (1 - t * t);
+      if (s.life <= 0) {
+        this.scene.remove(s.sprite);
+        s.mat.dispose();
+        this.smokePuffs.splice(i, 1);
+      }
+    }
+
+    // 3. Exponentially cooling splatters, craters, footprints & articulated death rigs
+    for (let i = this.decals.length - 1; i >= 0; i--) {
+      const d = this.decals[i];
+      d.age += dt;
+      if (d.deathRig && !d.deathRig.done) {
+        updateArticulatedDeathRig(d.deathRig, dt);
+      }
+      const t = Math.min(1, d.age / d.maxAge);
+      const temp = d.endTemp + (d.startTemp - d.endTemp) * Math.exp(-3.2 * t);
+      d.pair.setTemperature(temp);
+      if (t > 0.82 && d.pair.setOpacity) {
+        d.pair.setOpacity(Math.max(0, 1 - (t - 0.82) / 0.18));
+      }
+      if (d.age >= d.maxAge) {
+        for (const m of d.meshes) {
+          this.reg.unbind(m);
+        }
+        this.scene.remove(d.obj);
+        d.pair.thermal.dispose();
+        d.pair.nvg.dispose();
+        this.decals.splice(i, 1);
+      }
+    }
+
+    // 4. Fast blast shockwave rings
+    for (let i = this.shockRings.length - 1; i >= 0; i--) {
+      const r = this.shockRings[i];
+      r.life -= dt;
+      const t = 1 - Math.max(0, r.life / r.maxLife);
+      const sc = THREE.MathUtils.lerp(r.startScale, r.endScale, Math.pow(t, 0.55));
+      r.mesh.scale.set(sc, sc, 1);
+      r.mat.opacity = 0.68 * (1 - t);
+      if (r.life <= 0) {
+        this.scene.remove(r.mesh);
+        r.mesh.geometry.dispose();
+        r.mat.dispose();
+        this.shockRings.splice(i, 1);
+      }
+    }
+
+    // 5. Decay pooled NVG lights
+    for (const slot of this.muzzleLightPool) {
+      if (slot.life > 0) {
+        slot.life -= dt;
+        if (slot.life <= 0) slot.light.intensity = 0;
+      }
+    }
+  }
+
+  private syncTacticalOverlays() {
+    // Selection is drawn as HUD symbology (leader line + track box, see SelectionTracker);
+    // the old ground ring and range arc are gone from the map.
+    this.selectionRing.visible = false;
+    this.rangeArcMesh.visible = false;
+
+    while (this.peqLaserGroup.children.length > 0) {
+      const ch = this.peqLaserGroup.children[0] as THREE.Line;
+      ch.geometry.dispose();
+      (ch.material as THREE.Material).dispose();
+      this.peqLaserGroup.remove(ch);
+    }
+
+    if (this.currentOptic === 'nvg') {
+      for (const op of this.engine.operators) {
+        if (!op.weapon || !op.weapon.attachments.includes('peq15')) continue;
+        const target = op.currentTargetId ? this.engine.enemies.find((e) => e.id === op.currentTargetId) : null;
+        const tx = this.engine.laserActive ? this.engine.laserWorldX : target ? target.x : op.x + Math.sin(op.yaw) * 35;
+        const tz = this.engine.laserActive ? this.engine.laserWorldZ : target ? target.z : op.z + Math.cos(op.yaw) * 35;
+        const pts = [new THREE.Vector3(op.x, 1.45, op.z), new THREE.Vector3(tx, 1.0, tz)];
+        const line = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(pts),
+          new THREE.LineBasicMaterial({ color: 0xb8ffaa, transparent: true, opacity: 0.72 })
+        );
+        this.peqLaserGroup.add(line);
+      }
+    }
+
+    if (this.engine.armedSupport || this.engine.laserActive) {
+      this.laserTargetRing.visible = true;
+      this.laserTargetRing.position.set(this.engine.laserWorldX, 0.08, this.engine.laserWorldZ);
+      const scale = this.engine.armedSupport === 'mortar' ? 3.8 : this.engine.armedSupport === 'a10' ? 4.4 : 3.2;
+      this.laserTargetRing.scale.set(scale, scale, 1);
+    } else {
+      this.laserTargetRing.visible = false;
+    }
+
+    while (this.strikeMarkersGroup.children.length > 0) {
+      const ch = this.strikeMarkersGroup.children[0] as THREE.Mesh;
+      ch.geometry.dispose();
+      (ch.material as THREE.Material).dispose();
+      this.strikeMarkersGroup.remove(ch);
+    }
+    for (const s of this.engine.delayedStrikes) {
+      const r = s.type === 'mortar' ? 6.0 : 5.0;
+      const m = new THREE.Mesh(
+        new THREE.RingGeometry(r - 0.32, r, 24),
+        new THREE.MeshBasicMaterial({ color: 0xeef1ef, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
+      );
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(s.x, 0.10, s.z);
+      this.strikeMarkersGroup.add(m);
+    }
+  }
+
+  private updateCameraAndSensors(dt: number) {
+    // WASD / Arrow keyboard pan & [ / ] orbit rotation
+    if (!this.engine.pausedByModal && this.heldKeys.size > 0) {
+      const panSpeed = 26 * this.goalZoomMult * dt;
+      const cosY = Math.cos(this.yawRad);
+      const sinY = Math.sin(this.yawRad);
+      let forward = 0;
+      let right = 0;
+      if (this.heldKeys.has('KeyW') || this.heldKeys.has('ArrowUp')) forward += 1;
+      if (this.heldKeys.has('KeyS') || this.heldKeys.has('ArrowDown')) forward -= 1;
+      if (this.heldKeys.has('KeyD') || this.heldKeys.has('ArrowRight')) right += 1;
+      if (this.heldKeys.has('KeyA') || this.heldKeys.has('ArrowLeft')) right -= 1;
+
+      if (forward !== 0 || right !== 0) {
+        this.goalTargetX = THREE.MathUtils.clamp(
+          this.goalTargetX + (right * cosY - forward * sinY) * panSpeed,
+          -22,
+          22
+        );
+        this.goalTargetZ = THREE.MathUtils.clamp(
+          this.goalTargetZ + (-forward * cosY - right * sinY) * panSpeed,
+          -85,
+          6
+        );
+      }
+      if (this.heldKeys.has('BracketLeft')) {
+        this.goalYawRad = THREE.MathUtils.clamp(this.goalYawRad - 1.15 * dt, -0.74, 0.74);
+      }
+      if (this.heldKeys.has('BracketRight')) {
+        this.goalYawRad = THREE.MathUtils.clamp(this.goalYawRad + 1.15 * dt, -0.74, 0.74);
+      }
+    }
+
+    // Locked framing: look point and depression angle are fixed, zoom only within a narrow band,
+    // orbit (yaw) stays free as before
+    this.goalTargetX = DEFAULT_TARGET_X;
+    this.goalTargetZ = DEFAULT_TARGET_Z;
+    this.goalPitchDeg = DEFAULT_PITCH_DEG;
+    this.goalZoomMult = THREE.MathUtils.clamp(this.goalZoomMult, ZOOM_MIN, ZOOM_MAX);
+
+    // Smooth exponential damping for stabilized drone gimbal
+    this.targetX = THREE.MathUtils.damp(this.targetX, this.goalTargetX, 9, dt);
+    this.targetZ = THREE.MathUtils.damp(this.targetZ, this.goalTargetZ, 9, dt);
+    this.yawRad = THREE.MathUtils.damp(this.yawRad, this.goalYawRad, 9, dt);
+    this.pitchDeg = THREE.MathUtils.damp(this.pitchDeg, this.goalPitchDeg, 9, dt);
+    this.zoomMult = THREE.MathUtils.damp(this.zoomMult, this.goalZoomMult, 9, dt);
+
+    const baseFov = this.currentFovMode === 'NFOV' ? 18.0 : 34.0;
+    const targetFov = THREE.MathUtils.clamp(baseFov * this.zoomMult, 12.0, 44.0);
+    this.currentFov = THREE.MathUtils.damp(this.currentFov, targetFov, 8, dt);
+    if (Math.abs(this.camera.fov - this.currentFov) > 0.01) {
+      this.camera.fov = this.currentFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    // Subtle organic drone loiter drift (+/-1.8 deg) + micro gimbal vibration on top of user gimbal
+    const droneDrift = Math.sin(this.elapsed * 0.14) * (1.8 * (Math.PI / 180));
+    const jitterX = Math.sin(this.elapsed * 2.1) * 0.09 + Math.cos(this.elapsed * 3.7) * 0.06;
+    const jitterY = Math.cos(this.elapsed * 1.9) * 0.07;
+    const totalYaw = this.yawRad + droneDrift;
+    const pitchRad = this.pitchDeg * (Math.PI / 180);
+    const radius = 80;
+    const horizDist = Math.cos(pitchRad) * radius;
+
+    const camX = this.targetX + Math.sin(totalYaw) * horizDist + jitterX;
+    const camY = Math.sin(pitchRad) * radius + jitterY;
+    const camZ = this.targetZ + Math.cos(totalYaw) * horizDist;
+
+    this.camera.position.set(camX, camY, camZ);
+    this.camera.lookAt(this.targetX, 0, this.targetZ);
+
+    // Focus the DoF on the look point (slant range); narrower FOV = shallower depth of field
+    const focus = this.camera.position.distanceTo(_projVec.set(this.targetX, 0, this.targetZ));
+    // gentle: ~±25 m around the look point stays crisp, the foreground wall and far avenue soften
+    const aperture = 0.00011 * (34 / this.currentFov);
+    for (const dof of [this.thermalDof, this.nvgDof]) {
+      (dof.uniforms as Record<string, { value: number }>).focus.value = focus;
+      (dof.uniforms as Record<string, { value: number }>).aperture.value = aperture;
+    }
+
+    // Keep the sun's shadow map centred on what the sensor is looking at (snapped to texels to avoid shimmer)
+    const texel = (62 * 2) / 4096;
+    const sx = Math.round(this.targetX / texel) * texel;
+    const sz = Math.round((this.targetZ - 12) / texel) * texel;
+    this.moonLight.target.position.set(sx, 0, sz);
+    this.moonLight.position.set(sx + SUN_OFFSET.x, SUN_OFFSET.y, sz + SUN_OFFSET.z);
+
+    this.irSpotLight.position.set(this.targetX + Math.sin(totalYaw) * 28, 78, this.targetZ + Math.cos(totalYaw) * 32);
+    this.irSpotTarget.position.set(
+      this.targetX * 0.65 + this.engine.laserWorldX * 0.35,
+      0,
+      this.targetZ * 0.65 + this.engine.laserWorldZ * 0.35
+    );
+
+    // Update Adaptive AGC every 0.25s
+    this.agcTimer += dt;
+    if (this.agcTimer >= 0.25) {
+      this.agcTimer = 0;
+      const heatLoad = Math.min(0.14, this.engine.enemies.length * 0.0012 + this.engine.agcWhiteoutPulse * 0.12);
+      // High-contrast gunship look: cold ground falls to near-black, bodies & engines clip to white
+      const targetLevel = 0.27 + heatLoad;
+      const targetGain = 1.95 - heatLoad * 2.2;
+      this.agcLevel = THREE.MathUtils.lerp(this.agcLevel, targetLevel, 0.35);
+      this.agcGain = THREE.MathUtils.lerp(this.agcGain, targetGain, 0.35);
+    }
+
+    this.thermalPostPass.uniforms.uTime.value = this.elapsed;
+    this.thermalPostPass.uniforms.uAgcLevel.value = this.agcLevel;
+    this.thermalPostPass.uniforms.uAgcGain.value = this.agcGain;
+    this.thermalPostPass.uniforms.uWhiteout.value = this.engine.agcWhiteoutPulse;
+    this.thermalPostPass.uniforms.uZoomPixel.value = this.currentFovMode === 'NFOV' ? 1.0 : 0.0;
+
+    this.nvgPostPass.uniforms.uTime.value = this.elapsed;
+    this.nvgPostPass.uniforms.uWhiteout.value = this.engine.agcWhiteoutPulse;
+  }
+
+  /** World point -> CSS pixels relative to the viewport canvas (null if behind the camera) */
+  public projectToScreen(x: number, y: number, z: number) {
+    _projVec.set(x, y, z).project(this.camera);
+    if (_projVec.z > 1) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return {
+      x: rect.left + (_projVec.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-_projVec.y * 0.5 + 0.5) * rect.height,
+      rect,
+    };
+  }
+
+  /** Gimbal / sensor telemetry for the HUD overlay (heading, depression, slant range, look point). */
+  public getTelemetry() {
+    const yaw = this.yawRad + Math.sin(this.elapsed * 0.14) * (1.8 * (Math.PI / 180));
+    // Camera looks from +Z toward -Z (north = -Z): heading 0deg when yaw = 0
+    const headingDeg = (((-yaw * 180) / Math.PI) % 360 + 360) % 360;
+    const dx = this.camera.position.x - this.targetX;
+    const dz = this.camera.position.z - this.targetZ;
+    const slant = Math.hypot(dx, this.camera.position.y, dz);
+    return {
+      headingDeg,
+      pitchDeg: this.pitchDeg,
+      fov: this.currentFov,
+      slantM: slant,
+      altM: this.camera.position.y,
+      lookX: this.targetX,
+      lookZ: this.targetZ,
+      laserX: this.engine.laserWorldX,
+      laserZ: this.engine.laserWorldZ,
+    };
+  }
+
+  public dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.frameId);
+    clearTimeout(this.frameId);
+    const dom = this.renderer.domElement;
+    window.removeEventListener('resize', this.onResizeBound);
+    window.removeEventListener('orientationchange', this.onResizeBound);
+    dom.removeEventListener('pointercancel', this.onPointerUpBound);
+    dom.removeEventListener('pointerdown', this.onPointerDownBound);
+    dom.removeEventListener('pointermove', this.onPointerMoveBound);
+    dom.removeEventListener('wheel', this.onWheelBound);
+    dom.removeEventListener('contextmenu', this.onContextMenuBound);
+    window.removeEventListener('pointerup', this.onPointerUpBound);
+    window.removeEventListener('keydown', this.onKeyDownBound);
+    window.removeEventListener('keyup', this.onKeyUpBound);
+    dom.removeEventListener('webglcontextlost', this.onContextLostBound);
+    this.smokeTex.dispose();
+    this.bloodSplatterTextures.forEach((t) => t.dispose());
+    this.craterTex.dispose();
+    this.footprintTex.dispose();
+    this.reg.disposeAll();
+    this.thermalRT.dispose();
+    this.renderer.dispose();
+    if (dom.parentNode === this.container) {
+      this.container.removeChild(dom);
+    }
+  }
+}
+
+function detectSoftwareWebGL(): boolean {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return true;
+  }
+}

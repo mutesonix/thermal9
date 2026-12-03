@@ -1,0 +1,6 @@
+{
+  "name": "OVERWATCH // THERMAL-9",
+  "description": "3D C2 MilSim Overhead Drone Defense with authentic FLIR/NVG optics, SPEC v2 ballistic balance, XCOM squad progression, and procedural tactical SVG dossiers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

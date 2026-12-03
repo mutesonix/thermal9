@@ -1,0 +1,1307 @@
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { Cell, SiteMask } from './siteMask';
+import { WAVE_CONFIG } from '../config/balance';
+import type { EnemyEntity } from '../game/types';
+import type { DualMaterialPair, MaterialRegistry } from './thermalShaders';
+
+// ============================================================================
+// GLB WORLD ASSETS (MODELING GUIDE §4 Option B)
+// Drop-in files live in /public/models/src/*.glb. Every loader fails soft:
+// a missing file keeps the procedural build, so the game never breaks.
+//   zombies.glb  -> skinned walking infected (SHAM / RUN)
+//   city.glb     -> street layout under/around the 130 m corridor
+//   vehicles.glb -> abandoned traffic jam + live evacuation traffic
+//   forest.glb   -> tree lines & undergrowth beyond the flanks
+// ============================================================================
+
+const MODEL_BASE = '/models/src/';
+
+/**
+ * Shared ground occupancy for this map. Order of stamping: kill-zone/FOB (here) -> city
+ * roads & sidewalks (loadCityLayout) -> buildings (loadBuildings) -> vegetation reads it.
+ */
+export const site = new SiteMask();
+{
+  const hw = WAVE_CONFIG.CORRIDOR_HALF_W;
+  site.markBox(-(hw + 11), hw + 11, -175, 24, Cell.Verge); // shoulders / sidewalks strip: no buildings
+  site.markBox(-(hw + 0.5), hw + 0.5, -175, 24, Cell.Path); // zombie lanes
+  site.markBox(-(hw + 12), hw + 12, -3, 22, Cell.Path); // FOB yard
+}
+// GLBs are shipped meshopt-compressed with WebP textures (scripts/compress-models.ps1); originals in /models_original
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+
+/** HEAD check first: the Vite dev server answers unknown paths with index.html (200), which would crash GLTFLoader. */
+async function loadOptionalGlb(file: string): Promise<GLTF | null> {
+  const url = MODEL_BASE + file;
+  try {
+    const head = await fetch(url, { method: 'HEAD' });
+    const type = head.headers.get('content-type') || '';
+    if (!head.ok || type.includes('text/html')) {
+      console.info(`[GLB] ${file} not found, keeping procedural fallback`);
+      return null;
+    }
+    const gltf = await loader.loadAsync(url);
+    console.info(`[GLB] loaded ${file}`);
+    return gltf;
+  } catch (err) {
+    console.warn(`[GLB] failed to load ${file}, keeping procedural fallback`, err);
+    return null;
+  }
+}
+
+/** Pair a thermal shader with the asset's own textured material so NVG mode shows real surface detail. */
+const detailCache = new Map<THREE.ShaderMaterial, Map<THREE.Material, THREE.ShaderMaterial>>();
+
+/**
+ * Pair a thermal shader with the asset's own textured material so NVG mode shows real surface detail.
+ * With detailAmp > 0 the thermal shader also reads the asset's colour texture, so WHOT/BHOT show the
+ * model's real surface (road wear, lane paint, clothing, body panels) instead of a flat temperature.
+ */
+function pairWithOriginal(thermalPair: DualMaterialPair, original: THREE.Material, detailAmp = 0): DualMaterialPair {
+  const std = original as THREE.MeshStandardMaterial;
+  const nvg = std.isMeshStandardMaterial ? std : new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.85 });
+  nvg.envMapIntensity = 0.35;
+  // Oblique drone view: anisotropic filtering keeps road / facade textures sharp at grazing angles
+  for (const t of [std.map, std.normalMap, std.roughnessMap]) if (t) t.anisotropy = 8;
+
+  let thermal = thermalPair.thermal;
+  if (detailAmp > 0 && std.map) {
+    let perBase = detailCache.get(thermalPair.thermal);
+    if (!perBase) detailCache.set(thermalPair.thermal, (perBase = new Map()));
+    let cached = perBase.get(original);
+    if (!cached) {
+      cached = thermalPair.thermal.clone();
+      // clone() deep-copies textures; point back at the originals so nothing is re-uploaded blank
+      for (const key of Object.keys(cached.uniforms)) {
+        const v = thermalPair.thermal.uniforms[key].value;
+        if (v && (v as THREE.Texture).isTexture) cached.uniforms[key].value = v;
+      }
+      cached.uniforms.uDetailMap.value = std.map;
+      cached.uniforms.uDetailAmp.value = detailAmp;
+      perBase.set(original, cached);
+    }
+    thermal = cached;
+  }
+  return { thermal, nvg, setTemperature: thermalPair.setTemperature };
+}
+
+function firstMaterial(m: THREE.Mesh): THREE.Material {
+  return Array.isArray(m.material) ? m.material[0] : m.material;
+}
+
+/** Wrap an object so its world transform (incl. parent FBX axis/scale nodes) is baked into a clean root, then normalise. */
+function bakeToRoot(src: THREE.Object3D, clone: (o: THREE.Object3D) => THREE.Object3D = (o) => o.clone(true)) {
+  src.updateWorldMatrix(true, true);
+  const copy = clone(src);
+  const frame = new THREE.Group();
+  src.matrixWorld.decompose(frame.position, frame.quaternion, frame.scale);
+  frame.add(copy);
+  copy.position.set(0, 0, 0);
+  copy.quaternion.identity();
+  copy.scale.set(1, 1, 1);
+  const root = new THREE.Group();
+  root.add(frame);
+  return { root, frame, copy };
+}
+
+// ----------------------------------------------------------------------------
+// 1. SKINNED ZOMBIE HORDE
+// ----------------------------------------------------------------------------
+interface ZombieVariant {
+  template: THREE.Group;
+  clip: THREE.AnimationClip | null;
+}
+
+interface ZombieInstance {
+  root: THREE.Group;
+  body: THREE.Group;
+  mixer: THREE.AnimationMixer;
+  lastX: number;
+  lastZ: number;
+  yaw: number;
+}
+
+const GLB_ZOMBIE_TYPES = new Set(['SHAM', 'RUN']);
+const ZOMBIE_HEIGHT = 1.78;
+
+export class GlbZombieHorde {
+  public group = new THREE.Group();
+  public ready = false;
+  private variants: ZombieVariant[] = [];
+  private active = new Map<number, ZombieInstance>();
+  private free: ZombieInstance[][] = [];
+  private reg: MaterialRegistry;
+  private fleshPair: DualMaterialPair;
+  private handled = new Set<number>();
+
+  constructor(reg: MaterialRegistry) {
+    this.reg = reg;
+    this.group.name = 'GlbZombieHorde';
+    // Infected run cooler than living operators (MODELING_GUIDE 3.3: temp 0.5)
+    this.fleshPair = reg.createDualMaterial({ temp: 0.6, nvgColor: 0x4a4f46, noiseScale: 3.2, noiseAmp: 0.08, solar: 0.02 });
+  }
+
+  public async load() {
+    const gltf = await loadOptionalGlb('zombies.glb');
+    if (!gltf) return;
+    const clip = gltf.animations[0] ?? null;
+    gltf.scene.updateMatrixWorld(true);
+
+    // Each "Zombie Walk*" node is one complete character (own skeleton + skin)
+    const roots: THREE.Object3D[] = [];
+    gltf.scene.traverse((o) => {
+      if (/^Zombie_?Walk/i.test(o.name) && !/Skeleton/i.test(o.name) && o.parent && !/^Zombie_?Walk/i.test(o.parent.name)) {
+        let hasSkin = false;
+        o.traverse((c) => {
+          if ((c as THREE.SkinnedMesh).isSkinnedMesh) hasSkin = true;
+        });
+        if (hasSkin) roots.push(o);
+      }
+    });
+
+    for (const charRoot of roots) {
+      const names = new Set<string>();
+      charRoot.traverse((o) => names.add(o.name));
+      const tracks = clip
+        ? clip.tracks.filter((t) => names.has(THREE.PropertyBinding.parseTrackName(t.name).nodeName))
+        : [];
+      const variantClip = tracks.length ? new THREE.AnimationClip(`walk_${charRoot.name}`, clip!.duration, tracks) : null;
+
+      const { root, frame, copy } = bakeToRoot(charRoot, (o) => SkeletonUtils.clone(o));
+      // Swap materials for thermal/NVG pairs (pairs are re-bound per clone later)
+      copy.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) {
+          m.castShadow = true;
+          m.frustumCulled = false;
+        }
+      });
+
+      // Normalise: feet on ground, centred, ~1.78 m tall. Pose a frame first so bbox uses the animated skeleton.
+      if (variantClip) {
+        const mixer = new THREE.AnimationMixer(copy);
+        mixer.clipAction(variantClip).play();
+        mixer.update(0.01);
+      }
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root, true);
+      const size = box.getSize(new THREE.Vector3());
+      const s = ZOMBIE_HEIGHT / Math.max(0.01, size.y);
+      const centre = box.getCenter(new THREE.Vector3());
+      frame.position.sub(new THREE.Vector3(centre.x, box.min.y, centre.z));
+      const scaled = new THREE.Group();
+      scaled.scale.setScalar(s);
+      scaled.add(root);
+      const template = new THREE.Group();
+      template.add(scaled);
+      this.variants.push({ template, clip: variantClip });
+    }
+
+    this.ready = this.variants.length > 0;
+    console.info(`[GLB] zombie variants: ${this.variants.length}`);
+  }
+
+  private acquire(id: number): ZombieInstance {
+    const vIdx = id % this.variants.length;
+    const variant = this.variants[vIdx];
+    const pool = (this.free[vIdx] ??= []);
+    let inst = pool.pop();
+    if (!inst) {
+      const body = SkeletonUtils.clone(variant.template) as THREE.Group;
+      const root = new THREE.Group();
+      root.add(body);
+      root.userData.variant = vIdx;
+      // Clones share the template's original textured materials -> reuse them for NVG
+      body.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) {
+          m.frustumCulled = false;
+          m.castShadow = true;
+          this.reg.bind(m, pairWithOriginal(this.fleshPair, firstMaterial(m), 0.38));
+        }
+      });
+      const mixer = new THREE.AnimationMixer(body);
+      if (variant.clip) {
+        const action = mixer.clipAction(variant.clip);
+        action.play();
+      }
+      inst = { root, body, mixer, lastX: 0, lastZ: 0, yaw: 0 };
+      this.group.add(root);
+    }
+    // De-sync the walk cycle per zombie
+    inst.mixer.setTime(((id * 0.618) % 1) * 3);
+    inst.root.visible = true;
+    return inst;
+  }
+
+  /** Draws up to `cap` ordinary infected as skinned GLBs; returns their ids so the instanced horde skips them. */
+  public sync(enemies: readonly EnemyEntity[], dt: number, cap: number): Set<number> {
+    this.handled.clear();
+    if (!this.ready) return this.handled;
+
+    for (const e of enemies) {
+      if (this.handled.size >= cap) break;
+      if (e.isBoss || e.isMiniBoss || !GLB_ZOMBIE_TYPES.has(e.type)) continue;
+      this.handled.add(e.id);
+      let inst = this.active.get(e.id);
+      if (!inst) {
+        inst = this.acquire(e.id);
+        inst.lastX = e.x;
+        inst.lastZ = e.z - 0.1;
+        this.active.set(e.id, inst);
+      }
+
+      // Face the direction of travel (smoothed), default +Z toward the FOB
+      const dx = e.x - inst.lastX;
+      const dz = e.z - inst.lastZ;
+      if (dx * dx + dz * dz > 1e-5) {
+        const targetYaw = Math.atan2(dx, dz);
+        let diff = targetYaw - inst.yaw;
+        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        inst.yaw += diff * Math.min(1, dt * 6);
+      }
+      inst.lastX = e.x;
+      inst.lastZ = e.z;
+
+      const isRunner = e.type === 'RUN';
+      const seed = (e.id * 1664525 + 1013904223) % 1000;
+      const scale = (isRunner ? 0.95 : 1.0) * (0.93 + (seed % 15) * 0.01);
+      inst.root.position.set(e.x, 0, e.z);
+      inst.root.rotation.set(0, inst.yaw, 0);
+      inst.root.scale.setScalar(scale);
+      // Runners lunge forward; hits stagger the torso back
+      // Runners sprint hunched forward; the lean follows the turn a little so arcs read as momentum
+      const turnLean = THREE.MathUtils.clamp((e.vx ?? 0) * 0.08, -0.12, 0.12);
+      inst.body.rotation.set((isRunner ? 0.42 : 0.05) - e.hitFlinch * 1.4, 0, isRunner ? -turnLean : 0);
+
+      // Cadence locked to ground speed (clip strides ~1.25 m/s at rate 1) so feet don't skate
+      const atBarricade = e.z >= -3.6;
+      const rate = atBarricade ? 0.55 : THREE.MathUtils.clamp(e.baseSpeed / 1.25, 0.6, 3.0);
+      inst.mixer.update(dt * rate);
+    }
+
+    for (const [id, inst] of this.active) {
+      if (!this.handled.has(id)) {
+        inst.root.visible = false;
+        this.active.delete(id);
+        (this.free[inst.root.userData.variant as number] ??= []).push(inst);
+      }
+    }
+    return this.handled;
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Shared thermal palettes for static GLB scenery
+// ----------------------------------------------------------------------------
+function makeWorldPairs(reg: MaterialRegistry) {
+  return {
+    asphalt: reg.createDualMaterial({ temp: 0.33, nvgColor: 0x232724, noiseScale: 0.22, noiseAmp: 0.05, solar: 0.06, side: THREE.DoubleSide }),
+    sidewalk: reg.createDualMaterial({ temp: 0.27, nvgColor: 0x454a45, noiseScale: 0.4, noiseAmp: 0.04, side: THREE.DoubleSide }),
+    paint: reg.createDualMaterial({ temp: 0.25, nvgColor: 0x6b706a, side: THREE.DoubleSide }),
+    grass: reg.createDualMaterial({ temp: 0.235, nvgColor: 0x1e2b1d, noiseScale: 0.08, noiseAmp: 0.09, solar: 0.04, side: THREE.DoubleSide }),
+    wear: reg.createDualMaterial({ temp: 0.31, nvgColor: 0x1d211e, transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
+  };
+}
+
+// ----------------------------------------------------------------------------
+// 2. CITY STREET LAYOUT
+// ----------------------------------------------------------------------------
+export interface CityPlacement {
+  /** World position of the layout's chosen anchor (road centre) */
+  x: number;
+  z: number;
+  rotY: number;
+  /** Layout-local anchor (metres, after centring) that lands under the corridor */
+  anchorX: number;
+  anchorZ: number;
+}
+
+/**
+ * The street layout is ~444 x 594 m with ~17 m of hills. It is flattened to the game's ground plane and
+ * rotated so its long straight avenue (≈27 m wide, same as the kill-zone) runs under the 130 m corridor,
+ * with the FOB sitting on the avenue's southern cross street and side streets branching off both flanks.
+ * Anchor = point on that avenue's centreline (layout-local, after centring) that lands at (x, z).
+ */
+export const CITY_PLACEMENT: CityPlacement = { x: 0, z: 8, rotY: -0.1378, anchorX: -25.6, anchorZ: 71 };
+
+/** Stacked just under the corridor asphalt (y = 0) and above the fallback grass terrain (y = -0.18). */
+const CITY_LAYER_Y: [RegExp, number][] = [
+  [/GRASS/, -0.13],
+  [/ROAD_(GENERIC|NEW|WORNED)|ASPHALT/, -0.105],
+  [/WEAR/, -0.1],
+  [/BIKE/, -0.095],
+  [/CROSSING|MARKING/, -0.09],
+  [/SIDEWALK/, -0.075],
+];
+
+export async function loadCityLayout(scene: THREE.Scene, reg: MaterialRegistry): Promise<THREE.Group | null> {
+  const gltf = await loadOptionalGlb('city.glb');
+  if (!gltf) return null;
+  const pairs = makeWorldPairs(reg);
+  gltf.scene.updateMatrixWorld(true);
+
+  // Bake every mesh into world space and flatten it onto its layer height
+  const flat = new THREE.Group();
+  gltf.scene.traverse((o) => {
+    const src = o as THREE.Mesh;
+    if (!src.isMesh) return;
+    const n = src.name.toUpperCase();
+    const layerY = CITY_LAYER_Y.find(([re]) => re.test(n))?.[1] ?? -0.105;
+    const geo = src.geometry.clone().applyMatrix4(src.matrixWorld);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) pos.setY(i, layerY);
+    geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    const pair = n.includes('GRASS')
+      ? pairs.grass
+      : n.includes('WEAR')
+      ? pairs.wear
+      : n.includes('MARKING') || n.includes('CROSSING') || n.includes('BIKE')
+      ? pairs.paint
+      : n.includes('SIDEWALK')
+      ? pairs.sidewalk
+      : pairs.asphalt;
+    const m = new THREE.Mesh(geo, pair.thermal);
+    m.name = src.name;
+    m.receiveShadow = true;
+    // Flattened normals point down or up depending on winding; render both faces
+    const original = firstMaterial(src);
+    original.side = THREE.DoubleSide;
+    reg.bind(m, pairWithOriginal(pair, original, 0.4));
+    flat.add(m);
+  });
+
+  const box = new THREE.Box3().setFromObject(flat);
+  const centre = box.getCenter(new THREE.Vector3());
+  flat.position.set(-centre.x - CITY_PLACEMENT.anchorX, 0, -centre.z - CITY_PLACEMENT.anchorZ);
+
+  const city = new THREE.Group();
+  city.name = 'GlbCityLayout';
+  city.add(flat);
+  city.position.set(CITY_PLACEMENT.x, 0, CITY_PLACEMENT.z);
+  city.rotation.y = CITY_PLACEMENT.rotY;
+  scene.add(city);
+
+  // Keep the kill-zone clean asphalt: cut sidewalk / grass / bike-lane triangles that fall inside the corridor
+  city.updateMatrixWorld(true);
+  const halfW = WAVE_CONFIG.CORRIDOR_HALF_W;
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  flat.children.forEach((child) => {
+    const m = child as THREE.Mesh;
+    if (!/SIDEWALK|GRASS|BIKE/i.test(m.name)) return;
+    const geo = m.geometry;
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const idx = geo.index;
+    const triCount = idx ? idx.count / 3 : pos.count / 3;
+    const keep: number[] = [];
+    for (let i = 0; i < triCount; i++) {
+      const ia = idx ? idx.getX(i * 3) : i * 3;
+      const ib = idx ? idx.getX(i * 3 + 1) : i * 3 + 1;
+      const ic = idx ? idx.getX(i * 3 + 2) : i * 3 + 2;
+      a.fromBufferAttribute(pos, ia).applyMatrix4(m.matrixWorld);
+      b.fromBufferAttribute(pos, ib).applyMatrix4(m.matrixWorld);
+      c.fromBufferAttribute(pos, ic).applyMatrix4(m.matrixWorld);
+      const cx = (a.x + b.x + c.x) / 3;
+      const cz = (a.z + b.z + c.z) / 3;
+      const inside = Math.abs(cx) < halfW - 0.3 && cz < 1 && cz > -160;
+      if (!inside) keep.push(ia, ib, ic);
+    }
+    geo.setIndex(keep);
+  });
+
+  // Every road / sidewalk / crossing of the street layout is a pathway nothing may be built on
+  flat.children.forEach((child) => {
+    const m = child as THREE.Mesh;
+    if (!/GRASS/i.test(m.name)) site.markMesh(m, Cell.Path);
+  });
+
+  const size = box.getSize(new THREE.Vector3());
+  console.info(`[GLB] city layout ${size.x.toFixed(0)} x ${size.z.toFixed(0)} m (flattened)`);
+  return city;
+}
+
+// ----------------------------------------------------------------------------
+// 3. VEHICLES: abandoned jam + live evacuation traffic
+// ----------------------------------------------------------------------------
+const VEHICLE_KEYS: { key: RegExp; id: string }[] = [
+  { key: /ambulance/i, id: 'ambulance' },
+  { key: /citybus/i, id: 'citybus' },
+  { key: /schoolbus|BodyBus/i, id: 'schoolbus' },
+  { key: /cubara/i, id: 'cubara' },
+  { key: /garbage/i, id: 'garbage' },
+  { key: /liga/i, id: 'liga' },
+  { key: /police/i, id: 'police' },
+  { key: /post_?van/i, id: 'postvan' },
+  { key: /servicetruck|RdServ/i, id: 'service' },
+  { key: /lexus|SedanBody/i, id: 'sedan' },
+  { key: /terra/i, id: 'terra' },
+];
+
+interface VehicleTemplate {
+  id: string;
+  group: THREE.Group; // normalised: ground y=0, centred, long axis along Z
+  length: number;
+  width: number;
+}
+
+export class GlbVehicles {
+  public group = new THREE.Group();
+  public ready = false;
+  private templates: VehicleTemplate[] = [];
+  private reg: MaterialRegistry;
+
+  constructor(reg: MaterialRegistry) {
+    this.reg = reg;
+    this.group.name = 'GlbVehicles';
+  }
+
+  public async load() {
+    const gltf = await loadOptionalGlb('vehicles.glb');
+    if (!gltf) return;
+    gltf.scene.updateMatrixWorld(true);
+
+    const buckets = new Map<string, THREE.Mesh[]>();
+    gltf.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const hit = VEHICLE_KEYS.find((k) => k.key.test(m.name) || k.key.test(m.parent?.name ?? ''));
+      if (!hit) return;
+      if (!buckets.has(hit.id)) buckets.set(hit.id, []);
+      buckets.get(hit.id)!.push(m);
+    });
+
+    for (const [id, meshes] of buckets) {
+      const g = new THREE.Group();
+      for (const src of meshes) {
+        const m = new THREE.Mesh(src.geometry, src.material);
+        m.name = src.name;
+        src.matrixWorld.decompose(m.position, m.quaternion, m.scale);
+        g.add(m);
+      }
+      g.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(g);
+      const size = box.getSize(new THREE.Vector3());
+      const centre = box.getCenter(new THREE.Vector3());
+      const inner = new THREE.Group();
+      inner.add(g);
+      g.position.set(-centre.x, -box.min.y, -centre.z);
+      // Long axis along Z
+      if (size.x > size.z) inner.rotation.y = Math.PI / 2;
+      const outer = new THREE.Group();
+      outer.add(inner);
+      this.templates.push({ id, group: outer, length: Math.max(size.x, size.z), width: Math.min(size.x, size.z) });
+    }
+    this.ready = this.templates.length > 0;
+    console.info(
+      `[GLB] vehicles: ${this.templates.map((t) => `${t.id}(${t.length.toFixed(1)}m)`).join(', ')}`
+    );
+  }
+
+  private instantiate(t: VehicleTemplate, burned: boolean, pairs: ReturnType<GlbVehicles['makePairs']>) {
+    const obj = t.group.clone(true);
+    obj.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      const n = m.name;
+      const pair = /optics/i.test(n) ? pairs.glass : /^Graphic/i.test(n) ? pairs.tyre : burned ? pairs.bodyBurned : pairs.bodyCold;
+      let original = firstMaterial(m);
+      if (burned) {
+        // Burned-out shell: blackened copy of the paint for NVG, very cold in thermal (MODELING_GUIDE 3.4: 0.18)
+        const key = original.uuid;
+        let black = pairs.burnedNvg.get(key);
+        if (!black) {
+          black = (original as THREE.MeshStandardMaterial).clone();
+          black.color = new THREE.Color(0x2a2724);
+          black.roughness = 1;
+          pairs.burnedNvg.set(key, black);
+        }
+        original = black;
+      }
+      this.reg.bind(m, pairWithOriginal(pair, original, burned ? 0.16 : 0.34));
+    });
+    return obj;
+  }
+
+  private makePairs() {
+    const r = this.reg;
+    return {
+      bodyCold: r.createDualMaterial({ temp: 0.2, nvgColor: 0x2a302c, metalness: 0.5, noiseAmp: 0.04 }),
+      bodyBurned: r.createDualMaterial({ temp: 0.15, nvgColor: 0x1a1a18, noiseAmp: 0.07, noiseScale: 1.4 }),
+      glass: r.createDualMaterial({ temp: 0.17, nvgColor: 0x111713, metalness: 0.85 }),
+      tyre: r.createDualMaterial({ temp: 0.24, nvgColor: 0x151816 }),
+      burnedNvg: new Map<string, THREE.MeshStandardMaterial>(),
+    };
+  }
+
+  /**
+   * Post-apocalyptic scenery only: every vehicle is abandoned, crashed or burned out. Nothing drives.
+   * Positions: the old procedural wreck spots inside the kill-zone (cover the infected stumble past),
+   * a pile-up on the shoulders, and a jam across the side streets.
+   */
+  public populate(scene: THREE.Scene) {
+    if (!this.ready) return;
+    const pairs = this.makePairs();
+    const halfW = WAVE_CONFIG.CORRIDOR_HALF_W;
+    const byId = (id: string) => this.templates.find((t) => t.id === id) ?? this.templates[0];
+    // [model, x, z, yaw, burned]
+    const wrecks: [string, number, number, number, boolean][] = [
+      // Inside the kill-zone (replaces the procedural sedans / military trucks)
+      ['sedan', -10.4, -22, 0.32, false],
+      ['garbage', 10.6, -42, -0.45, true], // smoking wreck (smoke plume is emitted at this spot)
+      ['police', -10.8, -74, -0.22, false],
+      ['service', 10.5, -104, 0.38, false],
+      ['liga', -6.5, -128, 1.35, true],
+      ['cubara', 4.2, -90, 2.7, false],
+      // Pile-up on the shoulders
+      ['ambulance', -(halfW + 3.4), -34, 0.12, false],
+      ['terra', halfW + 3.0, -58, -0.25, true],
+      ['postvan', -(halfW + 3.2), -88, 3.0, false],
+      ['citybus', halfW + 4.2, -122, 0.08, false],
+      ['sedan', halfW + 3.3, -16, 2.6, true],
+      ['schoolbus', -(halfW + 4.4), -140, -0.1, true],
+      // Jam on the side streets / rear of the FOB
+      ['police', -(halfW + 12), 2, 1.45, false],
+      ['liga', -(halfW + 18), 4.5, 1.7, false],
+      ['terra', halfW + 13, -6, -1.4, false],
+      ['cubara', halfW + 20, -3, -1.65, true],
+      ['garbage', -(halfW + 15), -84, 1.5, false],
+      ['service', halfW + 16, -96, -1.6, true],
+    ];
+    for (const [id, x, z, yaw, burned] of wrecks) {
+      const obj = this.instantiate(byId(id), burned, pairs);
+      obj.position.set(x, 0, z);
+      obj.rotation.y = yaw;
+      // Crashed cars sit a little nose-down / tilted
+      obj.rotation.z = burned ? 0.025 : 0;
+      this.group.add(obj);
+    }
+    scene.add(this.group);
+  }
+}
+
+// ----------------------------------------------------------------------------
+// 4. FOREST PACK (instanced scatter beyond the flanks)
+// ----------------------------------------------------------------------------
+interface PropPart {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+  rel: THREE.Matrix4;
+}
+interface PropTemplate {
+  name: string;
+  parts: PropPart[];
+  height: number;
+  footprint: number;
+  sizeX: number;
+  sizeZ: number;
+}
+
+/**
+ * Split a pack into individual props (children of the first node that has several children).
+ * Each prop is re-based so its footprint centre sits at the origin and its lowest point at y = 0.
+ */
+function extractPropTemplates(root: THREE.Object3D): PropTemplate[] {
+  root.updateMatrixWorld(true);
+  let holder: THREE.Object3D = root;
+  while (holder.children.length === 1 && !(holder.children[0] as THREE.Mesh).isMesh) holder = holder.children[0];
+
+  const templates: PropTemplate[] = [];
+  const rebase = new THREE.Matrix4();
+  for (const prop of holder.children) {
+    const parts: PropPart[] = [];
+    const box = new THREE.Box3().setFromObject(prop);
+    if (box.isEmpty()) continue;
+    const size = box.getSize(new THREE.Vector3());
+    const centre = box.getCenter(new THREE.Vector3());
+    rebase.makeTranslation(-centre.x, -box.min.y, -centre.z);
+    prop.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh) return;
+      parts.push({ geometry: m.geometry, material: firstMaterial(m), rel: rebase.clone().multiply(m.matrixWorld) });
+    });
+    if (parts.length) {
+      templates.push({ name: prop.name, parts, height: size.y, footprint: Math.max(size.x, size.z), sizeX: size.x, sizeZ: size.z });
+    }
+  }
+  return templates;
+}
+
+/** One InstancedMesh per (prop part) across all placements of that prop. */
+function buildInstanced(
+  placements: Map<PropTemplate, THREE.Matrix4[]>,
+  thermalFor: (mat: THREE.Material, t: PropTemplate) => DualMaterialPair,
+  reg: MaterialRegistry,
+  name: string
+) {
+  const group = new THREE.Group();
+  group.name = name;
+  const pairCache = new Map<string, DualMaterialPair>();
+  const tmp = new THREE.Matrix4();
+  for (const [t, mats] of placements) {
+    if (!mats.length) continue;
+    for (const part of t.parts) {
+      const key = part.material.uuid + '|' + t.name;
+      let pair = pairCache.get(key);
+      if (!pair) pairCache.set(key, (pair = thermalFor(part.material, t)));
+      const im = new THREE.InstancedMesh(part.geometry, pair.thermal, mats.length);
+      mats.forEach((pm, i) => im.setMatrixAt(i, tmp.multiplyMatrices(pm, part.rel)));
+      im.instanceMatrix.needsUpdate = true;
+      im.castShadow = true;
+      im.receiveShadow = true;
+      // Leaf cards: cast dappled shadows through the alpha cut-out, not solid quads
+      const std = part.material as THREE.MeshStandardMaterial;
+      if (std.alphaTest > 0 && std.map) {
+        im.customDepthMaterial = new THREE.MeshDepthMaterial({
+          depthPacking: THREE.RGBADepthPacking,
+          map: std.map,
+          alphaTest: std.alphaTest,
+        });
+      }
+      im.computeBoundingSphere();
+      reg.bind(im, pair);
+      group.add(im);
+    }
+  }
+  return group;
+}
+
+function placeMatrix(x: number, z: number, yaw: number, scale: number, tiltX = 0, tiltZ = 0, y = 0) {
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(tiltX, yaw, tiltZ, 'YXZ'));
+  return new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(scale, scale, scale));
+}
+
+export async function loadForest(scene: THREE.Scene, reg: MaterialRegistry): Promise<THREE.Group | null> {
+  const gltf = await loadOptionalGlb('forest.glb');
+  if (!gltf) return null;
+  const templates = extractPropTemplates(gltf.scene);
+  if (!templates.length) return null;
+
+  const heights = templates.map((t) => t.height).sort((a, b) => a - b);
+  const tallest = heights[heights.length - 1];
+  const tall = templates.filter((t) => t.height > tallest * 0.45);
+  const small = templates.filter((t) => t.height <= tallest * 0.45);
+  const medianTall = tall.map((t) => t.height).sort((a, b) => a - b)[Math.floor(tall.length / 2)] || tallest;
+  // Metre-authored packs keep their size; cm/dm packs are rescaled so the median tree is ~11 m
+  const unit = medianTall >= 5 && medianTall <= 30 ? 1 : 11 / medianTall;
+
+  const foliage = reg.createDualMaterial({ temp: 0.16, nvgColor: 0x1b2b1c, noiseScale: 0.4, noiseAmp: 0.06 });
+  const bark = reg.createDualMaterial({ temp: 0.19, nvgColor: 0x2b2923 });
+  const rock = reg.createDualMaterial({ temp: 0.22, nvgColor: 0x3a3d38, noiseScale: 0.6, noiseAmp: 0.05 });
+  const thermalFor = (mat: THREE.Material): DualMaterialPair => {
+    const std = mat as THREE.MeshStandardMaterial;
+    const n = (mat.name || '').toLowerCase();
+    const cut = std.alphaTest > 0 || std.transparent;
+    if (cut && std.map) {
+      const p = reg.createDualMaterial({ temp: 0.16, nvgColor: 0x1b2b1c, alphaMap: std.map, alphaCutoff: 0.45, side: THREE.DoubleSide, noiseAmp: 0.06 });
+      return pairWithOriginal(p, mat, 0.22);
+    }
+    if (/rock|stone|cliff|boulder/.test(n)) return pairWithOriginal(rock, mat, 0.3);
+    if (/bark|trunk|wood|log|stump|branch/.test(n)) return pairWithOriginal(bark, mat, 0.25);
+    return pairWithOriginal(foliage, mat, 0.22);
+  };
+
+  // Scatter: deterministic placements beyond the sidewalks / shoulders (overgrown city outskirts)
+  const halfW = WAVE_CONFIG.CORRIDOR_HALF_W;
+  const innerEdge = halfW + 13;
+  let s = 1337;
+  const rnd = () => ((s = (s * 48271) % 2147483647) / 2147483647);
+  const placements = new Map<PropTemplate, THREE.Matrix4[]>();
+  // Never on roads, sidewalks or inside buildings (site mask is complete once city + buildings ran)
+  const inBuilding = (x: number, z: number) =>
+    !site.isPlantable(x, z) || !site.isPlantable(x + 2, z) || !site.isPlantable(x - 2, z) || !site.isPlantable(x, z + 2) || !site.isPlantable(x, z - 2);
+  const place = (pool: PropTemplate[], count: number, minX: number, maxX: number, scaleJit: number) => {
+    if (!pool.length) return;
+    for (let i = 0; i < count; i++) {
+      const t = pool[Math.floor(rnd() * pool.length)];
+      const side = rnd() < 0.5 ? -1 : 1;
+      const x = side * (minX + rnd() * (maxX - minX));
+      const z = 20 - rnd() * 185;
+      if (inBuilding(x, z)) continue;
+      const sc = unit * (1 - scaleJit / 2 + rnd() * scaleJit);
+      const m = new THREE.Matrix4().compose(
+        new THREE.Vector3(x, -0.05, z),
+        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * Math.PI * 2),
+        new THREE.Vector3(sc, sc, sc)
+      );
+      if (!placements.has(t)) placements.set(t, []);
+      placements.get(t)!.push(m);
+    }
+  };
+  place(tall, 170, innerEdge + 3, innerEdge + 70, 0.35);
+  place(small, 170, innerEdge - 2, innerEdge + 60, 0.45);
+  // Overgrowth breaking through the shoulders right next to the kill-zone
+  place(small, 34, halfW + 4, halfW + 9, 0.3);
+
+  const forest = buildInstanced(placements, (mat) => thermalFor(mat), reg, 'GlbForest');
+  scene.add(forest);
+  console.info(`[GLB] forest: ${templates.length} prop types (${tall.length} tall), unit x${unit.toFixed(3)}`);
+  return forest;
+}
+
+// ----------------------------------------------------------------------------
+// 5. STREET PROPS (barriers, cones, barrels, bins, signs, litter)
+// ----------------------------------------------------------------------------
+const PROCEDURAL_FLANKS = true;
+
+export async function loadStreetProps(scene: THREE.Scene, reg: MaterialRegistry): Promise<THREE.Group | null> {
+  const gltf = await loadOptionalGlb('street_props.glb');
+  if (!gltf) return null;
+  const templates = extractPropTemplates(gltf.scene);
+  if (!templates.length) return null;
+  const T = (name: string) => templates.find((t) => t.name.toLowerCase() === name.toLowerCase());
+  console.info(`[GLB] street props: ${templates.map((t) => `${t.name}(${t.height.toFixed(1)}m)`).join(', ')}`);
+
+  const concrete = reg.createDualMaterial({ temp: 0.27, nvgColor: 0x454a45, noiseScale: 0.5, noiseAmp: 0.04 });
+  const metal = reg.createDualMaterial({ temp: 0.21, nvgColor: 0x2a302c, metalness: 0.6 });
+  const plastic = reg.createDualMaterial({ temp: 0.25, nvgColor: 0x3a3a36 });
+  const rot = reg.createDualMaterial({ temp: 0.34, nvgColor: 0x2b2a24, noiseAmp: 0.06 }); // rotting rubbish runs warm
+  const thermalFor = (mat: THREE.Material, t: PropTemplate) => {
+    const n = (t.name + ' ' + mat.name).toLowerCase();
+    if (/concrete/.test(n)) return pairWithOriginal(concrete, mat, 0.32);
+    if (/trash|bin|cardboard|cube/.test(n)) return pairWithOriginal(rot, mat, 0.3);
+    if (/cone|red_barrier|bottle|cup|shard/.test(n)) return pairWithOriginal(plastic, mat, 0.3);
+    return pairWithOriginal(metal, mat, 0.3);
+  };
+
+  const halfW = WAVE_CONFIG.CORRIDOR_HALF_W;
+  let s = 4242;
+  const rnd = () => ((s = (s * 48271) % 2147483647) / 2147483647);
+  const placements = new Map<PropTemplate, THREE.Matrix4[]>();
+  // Pack is authored ~2.2x real size (cone 1.6 m, barrel 2.0 m, sign 6 m) -> real-world scale
+  const PROP_UNIT = 0.45;
+  const unitScale = new THREE.Matrix4().makeScale(PROP_UNIT, PROP_UNIT, PROP_UNIT);
+  const put = (t: PropTemplate | undefined, m: THREE.Matrix4) => {
+    if (!t) return;
+    if (!placements.has(t)) placements.set(t, []);
+    placements.get(t)!.push(m.multiply(unitScale));
+  };
+
+  // 1. Concrete barriers lining both flanks of the kill-zone (replace the procedural jersey blocks).
+  //    Post-apocalyptic: some knocked askew, some missing, a few shoved out of line.
+  // (Flank barrier lines now come from the procedural fortification kit; keep this for maps without one)
+  const barrier = PROCEDURAL_FLANKS ? undefined : T('concrete_barrier');
+  if (barrier) {
+    const len = Math.max(barrier.sizeX, barrier.sizeZ) * PROP_UNIT;
+    const alongZ = barrier.sizeX > barrier.sizeZ ? Math.PI / 2 : 0; // rotate long axis onto Z
+    for (const side of [-1, 1]) {
+      for (let z = -142; z <= 2; z += len + 0.25) {
+        const r = rnd();
+        if (r < 0.1) continue; // gap
+        const shove = r > 0.9 ? 0.6 + rnd() * 0.8 : 0;
+        const yaw = alongZ + (rnd() - 0.5) * (r > 0.85 ? 0.7 : 0.08);
+        put(barrier, placeMatrix(side * (halfW + 0.55 + shove), z, yaw, 1));
+      }
+    }
+  }
+
+  // 2. Abandoned checkpoint across the far end + side-street roadblocks
+  const metalBarriers = ['metal_barrier1', 'metal_barrier_damaged1', 'metal_barrier2', 'metal_barrier_damaged2'].map(T);
+  for (let x = -halfW + 2; x < halfW - 1; x += 4.2) {
+    const t = metalBarriers[Math.floor(rnd() * metalBarriers.length)];
+    put(t, placeMatrix(x, -146 + (rnd() - 0.5) * 2, (rnd() - 0.5) * 0.5, 1, 0, rnd() < 0.25 ? 1.45 : 0));
+  }
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 4; i++) {
+      put(T('red_barrier'), placeMatrix(side * (halfW + 6 + i * 2.8), -86 + (rnd() - 0.5) * 3, Math.PI / 2 + (rnd() - 0.5) * 0.6, 1));
+    }
+  }
+
+  // 3. Litter & debris on the asphalt and shoulders (low items only inside the lanes)
+  const lowJunk = ['trashbag', 'trashbag2', 'Cardboard_Box', 'Cube001', 'Bottle', 'Bottle2', 'cup1', 'cup2', 'shard', 'shard2', 'shard3', 'shard4'].map(T);
+  for (let i = 0; i < 140; i++) {
+    const t = lowJunk[Math.floor(rnd() * lowJunk.length)];
+    const x = (rnd() * 2 - 1) * (halfW - 1);
+    put(t, placeMatrix(x, -140 * rnd() - 4, rnd() * Math.PI * 2, 0.9 + rnd() * 0.3));
+  }
+  const sideJunk = ['Barrel', 'Bin', 'Cone', 'trashbag', 'trashbag2', 'Cardboard_Box', 'Hydrant', 'pole_1', 'pole_2'].map(T);
+  for (let i = 0; i < 110; i++) {
+    const t = sideJunk[Math.floor(rnd() * sideJunk.length)];
+    const side = rnd() < 0.5 ? -1 : 1;
+    const knocked = rnd() < 0.3 && /cone|barrel|bin|pole/i.test(t?.name ?? '');
+    put(t, placeMatrix(side * (halfW + 1.6 + rnd() * 9), 14 - rnd() * 160, rnd() * Math.PI * 2, 1, knocked ? Math.PI / 2 : 0, 0, knocked ? 0.35 : 0));
+  }
+
+  // 4. Street signs on the sidewalks, several bent over
+  const signs = ['warning', 'give_way', 'stop', 'no_waiting'].map(T);
+  for (let i = 0; i < 14; i++) {
+    const side = i % 2 ? -1 : 1;
+    const lean = rnd() < 0.45 ? (rnd() - 0.5) * 0.9 : 0;
+    put(signs[i % signs.length], placeMatrix(side * (halfW + 2.6 + rnd() * 1.5), 6 - i * 11 - rnd() * 4, side > 0 ? -Math.PI / 2 : Math.PI / 2, 1, lean, 0));
+  }
+
+  const group = buildInstanced(placements, thermalFor, reg, 'GlbStreetProps');
+  scene.add(group);
+  return group;
+}
+
+// ----------------------------------------------------------------------------
+// 6. CITY BUILDINGS — the FBX street block is split into its individual buildings
+//    (its ground slab and card trees are dropped), then each building is placed on
+//    its own lot along both sides of the avenue, facing the road.
+// ----------------------------------------------------------------------------
+/**
+ * FBX authoring units -> metres. Sized against the game's references (1.8 m soldier, 4.6 m Humvee,
+ * 27 m avenue): the long slab block (248 raw) becomes ~22 m / 7 storeys, ~32 m long.
+ */
+const BUILDING_UNIT = 0.09;
+
+let buildingsPresent: Promise<boolean> | null = null;
+function hasBuildings() {
+  buildingsPresent ??= fetch(MODEL_BASE + 'buildings/buildings.fbx', { method: 'HEAD' })
+    .then((r) => r.ok && !(r.headers.get('content-type') || '').includes('text/html'))
+    .catch(() => false);
+  return buildingsPresent;
+}
+
+interface BuildingTemplate {
+  name: string;
+  parts: { geometry: THREE.BufferGeometry; material: THREE.MeshPhongMaterial }[];
+  sizeX: number;
+  sizeZ: number;
+  height: number;
+}
+
+export async function loadBuildings(scene: THREE.Scene, reg: MaterialRegistry): Promise<THREE.Group | null> {
+  const base = MODEL_BASE + 'buildings/';
+  if (!(await hasBuildings())) return null;
+  const manager = new THREE.LoadingManager();
+  // The FBX points at the author's own disk (C:\Users\...\*.fbm\x.jpg); serve our copies instead
+  manager.setURLModifier((url) => {
+    if (!/\.(jpe?g|png|tga)$/i.test(url)) return url;
+    const file = decodeURIComponent(url).split(/[\\/]/).pop()!.replace(/\.jpg$/i, '.jpeg');
+    return base + 'textures/' + file;
+  });
+  const fbx = await new FBXLoader(manager).loadAsync(base + 'buildings.fbx');
+  fbx.updateMatrixWorld(true);
+
+  // 1. Split: every "Cube*" mesh is one building. Planes are the ground slab / card trees -> dropped.
+  const templates: BuildingTemplate[] = [];
+  const seen = new Map<string, BuildingTemplate>();
+  fbx.traverse((o) => {
+    const src = o as THREE.Mesh;
+    if (!src.isMesh || !/^Cube/i.test(src.name)) return;
+    const geo = src.geometry.clone().applyMatrix4(src.matrixWorld);
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox!;
+    const c = bb.getCenter(new THREE.Vector3());
+    geo.translate(-c.x, -bb.min.y, -c.z);
+    geo.scale(BUILDING_UNIT, BUILDING_UNIT, BUILDING_UNIT);
+    geo.computeBoundingBox();
+    const size = geo.boundingBox!.getSize(new THREE.Vector3());
+    // Identical duplicates (same vertex count + footprint) collapse to one template
+    const key = `${geo.attributes.position.count}:${Math.round(size.x)}:${Math.round(size.z)}`;
+    if (seen.has(key)) return;
+    const mats = (Array.isArray(src.material) ? src.material : [src.material]) as THREE.MeshPhongMaterial[];
+    // 2. One part per material group so each facade texture drives its own thermal detail
+    const parts: BuildingTemplate['parts'] = [];
+    const groups = geo.groups.length ? geo.groups : [{ start: 0, count: geo.index ? geo.index.count : geo.attributes.position.count, materialIndex: 0 }];
+    const byMat = new Map<number, { start: number; count: number }[]>();
+    for (const g of groups) {
+      const mi = g.materialIndex ?? 0;
+      if (!byMat.has(mi)) byMat.set(mi, []);
+      byMat.get(mi)!.push({ start: g.start, count: g.count });
+    }
+    const nonIndexed = geo.index ? geo.toNonIndexed() : geo;
+    const pos = nonIndexed.attributes.position as THREE.BufferAttribute;
+    for (const [mi, ranges] of byMat) {
+      const sub = new THREE.BufferGeometry();
+      for (const name of Object.keys(nonIndexed.attributes)) {
+        const attr = nonIndexed.attributes[name] as THREE.BufferAttribute;
+        const total = ranges.reduce((s, r) => s + r.count, 0);
+        const arr = new (attr.array.constructor as Float32ArrayConstructor)(total * attr.itemSize);
+        let o2 = 0;
+        for (const r of ranges) {
+          arr.set(attr.array.subarray(r.start * attr.itemSize, (r.start + r.count) * attr.itemSize), o2);
+          o2 += r.count * attr.itemSize;
+        }
+        sub.setAttribute(name, new THREE.BufferAttribute(arr, attr.itemSize));
+      }
+      void pos;
+      sub.computeBoundingSphere();
+      parts.push({ geometry: sub, material: mats[mi] ?? mats[0] });
+    }
+    const t: BuildingTemplate = { name: src.name, parts, sizeX: size.x, sizeZ: size.z, height: size.y };
+    seen.set(key, t);
+    templates.push(t);
+  });
+  if (!templates.length) return null;
+  console.info(
+    `[GLB] buildings split: ${templates.map((t) => `${t.name} ${t.sizeX.toFixed(0)}x${t.sizeZ.toFixed(0)}x${t.height.toFixed(0)}m`).join(', ')}`
+  );
+
+  // 3. Thermal / NVG materials per facade texture
+  const wall = reg.createDualMaterial({ temp: 0.25, nvgColor: 0x3d403b, noiseScale: 0.5, noiseAmp: 0.03, side: THREE.DoubleSide });
+  const pairCache = new Map<THREE.Material, DualMaterialPair>();
+  const pairFor = (src: THREE.MeshPhongMaterial) => {
+    let p = pairCache.get(src);
+    if (!p) {
+      if (src.map) src.map.anisotropy = 8;
+      const std = new THREE.MeshStandardMaterial({ map: src.map ?? null, color: 0xb0b0b0, roughness: 0.92, side: THREE.DoubleSide });
+      p = pairWithOriginal(wall, std, 0.42);
+      pairCache.set(src, p);
+    }
+    return p;
+  };
+
+  // 4. Street fill. Walk each flank from the FOB outward; at each step try to put a building as
+  //    close to the road as the site mask allows (never on a road / sidewalk / crossing / verge),
+  //    long side parallel to the road, front facing it. Some frontage is left as overgrown lots.
+  let s = 777;
+  const rnd = () => ((s = (s * 48271) % 2147483647) / 2147483647);
+  const out = new THREE.Group();
+  out.name = 'GlbBuildings';
+  const halfW = WAVE_CONFIG.CORRIDOR_HALF_W;
+  const MARGIN = 1.5; // clearance kept around every footprint (alleys, pavement)
+  let placed = 0;
+
+  const makeBuilding = (t: BuildingTemplate, alongZ: boolean) => {
+    const holder = new THREE.Group();
+    for (const part of t.parts) {
+      const pair = pairFor(part.material);
+      const m = new THREE.Mesh(part.geometry, pair.thermal);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      // Turn the long side to run along the road (Z)
+      if (alongZ && t.sizeX > t.sizeZ) m.rotation.y = Math.PI / 2;
+      reg.bind(m, pair);
+      holder.add(m);
+    }
+    return holder;
+  };
+
+  for (const side of [-1, 1]) {
+    let z = 14;
+    while (z > -175) {
+      if (rnd() < 0.18) {
+        z -= 10 + rnd() * 8; // overgrown lot
+        continue;
+      }
+      const t = templates[Math.floor(rnd() * templates.length)];
+      const along = Math.max(t.sizeX, t.sizeZ);
+      const depth = Math.min(t.sizeX, t.sizeZ);
+      const cz = z - along / 2;
+      // slide outward from the verge until the footprint (plus margin) is clear of every path
+      let ok = false;
+      let cx = 0;
+      for (let inner = halfW + 11.5; inner < halfW + 40; inner += 1) {
+        cx = side * (inner + depth / 2);
+        if (site.rectFree(cx, cz, depth / 2 + MARGIN, along / 2 + MARGIN, 0)) {
+          ok = true;
+          break;
+        }
+      }
+      if (!ok) {
+        z -= 4; // a side street or crossing is here; step past it
+        continue;
+      }
+      const b = makeBuilding(t, true);
+      b.position.set(cx, 0, cz);
+      // front faces the road: the model's "front" is local -Z after the turn; mirror per side
+      b.rotation.y = side > 0 ? Math.PI : 0;
+      out.add(b);
+      site.markRect(cx, cz, depth / 2, along / 2, 0, Cell.Building);
+      placed++;
+
+      // Second row behind it when the block allows (denser city skyline)
+      const t2 = templates[Math.floor(rnd() * templates.length)];
+      const along2 = Math.max(t2.sizeX, t2.sizeZ);
+      const depth2 = Math.min(t2.sizeX, t2.sizeZ);
+      const cx2 = cx + side * (depth / 2 + 6 + depth2 / 2);
+      const cz2 = cz + (rnd() - 0.5) * 6;
+      if (rnd() < 0.7 && site.rectFree(cx2, cz2, depth2 / 2 + MARGIN, along2 / 2 + MARGIN, 0)) {
+        const b2 = makeBuilding(t2, true);
+        b2.position.set(cx2, 0, cz2);
+        b2.rotation.y = side > 0 ? Math.PI : 0;
+        out.add(b2);
+        site.markRect(cx2, cz2, depth2 / 2, along2 / 2, 0, Cell.Building);
+        placed++;
+      }
+      z -= along + 4 + rnd() * 5; // alley between buildings
+    }
+  }
+  scene.add(out);
+  console.info(`[GLB] buildings placed: ${placed} (clear of all roads / sidewalks)`);
+  return out;
+}
+
+// ----------------------------------------------------------------------------
+// 6c. FOB LIFE: army tents (replace the box tent) + supply crates / pallets / cable reels
+// ----------------------------------------------------------------------------
+/** [x, z, yaw] — command tent where the old box tent stood, a second tent at the rear */
+export const TENT_SPOTS: [number, number, number][] = [
+  [5.6, 10.2, -0.12],
+  [-4.2, 18.5, 1.45],
+];
+
+export async function loadFobProps(scene: THREE.Scene, reg: MaterialRegistry): Promise<{ tents: boolean; crates: boolean }> {
+  const out = { tents: false, crates: false };
+  const canvasPair = reg.createDualMaterial({ temp: 0.34, nvgColor: 0x56604f, noiseAmp: 0.04, side: THREE.DoubleSide });
+  const framePair = reg.createDualMaterial({ temp: 0.26, nvgColor: 0x3b3f38, metalness: 0.4 });
+  const woodPair = reg.createDualMaterial({ temp: 0.27, nvgColor: 0x5a5444, noiseAmp: 0.05 });
+  const plasticPair = reg.createDualMaterial({ temp: 0.25, nvgColor: 0x444a44 });
+
+  // --- tents: an occupied tent radiates (heaters / bodies inside): canvas warmer than the ground
+  const tent = await loadOptionalGlb('tent.glb');
+  if (tent) {
+    tent.scene.updateMatrixWorld(true);
+    // drop the stray 2x2 ground card (non-ascii node holding mesh "prost")
+    const parts: THREE.Mesh[] = [];
+    tent.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && !/prost/i.test(m.name)) parts.push(m);
+    });
+    const g = new THREE.Group();
+    for (const src of parts) {
+      const m = new THREE.Mesh(src.geometry, src.material);
+      m.name = src.name;
+      src.matrixWorld.decompose(m.position, m.quaternion, m.scale);
+      g.add(m);
+    }
+    g.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(g);
+    const size = box.getSize(new THREE.Vector3());
+    const c = box.getCenter(new THREE.Vector3());
+    const s = 7.2 / Math.max(size.x, size.z); // ~7 m long squad tent
+    for (const [x, z, yaw] of TENT_SPOTS) {
+      const inst = g.clone(true);
+      inst.position.set(-c.x, -box.min.y, -c.z);
+      const holder = new THREE.Group();
+      holder.add(inst);
+      holder.scale.setScalar(s);
+      holder.position.set(x, 0, z);
+      holder.rotation.y = yaw;
+      inst.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        const pair = /balki|frame/i.test(m.name) ? framePair : canvasPair;
+        reg.bind(m, pairWithOriginal(pair, firstMaterial(m), 0.3));
+      });
+      scene.add(holder);
+      site.markRect(x, z, (size.x * s) / 2 + 0.5, (size.z * s) / 2 + 0.5, yaw, Cell.Building);
+    }
+    out.tents = true;
+  }
+
+  // --- crates & pallets
+  const crates = await loadOptionalGlb('crates.glb');
+  if (crates) {
+    const templates = extractPropTemplates(crates.scene);
+    const T = (re: RegExp) => templates.find((t) => re.test(t.name));
+    const pallet = T(/^Palet_low/i);
+    // Unit from a standard 1.2 m EUR pallet
+    const unit = pallet ? 1.2 / Math.max(pallet.sizeX, pallet.sizeZ) : 0.3;
+    const stack = T(/assembled/i);
+    const crate = T(/^Crate_low/i);
+    const crateB = T(/Crate_B/i);
+    const card = T(/Cardbox/i);
+    const reel = T(/Tape/i);
+    const placements = new Map<PropTemplate, THREE.Matrix4[]>();
+    let seed = 99;
+    const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+    const put = (t: PropTemplate | undefined, x: number, z: number, yaw: number, y = 0) => {
+      if (!t) return;
+      if (!placements.has(t)) placements.set(t, []);
+      placements.get(t)!.push(placeMatrix(x, z, yaw, unit, 0, 0, y));
+    };
+    // supply dump behind the rear sandbag line, between the tents
+    const dump: [PropTemplate | undefined, number, number][] = [
+      [stack, -1.6, 9.0], [stack, 0.2, 8.6], [pallet, 1.2, 10.4], [crate, -3.0, 8.2],
+      [crateB, 1.4, 12.6], [crateB, 2.2, 12.9], [card, 0.4, 12.4], [reel, -1.8, 12.2],
+    ];
+    for (const [t, x, z] of dump) put(t, x, z, rnd() * 0.6 - 0.3);
+    // ammo crates next to each firing position behind the wall
+    for (let x = -11; x <= 11; x += 5.5) put(rnd() < 0.5 ? crate : crateB, x + rnd(), 3.4 + rnd() * 0.4, Math.PI / 2 + rnd() * 0.3);
+    // by the humvees & generator
+    put(crateB, -8.6, 13.8, 0.4);
+    put(card, -8.0, 14.4, 1.1);
+    put(reel, 12.4, 9.2, 0.0);
+    put(pallet, 12.8, 11.4, 0.2);
+    put(crate, 12.6, 11.4, 0.25, 0.14 * 1.2);
+    // outposts out on the flanks get a few crates too
+    put(crate, -21.5, 8.5, 0.3);
+    put(crateB, 22.5, 9.5, -0.4);
+    const thermalFor = (mat: THREE.Material, t: PropTemplate) =>
+      pairWithOriginal(/palet|crate(?!s_b)/i.test(t.name + mat.name) ? woodPair : /tape|plastic|cord/i.test(mat.name) ? plasticPair : woodPair, mat, 0.3);
+    scene.add(buildInstanced(placements, thermalFor, reg, 'GlbFobProps'));
+    out.crates = true;
+  }
+  return out;
+}
+
+// ----------------------------------------------------------------------------
+// 6b. FOB HUMVEES (replace the blocky procedural MRAP)
+// ----------------------------------------------------------------------------
+const HUMVEE_LENGTH = 4.6; // MODELING_GUIDE 3.4: 4.60 x 2.20 x 1.80
+export const HUMVEE_SPOTS: [number, number, number][] = [
+  [-10.5, 10.2, 0.25], // old MRAP bay, parked behind the rear sandbag line
+  [0.5, 14.8, 1.45], // parked across the rear lane behind the command tent
+];
+
+export async function loadHumvees(scene: THREE.Scene, reg: MaterialRegistry): Promise<THREE.Group | null> {
+  const gltf = await loadOptionalGlb('humvee.glb');
+  if (!gltf) return null;
+  gltf.scene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(gltf.scene);
+  const size = box.getSize(new THREE.Vector3());
+  const centre = box.getCenter(new THREE.Vector3());
+  const lengthAlongZ = size.z >= size.x;
+  const s = HUMVEE_LENGTH / Math.max(size.x, size.z);
+
+  // FOB vehicles were driven recently: engine/hood and tyres warmer than the hull
+  const hull = reg.createDualMaterial({ temp: 0.36, nvgColor: 0x4a4f44, metalness: 0.3, solar: 0.08 });
+  const wheel = reg.createDualMaterial({ temp: 0.44, nvgColor: 0x1a1a1a });
+
+  const out = new THREE.Group();
+  out.name = 'GlbHumvees';
+  for (const [x, z, yaw] of HUMVEE_SPOTS) {
+    const inner = gltf.scene.clone(true);
+    inner.position.set(-centre.x, -box.min.y, -centre.z);
+    const holder = new THREE.Group();
+    holder.add(inner);
+    if (!lengthAlongZ) holder.rotation.y = Math.PI / 2;
+    holder.scale.setScalar(s);
+    const placed = new THREE.Group();
+    placed.add(holder);
+    placed.position.set(x, 0, z);
+    placed.rotation.y = yaw;
+    inner.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      reg.bind(m, pairWithOriginal(/wheel/i.test(m.name) ? wheel : hull, firstMaterial(m), 0.32));
+    });
+    out.add(placed);
+  }
+  scene.add(out);
+  console.info(`[GLB] humvee x${HUMVEE_SPOTS.length} (raw ${size.x.toFixed(0)} x ${size.y.toFixed(0)} x ${size.z.toFixed(0)}, scale ${s.toFixed(4)})`);
+  return out;
+}
+
+// ----------------------------------------------------------------------------
+// 7. A-10 CLOSE AIR SUPPORT FLYOVER (E key strafe)
+// ----------------------------------------------------------------------------
+export class GlbAircraft {
+  public group = new THREE.Group();
+  private template: THREE.Group | null = null;
+  private pairs: { skin: DualMaterialPair; glass: DualMaterialPair; hot: DualMaterialPair } | null = null;
+  private reg: MaterialRegistry;
+  private passes: { obj: THREE.Group; t: number; x: number; z: number }[] = [];
+  private static readonly LENGTH = 16.3;
+  private static readonly DURATION = 3.4;
+
+  constructor(reg: MaterialRegistry) {
+    this.reg = reg;
+    this.group.name = 'GlbAircraft';
+  }
+
+  public async load() {
+    const gltf = await loadOptionalGlb('a10.glb');
+    if (!gltf) return;
+    const skin = this.reg.createDualMaterial({ temp: 0.4, nvgColor: 0x4a5048, metalness: 0.4, solar: 0.08 });
+    const glass = this.reg.createDualMaterial({ temp: 0.2, nvgColor: 0x111713, metalness: 0.8 });
+    const { root } = bakeToRoot(gltf.scene);
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(root);
+    const size = box.getSize(new THREE.Vector3());
+    const centre = box.getCenter(new THREE.Vector3());
+    root.position.sub(centre);
+    // Nose direction: the canopy sits forward of the centre
+    let canopy: THREE.Object3D | null = null;
+    root.traverse((o) => {
+      if (!canopy && /canopy/i.test(o.name)) canopy = o;
+    });
+    const holder = new THREE.Group();
+    holder.add(root);
+    holder.updateMatrixWorld(true);
+    // The A-10's wingspan (17.5 m) is longer than its fuselage (16.3 m), so the longest axis is NOT
+    // the nose. Use the canopy offset from the airframe centre as the forward vector instead.
+    const nose = new THREE.Vector3(0, 0, 1);
+    if (canopy) {
+      new THREE.Box3().setFromObject(canopy).getCenter(nose);
+      nose.y = 0;
+      if (nose.lengthSq() < 1e-6) nose.set(0, 0, 1);
+    }
+    // Rotate about Y so the forward vector lands on +Z (direction of flight)
+    holder.rotation.y = -Math.atan2(nose.x, nose.z);
+    const fuselage = Math.min(size.x, size.z); // shorter horizontal extent = nose-to-tail
+    const scaled = new THREE.Group();
+    scaled.add(holder);
+    scaled.scale.setScalar(GlbAircraft.LENGTH / fuselage);
+
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.castShadow = true;
+      if (/canopy|glass|hud|light/i.test(m.parent?.name ?? '')) m.name = 'GLASS_' + m.name;
+    });
+    // Twin TF34 engines: hot exhaust blobs behind the wings (very bright on FLIR)
+    const hot = this.reg.createDualMaterial({ temp: 1.0, nvgColor: 0x9dff8a, nvgEmissive: 0x9dff8a, nvgEmissiveIntensity: 1.2 });
+    const plumeGeo = new THREE.SphereGeometry(0.55, 10, 8);
+    plumeGeo.scale(1, 1, 3.2);
+    const engines = new THREE.Group();
+    for (const sx of [-1.45, 1.45]) {
+      const p = new THREE.Mesh(plumeGeo, hot.thermal);
+      p.name = 'ENGINE_PLUME';
+      p.position.set(sx, 1.4, -6.4);
+      engines.add(p);
+    }
+    const tpl = new THREE.Group();
+    tpl.add(scaled, engines);
+    this.pairs = { skin, glass, hot };
+    this.template = tpl;
+    console.info(`[GLB] A-10 ready (${size.x.toFixed(0)} x ${size.z.toFixed(0)} raw)`);
+  }
+
+  public startPass(x: number, z: number) {
+    if (!this.template) return;
+    const obj = this.template.clone(true);
+    const { skin, glass, hot } = this.pairs!;
+    obj.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      if (m.name === 'ENGINE_PLUME') this.reg.bind(m, hot);
+      else this.reg.bind(m, pairWithOriginal(m.name.startsWith('GLASS_') ? glass : skin, firstMaterial(m), 0.3));
+    });
+    this.group.add(obj);
+    this.passes.push({ obj, t: 0, x, z });
+  }
+
+  public update(dt: number) {
+    for (let i = this.passes.length - 1; i >= 0; i--) {
+      const p = this.passes[i];
+      p.t += dt;
+      const k = p.t / GlbAircraft.DURATION;
+      if (k >= 1) {
+        p.obj.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) this.reg.unbind(o as THREE.Mesh);
+        });
+        this.group.remove(p.obj);
+        this.passes.splice(i, 1);
+        continue;
+      }
+      // Friendly-side run-in: the Hog comes in from behind the FOB (+Z), dives along the road toward
+      // the horde (-Z) firing down the strip, then pulls up and breaks away over enemy ground.
+      // The gun's impacts land ~400 m ahead of the aircraft, so it crosses the strip just after them.
+      const zz = p.z + 140 - k * 380;
+      const past = p.z + 40 - zz; // > 0 once past the firing point
+      const alt = past < 0 ? 38 + (-past) * 0.22 : 38 + past * 0.18; // dive in, then climb out
+      const pitch = past < 0 ? -0.2 : 0.22; // nose down during the run, up for the pull-out
+      p.obj.position.set(p.x, alt, zz);
+      // template nose points +Z; flying toward -Z needs a half turn
+      p.obj.rotation.set(-pitch, Math.PI, past > 60 ? Math.min(0.6, (past - 60) * 0.01) : 0, 'YXZ');
+    }
+  }
+}

@@ -1,0 +1,16 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# large source / backup assets (kept on TAKUMI only)
+models_original/
+addmodel/
+# local test captures
+screenshots/
+screenshot_*.png
+.server*.log

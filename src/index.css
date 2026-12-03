@@ -1,0 +1,720 @@
+﻿@import "tailwindcss";
+
+/* Light, airy instrument typography: Tailwind's bold/semibold map to Switzer medium weights */
+@theme {
+  --font-weight-bold: 500;
+  --font-weight-semibold: 450;
+  --font-weight-medium: 400;
+}
+
+/*
+ * Milsim monochrome: gunship FLIR recording + technical spec sheet.
+ * Pure neutral greys, hairline white rules, white is the only accent (inverted chips for "selected").
+ * Crimson is kept strictly for damage / critical alerts.
+ * (Variable names keep "amber" for compatibility; the value is now white.)
+ */
+:root {
+  --font-ui: 'Switzer', 'Bai Jamjuree', system-ui, sans-serif;
+  --bg-void: #050505;
+  --bg-panel: #0a0a0a;
+  --bg-card: #0d0d0d;
+  --bg-elevated: #151515;
+  --border-hair: #1f1f1f;
+  --border-strong: #363636;
+  --text-main: #e9e9e7;
+  --text-muted: #8a8a87;
+  --text-dim: #565654;
+  --accent-amber: #f2f2ef;
+  --accent-amber-bg: rgba(242, 242, 239, 0.07);
+  --accent-ink: #050505;
+  --accent-crimson: #c4554f;
+  --accent-crimson-bg: rgba(196, 85, 79, 0.12);
+  --accent-phosphor: #6da37a;
+}
+
+body.optic-bhot {
+  --bg-void: #070707;
+  --bg-panel: #0c0c0c;
+  --bg-card: #121212;
+  --bg-elevated: #1a1a1a;
+  --border-hair: #2a2a2a;
+  --border-strong: #444444;
+  --text-main: #ededeb;
+  --text-muted: #8f8f8c;
+  --text-dim: #5a5a58;
+  --accent-amber: #f5f5f2;
+  --accent-amber-bg: rgba(245, 245, 242, 0.07);
+}
+
+body.optic-nvg {
+  --bg-void: #040905;
+  --bg-panel: #071009;
+  --bg-card: #0b170e;
+  --bg-elevated: #102114;
+  --border-hair: #1b3622;
+  --border-strong: #2d5938;
+  --text-main: #b7d9bf;
+  --text-muted: #6f9c79;
+  --text-dim: #406348;
+  --accent-amber: #b9f0a8;
+  --accent-amber-bg: rgba(185, 240, 168, 0.08);
+  --accent-ink: #040905;
+}
+
+* {
+  box-sizing: border-box;
+  border-radius: 0px !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background-color: var(--bg-void);
+  color: var(--text-main);
+  font-family: var(--font-ui);
+  font-weight: 350;
+  font-feature-settings: 'tnum' 1;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* De-densify the C2 chrome: panels render at 88% so text, cards and gaps get smaller and lighter
+   (the 3D viewport is left at 100% so pointer picking stays exact) */
+.c2-shell > header,
+.c2-shell > aside,
+.c2-shell > footer {
+  zoom: 0.88;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+}
+
+.c2-shell {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  grid-template-columns: 224px 1fr 252px;
+  grid-template-areas:
+    "topbar topbar topbar"
+    "leftbar maparea rightbar"
+    "bottombar bottombar bottombar";
+  background-color: var(--bg-void);
+}
+
+@media (max-width: 1100px) {
+  .c2-shell {
+    grid-template-columns: 204px 1fr 232px;
+  }
+}
+
+@media (max-width: 768px) {
+  .c2-shell {
+    grid-template-rows: auto 1fr 180px auto;
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas:
+      "topbar topbar"
+      "maparea maparea"
+      "leftbar rightbar"
+      "bottombar bottombar";
+  }
+}
+
+/* Telemetry text: Switzer with tabular figures, spaced like instrument read-outs */
+.font-mono-tech {
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+}
+
+.c2-surface {
+  background-color: var(--bg-panel);
+  border-color: var(--border-hair);
+}
+
+.c2-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-hair);
+}
+
+.c2-btn {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-hair);
+  color: var(--text-main);
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  cursor: pointer;
+}
+
+.c2-btn:hover:not(:disabled) {
+  background-color: var(--bg-elevated);
+  border-color: var(--accent-amber);
+}
+
+.c2-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+/* Selected / primary: inverted chip (white plate, black ink) like a sensor-mode tag */
+.c2-btn-amber {
+  background-color: var(--accent-amber);
+  border: 1px solid var(--accent-amber);
+  color: var(--accent-ink);
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  cursor: pointer;
+}
+
+.c2-btn-amber:hover:not(:disabled) {
+  background-color: #ffffff;
+}
+
+/* Inline-coloured children (muted labels, accent figures) must stay legible on the white plate */
+.c2-btn-amber [style*='color'] {
+  color: rgba(5, 5, 5, 0.62) !important;
+}
+.c2-btn-amber [style*='background-color'] {
+  background-color: rgba(5, 5, 5, 0.7) !important;
+}
+
+.c2-btn-amber:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+.c2-btn-crimson {
+  background-color: var(--accent-crimson-bg);
+  border: 1px solid var(--accent-crimson);
+  color: var(--accent-crimson);
+  cursor: pointer;
+}
+
+/* Recorded-footage glass: soft vignette + faint scan structure (kept subtle; the sensor shader adds grain) */
+.sensor-overlay {
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.5) 100%),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.05) 0px, rgba(0, 0, 0, 0.05) 1px, transparent 1px, transparent 3px);
+}
+
+/* Recovered weapon tiers (monochrome language: outline → inverted → inverted + double rule) */
+.tier-chip {
+  display: inline-block;
+  padding: 0 4px;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  border: 1px solid var(--accent-amber);
+  color: var(--accent-amber);
+}
+.tier-chip[data-tier='2'] {
+  background: var(--accent-amber);
+  color: var(--accent-ink);
+}
+.tier-chip[data-tier='3'] {
+  background: var(--accent-amber);
+  color: var(--accent-ink);
+  box-shadow: 0 0 0 1px var(--bg-void), 0 0 0 2px var(--accent-amber);
+}
+
+/* FLIR HUD symbology */
+.flir-hud {
+  pointer-events: none;
+  color: #f4f4f2;
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.85);
+}
+.flir-hud svg line,
+.flir-hud svg path,
+.flir-hud svg polyline {
+  stroke: currentColor;
+  stroke-width: 1.25;
+  fill: none;
+  shape-rendering: crispEdges;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
+}
+.flir-hud .tag {
+  background: #f4f4f2;
+  color: #050505;
+  padding: 0 0.35em;
+  text-shadow: none;
+}
+.flir-hud .rec-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  background: #f4f4f2;
+  border-radius: 50% !important;
+  animation: rec-blink 1.1s steps(2, start) infinite;
+}
+@keyframes rec-blink {
+  to {
+    visibility: hidden;
+  }
+}
+body.optic-nvg .flir-hud {
+  color: #c8f5bb;
+}
+body.optic-nvg .flir-hud .tag,
+body.optic-nvg .flir-hud .rec-dot {
+  background: #c8f5bb;
+}
+
+.dossier-art-frame {
+  position: relative;
+  overflow: hidden;
+  background-color: #0b0d0c;
+  border: 1px solid var(--border-hair);
+}
+
+.dossier-art-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.18) 0px,
+      rgba(0, 0, 0, 0.18) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    radial-gradient(circle at center, transparent 50%, rgba(0, 0, 0, 0.45) 100%);
+}
+
+.optic-tint-whot {
+  filter: grayscale(1) contrast(1.18);
+}
+
+.optic-tint-bhot {
+  filter: grayscale(1) invert(0.88) contrast(1.12);
+}
+
+.optic-tint-nvg {
+  filter: grayscale(1) contrast(1.22) sepia(1) hue-rotate(78deg) saturate(1.85) brightness(0.92);
+}
+
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-void);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-amber);
+}
+
+/* ============================================================================
+   TECHNICAL-POSTER LANGUAGE (round 11)
+   Big thin grotesk numerals, tiny uppercase labels, hairline spec grids,
+   staggered "plot" reveals. Monochrome; class accents only as thin marks.
+   ========================================================================== */
+.tp-num {
+  font-family: var(--font-ui);
+  font-weight: 200;
+  letter-spacing: -0.02em;
+  line-height: 0.9;
+  font-variant-numeric: tabular-nums;
+}
+.tp-display {
+  font-family: var(--font-ui);
+  font-weight: 250;
+  letter-spacing: -0.035em;
+  line-height: 0.86;
+}
+.tp-label {
+  font-family: var(--font-ui);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.tp-head {
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.tp-rule {
+  height: 1px;
+  background: var(--border-strong);
+  transform-origin: left center;
+  animation: tp-draw 0.55s cubic-bezier(0.2, 0.7, 0.1, 1) both;
+}
+.tp-grid {
+  display: grid;
+  gap: 1px;
+  background: var(--border-hair);
+  border: 1px solid var(--border-hair);
+}
+.tp-grid > * {
+  background: var(--bg-panel);
+}
+.tp-cell {
+  padding: 8px 10px;
+}
+.tp-tab {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 12px 9px 14px;
+  border-left: 1px solid var(--border-hair);
+  color: var(--text-muted);
+  transition: color 0.18s, border-color 0.18s, background-color 0.18s, padding 0.22s cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+.tp-tab:hover {
+  color: var(--text-main);
+  padding-left: 18px;
+}
+.tp-tab[data-on='true'] {
+  color: var(--text-main);
+  border-left: 2px solid var(--accent-amber);
+  background: var(--accent-amber-bg);
+}
+.tp-chip {
+  font-family: var(--font-ui);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 3px 9px;
+  border: 1px solid var(--border-hair);
+  color: var(--text-muted);
+  transition: all 0.15s;
+}
+.tp-chip:hover {
+  color: var(--text-main);
+  border-color: var(--border-strong);
+}
+.tp-chip[data-on='true'] {
+  color: var(--accent-ink);
+  background: var(--accent-amber);
+  border-color: var(--accent-amber);
+}
+.tp-item {
+  position: relative;
+  text-align: left;
+  border: 1px solid var(--border-hair);
+  background: var(--bg-panel);
+  transition: border-color 0.16s, background-color 0.16s, transform 0.22s cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+.tp-item:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--bg-card);
+  transform: translateY(-1px);
+}
+.tp-item[data-on='true'] {
+  border-color: var(--accent-amber);
+  background: var(--bg-elevated);
+}
+.tp-item:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+/* corner ticks like a drafting frame */
+.tp-frame {
+  position: relative;
+}
+.tp-frame::before,
+.tp-frame::after {
+  content: '';
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-color: var(--text-muted);
+  border-style: solid;
+  pointer-events: none;
+}
+.tp-frame::before {
+  left: -1px;
+  top: -1px;
+  border-width: 1px 0 0 1px;
+}
+.tp-frame::after {
+  right: -1px;
+  bottom: -1px;
+  border-width: 0 1px 1px 0;
+}
+/* staggered reveal: set style={{'--i': n}} */
+.tp-reveal {
+  animation: tp-rise 0.46s cubic-bezier(0.2, 0.7, 0.1, 1) both;
+  animation-delay: calc(var(--i, 0) * 38ms);
+}
+.tp-fade {
+  animation: tp-fade 0.35s ease-out both;
+}
+.tp-scan {
+  position: relative;
+  overflow: hidden;
+}
+.tp-scan::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 0%, rgba(255, 255, 255, 0.07) 48%, transparent 52%);
+  transform: translateY(-100%);
+  animation: tp-sweep 0.9s cubic-bezier(0.3, 0.6, 0.2, 1) 0.05s 1 both;
+  pointer-events: none;
+}
+.tp-bar {
+  height: 2px;
+  background: var(--border-hair);
+  position: relative;
+}
+.tp-bar > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--text-main);
+  transform-origin: left;
+  animation: tp-draw 0.6s cubic-bezier(0.2, 0.7, 0.1, 1) both;
+}
+@keyframes tp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes tp-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes tp-draw {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes tp-sweep {
+  to {
+    transform: translateY(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tp-reveal,
+  .tp-fade,
+  .tp-rule,
+  .tp-bar > i,
+  .tp-scan::after {
+    animation: none;
+  }
+}
+
+/* Expanding panel accordion (hover/focus grows a panel, siblings collapse to vertical spines) */
+.tp-acc {
+  display: flex;
+  gap: 6px;
+  min-height: 300px;
+}
+.tp-acc > .tp-acc-panel {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 52px;
+  overflow: hidden;
+  border: 1px solid var(--border-hair);
+  background: linear-gradient(180deg, var(--bg-card) 0%, var(--bg-panel) 100%);
+  transition: flex-grow 0.55s cubic-bezier(0.2, 0.75, 0.1, 1), border-color 0.2s, background-color 0.2s;
+  text-align: left;
+}
+.tp-acc > .tp-acc-panel[data-open='true'] {
+  flex-grow: 5.5;
+  border-color: var(--border-strong);
+}
+.tp-acc-spine {
+  position: absolute;
+  inset: 14px auto 14px 14px;
+  writing-mode: vertical-rl;
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  transition: opacity 0.25s;
+}
+.tp-acc-panel[data-open='true'] .tp-acc-spine {
+  opacity: 0;
+}
+.tp-acc-body {
+  position: absolute;
+  inset: 0;
+  padding: 16px 18px;
+  opacity: 0;
+  transform: translateX(10px);
+  transition: opacity 0.3s 0s, transform 0.4s cubic-bezier(0.2, 0.75, 0.1, 1);
+  pointer-events: none;
+  min-width: 340px;
+}
+.tp-acc-panel[data-open='true'] .tp-acc-body {
+  opacity: 1;
+  transform: none;
+  transition-delay: 0.16s;
+  pointer-events: auto;
+}
+.tp-mi-list { counter-reset: tpmi; }
+.tp-mi::before { counter-increment: tpmi; content: counter(tpmi, decimal-leading-zero); }
+.tp-acc-corner { transition: opacity 0.2s; }
+.tp-acc-panel[data-open='true'] .tp-acc-corner { opacity: 0; }
+
+/* ============================================================================
+   MOBILE / TABLET (phone landscape, iPad portrait)
+   Map takes the whole middle; roster + unit panels are slide-in drawers;
+   bottom deck scrolls sideways with finger-sized buttons; safe-area aware.
+   ========================================================================== */
+html,
+body,
+#root {
+  height: 100dvh;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.c2-shell {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.c2-shell.c2-compact {
+  grid-template-rows: auto 1fr auto;
+  grid-template-columns: 1fr;
+  grid-template-areas:
+    'topbar'
+    'maparea'
+    'bottombar';
+}
+.c2-compact > header,
+.c2-compact > footer {
+  zoom: 0.8;
+}
+.c2-compact .hide-compact {
+  display: none !important;
+}
+.c2-compact > header {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.c2-compact > footer {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.c2-compact > header::-webkit-scrollbar,
+.c2-compact > footer::-webkit-scrollbar {
+  display: none;
+}
+.c2-compact > footer > div {
+  flex-shrink: 0;
+}
+.c2-compact > aside[data-drawer] {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  width: min(300px, 82vw);
+  z-index: 46;
+  zoom: 1;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  transition: transform 0.32s cubic-bezier(0.2, 0.75, 0.1, 1);
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.6);
+}
+.c2-compact > aside[data-drawer='left'] {
+  left: 0;
+  padding-left: env(safe-area-inset-left);
+  transform: translateX(-105%);
+}
+.c2-compact > aside[data-drawer='right'] {
+  right: 0;
+  padding-right: env(safe-area-inset-right);
+  transform: translateX(105%);
+}
+.c2-compact > aside[data-drawer][data-open='true'] {
+  transform: none;
+}
+.c2-drawer-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: rgba(0, 0, 0, 0.45);
+  animation: tp-fade 0.2s ease-out both;
+}
+.c2-edge-tab {
+  position: absolute;
+  top: 50%;
+  z-index: 22;
+  writing-mode: vertical-rl;
+  padding: 14px 7px;
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  color: var(--text-main);
+  background: rgba(5, 5, 5, 0.72);
+  border: 1px solid var(--border-strong);
+  transform: translateY(-50%);
+}
+.c2-edge-tab[data-side='left'] {
+  left: 0;
+  border-left: 0;
+}
+.c2-edge-tab[data-side='right'] {
+  right: 0;
+  border-right: 0;
+  transform: translateY(-50%) rotate(180deg);
+}
+.c2-rotate-hint {
+  display: none;
+}
+@media (orientation: portrait) and (max-width: 600px) {
+  .c2-touch .c2-rotate-hint {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    background: rgba(4, 4, 4, 0.96);
+  }
+}
+/* Touch: bigger hit targets, no hover-only affordances */
+.c2-touch button {
+  touch-action: manipulation;
+}
+.c2-touch.c2-compact > footer button {
+  min-height: 46px;
+}
+.c2-touch.c2-compact > header button {
+  min-height: 38px;
+  min-width: 38px;
+}
+/* Any modal panel stays inside a short landscape phone screen */
+.fixed.inset-0 > .c2-surface {
+  max-height: calc(100dvh - 20px);
+  overflow-y: auto;
+}
+@media (max-height: 560px) { html.is-touch .menu-big { font-size: 40px !important; } }
+.c2-compact .flir-hud .hud-blk { font-size: 8.5px; }

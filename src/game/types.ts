@@ -1,0 +1,252 @@
+﻿import type {
+  DoctrineId,
+  EnemyTypeId,
+  FovMode,
+  OpticMode,
+  QualityMode,
+  SoldierClassId,
+  SoldierPerkId,
+  TargetPriority,
+} from '../config/balance';
+
+export interface WeaponInstance {
+  uid: string;
+  baseId: string;
+  mk: 1 | 2 | 3;
+  attachments: string[]; // AttachmentDef ids
+  /** Recovered-weapon tier (1 FIELD / 2 SPECIAL / 3 BLACK); undefined = standard issue */
+  tier?: 1 | 2 | 3;
+  /** Vault uid if this is a permanently owned recovered weapon */
+  vaultUid?: string;
+}
+
+export interface OperatorEntity {
+  id: number;
+  callsign: string;
+  portraitSeed: number;
+  unitClass: SoldierClassId;
+  level: number;
+  xp: number;
+  perks: SoldierPerkId[];
+  x: number;
+  z: number;
+  yaw: number;
+  weapon: WeaponInstance | null;
+  ammo: number;
+  reloading: number;
+  reloadDuration: number;
+  fireCooldown: number;
+  burstRemaining: number;
+  barrelHeat: number; // 0..1 dynamic thermal signature
+  /** Seconds of uninterrupted firing (GUNNER belt feed) */
+  sustainFire?: number;
+  muzzleFlash: number;
+  recoilOffset: number;
+  acidDebuffTimer: number;
+  targetMode: TargetPriority;
+  currentTargetId: number | null;
+  currentHitPct: number;
+  currentTargetDist: number;
+  kills: number;
+  damageDealt: number;
+  shotsFired: number;
+  shotsHit: number;
+  pendingPromotion: boolean;
+}
+
+export interface EnemyEntity {
+  id: number;
+  type: EnemyTypeId;
+  /** flashbang: frozen in place, can't attack */
+  stunTimer?: number;
+  /** concussion grenade: movement slowed */
+  slowTimer?: number;
+  x: number;
+  z: number;
+  laneX: number;
+  wobblePhase: number;
+  /** Seconds until this contact re-picks the lane it is steering toward (smooth pursuit, no zig-zag) */
+  steerTimer?: number;
+  /** Lateral velocity (m/s), eased toward the lane target so heading changes stay smooth */
+  vx?: number;
+  stridePhase: number;
+  hp: number;
+  maxHp: number;
+  armor: number;
+  baseSpeed: number;
+  radius: number;
+  attackCd: number;
+  spitCd: number;
+  summonCd: number;
+  chargeTriggered: boolean;
+  chargeTimer: number;
+  armorBroken: boolean;
+  suppressionTimer: number;
+  vulnerabilityTimer: number;
+  hitFlinch: number;
+  footprintTimer: number;
+  salvageReward: number;
+  xpReward: number;
+  isBoss: boolean;
+  isMiniBoss: boolean;
+}
+
+export interface ProjectileEntity {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  dirX: number;
+  dirZ: number;
+  speed: number;
+  traveled: number;
+  maxRange: number;
+  missDist: number;
+  isIntentionalMiss: boolean;
+  dmg: number;
+  pen: number;
+  critChance: number;
+  ownerId: number;
+  isHeavyCaliber: boolean;
+  isSuppressed: boolean;
+  isMachineGunner: boolean;
+  hasVulnerabilityScan: boolean;
+  /** GUNNER 'beaten zone': remaining over-penetrations and the last contact hit (never hit twice) */
+  pierce?: number;
+  lastHitId?: number;
+  tracerLen: number;
+  tracerWidth: number;
+}
+
+export interface AcidGlobEntity {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  startX: number;
+  startZ: number;
+  targetX: number;
+  targetZ: number;
+  targetOpId: number | null;
+  progress: number;
+  duration: number;
+  damage: number;
+}
+
+export interface DelayedStrikeEntity {
+  id: number;
+  type: 'mortar' | 'a10';
+  x: number;
+  z: number;
+  timer: number;
+  totalDelay: number;
+  roundsRemaining: number;
+  nextRoundTimer: number;
+}
+
+export interface ThermalEvent {
+  type: 'muzzle' | 'casing' | 'mag_drop' | 'blood' | 'footprint' | 'crater' | 'corpse' | 'explosion' | 'a10_pass' | 'acid_splash' | 'miss_spark';
+  x: number;
+  y: number;
+  z: number;
+  yaw?: number;
+  dirX?: number;
+  dirZ?: number;
+  radius?: number;
+  heavy?: boolean;
+  enemyType?: EnemyTypeId;
+  suppressed?: boolean;
+  isCrit?: boolean;
+}
+
+export interface AirdropChoice {
+  id: string;
+  category: 'PROTOTYPE_GEAR' | 'DOCTRINE' | 'ATTACHMENT';
+  tag: string;
+  title: string;
+  subtitle: string;
+  desc: string;
+  svgKey: string;
+  weaponId?: string;
+  weaponMk?: 1 | 2 | 3;
+  doctrineId?: DoctrineId;
+  attachmentId?: string;
+  bonusSalvage?: number;
+}
+
+export interface PromotionModalState {
+  operatorId: number;
+  mode: 'CLASS' | 'PERK';
+  perkChoices?: SoldierPerkId[];
+}
+
+export interface DebugRow {
+  operatorId: number;
+  callsign: string;
+  weaponName: string;
+  hitPct: number;
+  dpsByEnemy: Record<EnemyTypeId, number>;
+}
+
+export interface SelfTestResultRow {
+  label: string;
+  pvtMk1Actual: number;
+  pvtMk1Target: number;
+  pvtDiffPct: number;
+  sgtMk2Actual: number;
+  sgtMk2Target: number;
+  sgtDiffPct: number;
+  cptMk3Actual: number;
+  cptMk3Target: number;
+  cptDiffPct: number;
+  flagged: boolean;
+}
+
+export interface UISnapshot {
+  optic: OpticMode;
+  night: 'CLEAR' | 'FOG' | 'RAIN' | 'BLACKOUT';
+  thermalBattery: number;
+  fovMode: FovMode;
+  quality: QualityMode;
+  gameSpeed: 1 | 2;
+  muted: boolean;
+  wave: number;
+  phase: 'PREP' | 'COMBAT' | 'GAMEOVER';
+  pausedByModal: boolean;
+  scrap: number;
+  parts: number;
+  baseHp: number;
+  baseMaxHp: number;
+  wallLevel: number;
+  repairsThisWave: number;
+  kills: number;
+  bossesKilled: number;
+  hostilesRemaining: number;
+  cooldowns: { mortar: number; a10: number; flare: number; uav: number };
+  fireDisciplineTimer: number;
+  armedSupport: 'mortar' | 'a10' | 'frag' | 'flash' | 'stun' | null;
+  grenades: { frag: number; flash: number; stun: number };
+  uavTimer: number;
+  lastRunIntel: number;
+  lastTierDrop: { baseId: string; tier: 1 | 2 | 3 } | null;
+  a10SortiesLeft: number;
+  mgrs: string;
+  nucActive: boolean;
+  radioMessage: string;
+  radioSeq: number;
+  doctrines: DoctrineId[];
+  operators: OperatorEntity[];
+  selectedOperatorId: number;
+  inventoryWeapons: WeaponInstance[];
+  inventoryAttachments: { uid: string; baseId: string }[];
+  activeBoss: { name: string; thaiName: string; hp: number; maxHp: number; type: EnemyTypeId; armor: number } | null;
+  pendingAirdrop: { isMajorBoss: boolean; choices: AirdropChoice[] } | null;
+  pendingPromotionModal: PromotionModalState | null;
+  activeStrikesCount: number;
+  wavePressureRatio: number;
+  squadDpsVsSham: number;
+  waveRequiredDps: number;
+}
