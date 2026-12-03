@@ -1,8 +1,22 @@
-import {createRoot} from 'react-dom/client';
+import { useState } from 'react';
+import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { registerServiceWorker } from './pwa';
+import { bootAccount, type BootState } from './account';
+import { LoginScreen } from './components/AccountScreens';
 
 registerServiceWorker();
 
-createRoot(document.getElementById('root')!).render(<App />);
+/**
+ * Hosted build: sign in first, then the player's cloud save is copied into localStorage before
+ * the game (which reads its saves from localStorage) is mounted. Dev server: straight to the game.
+ */
+function Root({ boot }: { boot: BootState }) {
+  const [state, setState] = useState(boot);
+  if (state.mode === 'login') return <LoginScreen onDone={(user) => setState({ mode: 'user', user })} />;
+  return <App />;
+}
+
+const root = createRoot(document.getElementById('root')!);
+void bootAccount().then((boot) => root.render(<Root boot={boot} />));

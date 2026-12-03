@@ -20,6 +20,22 @@ Dashboard → Workers & Pages → Create → Import a repository → `mutesonix/
 | Build command | `bun install && bun run build` |
 | Deploy command | `npx wrangler deploy` (uses `wrangler.jsonc`: serves `dist/`) |
 | Preview command | `npx wrangler preview` (only used for non-main branches) |
+## Accounts and cloud save (one-time)
+The Worker (`worker/index.ts`) serves `/api/*`: sign-in, per-player cloud save and the admin console.
+Data lives in the D1 database `thermal9-db`, which `wrangler deploy` creates on the first deploy.
+
+The first accounts are created from a **secret** (never committed). In the Cloudflare dashboard:
+Workers & Pages → thermal9 → Settings → Variables and Secrets → Add → type **Secret**:
+
+- Name: `SEED_USERS`
+- Value: `admin:<password>:admin,beta1:<password>,beta2:<password>` (comma separated, `:admin` marks an admin)
+
+It is only read while the user table is empty (first sign-in). After that, add / reset / delete
+players from the in-game ADMIN console (main menu → ADMIN). Passwords are stored as PBKDF2 hashes.
+
+Local test: put the same line in `.dev.vars` (git-ignored), `bun run build`, then `bunx wrangler dev`.
+The Vite dev server (START_THERMAL.bat) has no API, so it skips sign-in and saves locally only.
+
 ## New 3D models
 Compress them before committing (GitHub/Cloudflare reject files over 25 MB):
 ```

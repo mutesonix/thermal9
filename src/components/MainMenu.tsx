@@ -3,6 +3,7 @@ import { GameEngine, type SaveSummary } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { getMeta } from '../game/meta';
 import { CommandUpgrades } from './CommandUpgrades';
+import { AccountBar } from './AccountScreens';
 
 /**
  * Main menu / pause menu. Sits over the live FLIR viewport (the drone keeps loitering behind it),
@@ -257,6 +258,9 @@ export function MainMenu({
 
         {/* Footer */}
         <div className="text-[10px] tracking-[0.16em] leading-relaxed" style={{ color: 'var(--text-dim)' }}>
+          <div className="mb-2">
+            <AccountBar />
+          </div>
           AUTOSAVE AFTER EVERY CLEARED WAVE · ESC = MENU
           <br />
           1/2/3 SENSOR · Q MORTAR · E A-10 · R FIRE DISCIPLINE · TAB ARMORY

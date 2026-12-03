@@ -14,3 +14,7 @@ addmodel/
 screenshots/
 screenshot_*.png
 .server*.log
+
+# local Worker secrets / state
+.dev.vars
+.wrangler/

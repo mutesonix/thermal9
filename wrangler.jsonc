@@ -1,10 +1,16 @@
-// Cloudflare Workers (static assets) config: the build writes the game to ./dist,
-// `npx wrangler deploy` uploads that folder. _headers in dist is applied as-is.
+// Cloudflare Worker: serves the built game (./dist) and the account / cloud-save API (worker/index.ts).
+// The D1 database "thermal9-db" is created automatically on the first `wrangler deploy`.
 {
   "name": "thermal9",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "404-page"
-  }
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "thermal9-db" }
+  ]
 }
