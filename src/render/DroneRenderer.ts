@@ -572,6 +572,12 @@ export class DroneRenderer {
     this.blastLight.shadow.bias = -0.004;
     this.blastLight.shadow.autoUpdate = false;
     this.scene.add(this.blastLight);
+    // round 22 (Tawan): a weak, short-throw floodlight on the FOB wall lighting the ground just beyond
+    // the perimeter, so the approach is faintly visible on CCTV / NVG (FLIR materials ignore it)
+    this.fobFlood = new THREE.SpotLight(0xffe7c2, 0, 34, 0.62, 0.75, 1.3);
+    this.fobFlood.position.set(0, 5.5, 2.5);
+    this.fobFlood.target.position.set(0, 0, -16);
+    this.scene.add(this.fobFlood, this.fobFlood.target);
     this.fireballs = new FireballSystem(this.scene);
     this.smokeTrails = new SmokeTrailSystem(this.scene);
 
@@ -870,6 +876,7 @@ export class DroneRenderer {
       this.irSpotLight.visible = true;
       // CCTV has no IR illuminator (intensity, not visibility: toggling a light recompiles every program)
       this.irSpotLight.intensity = cctv ? 0 : 52;
+      this.fobFlood.intensity = cctv ? 140 : 60;
     } else {
       this.scene.background = new THREE.Color(0x1a1a1a);
       this.scene.fog = new THREE.FogExp2(0x1c1c1c, 0.0025);
@@ -1384,6 +1391,7 @@ export class DroneRenderer {
   private debrisMatThermal = new THREE.MeshBasicMaterial({ color: 0x6a6a6a });
   private debrisMatNvg = new THREE.MeshStandardMaterial({ color: 0x1d241e, roughness: 0.9 });
   private blastLight: THREE.PointLight | null = null;
+  private fobFlood!: THREE.SpotLight;
   private blastLife = 0;
   private blastMax = 0;
   private blastPeak = 0;
