@@ -4,8 +4,8 @@ import type { OpticMode } from '../config/balance';
 import { EnemyIntelSvg } from '../art/tacticalSvg';
 
 /** Infected index (bestiary): stats, behaviour and weak points for every type — armory poster frame */
-const ORDER: EnemyTypeId[] = ['SHAM', 'RUN', 'RIOT', 'BOMB', 'SPIT', 'ARMR', 'JUG', 'TYR'];
-const CODE: Record<EnemyTypeId, string> = { SHAM: 'Z1', RUN: 'Z2', RIOT: 'Z3', BOMB: 'Z4', SPIT: 'Z5', ARMR: 'Z6', JUG: 'MB', TYR: 'BX' };
+const ORDER: EnemyTypeId[] = ['SHAM', 'RUN', 'RIOT', 'BOMB', 'SPIT', 'ARMR', 'BROOD', 'SPAWN', 'RRUN', 'JUG', 'TYR'];
+const CODE: Record<EnemyTypeId, string> = { SHAM: 'Z1', RUN: 'Z2', RIOT: 'Z3', BOMB: 'Z4', SPIT: 'Z5', ARMR: 'Z6', BROOD: 'Z7', SPAWN: 'Z7S', RRUN: 'Z8', JUG: 'MB', TYR: 'BX' };
 const TIP: Record<EnemyTypeId, string> = {
   SHAM: 'ตัวเดียวไม่น่ากลัว แต่มาเป็นร้อย ลูกซองและครกเก็บได้ทีละกลุ่ม',
   RUN: 'เร็วและยิงยาก ตั้ง TARGET PRIORITY เป็น FAST ให้คนถือ SMG / ลูกซองคอยดัก',
@@ -13,6 +13,9 @@ const TIP: Record<EnemyTypeId, string> = {
   BOMB: 'ยิงให้ตายกลางฝูงจะระเบิดเผาพวกเดียวกัน อย่าปล่อยถึงลวด (−70 FOB)',
   SPIT: 'พ่นกรดใส่คนยิงแรงสุด ติด Suppressor แล้วมันมองไม่เห็น เก็บด้วยซุ่มยิงระยะไกล',
   ARMR: 'กระสุน PEN ต่ำกว่า 55 สะท้อนหมด ต้อง AP / 7.62 / .50 หรือระเบิด',
+  BROOD: 'ฆ่าให้ไกลจากลวด ลูก 3 ตัวที่แตกออกมาวิ่งเร็วมาก ใช้ระเบิดหรือ LMG กวาดตอนมันแตก',
+  SPAWN: 'ตัวเล็กและไวสุดในเกม ให้คนถือ SMG / ลูกซองตั้ง TARGET PRIORITY เป็น FAST',
+  RRUN: 'โล่ด้านหน้าแต่วิ่งเร็ว ยิงสวนตรงๆ เปลืองกระสุน ใช้ AP หรือระเบิดลงจากบน',
   JUG: 'มินิบอส เลือดต่ำกว่าครึ่งจะชาร์จ เตรียม A-10 / ครก / เครื่องยิงระเบิดไว้ช่วงนั้น',
   TYR: 'บอสใหญ่ เรียกลูกน้องทุก 20 วิ เลือดต่ำกว่า 40% เกราะแตก ทุ่มระเบิดและ AP ตอนนั้น',
 };

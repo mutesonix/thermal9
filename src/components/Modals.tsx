@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+import React, { useState } from 'react';
 import {
   CLASSES,
   CLASS_STYLE,
@@ -249,7 +249,7 @@ const BRIEF_SECTIONS: { title: string; th: string; items: [string, string][] }[]
     th: 'กล้องโดรน FLIR / NVG',
     items: [
       ['Hold LMB', 'ชี้เป้า IR Designator (+5 HIT / +12 กับ PEQ-15)'],
-      ['1 · 2 · 3', 'WHOT / BHOT / NVG · Z สลับซูม WFOV / NFOV'],
+      ['1 · 2 · 3 · 4', 'WHOT / BHOT / NVG / CCTV (มืด ไม่มี NV) · Z สลับซูม WFOV / NFOV'],
       ['Q · E · R', 'ครก 60mm / A-10 / Rapid Fire · TAB คลังแสง · SPACE 1x/2x'],
     ],
   },

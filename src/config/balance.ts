@@ -6,9 +6,9 @@ import { metaRepairDiscountPct } from '../game/meta';
 
 export type WeaponCategory = 'HANDGUN' | 'SMG' | 'AR' | 'SHOTGUN' | 'SNIPER' | 'LMG' | 'LAUNCHER';
 export type SoldierClassId = 'RECRUIT' | 'RIFLEMAN' | 'MARKSMAN' | 'GUNNER' | 'BREACHER' | 'ENGINEER' | 'DEMO';
-export type EnemyTypeId = 'SHAM' | 'RUN' | 'RIOT' | 'SPIT' | 'BOMB' | 'ARMR' | 'JUG' | 'TYR';
+export type EnemyTypeId = 'SHAM' | 'RUN' | 'RIOT' | 'SPIT' | 'BOMB' | 'ARMR' | 'BROOD' | 'SPAWN' | 'RRUN' | 'JUG' | 'TYR';
 export type WeaponRarity = 'standard' | 'milspec' | 'custom' | 'tier1' | 'proto';
-export type OpticMode = 'whot' | 'bhot' | 'nvg';
+export type OpticMode = 'whot' | 'bhot' | 'nvg' | 'cctv';
 export type QualityMode = 'HIGH' | 'LOW';
 export type FovMode = 'WFOV' | 'NFOV';
 export type TargetPriority = 'CLOSEST' | 'STRONGEST' | 'FASTEST';
@@ -396,9 +396,9 @@ export const WEAPONS: readonly WeaponDef[] = [
   { id: 'PKM', name: 'PKM Pecheneg 7.62', category: 'LMG', caliber: '7.62x54mmR', rarity: 'tier1', dmg: 54, pellets: 1, rpm: 650, burst: 5, pause: 0.55, mag: 100, reload: 6.5, acc: 46, pen: 55, range: 55, cost: 1000, unlockWave: 7, spreadRad: 0.055, desc: 'ปืนกลขนาดหนัก 7.62mm แรงปะทะและเจาะเกราะสูง' },
   { id: 'M2', name: 'Browning M2HB .50', category: 'LMG', caliber: '.50 BMG M33', rarity: 'proto', dmg: 130, pellets: 1, rpm: 500, burst: 5, pause: 0.70, mag: 100, reload: 9.0, acc: 42, pen: 90, range: 80, cost: 2200, unlockWave: 12, isEmplacement: true, spreadRad: 0.048, desc: 'ปืนกลหนักติดฐานกลางบังเกอร์ (1 กระบอก, ต้องใช้ MG ยศ SGT+)' },
   // ---- Launchers (round 14): loot-only, rare. Explosive rounds burst on impact (splash radius).
-  { id: 'M79', name: 'M79 Thumper', category: 'LAUNCHER', caliber: '40x46mm HE', rarity: 'custom', dmg: 150, pellets: 1, rpm: 60, burst: 1, pause: 0.2, mag: 1, reload: 2.4, acc: 60, pen: 30, range: 55, cost: 600, unlockWave: 3, splash: 3.2, lootOnly: true, spreadRad: 0.03, desc: 'เครื่องยิงลูกระเบิด 40mm นัดเดียว ระเบิดกระจายใส่กลุ่มซอมบี้' },
-  { id: 'M32', name: 'M32A1 MGL', category: 'LAUNCHER', caliber: '40x46mm HEDP', rarity: 'tier1', dmg: 140, pellets: 1, rpm: 110, burst: 2, pause: 0.5, mag: 6, reload: 6.0, acc: 58, pen: 40, range: 60, cost: 1200, unlockWave: 5, splash: 3.5, lootOnly: true, spreadRad: 0.034, desc: 'เครื่องยิงลูกโม่ 6 นัด ถล่มฝูงหนาแน่นได้ต่อเนื่อง' },
-  { id: 'CG84', name: 'Carl Gustaf M4 84mm', category: 'LAUNCHER', caliber: '84mm HEAT', rarity: 'proto', dmg: 560, pellets: 1, rpm: 30, burst: 1, pause: 0.6, mag: 1, reload: 4.5, acc: 62, pen: 95, range: 90, cost: 1800, unlockWave: 8, splash: 4.5, lootOnly: true, spreadRad: 0.02, desc: 'ปืนไร้แรงสะท้อน 84mm หัวรบเจาะเกราะ ล้มบอสและตัวเกราะหนัก' },
+  { id: 'M79', name: 'M79 Thumper', category: 'LAUNCHER', caliber: '40x46mm HE', rarity: 'custom', dmg: 150, pellets: 1, rpm: 26, burst: 1, pause: 0.6, mag: 1, reload: 4.6, acc: 60, pen: 30, range: 55, cost: 600, unlockWave: 3, splash: 3.2, lootOnly: true, spreadRad: 0.03, desc: 'เครื่องยิงลูกระเบิด 40mm นัดเดียว ระเบิดกระจายใส่กลุ่มซอมบี้' },
+  { id: 'M32', name: 'M32A1 MGL', category: 'LAUNCHER', caliber: '40x46mm HEDP', rarity: 'tier1', dmg: 140, pellets: 1, rpm: 40, burst: 1, pause: 0.9, mag: 6, reload: 12.0, acc: 58, pen: 40, range: 60, cost: 1200, unlockWave: 5, splash: 3.5, lootOnly: true, spreadRad: 0.034, desc: 'เครื่องยิงลูกโม่ 6 นัด ถล่มฝูงหนาแน่นได้ต่อเนื่อง' },
+  { id: 'CG84', name: 'Carl Gustaf M4 84mm', category: 'LAUNCHER', caliber: '84mm HEAT', rarity: 'proto', dmg: 560, pellets: 1, rpm: 10, burst: 1, pause: 1.2, mag: 1, reload: 9.5, acc: 62, pen: 95, range: 90, cost: 1800, unlockWave: 8, splash: 6.0, lootOnly: true, spreadRad: 0.02, desc: 'ปืนไร้แรงสะท้อน 84mm หัวรบเจาะเกราะ ล้มบอสและตัวเกราะหนัก' },
 ];
 
 export const WEAPON_BY_ID: Record<string, WeaponDef> = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));
@@ -751,6 +751,16 @@ export interface EnemyDef {
   blastRadius?: number;
   blastDamage?: number;
   blastFobDmg?: number;
+  /** round 19: drawn with another type's rig (new types reuse the existing bodies), and scaled */
+  look?: EnemyTypeId;
+  lookScale?: number;
+  /** round 19: on death bursts into this many of urstInto */
+  burstCount?: number;
+  burstInto?: EnemyTypeId;
+  /** round 19: moves with the runner gait / speed escalation */
+  runner?: boolean;
+  /** round 19: frontal riot shield (front armor, explosives from above at topExplosiveArmor) */
+  shielded?: boolean;
   desc: string;
 }
 
@@ -856,6 +866,64 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     minPen: 55,
     desc: 'เกราะแผ่นเต็มตัว กระสุน PEN < 55 สะท้อน (ดาเมจ ×0.12) · ต้องใช้กระสุน AP, 7.62, 6.8 หรือ .50',
   },
+  BROOD: {
+    id: 'BROOD',
+    name: 'Brood Mother',
+    thaiName: 'แม่พันธุ์ตั้งครรภ์',
+    hp: 380,
+    armor: 5,
+    speed: 1.05,
+    fobDps: 8,
+    salvage: 10,
+    xp: 12,
+    unlockWave: 6,
+    radius: 0.86,
+    look: 'BOMB',
+    lookScale: 1.05,
+    burstCount: 3,
+    burstInto: 'SPAWN',
+    desc: 'ท้องโตอืดอาด พอตายจะแตกเป็นเด็กติดเชื้อ 3 ตัวที่วิ่งเร็วมาก · ฆ่าให้ไกลแนวลวด',
+  },
+  SPAWN: {
+    id: 'SPAWN',
+    name: 'Brood Spawn',
+    thaiName: 'เด็กติดเชื้อ',
+    hp: 45,
+    armor: 0,
+    speed: 6.4,
+    fobDps: 3,
+    salvage: 1,
+    xp: 2,
+    unlockWave: 6,
+    radius: 0.5,
+    hitPenaltyPp: 18,
+    look: 'RUN',
+    lookScale: 0.62,
+    runner: true,
+    desc: 'ตัวเล็ก วิ่งเร็วมาก ยิงโดนยาก (HIT -18) · มาจากแม่พันธุ์ที่ตายเท่านั้น',
+  },
+  RRUN: {
+    id: 'RRUN',
+    name: 'Riot Runner',
+    thaiName: 'ปราบจลาจลคลั่ง',
+    hp: 360,
+    armor: 45,
+    rearArmor: 0,
+    topExplosiveArmor: 20,
+    speed: 3.5,
+    fobDps: 9,
+    salvage: 18,
+    xp: 14,
+    unlockWave: 9,
+    radius: 0.82,
+    hitPenaltyPp: 8,
+    partsDropChance: 0.2,
+    look: 'RIOT',
+    lookScale: 0.98,
+    runner: true,
+    shielded: true,
+    desc: 'ลูกผสม: โล่ปราบจลาจลด้านหน้า (Armor 45) แต่วิ่งเร็วแบบนักวิ่ง · ยิงด้านข้าง/หลัง หรือใช้ระเบิด',
+  },
   JUG: {
     id: 'JUG',
     name: 'Juggernaut Breacher',
@@ -927,6 +995,9 @@ export const WEAKNESS: Record<EnemyTypeId, Partial<Record<WeakKey, number>>> = {
   SPIT: { SNIPER: 1.35, AR: 1.15, EXPLOSIVE: 1.25, SHOTGUN: 0.85 },
   BOMB: { EXPLOSIVE: 2.0, HANDGUN: 1.2, SMG: 1.2 },
   ARMR: { AP: 1.45, LMG: 1.2, EXPLOSIVE: 1.5, SMG: 0.6, HANDGUN: 0.5, OTM: 0.7 },
+  BROOD: { EXPLOSIVE: 1.6, SHOTGUN: 1.2, LMG: 1.15 },
+  SPAWN: { SMG: 1.35, SHOTGUN: 1.4, LMG: 1.2, SNIPER: 0.7, EXPLOSIVE: 1.3 },
+  RRUN: { AP: 1.35, EXPLOSIVE: 1.4, SHOTGUN: 0.75, HANDGUN: 0.65 },
   JUG: { EXPLOSIVE: 1.5, SNIPER: 1.2, AP: 1.15, SHOTGUN: 0.7, HANDGUN: 0.6 },
   TYR: { EXPLOSIVE: 1.35, AP: 1.25, SNIPER: 1.15, SMG: 0.7, HANDGUN: 0.5 },
 };
@@ -944,8 +1015,9 @@ export const WAVE_CONFIG = {
   OPERATOR_Z: 1.6,
   WIRE_Z: -2.2,
   hpMult(wave: number): number {
+    // round 19: steeper (wave 10 ≈ ×2.5, wave 20 ≈ ×5) so the late game keeps pushing back
     const w = Math.max(1, wave) - 1;
-    return 1 + 0.07 * w + 0.003 * w * w;
+    return 1 + 0.1 * w + 0.0065 * w * w;
   },
   juggernautHpMult(wave: number): number {
     return 1 + 0.6 * Math.max(0, Math.floor((wave - 5) / 10));
@@ -971,7 +1043,7 @@ export const WAVE_CONFIG = {
   clearBonusSalvage(wave: number): number {
     return 60 + 20 * wave;
   },
-  waveMixWeights(wave: number): Record<'SHAM' | 'RUN' | 'RIOT' | 'SPIT' | 'BOMB' | 'ARMR', number> {
+  waveMixWeights(wave: number): Partial<Record<EnemyTypeId, number>> {
     return {
       SHAM: 1.0,
       RUN: wave >= 2 ? Math.min(0.45, 0.18 + 0.025 * wave) : 0,
@@ -979,6 +1051,8 @@ export const WAVE_CONFIG = {
       SPIT: wave >= 6 ? Math.min(0.12, 0.03 + 0.008 * wave) : 0,
       BOMB: wave >= 4 ? Math.min(0.08, 0.025 + 0.005 * wave) : 0,
       ARMR: wave >= 7 ? Math.min(0.08, 0.02 + 0.004 * wave) : 0,
+      BROOD: wave >= 6 ? Math.min(0.09, 0.02 + 0.005 * wave) : 0,
+      RRUN: wave >= 9 ? Math.min(0.1, 0.02 + 0.005 * wave) : 0,
     };
   },
 } as const;

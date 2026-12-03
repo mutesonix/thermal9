@@ -1,4 +1,4 @@
-﻿import * as THREE from 'three';
+import * as THREE from 'three';
 import type { OpticMode } from '../config/balance';
 
 export interface DualMaterialPair {
@@ -65,6 +65,7 @@ const THERMAL_FRAG = /* glsl */ `
   uniform float uDetailMid;
   uniform vec2 uDetailRepeat;
   uniform vec3 uHaze; // x: exp2 density, y: haze temperature, z: rain contrast flattening
+  uniform vec4 uFlash[4]; // round 19: muzzle flashes / blasts heating up nearby surfaces (xyz, strength)
 
   varying vec3 vWorldPos;
   varying vec3 vWorldNormal;
@@ -119,7 +120,21 @@ const THERMAL_FRAG = /* glsl */ `
     float ndl = dot(normalize(vWorldNormal), normalize(uSunDir));
     float form = (max(ndl, 0.0) * lit - 0.25) * uSolar * 2.0;
 
-    float heat = clamp(uTemp + surfaceNoise * (uDetailAmp > 0.0 ? 0.5 : 1.0) + sunLoad * lit + form - shadowCool - rim * 0.35 + detail, 0.02, 1.0);
+    // flash lighting: a gun or blast briefly lights the walls, ground and bodies around it
+    float flash = 0.0;
+    vec3 nrm = normalize(vWorldNormal);
+    for (int i = 0; i < 4; i++) {
+      vec4 f = uFlash[i];
+      if (f.w <= 0.0) continue;
+      vec3 L = f.xyz - vWorldPos;
+      float d2 = dot(L, L);
+      float facing = max(dot(nrm, L * inversesqrt(max(d2, 1e-4))), 0.0) * 0.75 + 0.25;
+      flash += f.w * facing / (1.0 + d2 * 0.35);
+    }
+    // cheap contact darkening: the bottom half-metre of walls / props sits in ambient shadow
+    float contact = (1.0 - smoothstep(0.0, 0.6, vWorldPos.y)) * (1.0 - abs(nrm.y)) * 0.05;
+
+    float heat = clamp(uTemp + flash - contact + surfaceNoise * (uDetailAmp > 0.0 ? 0.5 : 1.0) + sunLoad * lit + form - shadowCool - rim * 0.35 + detail, 0.02, 1.0);
     // Special nights: ground fog swallows heat signatures with distance; rain flattens contrast
     float hz = 1.0 - exp(-pow(uHaze.x * max(0.0, -vWorldPos.z - 8.0), 2.0)); // range out from the wire
     heat = mix(heat, uHaze.y, clamp(hz, 0.0, 1.0));
@@ -130,6 +145,9 @@ const THERMAL_FRAG = /* glsl */ `
 
 /** Shared by every thermal material (same uniform object), driven by the renderer per special night */
 export const THERMAL_HAZE = { value: new THREE.Vector3(0, 0.3, 0) };
+
+/** Shared flash-light slots (round 19): xyz world position, w strength; written by the renderer per frame */
+export const THERMAL_FLASH = { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, -100, 0, 0)) };
 
 /** Must match DroneRenderer's sun/moon light offset (35, 90, 30) so shading agrees with cast shadows */
 export const SUN_OFFSET = new THREE.Vector3(35, 90, 30);
@@ -179,6 +197,7 @@ export class MaterialRegistry {
         uDetailMid: { value: 0.45 },
         uDetailRepeat: { value: new THREE.Vector2(1, 1) },
         uHaze: THERMAL_HAZE,
+        uFlash: THERMAL_FLASH,
       },
       vertexShader: THERMAL_VERT,
       fragmentShader: THERMAL_FRAG,
@@ -233,7 +252,7 @@ export class MaterialRegistry {
 
   public setMode(mode: OpticMode) {
     this.currentMode = mode;
-    const useNvg = mode === 'nvg';
+    const useNvg = mode === 'nvg' || mode === 'cctv';
     for (let i = 0; i < this.entries.length; i++) {
       const entry = this.entries[i];
       entry.mesh.material = useNvg ? entry.pair.nvg : entry.pair.thermal;
@@ -376,6 +395,7 @@ export const NvgPostShader = {
     uResolution: { value: new THREE.Vector2(960, 540) },
     uTime: { value: 0 },
     uWhiteout: { value: 0.0 },
+    uCctv: { value: 0.0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -389,6 +409,7 @@ export const NvgPostShader = {
     uniform vec2 uResolution;
     uniform float uTime;
     uniform float uWhiteout;
+    uniform float uCctv;
     varying vec2 vUv;
 
     float rand(vec2 co) {
@@ -396,6 +417,22 @@ export const NvgPostShader = {
     }
 
     void main() {
+      if (uCctv > 0.5) {
+        // round 19: cheap street CCTV with no night vision: barely-lit, washed colour, crushed blacks,
+        // blocky compression, rolling interlace and heavy sensor noise in the shadows
+        vec2 blk = floor(vUv * uResolution / 3.0) * 3.0 / uResolution;
+        vec3 c = mix(texture2D(tDiffuse, vUv).rgb, texture2D(tDiffuse, blk).rgb, 0.35);
+        float l = dot(c, vec3(0.299, 0.587, 0.114));
+        c = mix(vec3(l), c, 0.35) * vec3(0.95, 1.0, 1.04);
+        c = pow(clamp(c * 0.85 + uWhiteout * 0.3, 0.0, 1.0), vec3(1.15));
+        float nz = rand(vUv * uResolution + fract(uTime * 23.1)) - 0.5;
+        c += nz * (0.05 + 0.08 * (1.0 - smoothstep(0.0, 0.25, l)));
+        c *= 0.94 + 0.06 * sin(vUv.y * uResolution.y * 1.6 + uTime * 40.0);
+        float vg = smoothstep(0.85, 0.3, length(vUv - 0.5));
+        c *= 0.55 + 0.45 * vg;
+        gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+        return;
+      }
       vec3 src = texture2D(tDiffuse, vUv).rgb;
       float luma = dot(src, vec3(0.299, 0.587, 0.114));
 

@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { ArenaLayout, Block } from '../../game/arena';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { buildSedanV3 } from '../assets/sedan';
+import { arenaTextures, boxProjectUVs, detailedPair } from './arenaTextures';
 
 // Meshes for the side-op maps (round 17). Everything static is merged per material, so a whole alley is
 // a dozen draw calls; it is built when the op starts and thrown away when the team comes home.
@@ -76,6 +77,7 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry): ArenaMe
   };
   const BOX = new THREE.BoxGeometry(1, 1, 1);
   const CYL = new THREE.CylinderGeometry(0.5, 0.5, 1, 10);
+  const SPH = new THREE.IcosahedronGeometry(0.5, 1);
 
   // ---- ground and painted strips
   const b = L.bounds;
@@ -94,6 +96,18 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry): ArenaMe
       for (let i = 0; i < n; i++) {
         const sx = 0.8 + r() * 2.2;
         put(mat.glass, new THREE.CircleGeometry(0.5, 10).rotateX(-Math.PI / 2), w.x0 + r() * (w.x1 - w.x0), 0.015, w.z0 + r() * (w.z1 - w.z0), r() * 3, sx, 1, sx * (0.5 + r()));
+      }
+    }
+  }
+
+  // round 19: litter across the walkable ground (paper, cans, chunks of plaster) so it doesn't read as a clean slab
+  {
+    const r = rng(L.seed ^ 0x7a11);
+    for (const w of L.walk) {
+      const n = Math.floor(((w.x1 - w.x0) * (w.z1 - w.z0)) / 9);
+      for (let i = 0; i < n; i++) {
+        const s = 0.08 + r() * 0.25;
+        put(r() < 0.5 ? mat.rubble : mat.trim, BOX, w.x0 + r() * (w.x1 - w.x0), s * 0.25, w.z0 + r() * (w.z1 - w.z0), r() * 3, s * (1 + r()), s * 0.5, s);
       }
     }
   }
@@ -143,6 +157,17 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry): ArenaMe
                 put(mat.trim, BOX, k.x + off, y - 0.9, fz + sign * 0.05, 0, ww + 0.3, 0.14, 0.22);
               }
             }
+          }
+          // round 19: street-level clutter against the wall: bin bags, broken boards, a fallen sign
+          for (let c = 0; c < cols; c++) {
+            if (r() > 0.3) continue;
+            const off = -span / 2 + step * (c + r());
+            const out = sign * (0.45 + r() * 0.5);
+            const bx = axis === 'x' ? fx + out : k.x + off;
+            const bz = axis === 'z' ? fz + out : k.z + off;
+            const bags = 1 + Math.floor(r() * 3);
+            for (let q = 0; q < bags; q++) put(mat.dumpster, SPH, bx + (r() - 0.5) * 0.9, 0.22, bz + (r() - 0.5) * 0.9, r() * 3, 0.55 + r() * 0.3, 0.42, 0.5 + r() * 0.3);
+            if (r() < 0.4) put(mat.wood, BOX, bx + (r() - 0.5) * 0.6, 0.5, bz + (r() - 0.5) * 0.6, r() * 3, 0.08, 1.0 + r() * 0.8, 0.3);
           }
           // a drainpipe or two
           if (r() < 0.7) {
@@ -222,13 +247,30 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry): ArenaMe
     }
   }
 
-  for (const [pair, list] of parts) {
+  // round 19: real-size surface detail (stained concrete, broken asphalt, rusty steel) on the merged meshes
+  const tx = arenaTextures();
+  const asphaltSet = new Set<DualMaterialPair>([mat.ground, mat.walk, mat.gravel]);
+  const concreteSet = new Set<DualMaterialPair>([...mat.concrete, mat.trim, mat.rubble, mat.pad]);
+  const metalSet = new Set<DualMaterialPair>([mat.metal, mat.dumpster, mat.warmUnit]);
+  for (const [basePair, list] of parts) {
     const geo = mergeGeometries(list, false);
     list.forEach((g) => g.dispose());
     if (!geo) continue;
     geos.push(geo);
+    let pair = basePair;
+    if (asphaltSet.has(basePair)) {
+      boxProjectUVs(geo, 7);
+      pair = detailedPair(basePair, tx.asphalt, 0.45, 0.075);
+    } else if (concreteSet.has(basePair)) {
+      boxProjectUVs(geo, 4.5);
+      pair = detailedPair(basePair, tx.concrete, 0.38, 0.25);
+    } else if (metalSet.has(basePair)) {
+      boxProjectUVs(geo, 2.2);
+      pair = detailedPair(basePair, tx.metal, 0.3, 0.15);
+    }
+    if (pair !== basePair) pairs.push(pair);
     const mesh = new THREE.Mesh(geo, pair.thermal);
-    mesh.castShadow = pair !== mat.ground && pair !== mat.stripe && pair !== mat.glass;
+    mesh.castShadow = basePair !== mat.ground && basePair !== mat.stripe && basePair !== mat.glass;
     mesh.receiveShadow = true;
     reg.bind(mesh, pair);
     meshes.push(mesh);
@@ -236,6 +278,7 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry): ArenaMe
   }
   BOX.dispose();
   CYL.dispose();
+  SPH.dispose();
 
   // wrecked sedans (the detailed procedural asset), turned so their long side follows the block
   for (const c of cars) {

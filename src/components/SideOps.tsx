@@ -6,13 +6,15 @@ import { WEAPON_TIERS } from '../game/meta';
 import type { UISnapshot } from '../game/types';
 
 const pad = (n: number) => String(n).padStart(2, '0');
+/** round 19: only the M79 may go on a side op; other launchers must be swapped out first */
+const heavyLauncher = (id: string) => WEAPON_BY_ID[id]?.category === 'LAUNCHER' && id !== 'M79';
 
 /** PREP-break board: pick an op, pick the team (1–3), go. Same poster frame as the armory. */
 export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engine: GameEngine; onClose: () => void }) {
   const firstOpen = SIDE_OP_ORDER.find((id) => !engine.sideOpBlock(id)) ?? 'salvage';
   const [sel, setSel] = useState<SideOpId>(firstOpen);
   const def = SIDE_OPS[sel];
-  const ready = snap.operators.filter((o) => o.weapon && !o.wounded);
+  const ready = snap.operators.filter((o) => o.weapon && !o.wounded && !heavyLauncher(o.weapon.baseId));
   const [team, setTeam] = useState<number[]>(() => ready.slice(0, def.maxTeam).map((o) => o.id));
   const block = engine.sideOpBlock(sel);
   const toggle = (id: number) =>
@@ -133,7 +135,8 @@ export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engi
               <div className="tp-grid grid-cols-1 sm:grid-cols-2 max-w-[760px]">
                 {snap.operators.map((op) => {
                   const on = team.includes(op.id);
-                  const can = !!op.weapon && !op.wounded;
+                  const heavy = !!op.weapon && heavyLauncher(op.weapon.baseId);
+                  const can = !!op.weapon && !op.wounded && !heavy;
                   const w = op.weapon ? WEAPON_BY_ID[op.weapon.baseId] : null;
                   return (
                     <button
@@ -150,6 +153,7 @@ export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engi
                           LV{op.level} · {w?.name ?? 'UNARMED'}
                           {op.weapon?.tier ? ` · ${WEAPON_TIERS[op.weapon.tier].code}` : ''}
                           {op.wounded ? ' · WIA (พัก 1 wave)' : ''}
+                          {heavy ? ' · เปลี่ยนปืนก่อน (launcher เข้าได้แค่ M79)' : ''}
                         </span>
                       </span>
                     </button>

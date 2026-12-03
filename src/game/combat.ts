@@ -1,4 +1,4 @@
-﻿import {
+import {
   ATTACHMENT_BY_ID,
   B10_TTK_BENCHMARKS,
   CAPS,
@@ -343,7 +343,8 @@ export function computeWavePressure(
   doctrines: readonly DoctrineId[],
   wave: number
 ): { squadDps: number; requiredDps: number; pressureRatio: number } {
-  const weights = WAVE_CONFIG.waveMixWeights(wave);
+  const mw = WAVE_CONFIG.waveMixWeights(wave);
+  const weights = { SHAM: mw.SHAM ?? 0, RUN: mw.RUN ?? 0, RIOT: mw.RIOT ?? 0, SPIT: mw.SPIT ?? 0 };
   const totalWeight = weights.SHAM + weights.RUN + weights.RIOT + weights.SPIT;
   const count = WAVE_CONFIG.baseEnemyCount(wave);
   const hpMult = WAVE_CONFIG.hpMult(wave);

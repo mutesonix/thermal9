@@ -3,7 +3,7 @@ import { createMuzzleFlashGroup } from './fx/gunfx';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import type { EnemyTypeId, WeaponCategory } from '../config/balance';
+import { ENEMIES, type EnemyTypeId, type WeaponCategory } from '../config/balance';
 import type { EnemyEntity, WeaponInstance } from '../game/types';
 import type { DualMaterialPair, MaterialRegistry } from './thermalShaders';
 
@@ -982,18 +982,20 @@ export class ZombieHordeInstancedRenderer {
       if (skipIds && skipIds.has(e.id)) continue; // drawn by the skinned GLB horde
       if (idx >= MAX_HORDE) break;
 
-      const isRunner = e.type === 'RUN';
-      const isRiot = e.type === 'RIOT';
-      const isSpitter = e.type === 'SPIT';
-      const isBomber = e.type === 'BOMB';
-      const isPlated = e.type === 'ARMR';
+      // round 19: new types are drawn with an existing body (ENEMIES[].look) at their own scale
+      const look = ENEMIES[e.type]?.look ?? e.type;
+      const isRunner = look === 'RUN';
+      const isRiot = look === 'RIOT';
+      const isSpitter = look === 'SPIT';
+      const isBomber = look === 'BOMB';
+      const isPlated = look === 'ARMR';
       const isAtBarricade = e.attacking ?? e.z >= -3.6;
 
       // Deterministic per-zombie variation (height, limp side, head roll)
       const seed = (e.id * 1664525 + 1013904223) % 1000;
       const heightVar = 0.93 + (seed % 15) * 0.01;
       const limpSide = seed % 2 === 0 ? 1 : -1;
-      const scale = (isRiot ? 1.10 : isPlated ? 1.16 : isBomber ? 1.12 : isRunner ? 0.92 : isSpitter ? 1.04 : 1.0) * heightVar;
+      const scale = (isRiot ? 1.10 : isPlated ? 1.16 : isBomber ? 1.12 : isRunner ? 0.92 : isSpitter ? 1.04 : 1.0) * heightVar * (ENEMIES[e.type]?.lookScale ?? 1);
 
       // Gait phase & hit stagger
       const phase = e.stridePhase;

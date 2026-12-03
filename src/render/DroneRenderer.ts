@@ -6,6 +6,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { AfterimagePass } from 'three/addons/postprocessing/AfterimagePass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { WEAPON_BY_ID, type FovMode, type OpticMode, type QualityMode } from '../config/balance';
 import { SoundEngine } from '../game/audio';
 import { computeEffectiveWeaponStats } from '../game/combat';
@@ -50,7 +51,7 @@ import {
 } from './models';
 import { IS_PHONE, LITE_RENDER } from '../game/device';
 import { GlbSoldierKit, driveSoldier } from './glbSoldier';
-import { MaterialRegistry, NvgPostShader, SUN_OFFSET, THERMAL_HAZE, ThermalPostShader, type DualMaterialPair } from './thermalShaders';
+import { MaterialRegistry, NvgPostShader, SUN_OFFSET, THERMAL_FLASH, THERMAL_HAZE, ThermalPostShader, type DualMaterialPair } from './thermalShaders';
 
 interface CoolingDecal {
   obj: THREE.Object3D;
@@ -289,6 +290,8 @@ export class DroneRenderer {
   private thermalComposer: EffectComposer;
   private thermalPostPass: ShaderPass;
   private thermalDof: BokehPass;
+  private thermalAo: GTAOPass | null = null;
+  private nvgAo: GTAOPass | null = null;
   private dressing: DressingHandles;
   private nvgDof: BokehPass;
   private nvgComposer: EffectComposer;
@@ -348,7 +351,7 @@ export class DroneRenderer {
   private tracerHaloMat: THREE.MeshBasicMaterial;
   private acidGeo = new THREE.SphereGeometry(0.24, 7, 7);
   private acidMat = new THREE.MeshBasicMaterial({ color: 0xbfffb8 });
-  private casingGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.13, 6);
+  private casingGeo = new THREE.CylinderGeometry(0.013, 0.013, 0.078, 6); // round 19: 40% smaller
   private casingMat = new THREE.MeshBasicMaterial({ color: 0xffd896 });
   private magGeo = new THREE.BoxGeometry(0.09, 0.30, 0.14);
   private magMat = new THREE.MeshBasicMaterial({ color: 0x3b443e });
@@ -384,6 +387,8 @@ export class DroneRenderer {
 
   // Camera & Sensor state
   private currentOptic: OpticMode = 'whot';
+  /** the mode the player picked ('cctv' renders through the NVG path with its own post) */
+  private opticSel: OpticMode = 'whot';
   private currentFovMode: FovMode = 'WFOV';
   private currentQuality: QualityMode = 'HIGH';
   private currentFov = 34;
@@ -602,6 +607,13 @@ export class DroneRenderer {
     });
     this.thermalComposer = new EffectComposer(this.renderer, this.thermalRT);
     this.thermalComposer.addPass(new RenderPass(this.scene, this.camera));
+    // round 19: ground-truth ambient occlusion (contact shading in corners, under cars, along walls); HIGH only
+    if (!this.isSoftwareGl && !IS_PHONE) {
+      this.thermalAo = new GTAOPass(this.scene, this.camera, 640, 512);
+      this.thermalAo.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.5, thickness: 2.0, scale: 1.0, samples: 12 });
+      this.thermalAo.blendIntensity = 0.75;
+      this.thermalComposer.addPass(this.thermalAo);
+    }
     // Telephoto depth of field: the look point is sharp, the near wall edge and the far avenue soften
     this.thermalDof = new BokehPass(this.scene, this.camera, { focus: 80, aperture: 0.00011, maxblur: 0.0045 });
     this.thermalComposer.addPass(this.thermalDof);
@@ -619,6 +631,12 @@ export class DroneRenderer {
     });
     this.nvgComposer = new EffectComposer(this.renderer, nvgRT);
     this.nvgComposer.addPass(new RenderPass(this.scene, this.camera));
+    if (!this.isSoftwareGl && !IS_PHONE) {
+      this.nvgAo = new GTAOPass(this.scene, this.camera, 640, 512);
+      this.nvgAo.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.5, thickness: 2.0, scale: 1.0, samples: 12 });
+      this.nvgAo.blendIntensity = 0.9;
+      this.nvgComposer.addPass(this.nvgAo);
+    }
     this.nvgDof = new BokehPass(this.scene, this.camera, { focus: 80, aperture: 0.00011, maxblur: 0.004 });
     this.nvgComposer.addPass(this.nvgDof);
     this.nvgBloomPass = new UnrealBloomPass(
@@ -804,9 +822,13 @@ export class DroneRenderer {
     }
   }
 
-  private applyOpticState(mode: OpticMode) {
+  private applyOpticState(sel: OpticMode) {
+    this.opticSel = sel;
+    const cctv = sel === 'cctv';
+    const mode: OpticMode = cctv ? 'nvg' : sel;
     this.currentOptic = mode;
     this.reg.setMode(mode);
+    this.nvgPostPass.uniforms.uCctv.value = cctv ? 1 : 0;
     const isNvg = mode === 'nvg';
     this.thermalPostPass.uniforms.uInvert.value = mode === 'bhot' ? 1.0 : 0.0;
 
@@ -819,6 +841,8 @@ export class DroneRenderer {
       this.moonLight.visible = true;
       this.hemiLight.visible = true;
       this.irSpotLight.visible = true;
+      // CCTV has no IR illuminator (intensity, not visibility: toggling a light recompiles every program)
+      this.irSpotLight.intensity = cctv ? 0 : 52;
     } else {
       this.scene.background = new THREE.Color(0x1a1a1a);
       this.scene.fog = new THREE.FogExp2(0x1c1c1c, 0.0025);
@@ -906,6 +930,8 @@ export class DroneRenderer {
     this.moonLight.castShadow = high;
     this.nvgBloomPass.enabled = high;
     this.thermalDof.enabled = high;
+    if (this.thermalAo) this.thermalAo.enabled = high;
+    if (this.nvgAo) this.nvgAo.enabled = high;
     // NVG DoF re-renders the whole scene into a depth buffer every frame; invisible on a soft tube image
     this.nvgDof.enabled = false;
 
@@ -1122,7 +1148,7 @@ export class DroneRenderer {
     this.engine.advanceFrame(realDt);
 
     // Sync optic/quality/fov modes
-    if (this.currentOptic !== this.engine.optic || this.currentNight !== this.engine.night) {
+    if (this.opticSel !== this.engine.optic || this.currentNight !== this.engine.night) {
       this.applyOpticState(this.engine.optic);
     }
     this.updateRain(realDt);
@@ -1340,7 +1366,23 @@ export class DroneRenderer {
   private opWalkPhase = new Map<number, number>();
   private tracerFrames = new Map<number, number>();
 
+  // round 19: FLIR flash lighting (thermal shader uFlash slots): guns and blasts light up their surroundings
+  private flashSlots = [0, 1, 2, 3].map(() => ({ x: 0, y: -100, z: 0, peak: 0, life: 0, max: 1 }));
+  private pushThermalFlash(x: number, y: number, z: number, peak: number, life: number) {
+    let s = this.flashSlots.find((f) => f.life <= 0);
+    if (!s) s = this.flashSlots.reduce((a, b) => (a.peak * (a.life / a.max) < b.peak * (b.life / b.max) ? a : b));
+    Object.assign(s, { x, y, z, peak, life, max: life });
+  }
+  private updateThermalFlash(dt: number) {
+    this.flashSlots.forEach((s, i) => {
+      s.life = Math.max(0, s.life - dt);
+      const k = s.life / s.max;
+      THERMAL_FLASH.value[i].set(s.x, s.y, s.z, s.life > 0 ? s.peak * k * k * (0.85 + Math.random() * 0.3) : 0);
+    });
+  }
+
   private spawnBlastLight(x: number, z: number, intensity: number, life: number) {
+    this.pushThermalFlash(x, 2.2, z, Math.min(1.4, intensity / 200), life * 1.4);
     if (this.currentOptic !== 'nvg') return; // FLIR materials don't take point lights; the fireball carries it there
     if (!this.blastLight) return;
     if (this.blastLife > 0 && intensity < this.blastPeak * (this.blastLife / this.blastMax)) return;
@@ -1453,6 +1495,34 @@ export class DroneRenderer {
       });
     }
 
+    // 5b. round 19: lots of small chunks (gravel, splinters, bits of casing) per blast type
+    const small = Math.round((variant === 'grenade' ? 16 : variant === 'cluster' ? 40 : variant === 'thermo' ? 28 : 32) * (lite ? 0.5 : 1));
+    for (let i = 0; i < small && this.particles.length < 420; i++) {
+      const m = new THREE.Mesh(this.blastDebrisGeo, isNvg ? this.debrisMatNvg : this.debrisMatThermal);
+      const s = rnd(0.25, 0.8);
+      m.scale.set(s, s * rnd(0.5, 1.3), s);
+      // cluster: chunks come from each bomblet pop across the area, not just the centre
+      const off = variant === 'cluster' ? rnd(0, radius * 0.8) : rnd(0, radius * 0.15);
+      const oa = Math.random() * Math.PI * 2;
+      m.position.set(ev.x + Math.cos(oa) * off, 0.3, ev.z + Math.sin(oa) * off);
+      this.scene.add(m);
+      const a = Math.random() * Math.PI * 2;
+      const spd = rnd(4, 16) * (variant === 'grenade' ? 0.8 : 1);
+      this.particles.push({
+        mesh: m,
+        vx: Math.cos(a) * spd,
+        vy: rnd(3, variant === 'thermo' ? 9 : 15),
+        vz: Math.sin(a) * spd,
+        gravity: 18,
+        drag: 0.98,
+        rx: rnd(-20, 20),
+        rz: rnd(-20, 20),
+        life: rnd(1.2, 2.6),
+        maxLife: 2.6,
+        alignToVelocity: false,
+      });
+    }
+
     // 6. sparks: a short hot spray for grenades / HE; long smoke-trailed bomblets for cluster & thermobaric
     // (round 17: small glowing hot points that arc out and lay long soft smoke ribbons, no white spikes)
     const crown = variant === 'cluster' || variant === 'thermo';
@@ -1489,8 +1559,9 @@ export class DroneRenderer {
     const rnd = (a: number, b: number) => a + Math.random() * (b - a);
     const fire = nvg ? { hot: 0xf2ffe6, warm: 0xa9c9a0, smoke: 0x55675a } : { hot: 0xffffff, warm: 0xd2d2d2, smoke: 0xa4a4a4 };
     const dust = nvg ? { hot: 0xf2ffe6, warm: 0xa9c9a0, smoke: 0x5d6a57 } : { hot: 0xffffff, warm: 0xd2d2d2, smoke: 0x8a857c };
-    const cap = lite ? 50 : 110;
-    const add = (o: BallOpts, pal = fire) => this.fireballs.spawn(o, pal, cap);
+    const cap = lite ? 70 : 150;
+    // round 19: smoke hangs around ~70% longer (the hot phase is set by heat, not life, so the flash stays snappy)
+    const add = (o: BallOpts, pal = fire) => this.fireballs.spawn({ ...o, life: o.life * 1.7 }, pal, cap);
     const ring = (n: number, spd: [number, number], r1: number, heat: number, life: number, pal = dust, delay = 0) => {
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + rnd(-0.3, 0.3);
@@ -1553,6 +1624,7 @@ export class DroneRenderer {
   }
 
   private spawnMuzzlePointLight(x: number, y: number, z: number, intensity: number, life: number) {
+    if (intensity < 60) this.pushThermalFlash(x, y + 0.4, z, Math.min(0.32, intensity / 80), Math.max(0.06, life));
     if (this.currentOptic !== 'nvg') return;
     let slot = this.muzzleLightPool.find((p) => p.life <= 0);
     if (!slot) slot = this.muzzleLightPool[0];
@@ -1910,7 +1982,7 @@ export class DroneRenderer {
       let yawDiff = op.yaw - rig.currentYaw;
       while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
       while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
-      rig.currentYaw += yawDiff * (1 - Math.exp(-14 * dt));
+      rig.currentYaw += yawDiff * (1 - Math.exp(-(rig.skin ? 9 : 14) * dt));
       rig.root.rotation.y = rig.currentYaw;
 
       // Rebuild weapon mesh if weapon or attachments changed
@@ -1954,6 +2026,7 @@ export class DroneRenderer {
           handgun: cat === 'HANDGUN',
           recoil: op.recoilOffset,
           lowered: !!op.noFire,
+          throwing: (op.throwing ?? 0) > 0,
         }, dt);
       } else {
       // Tactical breathing, recoil shoulder kick, crouch-reload & idle sector scan
@@ -2203,6 +2276,7 @@ export class DroneRenderer {
     return grp;
   }
 
+  private rocketPuff = new Map<number, number>();
   private syncProjectilesAndAcid() {
     // Motion-blurred tracer streaks: length ≈ distance travelled during a ~1/40 s camera exposure,
     // never shorter than the round's authored tracer length; width from the calibre.
@@ -2217,6 +2291,17 @@ export class DroneRenderer {
       alive.add(b.id);
       const v = Math.hypot(b.vx, b.vy, b.vz) || b.speed;
       const slow = !!b.splash;
+      // round 19: the Carl Gustaf round is a rocket: hot motor glow + a grey smoke trail laid along its path
+      if (slow && (b.splash ?? 0) >= 5.5 && !this.engine.pausedByModal) {
+        const last = this.rocketPuff.get(b.id) ?? 0;
+        if (b.traveled - last > 0.7) {
+          this.rocketPuff.set(b.id, b.traveled);
+          const nvg = this.currentOptic === 'nvg';
+          const sp = (Math.random() - 0.5) * 0.5;
+          this.spawnSmokePuff(b.x - (b.vx / v) * 0.6, b.y, b.z - (b.vz / v) * 0.6, sp, 0.25 + Math.random() * 0.3, -sp, 0.35, 2.2 + Math.random() * 0.8, 2.6 + Math.random(), nvg ? 0x55675a : 0xb4b4b4, 0.55);
+          this.pushThermalFlash(b.x, b.y, b.z, 0.35, 0.05);
+        }
+      }
       if (!slow) {
         const h = ((b.id * 2654435761) >>> 0) / 4294967296;
         const windowStart = h * 0.45 * Math.min(b.missDist, b.maxRange, 18);
@@ -2226,7 +2311,8 @@ export class DroneRenderer {
         if (shown >= maxFrames) continue;
         if (!this.engine.pausedByModal) seen.set(b.id, shown + 1);
       }
-      const want = slow ? Math.max(b.tracerLen * 2.2, v * 0.045) : Math.max(7, v * 0.1);
+      // round 19: longer streaks (Tawan) — up to 28 m
+      const want = slow ? Math.max(b.tracerLen * 2.2, v * 0.045) : Math.max(11, v * 0.16);
       rounds.push({
         x: b.x,
         y: b.y,
@@ -2234,11 +2320,12 @@ export class DroneRenderer {
         dx: b.vx || b.dirX,
         dy: b.vy,
         dz: b.vz || b.dirZ,
-        len: Math.max(0.8, Math.min(slow ? 14 : 18, want, b.traveled + 0.6)),
+        len: Math.max(0.8, Math.min(slow ? 14 : 28, want, b.traveled + 0.6)),
         width: (slow ? 0.1 : 0.055) * b.tracerWidth * (b.isHeavyCaliber ? 1.35 : 1),
       });
     }
     if (seen.size > 600) for (const id of seen.keys()) if (!alive.has(id)) seen.delete(id);
+    if (this.rocketPuff.size > 40) for (const id of this.rocketPuff.keys()) if (!alive.has(id)) this.rocketPuff.delete(id);
     this.tracers.update(this.camera, this.elapsed, rounds);
 
     const globs = this.engine.acidGlobs;
@@ -2262,6 +2349,7 @@ export class DroneRenderer {
     this.updateBlastLight(dt);
     this.fireballs.update(dt);
     this.smokeTrails.update(dt, this.camera, this.currentOptic === 'nvg');
+    this.updateThermalFlash(dt);
     // 1. Kinetic particles (sparks, blood droplets, ejected brass, dropped mags)
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
@@ -2299,9 +2387,18 @@ export class DroneRenderer {
           p.mesh.position.y = 0.04;
           if (p.isCasing && !p.bounced) {
             p.bounced = true;
-            p.vy = 1.05;
+            p.vy = 0.7 + Math.random() * 0.8;
             p.vx *= 0.42;
             p.vz *= 0.42;
+            // round 19: 30% of the brass kicks off at a random angle when it hits the ground
+            if (Math.random() < 0.3) {
+              const a = Math.random() * Math.PI * 2;
+              const s = 0.6 + Math.random() * 1.4;
+              p.vx = Math.sin(a) * s;
+              p.vz = Math.cos(a) * s;
+              p.rx = (Math.random() - 0.5) * 40;
+              p.rz = (Math.random() - 0.5) * 40;
+            }
             SoundEngine.playCasingClink();
           } else {
             p.vx *= 0.2;

@@ -112,6 +112,25 @@ import type {
 
 export const FIXED_DT = 1 / 30;
 
+/** how fast a soldier can swing his body/rifle (rad/s): ~150°/s, a brisk but human turn */
+const OP_TURN_RATE = 2.6;
+
+/** RUN-style movers (round 19: brood spawn and riot runners too) */
+function isRunnerType(t: EnemyTypeId) {
+  return t === 'RUN' || !!ENEMIES[t].runner;
+}
+
+/** round 19: only the M79 may be carried on a side op */
+function heavyLauncherOnly(id: string) {
+  return WEAPON_BY_ID[id]?.category === 'LAUNCHER' && id !== 'M79';
+}
+
+/** step an angle toward a target by at most maxStep, the short way round */
+function turnToward(from: number, to: number, maxStep: number) {
+  const diff = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  return Math.abs(diff) <= maxStep ? to : from + Math.sign(diff) * maxStep;
+}
+
 export type GrenadeType = 'frag' | 'flash' | 'stun';
 
 /** Hand-thrown ordnance (from the nearest operator to the designated point) */
@@ -477,7 +496,7 @@ export class GameEngine {
   }
 
   public setOptic(mode: OpticMode) {
-    if (mode !== 'nvg' && this.night === 'BLACKOUT' && this.thermalBattery <= 0) {
+    if (mode !== 'nvg' && mode !== 'cctv' && this.night === 'BLACKOUT' && this.thermalBattery <= 0) {
       this.showRadio('THERMAL CORE DEPLETED — FLIR UNAVAILABLE UNTIL THE WAVE IS CLEARED. NVG ONLY.');
       SoundEngine.playClick(300);
       return;
@@ -681,9 +700,16 @@ export class GameEngine {
 
   private throwGrenade(type: GrenadeType, x: number, z: number) {
     if (this.grenades[type] <= 0) return;
-    // thrown by the closest operator; hand-throw range is limited
-    const thrower = [...this.operators].sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
     const g = GRENADES[type];
+    // round 19: a random soldier who is free (not reloading) and in throwing range does the throw,
+    // falling back to the closest one; he plays the throw animation
+    const byDist = [...this.operators].sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+    const free = byDist.filter((o) => o.reloading <= 0 && Math.hypot(o.x - x, o.z - z) <= g.maxRange);
+    const thrower = free.length ? free[Math.floor(Math.random() * free.length)] : byDist[0];
+    if (thrower) {
+      thrower.throwing = 1.6;
+      thrower.yaw = Math.atan2(x - thrower.x, z - thrower.z);
+    }
     if (thrower && Math.hypot(thrower.x - x, thrower.z - z) > g.maxRange) {
       const k = g.maxRange / Math.hypot(thrower.x - x, thrower.z - z);
       x = thrower.x + (x - thrower.x) * k;
@@ -789,7 +815,7 @@ export class GameEngine {
     this.a10SortiesThisWave = 0;
 
     const w = this.wave;
-    const count = WAVE_CONFIG.baseEnemyCount(w);
+    const baseCount = WAVE_CONFIG.baseEnemyCount(w);
     // Special nights: from wave 3, not on boss waves
     this.thermalBattery = 100;
     this.night = 'CLEAR';
@@ -798,8 +824,29 @@ export class GameEngine {
       this.night = pool[Math.floor(Math.random() * pool.length)];
     }
     const windowSec = WAVE_CONFIG.spawnWindow(w);
-    const weights = WAVE_CONFIG.waveMixWeights(w);
-    const mix = Object.entries(weights) as [EnemyTypeId, number][];
+    let weights: Partial<Record<EnemyTypeId, number>> = WAVE_CONFIG.waveMixWeights(w);
+    // round 19: themed waves for variety (not on boss waves): a runner stampede, an armoured column,
+    // a brood night, or a plain massive shambler tide
+    let count = baseCount;
+    let theme = '';
+    if (w >= 4 && w % 5 !== 0 && Math.random() < 0.38) {
+      const pool = ['RUNNERS', 'ARMOR', 'TIDE', ...(w >= 7 ? ['BROOD'] : [])];
+      theme = pool[Math.floor(Math.random() * pool.length)];
+      if (theme === 'RUNNERS') {
+        weights = { RUN: 1, ...(w >= 9 ? { RRUN: 0.25 } : {}), ...(w >= 7 ? { SPAWN: 0.15 } : {}) };
+        count = Math.round(baseCount * 0.85);
+      } else if (theme === 'ARMOR') {
+        weights = { SHAM: 0.6, RIOT: 0.45, ARMR: w >= 7 ? 0.25 : 0, ...(w >= 9 ? { RRUN: 0.2 } : {}) };
+        count = Math.round(baseCount * 0.6);
+      } else if (theme === 'TIDE') {
+        weights = { SHAM: 1, RUN: 0.08 };
+        count = Math.min(300, Math.round(baseCount * 1.35));
+      } else {
+        weights = { SHAM: 0.7, BROOD: 0.3, RUN: 0.15 };
+        count = Math.round(baseCount * 0.8);
+      }
+    }
+    const mix = (Object.entries(weights) as [EnemyTypeId, number][]).filter(([, v]) => v > 0);
     const weightSum = mix.reduce((s, [, v]) => s + v, 0);
 
     const queue: { type: EnemyTypeId; delay: number; vanguard?: boolean }[] = [];
@@ -843,7 +890,14 @@ export class GameEngine {
       queue.push({ type: 'TYR', delay: activeWindow * 0.4 });
       this.showRadio(`CRITICAL ALERT: APEX HVT — OMEGA SIEGE TYRANT IN CORRIDOR-B!`);
     } else {
-      this.showRadio(
+      const themeMsg: Record<string, string> = {
+        RUNNERS: 'STAMPEDE — RUNNERS ONLY, FAST MOVERS ACROSS THE FRONT!',
+        ARMOR: 'ARMOURED COLUMN — SHIELDS AND PLATE, BRING AP / EXPLOSIVES!',
+        TIDE: 'HUMAN TIDE — MASSIVE SHAMBLER HORDE INBOUND!',
+        BROOD: 'BROOD NIGHT — PREGNANT INFECTED, KILL THEM FAR OUT!',
+      };
+      if (theme) this.showRadio(`WAVE ${String(w).padStart(2, '0')} · ${themeMsg[theme]}`);
+      else this.showRadio(
         this.night === 'CLEAR'
           ? `WAVE ${String(w).padStart(2, '0')} CONTACTS ENTERING KILL-ZONE — WEAPONS FREE.`
           : `WAVE ${String(w).padStart(2, '0')} · ${NIGHTS[this.night].name} — ${NIGHTS[this.night].th}`
@@ -889,7 +943,8 @@ export class GameEngine {
       hp,
       maxHp: hp,
       armor: def.armor,
-      baseSpeed: def.speed,
+      // round 19: the horde gets nastier, not just tougher: runners keep getting faster, the rest a little
+      baseSpeed: def.speed * (isRunnerType(type) ? Math.min(1.45, 1 + 0.018 * (w - 1)) : type === 'JUG' || type === 'TYR' ? 1 : Math.min(1.2, 1 + 0.007 * (w - 1))),
       radius: def.radius,
       attackCd: 0.4,
       spitCd: 1.5 + Math.random() * 1.5,
@@ -901,7 +956,7 @@ export class GameEngine {
       vulnerabilityTimer: 0,
       hitFlinch: 0,
       footprintTimer: Math.random() * 0.8,
-      salvageReward: def.salvage,
+      salvageReward: Math.max(1, Math.round(def.salvage * 0.6)), // round 19: money was too easy
       xpReward: def.xp,
       isBoss: !!def.isBoss,
       isMiniBoss: !!def.isMiniBoss,
@@ -979,14 +1034,16 @@ export class GameEngine {
       const dx = goal.x - s.civ.x;
       const dz = goal.z - s.civ.z;
       const d = Math.hypot(dx, dz);
-      const step = Math.min(d, 2.2 * dt);
-      s.civ.speed = d > 0.05 ? step / dt : 0;
-      if (d > 0.05) {
+      // smooth follow (round 19): the old 5 cm dead-zone made the VIP stop/start every few frames
+      const want = d < 0.03 ? 0 : Math.min(2.2, d * 2.5);
+      s.civ.speed += (want - s.civ.speed) * (1 - Math.exp(-6 * dt));
+      const step = Math.min(d, s.civ.speed * dt);
+      if (step > 0) {
         s.civ.x += (dx / d) * step;
         s.civ.z += (dz / d) * step;
-        s.civ.yaw = Math.atan2(dx, dz);
         s.civ.stride += step * 3.4;
       }
+      if (s.civ.speed > 0.25) s.civ.yaw = turnToward(s.civ.yaw, Math.atan2(dx, dz), 3.2 * dt);
       // bounding overwatch: half the team runs to the next spot while the other half covers
       s.boundTimer -= dt;
       if (s.boundTimer <= 0) {
@@ -1002,17 +1059,17 @@ export class GameEngine {
       const dx = slot.x - op.x;
       const dz = slot.z - op.z;
       const d = Math.hypot(dx, dz);
-      const max = (bounding ? 3.6 : 2.4) * dt;
-      if (covering && d < 3.2) {
-        op.moveSpeed = 0;
-      } else if (d > 0.08) {
-        const st = Math.min(d, max);
+      // smooth follow with eased speed: no dead-zone stop/start (that read as stutter-stepping)
+      const cap = bounding ? 3.6 : 2.4;
+      const want = (covering && d < 3.2) || d < 0.03 ? 0 : Math.min(cap, d * 2.5);
+      const cur = op.moveSpeed ?? 0;
+      const sp = cur + (want - cur) * (1 - Math.exp(-6 * dt));
+      op.moveSpeed = sp < 0.02 ? 0 : sp;
+      const st = Math.min(d, op.moveSpeed * dt);
+      if (st > 0 && d > 0) {
         op.x += (dx / d) * st;
         op.z += (dz / d) * st;
-        op.moveSpeed = st / dt;
-        if (op.currentTargetId === null || bounding) op.yaw = Math.atan2(dx, dz);
-      } else {
-        op.moveSpeed = 0;
+        if ((op.currentTargetId === null || bounding) && op.moveSpeed > 0.4) op.yaw = turnToward(op.yaw, Math.atan2(dx, dz), OP_TURN_RATE * dt);
       }
       op.noFire = bounding && d > 0.5;
     });
@@ -1071,14 +1128,14 @@ export class GameEngine {
     if (dist > reach + spitStand || (e.route && e.route.length)) {
       let spd = e.baseSpeed;
       if (e.chargeTimer > 0) spd *= ENEMIES.JUG.chargeSpeedMult ?? 2.0;
-      if (e.suppressionTimer > 0 && e.type === 'RUN') spd *= 1 - CLASSES.GUNNER.runnerSlowPct / 100;
+      if (e.suppressionTimer > 0 && isRunnerType(e.type)) spd *= 1 - CLASSES.GUNNER.runnerSlowPct / 100;
       if (e.slowTimer && e.slowTimer > 0) spd *= 0.4;
-      if (e.type === 'RUN') spd *= this.runnerGait(e, dt);
+      if (isRunnerType(e.type)) spd *= this.runnerGait(e, dt);
       const dx = gx - e.x;
       const dz = gz - e.z;
       const d = Math.max(0.001, Math.hypot(dx, dz));
       // steer: velocity eases toward the wanted heading, so turns are arcs, not snaps
-      const turn = Math.min(1, dt * (e.type === 'RUN' ? 4.5 : 3));
+      const turn = Math.min(1, dt * (isRunnerType(e.type) ? 4.5 : 3));
       e.vx = (e.vx ?? 0) + ((dx / d) * spd - (e.vx ?? 0)) * turn;
       e.vz = (e.vz ?? 0) + ((dz / d) * spd - (e.vz ?? 0)) * turn;
       const v = Math.hypot(e.vx, e.vz);
@@ -1095,7 +1152,7 @@ export class GameEngine {
       e.stridePhase += dt * spd * 3.2;
       e.footprintTimer -= dt;
       if (e.footprintTimer <= 0) {
-        e.footprintTimer = e.type === 'RUN' ? 0.5 : 1.1;
+        e.footprintTimer = isRunnerType(e.type) ? 0.5 : 1.1;
         this.thermalEvents.push({ type: 'footprint', x: e.x, y: 0.02, z: e.z });
       }
       return;
@@ -1266,7 +1323,7 @@ export class GameEngine {
             // Each target in strip catches ~10–14 rounds of 30mm depending on size
             const roundsHit = e.isBoss ? 22 : e.isMiniBoss ? 18 : 8;
             const rawDmg = Math.min(totalStripDmg, roundsHit * SUPPORTS.A10.damagePerRound) * this.skillStats().a10DmgMult;
-            const effArmor = e.type === 'RIOT' ? ENEMIES.RIOT.topExplosiveArmor ?? 25 : e.armor;
+            const effArmor = ENEMIES[e.type].topExplosiveArmor ?? e.armor;
             const armorFactor = computeArmorFactor(effArmor, SUPPORTS.A10.pen);
             this.damageEnemy(e, rawDmg * armorFactor, null, false, 0, -1);
           }
@@ -1281,7 +1338,9 @@ export class GameEngine {
   private detonateRound(b: ProjectileEntity, x: number, z: number) {
     const r = b.splash ?? 3;
     const owner = this.operators.find((o) => o.id === b.ownerId) ?? null;
-    this.thermalEvents.push({ type: 'explosion', x, y: 0.3, z, radius: r, heavy: r >= 4 });
+    // round 19: the 84 mm rocket gets a big single HE fireball, a size up from the 40 mm rounds
+    if (r >= 5.5) this.thermalEvents.push({ type: 'explosion', x, y: 0.3, z, radius: r * 1.25, heavy: true, variant: 'he' });
+    else this.thermalEvents.push({ type: 'explosion', x, y: 0.3, z, radius: r, heavy: r >= 4 });
     SoundEngine.playExplosion(r >= 4);
     this.agcWhiteoutPulse = Math.max(this.agcWhiteoutPulse, r >= 4 ? 0.4 : 0.22);
     for (let j = this.enemies.length - 1; j >= 0; j--) {
@@ -1290,7 +1349,7 @@ export class GameEngine {
       const d = Math.hypot(e.x - x, e.z - z);
       if (d > r + e.radius) continue;
       const fall = d <= r * 0.45 + e.radius ? 1 : 0.55;
-      const effArmor = e.type === 'RIOT' ? ENEMIES.RIOT.topExplosiveArmor ?? 25 : e.armor;
+      const effArmor = ENEMIES[e.type].topExplosiveArmor ?? e.armor;
       const dmg = b.dmg * fall * computeArmorFactor(effArmor, b.pen) * explosiveMult(e.type);
       if (owner) {
         owner.shotsHit++;
@@ -1307,7 +1366,7 @@ export class GameEngine {
       if (d <= outerR + e.radius) {
         const mult = d <= innerR + e.radius ? 1.0 : SUPPORTS.MORTAR.outerDamageMult;
         // Riot shield is frontal only; explosives hit from above with armor 25
-        const effArmor = e.type === 'RIOT' ? ENEMIES.RIOT.topExplosiveArmor ?? 25 : e.armor;
+        const effArmor = ENEMIES[e.type].topExplosiveArmor ?? e.armor;
         const armorFactor = computeArmorFactor(effArmor, pen);
         this.damageEnemy(e, damage * mult * armorFactor * explosiveMult(e.type), null, false, 0, -1);
       }
@@ -1317,6 +1376,8 @@ export class GameEngine {
   /** Sensor/accuracy modifiers from the current special night */
   public weatherMods(): { sensorRange: number; hitPenalty: number } {
     if (this.phase !== 'COMBAT') return { sensorRange: 999, hitPenalty: 0 };
+    // round 19: plain CCTV (no thermal, no NV) is a handicap: the squad only engages what the camera can see
+    if (this.optic === 'cctv') return { sensorRange: this.night === 'FOG' ? 20 : this.night === 'CLEAR' ? 38 : 30, hitPenalty: this.night === 'CLEAR' ? 10 : 14 };
     switch (this.night) {
       case 'FOG':
         return { sensorRange: this.optic === 'nvg' ? 30 : 40, hitPenalty: 6 };
@@ -1330,7 +1391,7 @@ export class GameEngine {
   }
 
   private updateWeather(dt: number) {
-    if (this.phase !== 'COMBAT' || this.night !== 'BLACKOUT' || this.optic === 'nvg') return;
+    if (this.phase !== 'COMBAT' || this.night !== 'BLACKOUT' || this.optic === 'nvg' || this.optic === 'cctv') return;
     if (this.thermalBattery <= 0) return;
     const before = this.thermalBattery;
     this.thermalBattery = Math.max(0, this.thermalBattery - dt * (100 / 38));
@@ -1352,6 +1413,11 @@ export class GameEngine {
       if (op.recoilOffset > 0) op.recoilOffset = Math.max(0, op.recoilOffset - dt * 2.6);
       // Exponential barrel cooling (§C2)
       op.barrelHeat *= Math.exp(-0.22 * dt);
+      if (op.throwing && op.throwing > 0) {
+        op.throwing = Math.max(0, op.throwing - dt);
+        op.currentTargetId = null;
+        continue;
+      }
 
       // no weapon, or back from a side op badly hurt (sits this main wave out)
       if (!op.weapon || (op.wounded && !this.sideOp)) {
@@ -1447,9 +1513,11 @@ export class GameEngine {
         op.currentTargetDist = Math.round(dist);
 
         const aimYaw = Math.atan2(target.x - op.x, target.z - op.z);
-        op.yaw = aimYaw;
+        // round 19: soldiers swing onto a target at a human rate and only shoot once on it
+        op.yaw = turnToward(op.yaw, aimYaw, OP_TURN_RATE * dt);
+        const onTarget = Math.abs(Math.atan2(Math.sin(aimYaw - op.yaw), Math.cos(aimYaw - op.yaw))) < 0.18;
 
-        if (op.fireCooldown <= 0) {
+        if (op.fireCooldown <= 0 && onTarget) {
           this.fireOperatorWeapon(op, stats, aimYaw, target, hitPct, dist);
           if (!(hasClassSkill(op, 'mag_discipline') && Math.random() < 0.25)) op.ammo--;
           op.burstRemaining--;
@@ -1807,6 +1875,22 @@ export class GameEngine {
       });
 
       if (e.type === 'BOMB') this.detonateBomber(e, false);
+      // round 19: the brood mother bursts and her spawn sprint out of the body
+      const bdef = ENEMIES[e.type];
+      if (bdef.burstInto && bdef.burstCount) {
+        for (let k = 0; k < bdef.burstCount; k++) {
+          const a = (k / bdef.burstCount) * Math.PI * 2 + Math.random();
+          this.spawnEnemy(bdef.burstInto, e.x + Math.sin(a) * 0.6, e.z + Math.cos(a) * 0.6);
+          const c = this.enemies[this.enemies.length - 1];
+          if (this.sideOp) {
+            c.route = [];
+            c.vx = 0;
+            c.vz = 0;
+          }
+        }
+        this.thermalEvents.push({ type: 'blood', x: e.x, y: 0.8, z: e.z, dirX, dirZ } as ThermalEvent);
+        if (Math.random() < 0.4) this.showRadio('BROOD MOTHER DOWN — SPAWN LOOSE, WATCH THE SMALL ONES!');
+      }
       this.rollLoot(e);
 
       if (e.isBoss || e.isMiniBoss) {
@@ -1837,7 +1921,7 @@ export class GameEngine {
   }
 
   private rollLoot(e: EnemyEntity) {
-    if (e.isBoss || e.isMiniBoss) this.rollLauncher(e.isBoss ? 0.45 : this.sideOp ? 0.3 : 0.2, ENEMIES[e.type].name.toUpperCase());
+    if (e.isBoss || e.isMiniBoss) this.rollLauncher(e.isBoss ? 0.2 : this.sideOp ? 0.1 : 0.06, ENEMIES[e.type].name.toUpperCase()); // round 19: rarer
     const table: keyof typeof LOOT_TABLES = e.isBoss ? 'boss' : e.isMiniBoss ? 'miniboss' : e.type === 'SHAM' || e.type === 'RUN' ? 'common' : 'special';
     const t = LOOT_TABLES[table];
     // side ops are where loot is farmed: higher odds, and a Salvage Run gets richer the longer it lasts
@@ -2048,15 +2132,15 @@ export class GameEngine {
         const nearWire = !e.rear && stopZ - e.z < 5.0;
         let spd = e.baseSpeed;
         if (e.chargeTimer > 0) spd *= ENEMIES.JUG.chargeSpeedMult ?? 2.0;
-        if (e.suppressionTimer > 0 && e.type === 'RUN') spd *= 1 - CLASSES.GUNNER.runnerSlowPct / 100;
+        if (e.suppressionTimer > 0 && isRunnerType(e.type)) spd *= 1 - CLASSES.GUNNER.runnerSlowPct / 100;
         if (e.slowTimer && e.slowTimer > 0) spd *= 0.4; // concussed
         if (nearWire) spd *= 1 - wireSlow;
-        if (e.type === 'RUN') spd *= this.runnerGait(e, dt);
+        if (isRunnerType(e.type)) spd *= this.runnerGait(e, dt);
         e.speedNow = spd;
 
         // Smooth pursuit: each contact steers toward a lane point and only occasionally re-picks it,
         // so heading changes are gentle arcs that match the run/walk cycle (no sinusoidal zig-zag).
-        const isRunner = e.type === 'RUN' || e.type === 'BOMB';
+        const isRunner = isRunnerType(e.type) || e.type === 'BOMB';
         e.steerTimer = (e.steerTimer ?? Math.random() * 2) - dt;
         if (e.steerTimer <= 0) {
           const drift = isRunner ? 2.6 : 1.2;
@@ -2079,7 +2163,7 @@ export class GameEngine {
         // Thermal footprints (§C2)
         e.footprintTimer -= dt;
         if (e.footprintTimer <= 0) {
-          e.footprintTimer = e.type === 'RUN' ? 0.5 : 1.1;
+          e.footprintTimer = isRunnerType(e.type) ? 0.5 : 1.1;
           this.thermalEvents.push({ type: 'footprint', x: e.x, y: 0.02, z: e.z });
         }
       } else if (e.type === 'BOMB') {
@@ -2380,7 +2464,7 @@ export class GameEngine {
     this.phase = 'PREP';
     this.night = 'CLEAR';
     this.thermalBattery = 100;
-    const clearSalvage = Math.round(WAVE_CONFIG.clearBonusSalvage(this.wave) * (1 + metaWaveBountyPct() / 100));
+    const clearSalvage = Math.round(WAVE_CONFIG.clearBonusSalvage(this.wave) * 0.7 * (1 + metaWaveBountyPct() / 100));
     this.scrap += clearSalvage;
     this.parts += 1; // §B6: +1 part on wave clear
     this.uavTimer = 0;
@@ -2449,13 +2533,14 @@ export class GameEngine {
     if (id === 'salvage' && this.salvageRunsLeft <= 0) return `ใช้ครบ ${SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN} ครั้งในเกมนี้แล้ว`;
     if (id === 'blacksite' && !blackSiteReady()) return 'วันนี้บุกไปแล้ว กลับมาใหม่พรุ่งนี้';
     if (!this.operators.some((o) => o.weapon && !o.wounded)) return 'ไม่มีทหารที่พร้อมรบ';
+    if (!this.operators.some((o) => o.weapon && !o.wounded && !heavyLauncherOnly(o.weapon.baseId))) return 'launcher เข้า spec ops ได้แค่ M79: เปลี่ยนปืนก่อน';
     return null;
   }
 
   public startSideOp(id: SideOpId, teamIds: number[]) {
     if (this.sideOpBlock(id)) return false;
     const def = SIDE_OPS[id];
-    const team = this.operators.filter((o) => teamIds.includes(o.id) && o.weapon && !o.wounded).slice(0, def.maxTeam);
+    const team = this.operators.filter((o) => teamIds.includes(o.id) && o.weapon && !o.wounded && !heavyLauncherOnly(o.weapon.baseId)).slice(0, def.maxTeam);
     if (!team.length) return false;
     SoundEngine.init();
     SoundEngine.playWaveStart();
@@ -2566,7 +2651,7 @@ export class GameEngine {
       if (s.id === 'convoy') {
         roll('boss', 'elite');
         salvage = 120 + this.wave * 10;
-        this.rollLauncher(0.25, 'CONVOY');
+        this.rollLauncher(0.1, 'CONVOY');
       }
       if (s.id === 'hunt') roll('miniboss', 'spec');
       if (s.id === 'blacksite') {
@@ -3363,7 +3448,7 @@ export class GameEngine {
   // DEBUG TELEMETRY (F3)
   // ============================================================================
   public getDebugRows(): DebugRow[] {
-    const enemyIds: EnemyTypeId[] = ['SHAM', 'RUN', 'RIOT', 'SPIT', 'BOMB', 'ARMR', 'JUG', 'TYR'];
+    const enemyIds: EnemyTypeId[] = ['SHAM', 'RUN', 'RIOT', 'SPIT', 'BOMB', 'ARMR', 'BROOD', 'SPAWN', 'RRUN', 'JUG', 'TYR'];
     return this.operators.map((op) => {
       const dpsByEnemy = {} as Record<EnemyTypeId, number>;
       if (!op.weapon) {

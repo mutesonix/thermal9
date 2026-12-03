@@ -65,6 +65,8 @@ export interface OperatorEntity {
   /** side ops: ground speed this tick (drives the walk cycle) and "bounding, not shooting" */
   moveSpeed?: number;
   noFire?: boolean;
+  /** seconds left of a grenade-throw animation (round 19); the soldier holds fire meanwhile */
+  throwing?: number;
 }
 
 export interface TurretEntity {

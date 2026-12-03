@@ -161,6 +161,7 @@ function GameApp() {
       if (e.key === '1') engine.setOptic('whot');
       else if (e.key === '2') engine.setOptic('bhot');
       else if (e.key === '3') engine.setOptic('nvg');
+      else if (e.key === '4') engine.setOptic('cctv');
       else if (e.key === 'z' || e.key === 'Z') engine.toggleFov();
       else if (e.key === 'q' || e.key === 'Q') engine.armSupport('mortar');
       else if (e.key === 'e' || e.key === 'E') engine.armSupport('a10');
@@ -279,7 +280,7 @@ function GameApp() {
         </div>
 
         <div className="flex items-center gap-1 text-[11px] font-mono-tech">
-          {(['whot', 'bhot', 'nvg'] as const).map((m, idx) => (
+          {(['whot', 'bhot', 'nvg', 'cctv'] as const).map((m, idx) => (
             <button
               key={m}
               onClick={() => engine.setOptic(m)}

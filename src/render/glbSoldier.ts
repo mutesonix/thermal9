@@ -26,6 +26,7 @@ export type SoldierClip =
 
 const HEIGHT = 1.8;
 const ONE_SHOT = new Set<SoldierClip>(['hit', 'grenade']);
+const LOCO = new Set<SoldierClip>(['walk', 'run', 'walkBack', 'runBack', 'strafeL', 'strafeR']);
 
 export interface SoldierBody {
   body: THREE.Object3D;
@@ -37,6 +38,7 @@ export interface SoldierBody {
   /** state timers */
   fireT: number;
   hitT: number;
+  hold: number;
   lastHp: number;
   lastX: number;
   lastZ: number;
@@ -199,7 +201,7 @@ export class GlbSoldierKit {
 
     actions.get('idle')!.play();
     mixer.setTime(Math.random() * 2);
-    return { body, mixer, actions, cur: 'idle', rHand, lHand, fireT: 0, hitT: 0, lastHp: -1, lastX: NaN, lastZ: NaN, vx: 0, vz: 0 };
+    return { body, mixer, actions, cur: 'idle', rHand, lHand, fireT: 0, hitT: 0, hold: 0, lastHp: -1, lastX: NaN, lastZ: NaN, vx: 0, vz: 0 };
   }
 }
 
@@ -223,6 +225,7 @@ export interface SoldierDrive {
   handgun: boolean;
   recoil: number;
   lowered: boolean;
+  throwing: boolean;
 }
 
 /** Picks the clip from what the operator is doing, advances the mixer and seats the weapon in the hands */
@@ -253,21 +256,36 @@ export function driveSoldier(s: SoldierBody, root: THREE.Group, weaponPivot: THR
 
   let want: SoldierClip = 'idle';
   let rate = 1;
-  if (speed > 0.25) {
+  // hysteresis: start walking above 0.35 m/s, keep walking down to 0.15 (no idle/walk flicker)
+  const wasMoving = LOCO.has(s.cur);
+  const moving = speed > (wasMoving ? 0.15 : 0.35);
+  if (d.throwing) want = 'grenade';
+  else if (moving) {
     // direction of travel relative to where the soldier faces
     const rel = Math.atan2(s.vx, s.vz) - d.yaw;
     const a = Math.atan2(Math.sin(rel), Math.cos(rel));
-    const run = speed > 2.3;
-    if (Math.abs(a) < 0.9) want = run ? 'run' : 'walk';
-    else if (Math.abs(a) > 2.25) want = run ? 'runBack' : 'walkBack';
+    const run = speed > (s.cur === 'run' || s.cur === 'runBack' ? 2.0 : 2.5);
+    // widen the band of the current direction a little so a diagonal doesn't flip-flop
+    const keep = 0.2;
+    const fwdBand = 0.9 + (s.cur === 'walk' || s.cur === 'run' ? keep : 0);
+    const backBand = 2.25 - (s.cur === 'walkBack' || s.cur === 'runBack' ? keep : 0);
+    if (Math.abs(a) < fwdBand) want = run ? 'run' : 'walk';
+    else if (Math.abs(a) > backBand) want = run ? 'runBack' : 'walkBack';
     else want = a > 0 ? 'strafeL' : 'strafeR';
-    rate = THREE.MathUtils.clamp(speed / (run ? 3.6 : 1.5), 0.6, 1.6);
+    // stride matches ground speed (Mixamo rifle walk ≈ 1.35 m/s, run ≈ 3.4 m/s at 1.8 m)
+    rate = THREE.MathUtils.clamp(speed / (run ? 3.4 : 1.35), 0.55, 1.5);
   } else if (d.reloading) want = 'reload';
   else if (s.hitT > 0) want = 'hit';
   else if (s.fireT > 0) want = 'fire';
   if (!s.actions.has(want)) want = 'idle';
 
+  // a clip plays at least a short beat before another may replace it (throws and hits always cut in)
+  s.hold -= dt;
+  if (want !== s.cur && s.hold > 0 && want !== 'grenade' && want !== 'hit' && s.cur !== 'grenade') want = s.cur;
+  if (s.cur === 'grenade' && d.throwing) want = 'grenade';
+
   if (want !== s.cur) {
+    s.hold = want === 'fire' ? 0.12 : 0.3;
     const from = s.actions.get(s.cur);
     const to = s.actions.get(want)!;
     to.reset();
@@ -286,7 +304,7 @@ export function driveSoldier(s: SoldierBody, root: THREE.Group, weaponPivot: THR
   _fwd.set(Math.sin(d.yaw), 0, Math.cos(d.yaw));
   _dir.subVectors(_l, _r);
   const span = _dir.length();
-  const busy = s.cur === 'reload' || s.cur === 'hit';
+  const busy = s.cur === 'reload' || s.cur === 'hit' || s.cur === 'grenade';
   let w = d.handgun ? 0.15 : busy ? 0.35 : 0.65;
   if (span < 0.12) w = 0;
   else _dir.divideScalar(span);
@@ -298,7 +316,7 @@ export function driveSoldier(s: SoldierBody, root: THREE.Group, weaponPivot: THR
   _x.crossVectors(_up, _dir).normalize();
   _y.crossVectors(_dir, _x);
   // the procedural guns were sized for the old blocky rig: shrink them to the Mixamo body
-  const WEAPON_SCALE = 0.78;
+  const WEAPON_SCALE = 0.6;
   const grip = (d.handgun ? 0.12 : 0.24) * WEAPON_SCALE;
   if (d.handgun) _r.lerp(_l, 0.5);
   _r.addScaledVector(_dir, -grip - d.recoil * 0.6);

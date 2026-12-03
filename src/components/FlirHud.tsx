@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, type ReactElement, type RefObject } from 'react';
+import { useEffect, useState, type ReactElement, type RefObject } from 'react';
 import type { DroneRenderer } from '../render/DroneRenderer';
 import type { UISnapshot } from '../game/types';
 
@@ -121,7 +121,7 @@ export function FlirHud({ snap, rendererRef }: { snap: UISnapshot; rendererRef: 
   }
 
   const blk = 'hud-blk absolute text-[11px] leading-[1.45] whitespace-pre';
-  const sensor = snap.optic === 'nvg' ? 'NVG' : snap.optic === 'bhot' ? 'BHOT' : 'WHOT';
+  const sensor = snap.optic === 'nvg' ? 'NVG' : snap.optic === 'cctv' ? 'CCTV' : snap.optic === 'bhot' ? 'BHOT' : 'WHOT';
 
   return (
     <div className="flir-hud absolute inset-0 z-10 select-none">
