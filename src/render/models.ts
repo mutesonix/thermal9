@@ -1,4 +1,4 @@
-﻿import * as THREE from 'three';
+import * as THREE from 'three';
 import { createMuzzleFlashGroup } from './fx/gunfx';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -12,7 +12,7 @@ import type { DualMaterialPair, MaterialRegistry } from './thermalShaders';
 // Multi-Fin Muzzle Flash & Collapsed Corpses) + GLB HOOK
 // ============================================================================
 
-function createBeveledPlate(width: number, height: number, depth: number, bevel = 0.03): THREE.ExtrudeGeometry {
+export function createBeveledPlate(width: number, height: number, depth: number, bevel = 0.03): THREE.ExtrudeGeometry {
   const hw = width / 2;
   const hh = height / 2;
   const r = Math.min(bevel, hw * 0.4, hh * 0.4);
@@ -38,7 +38,7 @@ function createBeveledPlate(width: number, height: number, depth: number, bevel 
   return geo;
 }
 
-function createFastHelmetGeo(): THREE.LatheGeometry {
+export function createFastHelmetGeo(): THREE.LatheGeometry {
   const pts = [
     new THREE.Vector2(0.0, 0.23),
     new THREE.Vector2(0.11, 0.22),
@@ -115,6 +115,41 @@ export interface OperatorRig {
   currentWeaponSig: string;
   currentYaw: number;
   muzzleZ: number;
+  /** skinned Mixamo soldier (glbSoldier.ts); undefined = procedural rig */
+  skin?: import('./glbSoldier').SoldierBody;
+}
+
+/** Rig shell for the skinned soldier: the body comes from GlbSoldierKit.create, the weapon floats between the hands */
+export function createSkinnedOperatorShell(mats: SharedModelMaterials, reg: MaterialRegistry): OperatorRig {
+  const root = new THREE.Group();
+  const weaponPivot = new THREE.Group();
+  root.add(weaponPivot);
+  const flashGroup = createMuzzleFlashGroup();
+  weaponPivot.add(flashGroup);
+  const tripodGroup = new THREE.Group();
+  tripodGroup.visible = false;
+  const legGeo = new THREE.CylinderGeometry(0.035, 0.045, 1.45, 6);
+  for (let i = 0; i < 3; i++) {
+    const ang = (i / 3) * Math.PI * 2;
+    const leg = addBoundMesh(tripodGroup, legGeo, mats.weaponBody, reg);
+    leg.position.set(Math.sin(ang) * 0.42, 0.65, Math.cos(ang) * 0.42 + 0.72);
+    leg.rotation.z = -Math.sin(ang) * 0.42;
+    leg.rotation.x = Math.cos(ang) * 0.42;
+  }
+  root.add(tripodGroup);
+  return {
+    root,
+    upperBody: new THREE.Group(),
+    headGroup: new THREE.Group(),
+    weaponPivot,
+    weaponGroup: null,
+    barrelPair: null,
+    flashGroup,
+    tripodGroup,
+    currentWeaponSig: '',
+    currentYaw: Math.PI,
+    muzzleZ: 1.4,
+  };
 }
 
 export interface SharedModelMaterials {

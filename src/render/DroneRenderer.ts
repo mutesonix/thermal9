@@ -38,6 +38,7 @@ import {
   createArticulatedDeathRigV2,
   createBossRigV2,
   createOperatorRigV2,
+  createSkinnedOperatorShell,
   createSharedModelMaterials,
   GlbModelRegistry,
   updateArticulatedDeathRig,
@@ -48,6 +49,7 @@ import {
   type SharedModelMaterials,
 } from './models';
 import { IS_PHONE, LITE_RENDER } from '../game/device';
+import { GlbSoldierKit, driveSoldier } from './glbSoldier';
 import { MaterialRegistry, NvgPostShader, SUN_OFFSET, THERMAL_HAZE, ThermalPostShader, type DualMaterialPair } from './thermalShaders';
 
 interface CoolingDecal {
@@ -305,6 +307,7 @@ export class DroneRenderer {
   private bossRigs = new Map<number, BossRig>();
   private zombieHorde: ZombieHordeInstancedRenderer;
   private glbZombies: GlbZombieHorde;
+  private soldierKit = new GlbSoldierKit();
   private glbVehicles: GlbVehicles;
   private glbAircraft: GlbAircraft;
   private envHandles: EnvironmentHandles;
@@ -694,8 +697,9 @@ export class DroneRenderer {
       ]);
       return { city, forest };
     })();
-    const [, , , ground, props] = await Promise.all([
+    const [, , , , ground, props] = await Promise.all([
       soft(this.glbZombies.load(), 'zombies'),
+      soft(this.soldierKit.load(), 'soldier'),
       soft(this.glbVehicles.load(), 'vehicles'),
       soft(this.glbAircraft.load(), 'a10'),
       groundChain,
@@ -1872,8 +1876,17 @@ export class DroneRenderer {
     for (const op of this.engine.operators) {
       activeIds.add(op.id);
       let rig = this.operatorRigs.get(op.id);
+      // the skinned soldier arrives after boot: swap procedural rigs once it is loaded
+      if (rig && !rig.skin && this.soldierKit.ready) {
+        this.scene.remove(rig.root);
+        this.operatorRigs.delete(op.id);
+        rig = undefined;
+      }
       if (!rig) {
-        rig = createOperatorRigV2(this.modelMats, this.reg);
+        if (this.soldierKit.ready) {
+          rig = createSkinnedOperatorShell(this.modelMats, this.reg);
+          rig.skin = this.soldierKit.create(rig.root, this.modelMats, this.reg) ?? undefined;
+        } else rig = createOperatorRigV2(this.modelMats, this.reg);
         rig.currentYaw = op.yaw;
         this.scene.add(rig.root);
         this.operatorRigs.set(op.id, rig);
@@ -1886,9 +1899,12 @@ export class DroneRenderer {
       this.opWalkPhase.set(op.id, ph);
       const gait = Math.min(1, mv / 2.5);
       rig.root.rotation.order = 'YXZ';
-      rig.root.position.set(op.x, mv > 0.15 ? Math.abs(Math.sin(ph)) * 0.07 * (0.5 + gait) : 0, op.z);
-      rig.root.rotation.x = mv > 0.15 ? 0.04 + gait * 0.14 : 0;
-      rig.root.rotation.z = mv > 0.15 ? Math.sin(ph) * 0.05 : 0;
+      if (rig.skin) rig.root.position.set(op.x, 0, op.z);
+      else {
+        rig.root.position.set(op.x, mv > 0.15 ? Math.abs(Math.sin(ph)) * 0.07 * (0.5 + gait) : 0, op.z);
+        rig.root.rotation.x = mv > 0.15 ? 0.04 + gait * 0.14 : 0;
+        rig.root.rotation.z = mv > 0.15 ? Math.sin(ph) * 0.05 : 0;
+      }
 
       // Smooth damped target tracking rotation (no robotic instant snapping!)
       let yawDiff = op.yaw - rig.currentYaw;
@@ -1925,8 +1941,22 @@ export class DroneRenderer {
         rig.barrelPair.setTemperature(0.30 + op.barrelHeat * 0.70);
       }
 
-      // Tactical breathing, recoil shoulder kick, crouch-reload & idle sector scan
       const isReloading = op.reloading > 0;
+      if (rig.skin) {
+        const cat = op.weapon ? WEAPON_BY_ID[op.weapon.baseId]?.category : undefined;
+        driveSoldier(rig.skin, rig.root, rig.weaponPivot, {
+          x: op.x,
+          z: op.z,
+          yaw: rig.currentYaw,
+          reloading: isReloading,
+          fired: op.muzzleFlash > 0,
+          hp: op.hp,
+          handgun: cat === 'HANDGUN',
+          recoil: op.recoilOffset,
+          lowered: !!op.noFire,
+        }, dt);
+      } else {
+      // Tactical breathing, recoil shoulder kick, crouch-reload & idle sector scan
       const breath = Math.sin(this.elapsed * 2.3 + op.id * 1.4) * 0.018;
       const targetY = isReloading ? 0.76 : 1.0 + breath;
       rig.upperBody.position.y = THREE.MathUtils.damp(rig.upperBody.position.y, targetY, 11, dt);
@@ -1948,6 +1978,7 @@ export class DroneRenderer {
       // Subtle sector scan with head when idle
       const headScan = op.currentTargetId === null ? Math.sin(this.elapsed * 0.85 + op.id * 2.1) * 0.26 : 0;
       rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, headScan, 6, dt);
+      }
 
       // Multi-fin star muzzle flash with per-frame random roll & scale
       const suppressed = op.weapon?.attachments.includes('socom_rc2') ?? false;

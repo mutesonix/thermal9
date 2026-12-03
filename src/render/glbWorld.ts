@@ -35,7 +35,7 @@ export const site = new SiteMask();
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
 /** HEAD check first: the Vite dev server answers unknown paths with index.html (200), which would crash GLTFLoader. */
-async function loadOptionalGlb(file: string): Promise<GLTF | null> {
+export async function loadOptionalGlb(file: string): Promise<GLTF | null> {
   const url = MODEL_BASE + file;
   try {
     const head = await fetch(url, { method: 'HEAD' });
