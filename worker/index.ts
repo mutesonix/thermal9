@@ -26,11 +26,12 @@ interface D1 { prepare(sql: string): D1Stmt; batch(s: D1Stmt[]): Promise<unknown
 interface Env {
   DB: D1;
   ASSETS: { fetch(req: Request): Promise<Response> };
-  /** "admin:pass:admin,beta1:pass,..." or JSON [{username,password,role}] — only read to seed an empty table */
+  /** "admin:pass:admin,beta1:pass,..." or JSON [{username,password,role}] â€” only read to seed an empty table */
   SEED_USERS?: string;
 }
 
-const PBKDF2_ITER = 100_000; // Workers' WebCrypto maximum
+// Kept modest: the Workers free plan allows ~10 ms CPU per request and PBKDF2 runs on that budget
+const PBKDF2_ITER = 10_000;
 const SESSION_DAYS = 30;
 const MAX_SAVE_BYTES = 900_000;
 const enc = new TextEncoder();
@@ -60,11 +61,23 @@ const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
 
-async function hashPassword(password: string, saltB64?: string) {
+/**
+ * pass_salt is stored as "<iterations>:<salt b64>" (a bare salt means the old 100k setting).
+ * Seed accounts are stored with pass_salt = 'seed' and no hash: their first login is checked against
+ * the SEED_USERS secret and hashed then â€” one hash per request keeps us inside the free plan's CPU budget.
+ */
+async function hashPassword(password: string, stored?: string) {
+  let iter = PBKDF2_ITER;
+  let saltB64 = stored;
+  if (stored && stored.includes(':')) {
+    const [i, s] = stored.split(':');
+    iter = Number(i) || PBKDF2_ITER;
+    saltB64 = s;
+  } else if (stored) iter = 100_000;
   const salt = saltB64 ? fromB64(saltB64) : crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PBKDF2_ITER }, key, 256);
-  return { salt: b64(salt), hash: b64(bits) };
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, key, 256);
+  return { salt: `${iter}:${b64(salt)}`, hash: b64(bits) };
 }
 function safeEqual(a: string, b: string) {
   if (a.length !== b.length) return false;
@@ -84,7 +97,12 @@ async function init(env: Env) {
       const fp = b64(await crypto.subtle.digest('SHA-256', enc.encode(env.SEED_USERS.trim())));
       const seen = await env.DB.prepare("SELECT v FROM config WHERE k = 'seed_fp'").first<{ v: string }>();
       if (seen?.v !== fp) {
-        for (const u of parseSeed(env.SEED_USERS)) if (u.username && u.password) await upsertUser(env, u.username, u.password, u.role);
+        for (const u of parseSeed(env.SEED_USERS))
+          if (u.username && u.password)
+            await env.DB.prepare(
+              `INSERT INTO users (username, pass_salt, pass_hash, role, created_at) VALUES (?, 'seed', '', ?, ?)
+               ON CONFLICT(username) DO UPDATE SET pass_salt = 'seed', pass_hash = '', role = excluded.role`
+            ).bind(u.username, u.role === 'admin' ? 'admin' : 'player', Date.now()).run();
         await env.DB.prepare("INSERT INTO config (k, v) VALUES ('seed_fp', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(fp).run();
       }
     }
@@ -153,9 +171,16 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const { username, password } = (await req.json().catch(() => ({}))) as { username?: string; password?: string };
     if (!username || !password) return json({ error: 'missing' }, 400);
     const u = await env.DB.prepare('SELECT id, username, pass_salt, pass_hash, role FROM users WHERE username = ?').bind(username.trim()).first<{ id: number; username: string; pass_salt: string; pass_hash: string; role: string }>();
-    // hash even when the user is unknown so timing does not reveal which names exist
-    const check = await hashPassword(password, u?.pass_salt || b64(new Uint8Array(16)));
-    if (!u || !u.pass_hash || !safeEqual(check.hash, u.pass_hash)) return json({ error: 'invalid' }, 401);
+    if (u && u.pass_salt === 'seed') {
+      // first login of a seeded account: compare with the secret, then store a real hash
+      const seed = parseSeed(env.SEED_USERS || '').find((x) => x.username === u.username);
+      if (!seed || !safeEqual(seed.password, password)) return json({ error: 'invalid' }, 401);
+      await upsertUser(env, u.username, password, u.role);
+    } else {
+      // hash even when the user is unknown so timing does not reveal which names exist
+      const check = await hashPassword(password, u?.pass_salt || `${PBKDF2_ITER}:${b64(new Uint8Array(16))}`);
+      if (!u || !u.pass_hash || !safeEqual(check.hash, u.pass_hash)) return json({ error: 'invalid' }, 401);
+    }
     await env.DB.prepare('UPDATE users SET last_login = ? WHERE id = ?').bind(Date.now(), u.id).run();
     const token = await signSession(env, { uid: u.id, name: u.username, role: u.role, exp: Date.now() + SESSION_DAYS * 864e5 });
     return json({ user: { name: u.username, role: u.role } }, 200, { 'set-cookie': cookie(token, SESSION_DAYS * 86400) });
