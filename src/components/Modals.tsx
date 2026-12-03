@@ -1,3 +1,4 @@
+import { IS_TOUCH } from '../game/device';
 import React, { useState } from 'react';
 import {
   CLASSES,
@@ -115,8 +116,8 @@ const ClassAccordion: React.FC<{ onPick: (c: SoldierClassId) => void }> = ({ onP
             data-open={isOpen}
             className="tp-acc-panel tp-reveal"
             style={{ ['--i' as string]: i, boxShadow: `inset 0 2px 0 ${accent}` }}
-            onMouseEnter={() => setOpen(i)}
-            onFocus={() => setOpen(i)}
+            onMouseEnter={IS_TOUCH ? undefined : () => setOpen(i)}
+            onFocus={IS_TOUCH ? undefined : () => setOpen(i)}
             onClick={() => (isOpen ? onPick(k) : setOpen(i))}
           >
             <span className="tp-acc-spine" style={{ color: accent }}>

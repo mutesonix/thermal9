@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { GameEngine, type SaveSummary } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { getMeta, opticUnlocked } from '../game/meta';
+import { IS_TOUCH } from '../game/device';
 import { CommandUpgrades } from './CommandUpgrades';
 import { AccountBar } from './AccountScreens';
 import { VERSION_LABEL } from '../version';
@@ -146,8 +147,10 @@ export function MainMenu({
                 key={s.id}
                 data-on={sel === s.id}
                 disabled={s.disabled}
-                onMouseEnter={() => !s.disabled && setSel(s.id)}
-                onFocus={() => !s.disabled && setSel(s.id)}
+                // iOS: a hover handler that changes the page makes Safari swallow the tap as a hover, so on
+                // touch screens only the tap itself selects (Tawan: nothing could be tapped on iPad/iPhone)
+                onMouseEnter={IS_TOUCH ? undefined : () => !s.disabled && setSel(s.id)}
+                onFocus={IS_TOUCH ? undefined : () => !s.disabled && setSel(s.id)}
                 onClick={() => {
                   setSel(s.id);
                   if (s.id !== 'new') setConfirmNew(false);
