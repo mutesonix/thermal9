@@ -316,7 +316,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                         </div>
                         <button
                           onClick={() => engine.buyWeapon(w.id)}
-                          disabled={!canAfford}
+                          disabled={!canAfford || !!engine.sideOp}
                           className="mt-1 py-1.5 text-[11px] tracking-[0.12em] c2-btn-amber disabled:opacity-35"
                         >
                           {w.lootOnly ? 'LOOT ONLY · BOSS / SIDE OPS' : locked ? `LOCKED · WAVE ${w.unlockWave}` : m2Owned ? 'EMPLACEMENT OWNED' : `BUY · ${w.cost}`}
@@ -378,7 +378,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                           {att.tier === 'basic' ? (
                             <button
                               onClick={() => engine.buyAttachment(att.id)}
-                              disabled={snap.parts < att.partsCost}
+                              disabled={snap.parts < att.partsCost || !!engine.sideOp}
                               className="px-3 py-1.5 text-[11px] tracking-[0.1em] c2-btn-amber shrink-0 disabled:opacity-35"
                             >
                               {att.partsCost} PARTS
@@ -427,7 +427,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                   {(['frag', 'flash', 'stun'] as const).map((t, i) => (
                     <button
                       key={t}
-                      disabled={snap.scrap < GRENADES[t].cost || snap.grenades[t] >= snap.grenadeCap}
+                      disabled={snap.scrap < GRENADES[t].cost || snap.grenades[t] >= snap.grenadeCap || !!engine.sideOp}
                       onClick={() => engine.buyGrenade(t)}
                       className="tp-item tp-reveal p-3 flex flex-col gap-1"
                       style={{ ['--i' as string]: i + 2 }}

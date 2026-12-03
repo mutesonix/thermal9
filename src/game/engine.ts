@@ -60,6 +60,8 @@ import { SoundEngine } from './audio';
 import {
   addToVault,
   awardRun,
+  defaultOptic,
+  opticUnlocked,
   getMeta,
   lvl,
   metaExtraOperator,
@@ -189,7 +191,7 @@ export const NIGHTS: Record<NightCondition, { code: string; name: string; th: st
 };
 
 export class GameEngine {
-  public optic: OpticMode = 'whot';
+  public optic: OpticMode = defaultOptic();
   public fovMode: FovMode = 'WFOV';
   public quality: QualityMode = LITE_RENDER ? 'LOW' : 'HIGH';
   public gameSpeed: 1 | 2 = 1;
@@ -496,6 +498,11 @@ export class GameEngine {
   }
 
   public setOptic(mode: OpticMode) {
+    if (!opticUnlocked(mode)) {
+      this.showRadio(`${mode.toUpperCase()} NOT FITTED — BUY IT IN COMMAND UPGRADES › SENSORS`);
+      SoundEngine.playClick(300);
+      return;
+    }
     if (mode !== 'nvg' && mode !== 'cctv' && this.night === 'BLACKOUT' && this.thermalBattery <= 0) {
       this.showRadio('THERMAL CORE DEPLETED — FLIR UNAVAILABLE UNTIL THE WAVE IS CLEARED. NVG ONLY.');
       SoundEngine.playClick(300);
@@ -683,7 +690,15 @@ export class GameEngine {
     this.notifyUI(true);
   }
 
+  /** round 21 (Tawan): no resupply runs to the shop while a team is out on a side op */
+  private shopLockedBySideOp() {
+    if (!this.sideOp) return false;
+    this.showRadio('SIDE OP IN PROGRESS — NO RESUPPLY UNTIL THE TEAM IS BACK');
+    return true;
+  }
+
   public buyGrenade(type: GrenadeType) {
+    if (this.shopLockedBySideOp()) return;
     const g = GRENADES[type];
     if (this.scrap < g.cost) return;
     if (this.grenades[type] >= this.grenadeCap()) {
@@ -1391,13 +1406,14 @@ export class GameEngine {
   }
 
   private updateWeather(dt: number) {
+    if (!opticUnlocked(this.optic)) this.optic = defaultOptic();
     if (this.phase !== 'COMBAT' || this.night !== 'BLACKOUT' || this.optic === 'nvg' || this.optic === 'cctv') return;
     if (this.thermalBattery <= 0) return;
     const before = this.thermalBattery;
     this.thermalBattery = Math.max(0, this.thermalBattery - dt * (100 / 38));
     if (before > 25 && this.thermalBattery <= 25) this.showRadio('THERMAL CORE 25% — SWAP TO NVG [3] TO SAVE WHAT IS LEFT.');
     if (this.thermalBattery <= 0) {
-      this.optic = 'nvg';
+      this.optic = opticUnlocked('nvg') ? 'nvg' : 'cctv';
       SoundEngine.playClick(300);
       this.showRadio('THERMAL CORE DEPLETED! SENSOR FORCED TO NVG.');
       this.notifyUI(true);
@@ -2214,6 +2230,7 @@ export class GameEngine {
   }
 
   public buyAmmo() {
+    if (this.shopLockedBySideOp()) return;
     if (this.scrap < AMMO.CRATE_COST) return;
     if (this.ammoStock >= this.ammoCap() - 0.01) {
       this.showRadio(`AMMO BUNKER FULL (${this.ammoCap()} MAGS) — UPGRADE THE BUNKER`);
@@ -2878,7 +2895,7 @@ export class GameEngine {
     this.inventoryWeapons = data.inventoryWeapons;
     this.inventoryAttachments = data.inventoryAttachments;
     this.uidCounter = Math.max(this.uidCounter, data.uidCounter);
-    this.optic = data.optic;
+    this.optic = opticUnlocked(data.optic) ? data.optic : defaultOptic();
     this.quality = data.quality;
     this.salvageRunsLeft = data.salvageRunsLeft ?? SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
     this.sideOpUsedThisBreak = !!data.sideOpUsedThisBreak;
@@ -3013,6 +3030,7 @@ export class GameEngine {
   }
 
   public buyWeapon(weaponId: string) {
+    if (this.shopLockedBySideOp()) return;
     const def = WEAPON_BY_ID[weaponId];
     if (!def || def.lootOnly) return;
     if (this.wave < def.unlockWave) return;
@@ -3036,6 +3054,7 @@ export class GameEngine {
   }
 
   public buyAttachment(attachmentId: string) {
+    if (this.shopLockedBySideOp()) return;
     const def = ATTACHMENT_BY_ID[attachmentId];
     if (!def || def.tier !== 'basic') return; // higher classes are loot-only
     if (this.parts < def.partsCost) return;
@@ -3048,6 +3067,7 @@ export class GameEngine {
 
   /** Gunsmith: fabricate an attachment and mount it straight onto the weapon's slot */
   public buyAndMountAttachment(attachmentId: string, weaponUid: string) {
+    if (this.shopLockedBySideOp()) return;
     const def = ATTACHMENT_BY_ID[attachmentId];
     if (!def || def.tier !== 'basic' || this.parts < def.partsCost) return;
     const weapon =

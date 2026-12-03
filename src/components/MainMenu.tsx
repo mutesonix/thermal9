@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { GameEngine, type SaveSummary } from '../game/engine';
 import type { UISnapshot } from '../game/types';
-import { getMeta } from '../game/meta';
+import { getMeta, opticUnlocked } from '../game/meta';
 import { CommandUpgrades } from './CommandUpgrades';
 import { AccountBar } from './AccountScreens';
 import { VERSION_LABEL } from '../version';
@@ -324,9 +324,10 @@ export function MainMenu({
               <Sheet>
                 <div className="tp-grid grid-cols-1">
                   <Row label="Sensor" th="เซ็นเซอร์">
-                    {(['whot', 'bhot', 'nvg'] as const).map((m) => (
+                    {(['whot', 'bhot', 'nvg', 'cctv'] as const).map((m) => (
                       <Chip key={m} on={snap.optic === m} onClick={() => engine.setOptic(m)}>
                         {m.toUpperCase()}
+                        {!opticUnlocked(m) && ' ⊘'}
                       </Chip>
                     ))}
                   </Row>

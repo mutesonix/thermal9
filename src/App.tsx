@@ -31,6 +31,7 @@ import { MainMenu } from './components/MainMenu';
 import { SelectionTracker } from './components/SelectionTracker';
 import { AirdropModal, BriefingModal, DebugOverlay, GameOverModal, PromotionModal } from './components/Modals';
 import { ModelLab } from './lab/ModelLab';
+import { opticUnlocked } from './game/meta';
 
 export default function App() {
   const isModelLab =
@@ -284,10 +285,11 @@ function GameApp() {
             <button
               key={m}
               onClick={() => engine.setOptic(m)}
-              className={`px-2 py-1 font-bold whitespace-nowrap ${snap.optic === m ? 'c2-btn-amber' : 'c2-btn'}`}
-              title={`Sensor Mode (${idx + 1})`}
+              className={`px-2 py-1 font-bold whitespace-nowrap ${snap.optic === m ? 'c2-btn-amber' : 'c2-btn'} ${opticUnlocked(m) ? '' : 'opacity-35'}`}
+              title={opticUnlocked(m) ? `Sensor Mode (${idx + 1})` : 'Locked: Command Upgrades › Sensors'}
             >
               {m.toUpperCase()}
+              {!opticUnlocked(m) && ' ⊘'}
             </button>
           ))}
           <button

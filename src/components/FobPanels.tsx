@@ -74,7 +74,7 @@ export const FobLogistics: React.FC<{ snap: UISnapshot; engine: GameEngine }> = 
         </div>
         <button
           onClick={() => engine.buyAmmo()}
-          disabled={snap.scrap < AMMO.CRATE_COST || snap.ammoStock >= snap.ammoCap - 0.01}
+          disabled={snap.scrap < AMMO.CRATE_COST || snap.ammoStock >= snap.ammoCap - 0.01 || !!engine.sideOp}
           className="c2-btn-amber px-4 py-2 text-[12px] tracking-[0.1em] disabled:opacity-35"
         >
           {snap.ammoStock >= snap.ammoCap - 0.01 ? 'BUNKER FULL' : `+${AMMO.CRATE_MAGS} MAGS · ${AMMO.CRATE_COST} SALVAGE`}

@@ -534,8 +534,22 @@ export class GlbVehicles {
           pairs.burnedNvg.set(key, black);
         }
         original = black;
+      } else if (t.id === 'ambulance' && !/optics/i.test(n)) {
+        // round 21 (Tawan): the white ambulance livery glowed far brighter than everything around it;
+        // dirty it down so it sits in the scene (NVG / CCTV albedo and FLIR paint detail)
+        const key = 'amb' + original.uuid;
+        let dim = pairs.burnedNvg.get(key);
+        if (!dim) {
+          dim = (original as THREE.MeshStandardMaterial).clone();
+          dim.color = new THREE.Color(0x6d6a64);
+          dim.roughness = 1;
+          dim.metalness = 0.1;
+          pairs.burnedNvg.set(key, dim);
+        }
+        original = dim;
       }
-      this.reg.bind(m, pairWithOriginal(pair, original, burned ? 0.16 : 0.34));
+      const amp = burned ? 0.16 : t.id === 'ambulance' ? 0.1 : 0.34;
+      this.reg.bind(m, pairWithOriginal(pair, original, amp));
     });
     return obj;
   }

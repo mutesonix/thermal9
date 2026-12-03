@@ -192,7 +192,7 @@ export class TracerSystem {
     for (let i = 0; i < capacity; i++) seeds[i] = Math.random();
     geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1));
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uGain: { value: 1.0 } },
+      uniforms: { uTime: { value: 0 }, uGain: { value: 1.7 } },
       vertexShader: TRACER_VERT,
       fragmentShader: TRACER_FRAG,
       transparent: true,

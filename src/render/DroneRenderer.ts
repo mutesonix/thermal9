@@ -558,7 +558,7 @@ export class DroneRenderer {
 
     // Each pooled light is evaluated by every lit NVG fragment, even at intensity 0: keep the pool small
     for (let i = 0; i < 3; i++) {
-      const pl = new THREE.PointLight(0xd8ffd4, 0, 30, 1.15);
+      const pl = new THREE.PointLight(0xffd7a0, 0, 45, 0.75);
       this.scene.add(pl);
       this.muzzleLightPool.push({ light: pl, life: 0 });
     }
@@ -1658,7 +1658,7 @@ export class DroneRenderer {
     slot.light.position.set(x, y, z);
     // round 20 (Tawan): a real muzzle flash lights the street for a frame or two; on a dark CCTV feed it
     // should blow the picture out around the shooter, so gun lights are far stronger there
-    const gain = intensity < 60 ? (this.opticSel === 'cctv' ? 9 : 5) : this.opticSel === 'cctv' ? 2.2 : 1.4;
+    const gain = intensity < 60 ? (this.opticSel === 'cctv' ? 9 : 4) : this.opticSel === 'cctv' ? 1.8 : 1.2;
     slot.light.intensity = intensity * gain * (0.8 + Math.random() * 0.4);
     slot.life = Math.max(life, 0.055);
   }
@@ -1721,7 +1721,8 @@ export class DroneRenderer {
       const sz = Math.cos(yaw);
       if (!ev.suppressed) {
         // Short, moderate light pulse: the textured flash carries the look, the light only kisses the ground
-        this.spawnMuzzlePointLight(ev.x, ev.y, ev.z, ev.heavy ? 22 : 12, 0.04);
+        // a little ahead of the muzzle and up, so the shooter isn't burnt white and the light spreads over the street
+        this.spawnMuzzlePointLight(ev.x + sx * 0.7, ev.y + 0.5, ev.z + sz * 0.7, ev.heavy ? 22 : 12, 0.04);
       }
       // Realistic warm gunsmoke gas plume drifting from muzzle
       const puffScale = ev.heavy ? 0.95 : ev.suppressed ? 0.42 : 0.65;
@@ -2090,6 +2091,8 @@ export class DroneRenderer {
       if (showFlash) {
         const heavy = !!op.weapon && ['LMG', 'SNIPER'].includes(WEAPON_BY_ID[op.weapon.baseId]?.category ?? '');
         jitterMuzzleFlash(rig.flashGroup, heavy);
+        // on the wide CCTV picture the real flash (orange petals + gas jet) has to be big enough to read
+        if (this.opticSel === 'cctv') rig.flashGroup.scale.multiplyScalar(1.7);
       }
     }
 
@@ -2351,7 +2354,7 @@ export class DroneRenderer {
         dy: b.vy,
         dz: b.vz || b.dirZ,
         len: Math.max(0.8, Math.min(slow ? 14 : 28, want, b.traveled + 0.6)),
-        width: (slow ? 0.1 : 0.055) * b.tracerWidth * (b.isHeavyCaliber ? 1.35 : 1),
+        width: (slow ? 0.12 : 0.085) * b.tracerWidth * (b.isHeavyCaliber ? 1.35 : 1),
       });
     }
     if (seen.size > 600) for (const id of seen.keys()) if (!alive.has(id)) seen.delete(id);

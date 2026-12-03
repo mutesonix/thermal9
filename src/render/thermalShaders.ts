@@ -423,7 +423,9 @@ export const NvgPostShader = {
         vec2 blk = floor(vUv * uResolution / 3.0) * 3.0 / uResolution;
         vec3 c = mix(texture2D(tDiffuse, vUv).rgb, texture2D(tDiffuse, blk).rgb, 0.35);
         float l = dot(c, vec3(0.299, 0.587, 0.114));
-        c = mix(vec3(l), c, 0.35) * vec3(0.95, 1.0, 1.04);
+        // washed-out colour in the dim scene, but fire (muzzle flash, blasts) keeps its orange-yellow
+        float keep = mix(0.35, 1.15, smoothstep(0.3, 0.75, l));
+        c = mix(vec3(l), c, keep) * vec3(0.95, 1.0, 1.04);
         c = pow(clamp(c * 0.85 + uWhiteout * 0.3, 0.0, 1.0), vec3(1.15));
         float nz = rand(vUv * uResolution + fract(uTime * 23.1)) - 0.5;
         c += nz * (0.05 + 0.08 * (1.0 - smoothstep(0.0, 0.25, l)));
@@ -431,7 +433,7 @@ export const NvgPostShader = {
         vec2 tx = 7.0 / uResolution;
         float hb = dot(texture2D(tDiffuse, vUv + vec2(tx.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(tx.x, 0.0)).rgb
           + texture2D(tDiffuse, vUv + vec2(0.0, tx.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, tx.y)).rgb, vec3(0.25 * 0.333));
-        c += vec3(1.0, 0.97, 0.9) * (smoothstep(0.3, 0.9, hb) * 0.55 + smoothstep(0.45, 1.0, l) * 0.5);
+        c += vec3(1.0, 0.74, 0.42) * smoothstep(0.25, 0.9, hb) * 0.4;
         c *= 0.94 + 0.06 * sin(vUv.y * uResolution.y * 1.6 + uTime * 40.0);
         float vg = smoothstep(0.85, 0.3, length(vUv - 0.5));
         c *= 0.55 + 0.45 * vg;

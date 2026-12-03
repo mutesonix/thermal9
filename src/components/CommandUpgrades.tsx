@@ -15,6 +15,7 @@ import { WeaponCardSvg } from '../art/tacticalSvg';
 
 const BRANCHES: { id: Branch; th: string }[] = [
   { id: 'FIREPOWER', th: 'อำนาจการยิง' },
+  { id: 'SENSORS', th: 'กล้อง / เซ็นเซอร์' },
   { id: 'SUPPORT', th: 'สกิลสนับสนุน' },
   { id: 'LOGISTICS', th: 'ส่งกำลังบำรุง' },
   { id: 'FORTIFICATION', th: 'ป้อมปราการ' },
@@ -71,7 +72,7 @@ export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: (
         </div>
 
         {tab === 'tree' ? (
-          <div className="flex-1 overflow-auto grid grid-cols-[repeat(5,minmax(210px,1fr))] gap-0">
+          <div className="flex-1 overflow-auto grid grid-cols-[repeat(6,minmax(200px,1fr))] gap-0">
             {BRANCHES.map((b) => (
               <div key={b.id} className="border-r px-4 py-4 flex flex-col gap-2" style={{ borderColor: 'var(--border-hair)' }}>
                 <div className="text-[11px] tracking-[0.2em]" style={{ color: 'var(--text-muted)' }}>

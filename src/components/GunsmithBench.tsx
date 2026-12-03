@@ -130,7 +130,7 @@ export function GunsmithBench({ snap, engine, weapon }: { snap: UISnapshot; engi
           )}
           {fitting.map((d) => {
             const check = engine.canMountAttachment(weapon, d.id);
-            const can = check.ok && snap.parts >= d.partsCost && mounted !== d.id;
+            const can = check.ok && snap.parts >= d.partsCost && mounted !== d.id && !engine.sideOp;
             return (
               <button
                 key={d.id}
