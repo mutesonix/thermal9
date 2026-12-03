@@ -1,6 +1,6 @@
-# Deploying THERMAL-9 (GitHub → Cloudflare Pages)
+# Deploying THERMAL-9 (GitHub â†’ Cloudflare Pages)
 
-Every push to `main` on GitHub rebuilds and republishes the game on Cloudflare Pages.
+Every push to `main` on GitHub rebuilds and republishes the game on Cloudflare.
 
 ## Update the live game
 ```
@@ -12,17 +12,14 @@ Cloudflare picks the push up and the new version is live in about a minute. Play
 already opened the game get the update the next time they open it with a connection
 (the offline cache is replaced by the new build).
 
-## Cloudflare Pages settings (one-time)
-Dashboard → Workers & Pages → Create → Pages → Connect to Git → pick `mutesonix/thermal9`.
+## Cloudflare settings (one-time)
+Dashboard → Workers & Pages → Create → Import a repository → `mutesonix/thermal9`.
 
 | Setting | Value |
 | --- | --- |
-| Production branch | `main` |
-| Framework preset | None |
 | Build command | `bun install && bun run build` |
-| Build output directory | `dist` |
-| Environment variable | `VITE_CONFIG_NATIVE_IGNORE_WARNING` = `true` (optional, hides a warning) |
-
+| Deploy command | `npx wrangler deploy` (uses `wrangler.jsonc`: serves `dist/`) |
+| Preview command | `npx wrangler preview` (only used for non-main branches) |
 ## New 3D models
 Compress them before committing (GitHub/Cloudflare reject files over 25 MB):
 ```
