@@ -35,8 +35,8 @@ export const SIDE_OPS: Record<SideOpId, SideOpDef> = {
     code: 'SR',
     name: 'Salvage Run',
     th: 'ฉวยของระหว่างพัก',
-    brief: 'ทีมเล็กออกค้นซากรถและกล่องเสบียงหน้าแนว ก่อนฝูงถัดไปมาถึง ยิ่งอยู่นาน ของยิ่งดี แต่ผู้ติดเชื้อจะหนาแน่นขึ้นเรื่อยๆ',
-    objective: 'อยู่รอดจนหมดเวลา 75 วินาที',
+    brief: 'ทีมเล็กเดินกวาดซอยแคบหลังเมือง ค้นกองขยะและซากรถไปเรื่อยๆ ผู้ติดเชื้อจะโผล่ออกมาจากซอยข้างทั้งหน้าและหลัง ยิ่งเดินลึก ยิ่งหนาแน่นและของยิ่งดี',
+    objective: 'เดินกวาดซอยและอยู่รอดจนหมดเวลา 75 วินาที',
     reward: 'ของแต่งจากการฆ่า (โอกาสดรอปสูงขึ้นตามเวลา) + Salvage โบนัส',
     risk: 2,
     unlockWave: 2,
@@ -47,10 +47,10 @@ export const SIDE_OPS: Record<SideOpId, SideOpDef> = {
   convoy: {
     id: 'convoy',
     code: 'CR',
-    name: 'Convoy Recovery',
-    th: 'คุ้มกันรถขนของ',
-    brief: 'รถขนเสบียงเสียกลางทางหน้าแนว ช่างกำลังซ่อม ต้องกันฝูงไว้จนรถออกได้ ถ้ารถพัง ภารกิจล้มเหลว',
-    objective: 'กันไม่ให้รถ (CONVOY) ถูกทำลาย จนเคลียร์ศัตรูหมด',
+    name: 'Escort',
+    th: 'คุ้มกันพลเรือน',
+    brief: 'ผู้รอดชีวิตคนสำคัญติดอยู่กลางเมือง ทีมต้องล้อมเขาไว้ตรงกลางแล้วพาเดินไปจุดรับตัวท้ายถนน ทหารจะสลับกันวิ่งทีละครึ่งทีม อีกครึ่งยืนยิงคุ้มกัน ถ้าพลเรือนตาย ภารกิจล้มเหลว',
+    objective: 'พาพลเรือน (VIP) ไปถึงจุดรับตัวท้ายถนนอย่างปลอดภัย',
     reward: 'การันตีของแต่ง ELITE ขึ้นไป 1 ชิ้น + Salvage',
     risk: 2,
     unlockWave: 3,
@@ -94,7 +94,15 @@ export const SIDE_OP_RULES = {
   MAUL_CAP: 35,
   /** below this HP% after the op the operator is WOUNDED and sits out the next main wave */
   WOUND_PCT: 50,
-  CONVOY_HP: 400,
+  /** escorted civilian's HP (the old convoy field) */
+  CONVOY_HP: 260,
+  /** team walking pace along the route (m/s): alley sweep, escort */
+  SWEEP_SPEED: 1.35,
+  ESCORT_SPEED: 1.05,
+  /** escort: each half of the team bounds forward for this long while the other half covers */
+  BOUND_TIME: 2.4,
+  /** contacts that fix on the civilian instead of the nearest soldier */
+  CIV_FOCUS_PCT: 0.4,
   /** the team fights out in the open street, well forward of the FOB wall */
   FORWARD_Z: -24,
   /** share of contacts that break out of the side alleys / come in behind the team */
@@ -121,11 +129,13 @@ export function buildSideOpQueue(id: SideOpId, wave: number): { type: EnemyTypeI
       t += Math.max(0.75, 2.8 - frac * 1.9) * (wave <= 3 ? 1.3 : 1) * (0.7 + Math.random() * 0.6);
     }
   } else if (id === 'convoy') {
-    const n = 26 + wave * 2;
-    let t = 1;
-    for (let i = 0; i < n; i++) {
+    // a steady stream for the whole walk, in small packs out of the cross streets
+    let t = 2;
+    let i = 0;
+    while (t < 170) {
       q.push({ type: pick([['SHAM', 5], ['RUN', 3], ['SPIT', 1.2], ['BOMB', 1], ['ARMR', wave >= 5 ? 0.8 : 0]]), delay: t });
-      t += i % 8 === 7 ? 4 : 0.35 + Math.random() * 0.5;
+      t += i % 5 === 4 ? 4 + Math.random() * 3 : 0.4 + Math.random() * 0.6;
+      i++;
     }
   } else if (id === 'hunt') {
     for (let i = 0; i < 12 + wave; i++) q.push({ type: pick([['SHAM', 5], ['RUN', 3], ['SPIT', 1]]), delay: 0.8 + i * 0.6 });
@@ -168,6 +178,8 @@ export interface SideOpView {
   team: { id: number; callsign: string; hp: number }[];
   kia: string[];
   hostiles: number;
+  /** route ops: 0..1 of the way to the end of the alley / the pickup point */
+  progress: number | null;
 }
 
 export interface SideOpResult {

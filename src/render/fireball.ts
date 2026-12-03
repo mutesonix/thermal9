@@ -1,0 +1,186 @@
+import * as THREE from 'three';
+
+// Volumetric-looking blast clouds (round 17).
+// Each "ball" is a noise-displaced icosphere with a temperature shader: it starts white-hot with
+// cauliflower lumps, cools through warm grey into dark smoke while it rises and spreads. A few of
+// them stacked and offset make a real fireball + smoke column instead of flat billboard puffs.
+
+const VERT = /* glsl */ `
+uniform float uTime;
+uniform float uSeed;
+uniform float uDisp;
+varying vec3 vN;
+varying vec3 vView;
+varying float vNoise;
+varying float vH;
+float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vnoise(vec3 x) {
+  vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p) { float a = 0.5; float s = 0.0; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p *= 2.07; a *= 0.5; } return s; }
+void main() {
+  vec3 p = position;
+  float n = fbm(p * 1.9 + vec3(uSeed, uSeed * 0.71, uSeed * 1.3) + vec3(0.0, -uTime * 0.55, 0.0));
+  vNoise = n;
+  vec3 d = p + normal * (n - 0.42) * uDisp;
+  vec4 wp = modelMatrix * vec4(d, 1.0);
+  vN = normalize(mat3(modelMatrix) * normal);
+  vView = normalize(cameraPosition - wp.xyz);
+  vH = position.y;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`;
+
+const FRAG = /* glsl */ `
+uniform float uHeat;
+uniform float uOpacity;
+uniform vec3 uHot;
+uniform vec3 uWarm;
+uniform vec3 uSmoke;
+varying vec3 vN;
+varying vec3 vView;
+varying float vNoise;
+varying float vH;
+void main() {
+  vec3 n = normalize(vN);
+  float facing = clamp(dot(n, vView), 0.0, 1.0);
+  // sun from above + lumps: the crevices stay dark, the domes catch light
+  float lit = clamp(0.62 + 0.4 * dot(n, normalize(vec3(0.35, 1.0, 0.25))) + (vNoise - 0.45) * 1.0, 0.3, 1.2);
+  // temperature: the core (facing the viewer) and the deep folds burn longest; the top cools first
+  float t = uHeat * 1.05 + (vNoise - 0.45) * 1.5 + (facing - 0.55) * 0.8 * uHeat - vH * 0.25 * (1.0 - uHeat) - 0.2;
+  t = clamp(t, 0.0, 1.0);
+  vec3 fire = mix(uWarm, uHot, smoothstep(0.55, 0.98, t)) * (0.62 + 0.42 * lit);
+  vec3 col = mix(uSmoke * lit, fire, smoothstep(0.12, 0.5, t));
+  float a = uOpacity * smoothstep(0.04, 0.6, facing) * (0.7 + 0.3 * lit);
+  gl_FragColor = vec4(col, a);
+  #include <colorspace_fragment>
+}
+`;
+
+export interface BallOpts {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  /** radius at spawn and the size it billows to */
+  r0: number;
+  r1: number;
+  /** seconds to reach most of r1 */
+  grow: number;
+  /** keeps growing slowly after that (m/s) */
+  spread: number;
+  /** seconds it stays hot (0 = pure smoke / dust) */
+  heat: number;
+  life: number;
+  opacity: number;
+  /** vertical stretch (column puffs are tall, ground skirts are flat) */
+  sy?: number;
+  /** upward acceleration while hot (hot gas rises) */
+  buoy?: number;
+  delay?: number;
+}
+
+interface Ball extends BallOpts {
+  mesh: THREE.Mesh;
+  mat: THREE.ShaderMaterial;
+  age: number;
+}
+
+export class FireballSystem {
+  private geo = new THREE.IcosahedronGeometry(1, 4);
+  private base: THREE.ShaderMaterial;
+  private balls: Ball[] = [];
+  private warm: THREE.Mesh;
+
+  constructor(private scene: THREE.Scene) {
+    this.base = new THREE.ShaderMaterial({
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uSeed: { value: 0 },
+        uDisp: { value: 0.55 },
+        uHeat: { value: 1 },
+        uOpacity: { value: 0 },
+        uHot: { value: new THREE.Color(0xffffff) },
+        uWarm: { value: new THREE.Color(0xcfcfcf) },
+        uSmoke: { value: new THREE.Color(0x777777) },
+      },
+    });
+    // one invisible ball lives in the scene for good so the program compiles at load, not on the first blast
+    this.warm = new THREE.Mesh(this.geo, this.base);
+    this.warm.frustumCulled = false;
+    this.warm.position.set(0, -40, 0);
+    this.warm.scale.setScalar(0.01);
+    this.warm.renderOrder = 5;
+    scene.add(this.warm);
+  }
+
+  get count() {
+    return this.balls.length;
+  }
+
+  spawn(o: BallOpts, palette: { hot: number; warm: number; smoke: number }, cap: number) {
+    if (this.balls.length >= cap) {
+      const old = this.balls.shift()!;
+      this.scene.remove(old.mesh);
+      old.mat.dispose();
+    }
+    const mat = this.base.clone();
+    mat.uniforms.uSeed.value = Math.random() * 50;
+    mat.uniforms.uHot.value = new THREE.Color(palette.hot);
+    mat.uniforms.uWarm.value = new THREE.Color(palette.warm);
+    mat.uniforms.uSmoke.value = new THREE.Color(palette.smoke);
+    mat.uniforms.uHeat.value = o.heat > 0 ? 1 : 0;
+    mat.uniforms.uOpacity.value = 0;
+    mat.uniforms.uDisp.value = o.heat > 0 ? 0.5 : 0.62;
+    const mesh = new THREE.Mesh(this.geo, mat);
+    mesh.position.set(o.x, o.y, o.z);
+    mesh.scale.setScalar(o.r0);
+    mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+    mesh.renderOrder = 5;
+    mesh.visible = !(o.delay && o.delay > 0);
+    this.scene.add(mesh);
+    this.balls.push({ ...o, mesh, mat, age: -(o.delay ?? 0) });
+  }
+
+  update(dt: number) {
+    for (let i = this.balls.length - 1; i >= 0; i--) {
+      const b = this.balls[i];
+      b.age += dt;
+      if (b.age < 0) continue;
+      b.mesh.visible = true;
+      const a = b.age;
+      const u = b.mat.uniforms;
+      const hot = b.heat > 0 ? Math.max(0, 1 - a / b.heat) : 0;
+      // hot gas keeps lifting; everything slows in the air
+      b.vy += (b.buoy ?? 0) * (0.3 + hot) * dt;
+      const damp = Math.pow(0.18, dt);
+      b.vx *= damp;
+      b.vz *= damp;
+      b.vy *= Math.pow(0.45, dt);
+      b.mesh.position.x += b.vx * dt;
+      b.mesh.position.y += b.vy * dt;
+      b.mesh.position.z += b.vz * dt;
+      const r = b.r1 - (b.r1 - b.r0) * Math.exp(-a / Math.max(0.05, b.grow)) + b.spread * a;
+      b.mesh.scale.set(r, r * (b.sy ?? 1), r);
+      b.mesh.rotation.y += dt * 0.25;
+      u.uTime.value = a;
+      u.uHeat.value = hot * hot * (3 - 2 * hot);
+      const fadeIn = Math.min(1, a / 0.04);
+      const fadeOut = 1 - THREE.MathUtils.smoothstep(a, b.life * 0.45, b.life);
+      u.uOpacity.value = b.opacity * fadeIn * fadeOut;
+      if (a >= b.life) {
+        this.scene.remove(b.mesh);
+        b.mat.dispose();
+        this.balls.splice(i, 1);
+      }
+    }
+  }
+}

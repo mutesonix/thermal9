@@ -62,6 +62,9 @@ export interface OperatorEntity {
   adrenaline?: number;
   /** BREACHER 'second wind' already used on this side op */
   secondWindUsed?: boolean;
+  /** side ops: ground speed this tick (drives the walk cycle) and "bounding, not shooting" */
+  moveSpeed?: number;
+  noFire?: boolean;
 }
 
 export interface TurretEntity {
@@ -104,6 +107,13 @@ export interface EnemyEntity {
   lungeCd?: number;
   /** ground speed this tick (drives the walk/run clip rate) */
   speedNow?: number;
+  /** standing and clawing at something (wire, soldier, civilian) */
+  attacking?: boolean;
+  /** side ops: facing (contacts can come from any direction), forward velocity, way in, fixed on the VIP */
+  faceYaw?: number;
+  vz?: number;
+  route?: { x: number; z: number }[];
+  focusCiv?: boolean;
   /** Lateral velocity (m/s), eased toward the lane target so heading changes stay smooth */
   vx?: number;
   stridePhase: number;

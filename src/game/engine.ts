@@ -93,6 +93,7 @@ import {
   type SideOpResult,
   type SideOpView,
 } from './sideops';
+import { buildArena, clampToWalk, pointAlong, type ArenaKind, type ArenaLayout } from './arena';
 import type {
   AcidGlobEntity,
   AirdropChoice,
@@ -247,6 +248,13 @@ export class GameEngine {
     haul: { attachmentId: string; tier: AttachmentTier }[];
     kia: string[];
     elapsed: number;
+    /** round 17: the op's own procedural map, the team's distance along its route, the escorted civilian */
+    arena: ArenaLayout;
+    progress: number;
+    civ: { x: number; z: number; yaw: number; speed: number; stride: number } | null;
+    /** escort bounding overwatch: which half of the team is moving, and for how long */
+    boundGroup: number;
+    boundTimer: number;
   } | null = null;
   public salvageRunsLeft: number = SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
   public sideOpUsedThisBreak = false;
@@ -425,10 +433,14 @@ export class GameEngine {
   public repositionOperators() {
     const count = this.operators.length;
     if (this.sideOp) {
-      // tight back-to-back huddle out in the open street
+      // dropped straight into formation on the op's own map
       this.operators.forEach((op, idx) => {
-        op.x = (idx - (count - 1) / 2) * 2.6;
-        op.z = SIDE_OP_RULES.FORWARD_Z + (idx % 2 ? 0.9 : -0.4);
+        const p = this.sideOpSlot(idx, count);
+        op.x = p.x;
+        op.z = p.z;
+        op.yaw = Math.PI;
+        op.moveSpeed = 0;
+        op.noFire = false;
       });
       return;
     }
@@ -522,8 +534,14 @@ export class GameEngine {
   }
 
   public setLaserCoords(worldX: number, worldZ: number) {
-    this.laserWorldX = Math.max(-WAVE_CONFIG.CORRIDOR_HALF_W, Math.min(WAVE_CONFIG.CORRIDOR_HALF_W, worldX));
-    this.laserWorldZ = Math.max(-WAVE_CONFIG.CORRIDOR_LENGTH, Math.min(WAVE_CONFIG.BARRICADE_Z - 1, worldZ));
+    if (this.sideOp) {
+      const b = this.sideOp.arena.bounds;
+      this.laserWorldX = Math.max(b.x0, Math.min(b.x1, worldX));
+      this.laserWorldZ = Math.max(b.z0, Math.min(b.z1, worldZ));
+    } else {
+      this.laserWorldX = Math.max(-WAVE_CONFIG.CORRIDOR_HALF_W, Math.min(WAVE_CONFIG.CORRIDOR_HALF_W, worldX));
+      this.laserWorldZ = Math.max(-WAVE_CONFIG.CORRIDOR_LENGTH, Math.min(WAVE_CONFIG.BARRICADE_Z - 1, worldZ));
+    }
     const easting = Math.floor(7280 + this.laserWorldX * 4);
     const northing = Math.floor(1900 - this.laserWorldZ * 4);
     this.mgrs = `47Q ${easting} ${northing}`;
@@ -895,25 +913,213 @@ export class GameEngine {
    * break out of the side alleys at close range and some circle in BEHIND the team (between it and the wire).
    */
   private spawnSideOpContact(type: EnemyTypeId) {
-    const op = this.sideOp!;
-    const hw = WAVE_CONFIG.CORRIDOR_HALF_W - 1;
-    const fz = SIDE_OP_RULES.FORWARD_Z;
+    const s = this.sideOp!;
+    const L = s.arena;
     const big = type === 'JUG' || type === 'TYR';
-    const r = Math.random();
-    if (!big && r < SIDE_OP_RULES.REAR_PCT[op.id]) {
-      const side = Math.random() < 0.5 ? -1 : 1;
-      this.spawnEnemy(type, side * (hw - Math.random() * 2), fz + 14 + Math.random() * 8);
-      const e = this.enemies[this.enemies.length - 1];
-      e.rear = true;
-      e.laneX = side * (2 + Math.random() * 4);
-      if (op.elapsed > 1 && Math.random() < 0.15) this.showRadio('CONTACT REAR — THEY ARE BEHIND US!');
-    } else if (!big && r < SIDE_OP_RULES.REAR_PCT[op.id] + SIDE_OP_RULES.FLANK_PCT[op.id]) {
-      const side = Math.random() < 0.5 ? -1 : 1;
-      this.spawnEnemy(type, side * hw, fz - 8 - Math.random() * 16);
-      const e = this.enemies[this.enemies.length - 1];
-      e.laneX = side * (1 + Math.random() * 5);
+    // route maps: contacts come out of the side passages / cross streets around the team, mostly ahead,
+    // some from behind; the big ones always come up the far end
+    let pool = L.spawns;
+    if (L.routeLen > 0) {
+      const ahead = L.spawns.filter((p) => p.along > s.progress + 6 && p.along < s.progress + 55);
+      const behind = L.spawns.filter((p) => p.along <= s.progress + 6 && p.along > s.progress - 30);
+      const r = Math.random();
+      pool = big || r < 0.12 ? [L.spawns[0]] : r < 0.12 + SIDE_OP_RULES.REAR_PCT[s.id] && behind.length ? behind : ahead.length ? ahead : L.spawns;
+    }
+    const sp = pool[Math.floor(Math.random() * pool.length)];
+    this.spawnEnemy(type, sp.x + (Math.random() - 0.5) * 1.6, sp.z + (Math.random() - 0.5) * 1.6);
+    const e = this.enemies[this.enemies.length - 1];
+    e.route = [{ x: sp.mouth.x + (Math.random() - 0.5) * 1.2, z: sp.mouth.z + (Math.random() - 0.5) * 1.2 }];
+    e.vx = 0;
+    e.vz = 0;
+    e.focusCiv = !!s.civ && !big && Math.random() < SIDE_OP_RULES.CIV_FOCUS_PCT;
+    if (s.elapsed > 2 && sp.along < s.progress - 2 && Math.random() < 0.12) this.showRadio('CONTACT REAR — THEY ARE BEHIND US!');
+  }
+
+  /** formation slot `idx` of `count` around the team's anchor point on the op map */
+  private sideOpSlot(idx: number, count: number, lead = 0) {
+    const s = this.sideOp!;
+    const L = s.arena;
+    const a = pointAlong(L.route, s.progress + lead);
+    if (s.id === 'salvage') {
+      // staggered file down the alley: point man, then left/right pairs
+      const row = Math.floor((idx + 1) / 2);
+      const side = idx === 0 ? 0 : idx % 2 ? -1 : 1;
+      return clampToWalk(L.walk, a.x + side * 1.15, a.z + 1.0 + row * 2.1, 0.6);
+    }
+    if (s.id === 'convoy') {
+      // a ring round the VIP, first man on point
+      const ang = Math.PI + (idx / Math.max(1, count)) * Math.PI * 2;
+      return clampToWalk(L.walk, a.x + Math.sin(ang) * 2.7, a.z + Math.cos(ang) * 2.7, 0.6);
+    }
+    // hold the middle back-to-back
+    const ang = (idx / Math.max(1, count)) * Math.PI * 2 + Math.PI;
+    return { x: a.x + Math.sin(ang) * (count > 1 ? 1.5 : 0), z: a.z + Math.cos(ang) * (count > 1 ? 1.5 : 0) };
+  }
+
+  /** Moves the team (and the VIP) along the op route: a slow sweep, or bounding overwatch on the escort */
+  private moveSideOpTeam(dt: number) {
+    const s = this.sideOp!;
+    const L = s.arena;
+    const ops = this.operators;
+    if (L.routeLen > 0 && s.progress < L.routeLen) {
+      const anchor = pointAlong(L.route, s.progress);
+      const guard = s.civ ?? anchor;
+      let close = false;
+      for (const e of this.enemies) {
+        if (Math.hypot(e.x - guard.x, e.z - guard.z) < (s.civ ? 3.8 : 4.6)) {
+          close = true;
+          break;
+        }
+      }
+      // the team stops to fight when something is on top of them, otherwise keeps walking
+      if (!close) s.progress = Math.min(L.routeLen, s.progress + (s.civ ? SIDE_OP_RULES.ESCORT_SPEED : SIDE_OP_RULES.SWEEP_SPEED) * dt);
+    }
+    if (s.civ) {
+      const goal = pointAlong(L.route, s.progress);
+      const dx = goal.x - s.civ.x;
+      const dz = goal.z - s.civ.z;
+      const d = Math.hypot(dx, dz);
+      const step = Math.min(d, 2.2 * dt);
+      s.civ.speed = d > 0.05 ? step / dt : 0;
+      if (d > 0.05) {
+        s.civ.x += (dx / d) * step;
+        s.civ.z += (dz / d) * step;
+        s.civ.yaw = Math.atan2(dx, dz);
+        s.civ.stride += step * 3.4;
+      }
+      // bounding overwatch: half the team runs to the next spot while the other half covers
+      s.boundTimer -= dt;
+      if (s.boundTimer <= 0) {
+        s.boundTimer = SIDE_OP_RULES.BOUND_TIME;
+        s.boundGroup = 1 - s.boundGroup;
+      }
+    }
+    ops.forEach((op, idx) => {
+      const bounding = !!s.civ && idx % 2 === s.boundGroup && ops.length > 1;
+      const covering = !!s.civ && !bounding && ops.length > 1;
+      // movers aim a little past their slot so the leapfrog reads; coverers hold where they are
+      const slot = this.sideOpSlot(idx, ops.length, bounding ? 2.2 : 0);
+      const dx = slot.x - op.x;
+      const dz = slot.z - op.z;
+      const d = Math.hypot(dx, dz);
+      const max = (bounding ? 3.6 : 2.4) * dt;
+      if (covering && d < 3.2) {
+        op.moveSpeed = 0;
+      } else if (d > 0.08) {
+        const st = Math.min(d, max);
+        op.x += (dx / d) * st;
+        op.z += (dz / d) * st;
+        op.moveSpeed = st / dt;
+        if (op.currentTargetId === null || bounding) op.yaw = Math.atan2(dx, dz);
+      } else {
+        op.moveSpeed = 0;
+      }
+      op.noFire = bounding && d > 0.5;
+    });
+  }
+
+  private nearestTeamDist(x: number, z: number) {
+    let best = Infinity;
+    for (const op of this.operators) best = Math.min(best, Math.hypot(op.x - x, op.z - z));
+    return best;
+  }
+
+  /** One side-op contact: walks in through its passage, then hunts the nearest soldier (or the VIP) */
+  private sideOpEnemyStep(e: EnemyEntity, dt: number) {
+    const s = this.sideOp!;
+    const def = ENEMIES[e.type];
+    let tx = 0;
+    let tz = 0;
+    let near: OperatorEntity | null = null;
+    let nd = Infinity;
+    for (const op of this.operators) {
+      const d = Math.hypot(op.x - e.x, op.z - e.z);
+      if (d < nd) {
+        nd = d;
+        near = op;
+      }
+    }
+    const civD = s.civ ? Math.hypot(s.civ.x - e.x, s.civ.z - e.z) : Infinity;
+    const onCiv = !!s.civ && (e.focusCiv || civD < nd);
+    if (onCiv && s.civ) {
+      tx = s.civ.x;
+      tz = s.civ.z;
+    } else if (near) {
+      tx = near.x;
+      tz = near.z;
+    } else return;
+    const dist = onCiv ? civD : nd;
+    const reach = 0.9 + e.radius;
+    const spitStand = e.type === 'SPIT' ? (def.spitRange ?? 28) * 0.55 : 0;
+
+    // way in first (out of the side passage), then straight at the target with a personal offset so they surround
+    let gx = tx;
+    let gz = tz;
+    if (e.route && e.route.length) {
+      const wp = e.route[0];
+      if (Math.hypot(wp.x - e.x, wp.z - e.z) < 1.4 || dist < 6) e.route.shift();
+      else {
+        gx = wp.x;
+        gz = wp.z;
+      }
     } else {
-      this.spawnEnemy(type, undefined, fz - (34 + Math.random() * 12));
+      const ang = (e.id * 2.399) % (Math.PI * 2);
+      gx += Math.sin(ang) * 0.7;
+      gz += Math.cos(ang) * 0.7;
+    }
+
+    if (dist > reach + spitStand || (e.route && e.route.length)) {
+      let spd = e.baseSpeed;
+      if (e.chargeTimer > 0) spd *= ENEMIES.JUG.chargeSpeedMult ?? 2.0;
+      if (e.suppressionTimer > 0 && e.type === 'RUN') spd *= 1 - CLASSES.GUNNER.runnerSlowPct / 100;
+      if (e.slowTimer && e.slowTimer > 0) spd *= 0.4;
+      if (e.type === 'RUN') spd *= this.runnerGait(e, dt);
+      const dx = gx - e.x;
+      const dz = gz - e.z;
+      const d = Math.max(0.001, Math.hypot(dx, dz));
+      // steer: velocity eases toward the wanted heading, so turns are arcs, not snaps
+      const turn = Math.min(1, dt * (e.type === 'RUN' ? 4.5 : 3));
+      e.vx = (e.vx ?? 0) + ((dx / d) * spd - (e.vx ?? 0)) * turn;
+      e.vz = (e.vz ?? 0) + ((dz / d) * spd - (e.vz ?? 0)) * turn;
+      const v = Math.hypot(e.vx, e.vz);
+      if (v > spd) {
+        e.vx *= spd / v;
+        e.vz *= spd / v;
+      }
+      const p = clampToWalk(s.arena.walk, e.x + e.vx * dt, e.z + e.vz * dt, e.radius * 0.8);
+      e.speedNow = Math.hypot(p.x - e.x, p.z - e.z) / dt;
+      e.x = p.x;
+      e.z = p.z;
+      e.faceYaw = Math.atan2(e.vx, e.vz);
+      e.attacking = false;
+      e.stridePhase += dt * spd * 3.2;
+      e.footprintTimer -= dt;
+      if (e.footprintTimer <= 0) {
+        e.footprintTimer = e.type === 'RUN' ? 0.5 : 1.1;
+        this.thermalEvents.push({ type: 'footprint', x: e.x, y: 0.02, z: e.z });
+      }
+      return;
+    }
+    // in reach
+    e.speedNow = 0;
+    e.attacking = e.type !== 'SPIT';
+    e.faceYaw = Math.atan2(tx - e.x, tz - e.z);
+    e.stridePhase += dt * 3.4;
+    if (e.type === 'BOMB') {
+      const i = this.enemies.indexOf(e);
+      if (i >= 0) this.enemies.splice(i, 1);
+      this.detonateBomber(e, true);
+      return;
+    }
+    if (e.type === 'SPIT') return;
+    e.attackCd -= dt;
+    if (e.attackCd > 0) return;
+    e.attackCd = 1.0;
+    if (onCiv && s.convoyHp !== null) {
+      s.convoyHp = Math.max(0, s.convoyHp - def.fobDps * 1.4);
+      if (Math.random() < 0.25) this.showRadio('THE VIP IS TAKING HITS — GET THEM OFF HIM!');
+    } else if (near) {
+      this.hurtOperator(near, Math.min(SIDE_OP_RULES.MAUL_CAP, def.fobDps * SIDE_OP_RULES.MAUL_MULT));
     }
   }
 
@@ -1177,6 +1383,12 @@ export class GameEngine {
       }
 
       if (op.fireCooldown > 0) op.fireCooldown -= dt;
+      // escort: the half that is bounding forward runs with the muzzle down
+      if (this.sideOp && op.noFire) {
+        op.currentTargetId = null;
+        op.sustainFire = 0;
+        continue;
+      }
 
       // Acquire target
       let target: EnemyEntity | null = null;
@@ -1505,7 +1717,7 @@ export class GameEngine {
         }
       }
 
-      if (hit || b.traveled >= b.missDist || b.traveled >= b.maxRange || b.z < -WAVE_CONFIG.CORRIDOR_LENGTH - 5) {
+      if (hit || b.traveled >= b.missDist || b.traveled >= b.maxRange || (!this.sideOp && b.z < -WAVE_CONFIG.CORRIDOR_LENGTH - 5)) {
         if (!hit && b.splash) {
           // a missed grenade still lands and bursts in the crowd
           this.detonateRound(b, b.x, b.z);
@@ -1659,9 +1871,10 @@ export class GameEngine {
     SoundEngine.playExplosion(false);
     this.agcWhiteoutPulse = Math.max(this.agcWhiteoutPulse, 0.35);
     if (atWire && this.sideOp) {
-      // no wire out there: the blast catches the team
-      for (const op of [...this.operators]) if (Math.abs(op.x - e.x) < r * 2.2) this.hurtOperator(op, 40);
-      if (this.sideOp.convoyHp !== null) this.sideOp.convoyHp = Math.max(0, this.sideOp.convoyHp - 60);
+      // no wire out there: the blast catches whoever it reached
+      for (const op of [...this.operators]) if (Math.hypot(op.x - e.x, op.z - e.z) < r * 1.3) this.hurtOperator(op, 40);
+      const civ = this.sideOp.civ;
+      if (civ && this.sideOp.convoyHp !== null && Math.hypot(civ.x - e.x, civ.z - e.z) < r * 1.3) this.sideOp.convoyHp = Math.max(0, this.sideOp.convoyHp - 60);
       this.showRadio('BLOATER DETONATED ON THE TEAM!');
     } else if (atWire) {
       this.baseHp = Math.max(0, this.baseHp - (def.blastFobDmg ?? 70));
@@ -1779,7 +1992,8 @@ export class GameEngine {
       }
 
       // Spitter ranged acid attack at <= 28m
-      if (e.type === 'SPIT' && Math.abs(e.z - lineZ) <= (def.spitRange ?? 28)) {
+      const spitDist = this.sideOp ? this.nearestTeamDist(e.x, e.z) : Math.abs(e.z - lineZ);
+      if (e.type === 'SPIT' && spitDist <= (def.spitRange ?? 28) && !(this.sideOp && e.route && e.route.length)) {
         e.spitCd -= dt;
         if (e.spitCd <= 0) {
           e.spitCd = def.spitInterval ?? 3.0;
@@ -1812,6 +2026,12 @@ export class GameEngine {
         }
       }
 
+      if (this.sideOp) {
+        this.sideOpEnemyStep(e, dt);
+        if (!this.sideOp) return;
+        continue;
+      }
+
       // dir: +1 walks down the avenue toward the line, -1 is a side-op contact closing from behind the team
       const dir = e.rear ? -1 : 1;
       const spitStand = (def.spitRange ?? 28) * 0.75;
@@ -1822,6 +2042,8 @@ export class GameEngine {
         : stopZ - e.radius;
       const stillClosing = e.rear ? e.z > stopDist : e.z < stopDist;
 
+      e.attacking = !stillClosing && e.type !== 'SPIT';
+      e.faceYaw = undefined;
       if (stillClosing) {
         const nearWire = !e.rear && stopZ - e.z < 5.0;
         let spd = e.baseSpeed;
@@ -1866,14 +2088,7 @@ export class GameEngine {
         if (this.phase === 'GAMEOVER') return;
       } else if (e.type !== 'SPIT') {
         e.attackCd -= dt;
-        if (e.attackCd <= 0 && this.sideOp) {
-          e.attackCd = 1.0;
-          // side op: they maul whoever is closest (and the convoy, if there is one)
-          let near: OperatorEntity | null = null;
-          for (const op of this.operators) if (!near || Math.abs(op.x - e.x) < Math.abs(near.x - e.x)) near = op;
-          if (near) this.hurtOperator(near, Math.min(SIDE_OP_RULES.MAUL_CAP, def.fobDps * SIDE_OP_RULES.MAUL_MULT));
-          if (this.sideOp && this.sideOp.convoyHp !== null) this.sideOp.convoyHp = Math.max(0, this.sideOp.convoyHp - def.fobDps * 1.5);
-        } else if (e.attackCd <= 0) {
+        if (e.attackCd <= 0) {
           e.attackCd = 1.0;
           this.baseHp = Math.max(0, this.baseHp - def.fobDps);
           if (this.baseHp <= 0) {
@@ -2110,6 +2325,10 @@ export class GameEngine {
 
   private plantMine(tier: MineTier, x: number, z: number) {
     this.armedSupport = null;
+    if (this.sideOp) {
+      this.showRadio('MINES STAY AT THE FOB — NO TIME TO DIG IN OUT HERE');
+      return;
+    }
     if (this.mines.length >= this.mineCap() || this.scrap < MINES[tier].cost) return;
     const hw = WAVE_CONFIG.CORRIDOR_HALF_W - 0.6;
     x = Math.max(-hw, Math.min(hw, x));
@@ -2255,6 +2474,9 @@ export class GameEngine {
     this.sideOpUsedThisBreak = true;
     this.lastSideOpResult = null;
     this.hpWaveBonus = def.hpWaveBonus;
+    const kind: ArenaKind = id === 'salvage' ? 'alley' : id === 'convoy' ? 'street' : id === 'hunt' ? 'plaza' : 'compound';
+    const arena = buildArena(kind, (Math.random() * 1e9) >>> 0);
+    const start = arena.route[0];
     this.sideOp = {
       id,
       timeLeft: def.duration ?? null,
@@ -2262,6 +2484,11 @@ export class GameEngine {
       haul: [],
       kia: [],
       elapsed: 0,
+      arena,
+      progress: 0,
+      civ: id === 'convoy' ? { x: start.x, z: start.z, yaw: Math.PI, speed: 0, stride: 0 } : null,
+      boundGroup: 0,
+      boundTimer: SIDE_OP_RULES.BOUND_TIME,
     };
     this.repositionOperators();
     this.phase = 'COMBAT';
@@ -2303,6 +2530,13 @@ export class GameEngine {
     s.elapsed += dt;
     if (this.operators.length === 0) return this.finishSideOp('wiped');
     if (s.convoyHp !== null && s.convoyHp <= 0) return this.finishSideOp('failed');
+    this.moveSideOpTeam(dt);
+    if (s.civ) {
+      // escort ends at the pickup point, whatever is still chasing
+      const ex = s.arena.extraction;
+      if (ex && Math.hypot(s.civ.x - ex.x, s.civ.z - ex.z) < 2.5) return this.finishSideOp('success');
+      return;
+    }
     if (s.timeLeft !== null) {
       s.timeLeft = Math.max(0, s.timeLeft - dt);
       if (s.timeLeft <= 0) return this.finishSideOp('success');
@@ -2400,7 +2634,7 @@ export class GameEngine {
         : outcome === 'withdraw'
         ? `TEAM WITHDRAWN — ${gained.length} ITEMS KEPT`
         : outcome === 'failed'
-        ? `${def.name.toUpperCase()} FAILED — CONVOY LOST`
+        ? `${def.name.toUpperCase()} FAILED — VIP LOST`
         : `${def.name.toUpperCase()} — TEAM LOST`
     );
     this.saveGame('auto'); // KIA and loot are final
@@ -2424,6 +2658,7 @@ export class GameEngine {
       team: this.operators.map((o) => ({ id: o.id, callsign: o.callsign, hp: Math.round(o.hp ?? 100) })),
       kia: [...s.kia],
       hostiles: this.enemies.length + this.spawnQueue.length,
+      progress: s.arena.routeLen > 0 ? Math.min(1, s.progress / s.arena.routeLen) : null,
     };
   }
 

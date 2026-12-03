@@ -216,10 +216,21 @@ export function SideOpHud({ snap, engine }: { snap: UISnapshot; engine: GameEngi
           </div>
         )}
       </div>
+      {s.progress !== null && (
+        <div className="px-3 pt-2">
+          <div className="flex justify-between tp-label">
+            <span>{s.id === 'convoy' ? 'TO PICKUP' : 'ALLEY SWEPT'}</span>
+            <span>{Math.round(s.progress * 100)}%</span>
+          </div>
+          <div className="h-[3px] mt-1" style={{ background: 'var(--border-hair)' }}>
+            <div className="h-full" style={{ width: `${s.progress * 100}%`, background: 'var(--text-dim, #9a9a9a)' }} />
+          </div>
+        </div>
+      )}
       {s.convoyHp !== null && (
         <div className="px-3 pt-2">
           <div className="flex justify-between tp-label">
-            <span>CONVOY</span>
+            <span>VIP</span>
             <span>{Math.round((s.convoyHp / s.convoyMaxHp) * 100)}%</span>
           </div>
           <div className="h-[3px] mt-1" style={{ background: 'var(--border-hair)' }}>
@@ -276,7 +287,7 @@ export function SideOpResultModal({ snap, engine }: { snap: UISnapshot; engine: 
       : r.outcome === 'withdraw'
       ? 'ถอนตัว เก็บของได้ครึ่งเดียว'
       : r.outcome === 'failed'
-      ? 'รถถูกทำลาย ไม่ได้ของ'
+      ? 'พลเรือนเสียชีวิต ไม่ได้ของ'
       : 'ทีมเสียชีวิตทั้งหมด ไม่ได้ของ';
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 tp-fade" style={{ background: 'rgba(4,4,4,0.8)', fontFamily: 'var(--font-ui)' }}>

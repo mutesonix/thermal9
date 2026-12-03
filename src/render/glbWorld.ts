@@ -287,7 +287,7 @@ export class GlbZombieHorde {
       inst.body.rotation.set((isRunner ? 0.42 : 0.05) - e.hitFlinch * 1.4, 0, isRunner ? -turnLean : 0);
 
       // Cadence locked to ground speed (clip strides ~1.25 m/s at rate 1) so feet don't skate
-      const atBarricade = e.z >= -3.6;
+      const atBarricade = e.attacking ?? e.z >= -3.6;
       const rate = atBarricade ? 0.55 : THREE.MathUtils.clamp((e.speedNow ?? e.baseSpeed) / 1.25, 0.6, 3.4);
       inst.mixer.update(dt * rate);
     }

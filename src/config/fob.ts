@@ -58,19 +58,19 @@ export const fobValue = (id: FobUpgradeId, level: number) => {
 export const fobNextCost = (id: FobUpgradeId, level: number) => FOB_UPGRADES[id].costs[level] ?? null;
 
 export const AMMO = {
-  START: 30,
+  START: 12,
   /** free magazines trucked in after every main wave */
-  WAVE_RESUPPLY: 10,
-  CRATE_MAGS: 15,
-  CRATE_COST: 45,
+  WAVE_RESUPPLY: 5,
+  CRATE_MAGS: 10,
+  CRATE_COST: 55,
   /** reload time multiplier while the stock is empty (scrounging loose rounds) */
   DRY_RELOAD_MULT: 3,
 };
 
 /** magazines one reload draws from the stock, by weapon family (belts are heavy, pistol mags are light) */
 export const MAG_COST: Record<WeaponCategory, number> = {
-  HANDGUN: 0.5,
-  SMG: 0.75,
+  HANDGUN: 0.75,
+  SMG: 1,
   AR: 1,
   SHOTGUN: 1,
   SNIPER: 1,

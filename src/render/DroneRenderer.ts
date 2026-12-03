@@ -29,6 +29,8 @@ import {
 } from './glbWorld';
 import { buildGrass } from './procedural/vegetation';
 import { createImpactFlashMaterial, jitterMuzzleFlash, TracerSystem } from './fx/gunfx';
+import { FireballSystem, type BallOpts } from './fireball';
+import { buildArenaMeshes, buildCivilianRig, type ArenaMeshes } from './procedural/arenaMesh';
 import { Cell } from './siteMask';
 import {
   buildWeaponMeshV2,
@@ -261,6 +263,8 @@ const DEFAULT_TARGET_X = 1.5;
 const DEFAULT_TARGET_Z = -14;
 const DEFAULT_YAW_RAD = 0.57;
 const DEFAULT_PITCH_DEG = 34;
+/** side ops look down steeply into the alleys */
+const SIDE_OP_PITCH_DEG = 68;
 const DEFAULT_ZOOM_MULT = 0.7;
 const ZOOM_MIN = 0.58;
 const ZOOM_MAX = 0.84;
@@ -534,6 +538,7 @@ export class DroneRenderer {
     this.blastLight.shadow.bias = -0.004;
     this.blastLight.shadow.autoUpdate = false;
     this.scene.add(this.blastLight);
+    this.fireballs = new FireballSystem(this.scene);
 
     // Build shared materials, 130m highway environment, and instanced zombie horde
     this.modelMats = createSharedModelMaterials(this.reg);
@@ -1186,6 +1191,7 @@ export class DroneRenderer {
     this.processThermalEvents();
     this.syncOperators(realDt);
     this.syncFieldObjects();
+    this.syncArena(realDt);
     this.syncEnemies();
     this.syncProjectilesAndAcid();
     this.syncParticlesAndDecals(realDt);
@@ -1322,6 +1328,9 @@ export class DroneRenderer {
   private blastLife = 0;
   private blastMax = 0;
   private blastPeak = 0;
+  private fireballs!: FireballSystem;
+  private cameraSnap = false;
+  private opWalkPhase = new Map<number, number>();
 
   private spawnBlastLight(x: number, z: number, intensity: number, life: number) {
     if (this.currentOptic !== 'nvg') return; // FLIR materials don't take point lights; the fireball carries it there
@@ -1364,9 +1373,11 @@ export class DroneRenderer {
     this.spawnBlastLight(ev.x, ev.z, (heavy ? 260 : 170) * k, variant === 'thermo' ? 0.9 : 0.45);
     this.spawnMuzzlePointLight(ev.x, 2.8, ev.z, heavy ? 115 : 75, 0.2);
 
-    // 2. fireball: a white-hot core plus lumpy lobes that billow up and out (not one perfect sprite)
-    this.spawnSmokePuff(ev.x, 0.8, ev.z, 0, 2.4, 0, radius * 0.4 * k, radius * 1.05 * k, 0.22, hot, 0.95);
-    const lobes = variant === 'grenade' ? 3 : lite ? 4 : 7;
+    // 2. volumetric fireball + smoke column + ground skirt (noise-displaced spheres that cool into smoke)
+    this.spawnBlastClouds(ev.x, ev.z, radius, variant, isNvg, lite);
+
+    // 3. a few soft sprite puffs on top for haze between the lumps
+    const lobes = variant === 'grenade' ? 1 : lite ? 2 : 3;
     for (let i = 0; i < lobes; i++) {
       const a = Math.random() * Math.PI * 2;
       const r = rnd(0.2, 0.6) * radius * 0.35;
@@ -1385,27 +1396,8 @@ export class DroneRenderer {
       );
     }
 
-    // 3. dark smoke column that keeps rising after the fire is gone
-    const column = variant === 'grenade' ? 3 : lite ? 5 : 9;
-    for (let i = 0; i < column; i++) {
-      const a = Math.random() * Math.PI * 2;
-      this.spawnSmokePuff(
-        ev.x + Math.cos(a) * rnd(0, radius * 0.25),
-        rnd(0.8, 2.2),
-        ev.z + Math.sin(a) * rnd(0, radius * 0.25),
-        Math.cos(a) * rnd(0.2, 0.9),
-        rnd(1.6, 3.4) * k,
-        Math.sin(a) * rnd(0.2, 0.9),
-        radius * rnd(0.3, 0.45),
-        radius * rnd(0.9, 1.4) * k,
-        rnd(1.6, 2.8) * k,
-        smoke,
-        0.5
-      );
-    }
-
-    // 4. ground dust ring: low, wide, rolls outward and hangs (the "skirt" under a real ground burst)
-    const skirt = variant === 'grenade' ? 5 : lite ? 7 : 13;
+    // 4. fine ground dust haze riding out under the solid skirt
+    const skirt = variant === 'grenade' ? 3 : lite ? 4 : 8;
     for (let i = 0; i < skirt; i++) {
       const a = (i / skirt) * Math.PI * 2 + rnd(-0.2, 0.2);
       const spd = rnd(3.5, 7.5) * k;
@@ -1418,18 +1410,20 @@ export class DroneRenderer {
         Math.sin(a) * spd,
         radius * 0.3,
         radius * rnd(0.8, 1.2) * k,
-        rnd(2.2, 3.6),
+        rnd(3.0, 4.5),
         dust,
-        0.42
+        0.5
       );
     }
+    void smoke;
 
     // 5. debris: dark chunks and clods that tumble out and land
     const chunks = variant === 'grenade' ? 6 : lite ? 8 : 16;
     for (let i = 0; i < chunks && this.particles.length < 260; i++) {
       const m = new THREE.Mesh(this.blastDebrisGeo, isNvg ? this.debrisMatNvg : this.debrisMatThermal);
-      const s = rnd(0.6, 2.0) * (variant === 'thermo' ? 1.3 : 1);
+      const s = rnd(1.0, 3.4) * (variant === 'thermo' ? 1.3 : variant === 'grenade' ? 0.7 : 1);
       m.scale.set(s, s * rnd(0.6, 1.2), s);
+      const smoky = i % 4 === 0 && variant !== 'grenade';
       m.position.set(ev.x, 0.4, ev.z);
       m.castShadow = !lite;
       this.scene.add(m);
@@ -1447,6 +1441,7 @@ export class DroneRenderer {
         life: rnd(1.6, 3.2),
         maxLife: 3.2,
         alignToVelocity: false,
+        trail: smoky ? 0 : undefined,
       });
     }
 
@@ -1480,15 +1475,84 @@ export class DroneRenderer {
     }
 
     // 7. shockwave ring + scorch (thermobaric: a long-burning heat pool that cools over a minute)
+    // (a thin, faint, fast ring: the old bright donut read as a flat UI decal)
     const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.68, side: THREE.DoubleSide, depthWrite: false });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1.0, 32), mat);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.93, 1.0, 48), mat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(ev.x, 0.12, ev.z);
     this.scene.add(ring);
-    this.shockRings.push({ mesh: ring, mat, life: 0.28, maxLife: 0.28, startScale: 0.6, endScale: radius * 1.45 * k });
+    this.shockRings.push({ mesh: ring, mat, life: 0.18, maxLife: 0.18, startScale: radius * 0.3, endScale: radius * 1.6 * k });
+    this.spawnCoolingDecal(ev.x, ev.z, radius * (variant === 'grenade' ? 0.35 : 0.45), 0.7, 0.2, 30, this.craterTex, Math.random() * Math.PI * 2, 0x14130f);
     if (variant === 'thermo') {
       this.spawnCoolingDecal(ev.x, ev.z, radius * 0.55, 0.95, 0.3, 45, this.craterTex, Math.random() * Math.PI * 2, 0x24301f);
     }
+  }
+
+  private spawnBlastClouds(x: number, z: number, R: number, variant: 'grenade' | 'he' | 'cluster' | 'thermo', nvg: boolean, lite: boolean) {
+    const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+    const fire = nvg ? { hot: 0xf2ffe6, warm: 0xa9c9a0, smoke: 0x55675a } : { hot: 0xffffff, warm: 0xd2d2d2, smoke: 0xa4a4a4 };
+    const dust = nvg ? { hot: 0xf2ffe6, warm: 0xa9c9a0, smoke: 0x5d6a57 } : { hot: 0xffffff, warm: 0xd2d2d2, smoke: 0x8a857c };
+    const cap = lite ? 50 : 110;
+    const add = (o: BallOpts, pal = fire) => this.fireballs.spawn(o, pal, cap);
+    const ring = (n: number, spd: [number, number], r1: number, heat: number, life: number, pal = dust, delay = 0) => {
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + rnd(-0.3, 0.3);
+        const v = rnd(spd[0], spd[1]);
+        add({ x: x + Math.cos(a) * R * 0.15, y: 0.35, z: z + Math.sin(a) * R * 0.15, vx: Math.cos(a) * v, vy: rnd(0.2, 0.8), vz: Math.sin(a) * v,
+          r0: R * 0.08, r1: r1 * rnd(0.8, 1.15), grow: 0.35, spread: 0.25, heat, life: life * rnd(0.85, 1.2), opacity: 0.8, sy: 0.55, delay }, pal);
+      }
+    };
+    const column = (n: number, r1: number, vy: [number, number], life: number, heat: number) => {
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const off = rnd(0, R * 0.12);
+        add({ x: x + Math.cos(a) * off, y: 0.8 + i * 0.4, z: z + Math.sin(a) * off, vx: Math.cos(a) * rnd(0.3, 1.2), vy: rnd(vy[0], vy[1]), vz: Math.sin(a) * rnd(0.3, 1.2),
+          r0: R * 0.1, r1: r1 * rnd(0.8, 1.2), grow: 0.5, spread: 0.35, heat: heat * rnd(0.6, 1), life: life * rnd(0.85, 1.25), opacity: 0.85, sy: 1.2, buoy: 1.4, delay: i * rnd(0.05, 0.14) });
+      }
+    };
+
+    if (variant === 'grenade') {
+      // small, quick and mostly dirt: a short hot pop that is gone in a quarter second
+      add({ x, y: 0.6, z, vx: 0, vy: 1.6, vz: 0, r0: 0.25, r1: R * 0.34, grow: 0.09, spread: 0.2, heat: 0.28, life: 2.6, opacity: 0.95, buoy: 1.5 });
+      ring(lite ? 3 : 5, [3, 6], R * 0.3, 0, 3.6);
+      column(lite ? 1 : 2, R * 0.32, [2, 3.5], 4.5, 0);
+      return;
+    }
+    if (variant === 'cluster') {
+      // a ripple of separate pops across the area, then their smoke merges into a low bank
+      add({ x, y: 0.7, z, vx: 0, vy: 2, vz: 0, r0: 0.3, r1: R * 0.3, grow: 0.1, spread: 0.2, heat: 0.35, life: 3.5, opacity: 0.95, buoy: 2 });
+      const pops = lite ? 5 : 8;
+      for (let i = 0; i < pops; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const d = rnd(0.3, 1.0) * R * 0.9;
+        const px = x + Math.cos(a) * d;
+        const pz = z + Math.sin(a) * d;
+        const delay = 0.12 + i * rnd(0.06, 0.11);
+        add({ x: px, y: 0.5, z: pz, vx: 0, vy: 1.4, vz: 0, r0: 0.2, r1: R * rnd(0.16, 0.22), grow: 0.08, spread: 0.25, heat: 0.3, life: rnd(3, 4.5), opacity: 0.95, buoy: 1.2, delay });
+        if (i % 2 === 0) add({ x: px, y: 0.4, z: pz, vx: rnd(-1, 1), vy: 0.4, vz: rnd(-1, 1), r0: 0.2, r1: R * 0.24, grow: 0.4, spread: 0.3, heat: 0, life: 5, opacity: 0.7, sy: 0.6, delay: delay + 0.05 }, dust);
+      }
+      column(lite ? 1 : 2, R * 0.3, [2, 4], 6, 0.2);
+      return;
+    }
+    if (variant === 'thermo') {
+      // huge slow fireball that rolls along the ground and climbs into a mushroom
+      add({ x, y: 1.0, z, vx: 0, vy: 3.5, vz: 0, r0: 0.6, r1: R * 0.62, grow: 0.22, spread: 0.4, heat: 1.6, life: 8, opacity: 0.97, buoy: 3.5 });
+      ring(lite ? 5 : 9, [8, 12], R * 0.3, 1.0, 5, fire);
+      ring(lite ? 3 : 6, [5, 9], R * 0.32, 0, 7, dust, 0.15);
+      column(lite ? 3 : 5, R * 0.42, [5, 8], 9, 0.6);
+      return;
+    }
+    // HE: lumpy white core + lobes punching out, dirt skirt rolling along the ground, smoke column
+    add({ x, y: 0.9, z, vx: 0, vy: 3, vz: 0, r0: 0.4, r1: R * 0.44, grow: 0.13, spread: 0.3, heat: 0.75, life: 5.5, opacity: 0.97, buoy: 2.6 });
+    const lobes = lite ? 3 : 5;
+    for (let i = 0; i < lobes; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const out = rnd(2.5, 6);
+      add({ x: x + Math.cos(a) * R * 0.12, y: rnd(0.8, 1.8), z: z + Math.sin(a) * R * 0.12, vx: Math.cos(a) * out, vy: rnd(2, 5), vz: Math.sin(a) * out,
+        r0: 0.3, r1: R * rnd(0.22, 0.32), grow: 0.16, spread: 0.3, heat: rnd(0.4, 0.7), life: rnd(4, 6), opacity: 0.95, buoy: 2 });
+    }
+    ring(lite ? 4 : 7, [6, 9.5], R * 0.3, 0, 4.8);
+    column(lite ? 2 : 4, R * 0.34, [4, 7], 7.5, 0.35);
   }
 
   private spawnMuzzlePointLight(x: number, y: number, z: number, intensity: number, life: number) {
@@ -1822,7 +1886,16 @@ export class DroneRenderer {
         this.operatorRigs.set(op.id, rig);
       }
 
-      rig.root.position.set(op.x, 0, op.z);
+      // side ops: walking / bounding soldiers bob and lean into the move
+      const mv = op.moveSpeed ?? 0;
+      let ph = this.opWalkPhase.get(op.id) ?? 0;
+      if (mv > 0.15) ph += dt * mv * 4.2;
+      this.opWalkPhase.set(op.id, ph);
+      const gait = Math.min(1, mv / 2.5);
+      rig.root.rotation.order = 'YXZ';
+      rig.root.position.set(op.x, mv > 0.15 ? Math.abs(Math.sin(ph)) * 0.07 * (0.5 + gait) : 0, op.z);
+      rig.root.rotation.x = mv > 0.15 ? 0.04 + gait * 0.14 : 0;
+      rig.root.rotation.z = mv > 0.15 ? Math.sin(ph) * 0.05 : 0;
 
       // Smooth damped target tracking rotation (no robotic instant snapping!)
       let yawDiff = op.yaw - rig.currentYaw;
@@ -1874,7 +1947,7 @@ export class DroneRenderer {
       rig.weaponPivot.position.z = 0.18 - op.recoilOffset * 0.9;
       rig.weaponPivot.rotation.x = THREE.MathUtils.damp(
         rig.weaponPivot.rotation.x,
-        isReloading ? 0.58 : -op.recoilOffset * 0.65,
+        isReloading || op.noFire ? 0.58 : -op.recoilOffset * 0.65,
         14,
         dt
       );
@@ -2010,6 +2083,54 @@ export class DroneRenderer {
     }
   }
 
+  // ---- round 17: side ops are fought on their own procedural map, far off the FOB map ----------------
+  private arenaView: { seed: number; meshes: ArenaMeshes; civ: ReturnType<typeof buildCivilianRig> | null } | null = null;
+  private extractionSmoke = 0;
+
+  private syncArena(dt: number) {
+    const s = this.engine.sideOp;
+    const seed = s ? s.arena.seed : -1;
+    if (this.arenaView && this.arenaView.seed !== seed) {
+      this.arenaView.meshes.dispose();
+      this.arenaView.civ?.dispose();
+      this.arenaView = null;
+      this.cameraSnap = true;
+    }
+    if (!s) return;
+    if (!this.arenaView) {
+      const meshes = buildArenaMeshes(s.arena, this.reg);
+      this.scene.add(meshes.group);
+      const civ = s.civ ? buildCivilianRig(this.reg) : null;
+      if (civ) this.scene.add(civ.root);
+      this.arenaView = { seed, meshes, civ };
+      this.cameraSnap = true;
+    }
+    const civRig = this.arenaView.civ;
+    if (civRig && s.civ) {
+      civRig.root.position.set(s.civ.x, 0, s.civ.z);
+      civRig.root.rotation.y = s.civ.yaw;
+      const walk = Math.min(1, s.civ.speed / 1.2);
+      const ph = s.civ.stride;
+      civRig.lLeg.rotation.x = Math.sin(ph) * 0.55 * walk;
+      civRig.rLeg.rotation.x = -Math.sin(ph) * 0.55 * walk;
+      // crouched, hands held in close to the chest: a scared civilian, not a soldier
+      civRig.body.rotation.x = 0.22;
+      civRig.lArm.rotation.set(-1.1 + Math.sin(ph) * 0.1 * walk, 0, 0.35);
+      civRig.rArm.rotation.set(-1.1 - Math.sin(ph) * 0.1 * walk, 0, -0.35);
+      civRig.root.position.y = Math.abs(Math.sin(ph)) * 0.05 * walk;
+    }
+    // coloured marker smoke drifting off the pickup point
+    const ex = s.arena.extraction;
+    if (ex && s.id === 'convoy') {
+      this.extractionSmoke -= dt;
+      if (this.extractionSmoke <= 0) {
+        this.extractionSmoke = 0.35;
+        const nvg = this.currentOptic === 'nvg';
+        this.spawnSmokePuff(ex.x + 3, 0.4, ex.z - 3, 0.5, 1.4, -0.2, 0.4, 3.2, 4.5, nvg ? 0x9fd197 : 0xe6e6e6, 0.45);
+      }
+    }
+  }
+
   private syncEnemies() {
     const animDt = this.engine.pausedByModal ? 0 : this.lastRealDt * this.engine.gameSpeed;
     const glbCap = this.currentQuality === 'LOW' || this.isSoftwareGl ? 30 : 90;
@@ -2028,6 +2149,7 @@ export class DroneRenderer {
         this.bossRigs.set(e.id, rig);
       }
       rig.root.position.set(e.x, 0, e.z);
+      rig.root.rotation.y = e.faceYaw ?? 0;
       const stride = e.stridePhase;
       rig.leftLeg.rotation.x = Math.sin(stride) * 0.45;
       rig.rightLeg.rotation.x = -Math.sin(stride) * 0.45;
@@ -2097,6 +2219,7 @@ export class DroneRenderer {
 
   private syncParticlesAndDecals(dt: number) {
     this.updateBlastLight(dt);
+    this.fireballs.update(dt);
     // 1. Kinetic particles (sparks, blood droplets, ejected brass, dropped mags)
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
@@ -2203,7 +2326,7 @@ export class DroneRenderer {
       const t = 1 - Math.max(0, r.life / r.maxLife);
       const sc = THREE.MathUtils.lerp(r.startScale, r.endScale, Math.pow(t, 0.55));
       r.mesh.scale.set(sc, sc, 1);
-      r.mat.opacity = 0.68 * (1 - t);
+      r.mat.opacity = 0.32 * (1 - t);
       if (r.life <= 0) {
         this.scene.remove(r.mesh);
         r.mesh.geometry.dispose();
@@ -2307,17 +2430,39 @@ export class DroneRenderer {
 
     // Locked framing: look point and depression angle are fixed, zoom only within a narrow band,
     // orbit (yaw) stays free as before
-    this.goalTargetX = DEFAULT_TARGET_X;
-    // side ops: the team is out in the street, so the drone holds over them instead of the wire
-    this.goalTargetZ = this.engine.sideOp ? SIDE_OP_RULES.FORWARD_Z - 3 : DEFAULT_TARGET_Z;
-    this.goalPitchDeg = DEFAULT_PITCH_DEG;
+    const so = this.engine.sideOp;
+    if (so && this.engine.operators.length) {
+      // side ops: the drone rides high over the team on its own map, looking a little ahead of them
+      let cx = 0;
+      let cz = 0;
+      for (const op of this.engine.operators) {
+        cx += op.x;
+        cz += op.z;
+      }
+      cx /= this.engine.operators.length;
+      cz /= this.engine.operators.length;
+      const routeOp = so.arena.routeLen > 0;
+      this.goalTargetX = cx;
+      this.goalTargetZ = cz - (routeOp ? 5 : 2);
+      this.goalPitchDeg = SIDE_OP_PITCH_DEG;
+    } else {
+      this.goalTargetX = DEFAULT_TARGET_X;
+      this.goalTargetZ = DEFAULT_TARGET_Z;
+      this.goalPitchDeg = DEFAULT_PITCH_DEG;
+    }
     this.goalZoomMult = THREE.MathUtils.clamp(this.goalZoomMult, ZOOM_MIN, ZOOM_MAX);
 
-    // Smooth exponential damping for stabilized drone gimbal
-    this.targetX = THREE.MathUtils.damp(this.targetX, this.goalTargetX, 9, dt);
-    this.targetZ = THREE.MathUtils.damp(this.targetZ, this.goalTargetZ, 9, dt);
+    // Smooth exponential damping for stabilized drone gimbal (a map change cuts straight over)
+    if (this.cameraSnap) {
+      this.cameraSnap = false;
+      this.targetX = this.goalTargetX;
+      this.targetZ = this.goalTargetZ;
+      this.pitchDeg = this.goalPitchDeg;
+    }
+    this.targetX = THREE.MathUtils.damp(this.targetX, this.goalTargetX, so ? 3 : 9, dt);
+    this.targetZ = THREE.MathUtils.damp(this.targetZ, this.goalTargetZ, so ? 3 : 9, dt);
     this.yawRad = THREE.MathUtils.damp(this.yawRad, this.goalYawRad, 9, dt);
-    this.pitchDeg = THREE.MathUtils.damp(this.pitchDeg, this.goalPitchDeg, 9, dt);
+    this.pitchDeg = THREE.MathUtils.damp(this.pitchDeg, this.goalPitchDeg, 4, dt);
     this.zoomMult = THREE.MathUtils.damp(this.zoomMult, this.goalZoomMult, 9, dt);
 
     const baseFov = this.currentFovMode === 'NFOV' ? 18.0 : 34.0;

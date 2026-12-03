@@ -952,7 +952,7 @@ export class ZombieHordeInstancedRenderer {
       const isSpitter = e.type === 'SPIT';
       const isBomber = e.type === 'BOMB';
       const isPlated = e.type === 'ARMR';
-      const isAtBarricade = e.z >= -3.6;
+      const isAtBarricade = e.attacking ?? e.z >= -3.6;
 
       // Deterministic per-zombie variation (height, limp side, head roll)
       const seed = (e.id * 1664525 + 1013904223) % 1000;
@@ -969,7 +969,7 @@ export class ZombieHordeInstancedRenderer {
 
       // Root grounded at (e.x, 0, e.z), facing +Z toward the FOB
       this.skRoot.position.set(e.x, 0, e.z);
-      this.skRoot.rotation.set(0, 0, 0);
+      this.skRoot.rotation.set(0, e.faceYaw ?? 0, 0);
       this.skRoot.scale.setScalar(scale);
 
       if (isAtBarricade) {
