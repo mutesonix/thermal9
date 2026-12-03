@@ -61,6 +61,16 @@ import {
   getRankDef,
   getXpProgress,
 } from './combat';
+import {
+  SIDE_OPS,
+  SIDE_OP_RULES,
+  blackSiteReady,
+  buildSideOpQueue,
+  markBlackSiteUsed,
+  type SideOpId,
+  type SideOpResult,
+  type SideOpView,
+} from './sideops';
 import type {
   AcidGlobEntity,
   AirdropChoice,
@@ -105,6 +115,8 @@ export interface SaveData {
   uidCounter: number;
   optic: OpticMode;
   quality: QualityMode;
+  salvageRunsLeft?: number;
+  sideOpUsedThisBreak?: boolean;
 }
 
 export interface SaveSummary {
@@ -189,6 +201,21 @@ export class GameEngine {
 
   public thermalEvents: ThermalEvent[] = [];
   public agcWhiteoutPulse = 0;
+
+  // ---- side ops (see sideops.ts)
+  public sideOp: {
+    id: SideOpId;
+    timeLeft: number | null;
+    convoyHp: number | null;
+    haul: { attachmentId: string; tier: AttachmentTier }[];
+    kia: string[];
+    elapsed: number;
+  } | null = null;
+  public salvageRunsLeft: number = SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
+  public sideOpUsedThisBreak = false;
+  public lastSideOpResult: SideOpResult | null = null;
+  private reserveOps: OperatorEntity[] = [];
+  private hpWaveBonus = 0;
 
   private uidCounter = 1;
   private enemyIdCounter = 1;
@@ -287,6 +314,12 @@ export class GameEngine {
     // ---- permanent COMMAND UPGRADES applied at the start of every run
     if (metaExtraOperator()) this.operators.push(this.createOperator(3, OPERATOR_CALLSIGNS[3], 'M9A4', 404));
     this.lootFeed = [];
+    this.sideOp = null;
+    this.salvageRunsLeft = SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
+    this.sideOpUsedThisBreak = false;
+    this.lastSideOpResult = null;
+    this.reserveOps = [];
+    this.hpWaveBonus = 0;
     this.scrap += metaStartSalvage();
     this.parts += metaStartParts();
     this.baseMaxHp = Math.round(ECONOMY.BASE_MAX_HP * (1 + metaFobHpPct() / 100));
@@ -750,7 +783,7 @@ export class GameEngine {
 
   private spawnEnemy(type: EnemyTypeId, overrideX?: number, overrideZ?: number) {
     const def = ENEMIES[type];
-    const w = this.wave;
+    const w = this.wave + this.hpWaveBonus;
     let hp = def.hp;
     if (type === 'JUG') {
       hp = Math.round(def.hp * WAVE_CONFIG.juggernautHpMult(w));
@@ -862,6 +895,11 @@ export class GameEngine {
 
     // Enemies
     this.updateEnemies(dt);
+
+    if (this.sideOp) {
+      this.updateSideOp(dt);
+      return;
+    }
 
     // Wave clear check
     if (this.phase === 'COMBAT' && this.spawnQueue.length === 0 && this.enemies.length === 0) {
@@ -996,7 +1034,8 @@ export class GameEngine {
       // Exponential barrel cooling (§C2)
       op.barrelHeat *= Math.exp(-0.22 * dt);
 
-      if (!op.weapon) {
+      // no weapon, or back from a side op badly hurt (sits this main wave out)
+      if (!op.weapon || (op.wounded && !this.sideOp)) {
         op.currentHitPct = 0;
         op.currentTargetId = null;
         continue;
@@ -1399,7 +1438,7 @@ export class GameEngine {
         SoundEngine.playExplosion(true);
         this.agcWhiteoutPulse = 0.85;
         this.thermalEvents.push({ type: 'explosion', x: e.x, y: 0.4, z: e.z, radius: 5.5, heavy: true });
-        this.openBossAirdrop(e.isBoss);
+        if (!this.sideOp) this.openBossAirdrop(e.isBoss);
       }
     }
   }
@@ -1410,13 +1449,22 @@ export class GameEngine {
   private rollLoot(e: EnemyEntity) {
     const table: keyof typeof LOOT_TABLES = e.isBoss ? 'boss' : e.isMiniBoss ? 'miniboss' : e.type === 'SHAM' || e.type === 'RUN' ? 'common' : 'special';
     const t = LOOT_TABLES[table];
-    if (Math.random() >= t.chance) return;
+    // side ops are where loot is farmed: higher odds, and a Salvage Run gets richer the longer it lasts
+    let chance = t.chance;
+    let useTable: keyof typeof LOOT_TABLES = table;
+    if (this.sideOp) {
+      const frac = this.sideOp.id === 'salvage' ? Math.min(1, this.sideOp.elapsed / (SIDE_OPS.salvage.duration ?? 75)) : 0.5;
+      chance = Math.min(1, chance * (this.sideOp.id === 'blacksite' ? 6 : 4 + frac * 6));
+      if (table === 'common' && frac > 0.6) useTable = 'special';
+    }
+    if (Math.random() >= chance) return;
     for (let i = 0; i < t.rolls; i++) {
-      const tier = rollLootTier(table);
+      const tier = rollLootTier(useTable);
       const pool = ATTACHMENTS.filter((a) => a.tier === tier);
       const att = pool[Math.floor(Math.random() * pool.length)];
       if (!att) continue;
-      this.inventoryAttachments.push(this.createAttachment(att.id));
+      if (this.sideOp) this.sideOp.haul.push({ attachmentId: att.id, tier });
+      else this.inventoryAttachments.push(this.createAttachment(att.id));
       const source = e.isBoss || e.isMiniBoss ? ENEMIES[e.type].name.toUpperCase() : e.type === 'SHAM' || e.type === 'RUN' ? 'INFECTED' : ENEMIES[e.type].name.toUpperCase();
       this.lootFeed = [{ id: ++this.lootSeq, attachmentId: att.id, tier, source, at: performance.now() }, ...this.lootFeed].slice(0, 5);
       if (tier === 'elite' || tier === 'proto') SoundEngine.playUpgrade(true);
@@ -1431,7 +1479,12 @@ export class GameEngine {
     this.thermalEvents.push({ type: 'explosion', x: e.x, y: 0.5, z: e.z, radius: r, heavy: false });
     SoundEngine.playExplosion(false);
     this.agcWhiteoutPulse = Math.max(this.agcWhiteoutPulse, 0.35);
-    if (atWire) {
+    if (atWire && this.sideOp) {
+      // no wire out there: the blast catches the team
+      for (const op of [...this.operators]) if (Math.abs(op.x - e.x) < r * 2.2) this.hurtOperator(op, 40);
+      if (this.sideOp.convoyHp !== null) this.sideOp.convoyHp = Math.max(0, this.sideOp.convoyHp - 60);
+      this.showRadio('BLOATER DETONATED ON THE TEAM!');
+    } else if (atWire) {
       this.baseHp = Math.max(0, this.baseHp - (def.blastFobDmg ?? 70));
       this.showRadio('BLOATER DETONATED ON THE WIRE! PERIMETER DAMAGED — DROP THEM EARLY.');
     }
@@ -1462,6 +1515,13 @@ export class GameEngine {
             op.acidDebuffTimer = ENEMIES.SPIT.spitDebuffDuration ?? 5.0;
             this.showRadio(`ACID HIT ON ${op.callsign.split(' ')[0]}! (-20 HIT, -30% RPM 5S)`);
           }
+        }
+        if (this.sideOp) {
+          const op = this.operators.find((o) => o.id === g.targetOpId);
+          if (op) this.hurtOperator(op, g.damage * 0.8);
+          else if (this.sideOp.convoyHp !== null) this.sideOp.convoyHp = Math.max(0, this.sideOp.convoyHp - g.damage);
+          this.acidGlobs.splice(i, 1);
+          continue;
         }
         // Acid also damages FOB perimeter
         this.baseHp = Math.max(0, this.baseHp - g.damage);
@@ -1589,7 +1649,14 @@ export class GameEngine {
         if (this.phase === 'GAMEOVER') return;
       } else if (e.type !== 'SPIT') {
         e.attackCd -= dt;
-        if (e.attackCd <= 0) {
+        if (e.attackCd <= 0 && this.sideOp) {
+          e.attackCd = 1.0;
+          // side op: they maul whoever is closest (and the convoy, if there is one)
+          let near: OperatorEntity | null = null;
+          for (const op of this.operators) if (!near || Math.abs(op.x - e.x) < Math.abs(near.x - e.x)) near = op;
+          if (near) this.hurtOperator(near, Math.min(SIDE_OP_RULES.MAUL_CAP, def.fobDps * SIDE_OP_RULES.MAUL_MULT));
+          if (this.sideOp && this.sideOp.convoyHp !== null) this.sideOp.convoyHp = Math.max(0, this.sideOp.convoyHp - def.fobDps * 1.5);
+        } else if (e.attackCd <= 0) {
           e.attackCd = 1.0;
           this.baseHp = Math.max(0, this.baseHp - def.fobDps);
           if (this.baseHp <= 0) {
@@ -1644,7 +1711,9 @@ export class GameEngine {
         op.burstRemaining = st.burst;
       }
       op.acidDebuffTimer = 0;
+      op.wounded = false; // sat out one wave: back on the line
     }
+    this.sideOpUsedThisBreak = false;
 
     const drop = this.lastTierDrop;
     this.showRadio(
@@ -1655,6 +1724,209 @@ export class GameEngine {
     this.wave++;
     this.saveGame('auto'); // checkpoint at every wave clear (PREP state is always consistent)
     this.notifyUI(true);
+  }
+
+  // ============================================================================
+  // SIDE OPS — loot farming between waves, permanent KIA (see sideops.ts)
+  // ============================================================================
+  /** Why an op can't be launched right now (null = it can) */
+  public sideOpBlock(id: SideOpId): string | null {
+    const def = SIDE_OPS[id];
+    if (this.phase !== 'PREP' || this.sideOp) return 'ช่วงพักระหว่าง wave เท่านั้น';
+    if (this.pendingAirdrop || this.pendingPromotionModal) return 'ปิดหน้าต่างที่ค้างอยู่ก่อน';
+    if (this.wave < def.unlockWave) return `ปลดล็อกหลังเคลียร์ wave ${def.unlockWave - 1}`;
+    if (this.sideOpUsedThisBreak) return 'ช่วงพักนี้ออกภารกิจไปแล้ว (1 ครั้งต่อช่วงพัก)';
+    if (id === 'salvage' && this.salvageRunsLeft <= 0) return `ใช้ครบ ${SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN} ครั้งในเกมนี้แล้ว`;
+    if (id === 'blacksite' && !blackSiteReady()) return 'วันนี้บุกไปแล้ว กลับมาใหม่พรุ่งนี้';
+    if (!this.operators.some((o) => o.weapon && !o.wounded)) return 'ไม่มีทหารที่พร้อมรบ';
+    return null;
+  }
+
+  public startSideOp(id: SideOpId, teamIds: number[]) {
+    if (this.sideOpBlock(id)) return false;
+    const def = SIDE_OPS[id];
+    const team = this.operators.filter((o) => teamIds.includes(o.id) && o.weapon && !o.wounded).slice(0, def.maxTeam);
+    if (!team.length) return false;
+    SoundEngine.init();
+    SoundEngine.playWaveStart();
+
+    this.reserveOps = this.operators.filter((o) => !team.includes(o));
+    this.operators = team;
+    for (const op of team) {
+      op.hp = SIDE_OP_RULES.OP_HP;
+      op.currentTargetId = null;
+    }
+    if (!team.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = team[0].id;
+    this.repositionOperators();
+
+    if (id === 'salvage') this.salvageRunsLeft--;
+    if (id === 'blacksite') markBlackSiteUsed();
+    this.sideOpUsedThisBreak = true;
+    this.lastSideOpResult = null;
+    this.hpWaveBonus = def.hpWaveBonus;
+    this.sideOp = {
+      id,
+      timeLeft: def.duration ?? null,
+      convoyHp: id === 'convoy' ? SIDE_OP_RULES.CONVOY_HP : null,
+      haul: [],
+      kia: [],
+      elapsed: 0,
+    };
+    this.phase = 'COMBAT';
+    this.night = id === 'blacksite' ? 'FOG' : 'CLEAR';
+    this.enemies = [];
+    this.projectiles = [];
+    this.acidGlobs = [];
+    this.spawnQueue = buildSideOpQueue(id, this.wave);
+    this.spawnElapsed = 0;
+    this.showRadio(`SIDE OP // ${def.name.toUpperCase()} — ${def.objective}`);
+    this.notifyUI(true);
+    return true;
+  }
+
+  /** Pull the team out: keep half the haul, no completion reward */
+  public withdrawSideOp() {
+    if (this.sideOp) this.finishSideOp('withdraw');
+  }
+
+  private hurtOperator(op: OperatorEntity, dmg: number) {
+    if (!this.sideOp || !this.operators.includes(op)) return;
+    op.hp = Math.max(0, (op.hp ?? SIDE_OP_RULES.OP_HP) - dmg);
+    if (op.hp > 0) return;
+    // KIA — permanent. The weapon (and everything mounted on it) is lost with them.
+    this.operators = this.operators.filter((o) => o !== op);
+    this.sideOp.kia.push(op.callsign);
+    this.thermalEvents.push({ type: 'explosion', x: op.x, y: 0.3, z: op.z, radius: 1.2, heavy: false });
+    this.showRadio(`MAN DOWN — ${op.callsign} KIA. ${this.operators.length} REMAINING.`);
+    if (this.operators.length && !this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
+  }
+
+  private updateSideOp(dt: number) {
+    const s = this.sideOp!;
+    s.elapsed += dt;
+    if (this.operators.length === 0) return this.finishSideOp('wiped');
+    if (s.convoyHp !== null && s.convoyHp <= 0) return this.finishSideOp('failed');
+    if (s.timeLeft !== null) {
+      s.timeLeft = Math.max(0, s.timeLeft - dt);
+      if (s.timeLeft <= 0) return this.finishSideOp('success');
+    } else if (this.spawnQueue.length === 0 && this.enemies.length === 0) {
+      return this.finishSideOp('success');
+    }
+  }
+
+  private finishSideOp(outcome: SideOpResult['outcome']) {
+    const s = this.sideOp!;
+    const def = SIDE_OPS[s.id];
+    let gained: { attachmentId: string; tier: AttachmentTier }[] = [];
+    let salvage = 0;
+    let vaultWeapon: SideOpResult['vaultWeapon'] = null;
+    const roll = (table: keyof typeof LOOT_TABLES, minTier?: AttachmentTier) => {
+      const order: AttachmentTier[] = ['basic', 'tactical', 'spec', 'elite', 'proto'];
+      let tier = rollLootTier(table);
+      if (minTier && order.indexOf(tier) < order.indexOf(minTier)) tier = minTier;
+      const pool = ATTACHMENTS.filter((a) => a.tier === tier);
+      const att = pool[Math.floor(Math.random() * pool.length)];
+      if (att) gained.push({ attachmentId: att.id, tier });
+    };
+
+    if (outcome === 'success') {
+      gained = [...s.haul];
+      if (s.id === 'salvage') salvage = 60 + this.wave * 12;
+      if (s.id === 'convoy') {
+        roll('boss', 'elite');
+        salvage = 120 + this.wave * 10;
+      }
+      if (s.id === 'hunt') roll('miniboss', 'spec');
+      if (s.id === 'blacksite') {
+        roll('boss');
+        roll('boss');
+        if (Math.random() < 0.35) {
+          const tier: 1 | 2 | 3 = Math.random() < 0.6 ? 2 : 3;
+          const pool = WEAPONS.filter((w) => !w.isEmplacement && w.unlockWave <= this.wave + 8);
+          const wdef = pool[Math.floor(Math.random() * pool.length)];
+          const v = addToVault(wdef.id, tier, this.wave);
+          this.inventoryWeapons.push({ ...this.createWeapon(wdef.id, 1), tier, vaultUid: v.uid });
+          vaultWeapon = { baseId: wdef.id, tier };
+        }
+      }
+    } else if (outcome === 'withdraw') {
+      // keep the better half
+      const order: AttachmentTier[] = ['basic', 'tactical', 'spec', 'elite', 'proto'];
+      gained = [...s.haul].sort((a, b) => order.indexOf(b.tier) - order.indexOf(a.tier)).slice(0, Math.floor(s.haul.length / 2));
+    }
+    for (const g of gained) this.inventoryAttachments.push(this.createAttachment(g.attachmentId));
+    this.scrap += salvage;
+
+    // survivors: badly hurt ones sit out the next main wave
+    const wounded: string[] = [];
+    for (const op of this.operators) {
+      if ((op.hp ?? 100) < SIDE_OP_RULES.WOUND_PCT) {
+        op.wounded = true;
+        wounded.push(op.callsign);
+      }
+      op.hp = SIDE_OP_RULES.OP_HP;
+      op.acidDebuffTimer = 0;
+      op.reloading = 0;
+      op.currentTargetId = null;
+      if (op.weapon) {
+        const st = computeEffectiveWeaponStats(op.weapon, op, this.doctrines, false);
+        op.ammo = st.mag;
+        op.burstRemaining = st.burst;
+      }
+    }
+    this.operators = [...this.operators, ...this.reserveOps].sort((a, b) => a.id - b.id);
+    this.reserveOps = [];
+    // never leave the FOB empty: a wiped full squad gets one green replacement
+    if (this.operators.length === 0) {
+      const id = 50 + Math.floor(Math.random() * 1000);
+      this.operators.push(this.createOperator(id, OPERATOR_CALLSIGNS[id % OPERATOR_CALLSIGNS.length], 'G19', id * 7));
+      this.showRadio('REPLACEMENT RECRUIT ASSIGNED TO THE FOB.');
+    }
+    if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
+
+    this.lastSideOpResult = { id: s.id, outcome, gained, salvage, vaultWeapon, kia: [...s.kia], wounded };
+    this.sideOp = null;
+    this.hpWaveBonus = 0;
+    this.enemies = [];
+    this.projectiles = [];
+    this.acidGlobs = [];
+    this.delayedStrikes = [];
+    this.spawnQueue = [];
+    this.night = 'CLEAR';
+    this.phase = 'PREP';
+    this.repositionOperators();
+    if (outcome === 'success' || gained.length) SoundEngine.playUpgrade(true);
+    this.showRadio(
+      outcome === 'success'
+        ? `${def.name.toUpperCase()} COMPLETE — ${gained.length} ITEMS RECOVERED`
+        : outcome === 'withdraw'
+        ? `TEAM WITHDRAWN — ${gained.length} ITEMS KEPT`
+        : outcome === 'failed'
+        ? `${def.name.toUpperCase()} FAILED — CONVOY LOST`
+        : `${def.name.toUpperCase()} — TEAM LOST`
+    );
+    this.saveGame('auto'); // KIA and loot are final
+    this.notifyUI(true);
+  }
+
+  public dismissSideOpResult() {
+    this.lastSideOpResult = null;
+    this.notifyUI(true);
+  }
+
+  private sideOpView(): SideOpView | null {
+    const s = this.sideOp;
+    if (!s) return null;
+    return {
+      id: s.id,
+      timeLeft: s.timeLeft,
+      convoyHp: s.convoyHp,
+      convoyMaxHp: SIDE_OP_RULES.CONVOY_HP,
+      haul: [...s.haul],
+      team: this.operators.map((o) => ({ id: o.id, callsign: o.callsign, hp: Math.round(o.hp ?? 100) })),
+      kia: [...s.kia],
+      hostiles: this.enemies.length + this.spawnQueue.length,
+    };
   }
 
   private triggerGameOver() {
@@ -1745,6 +2017,8 @@ export class GameEngine {
       uidCounter: this.uidCounter,
       optic: this.optic,
       quality: this.quality,
+      salvageRunsLeft: this.salvageRunsLeft,
+      sideOpUsedThisBreak: this.sideOpUsedThisBreak,
     };
     try {
       localStorage.setItem(GameEngine.SAVE_PREFIX + slot, JSON.stringify(data));
@@ -1783,6 +2057,8 @@ export class GameEngine {
     this.uidCounter = Math.max(this.uidCounter, data.uidCounter);
     this.optic = data.optic;
     this.quality = data.quality;
+    this.salvageRunsLeft = data.salvageRunsLeft ?? SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
+    this.sideOpUsedThisBreak = !!data.sideOpUsedThisBreak;
     // refill magazines with the (possibly upgraded) weapon stats
     for (const op of this.operators) {
       if (!op.weapon) continue;
@@ -2340,6 +2616,10 @@ export class GameEngine {
       radioMessage: this.radioMessage,
       radioSeq: this.radioSeq,
       lootFeed: this.lootFeed.map((l) => ({ ...l })),
+      sideOp: this.sideOpView(),
+      salvageRunsLeft: this.salvageRunsLeft,
+      sideOpUsedThisBreak: this.sideOpUsedThisBreak,
+      lastSideOpResult: this.lastSideOpResult,
       doctrines: [...this.doctrines],
       operators: this.operators.map((o) => ({
         ...o,

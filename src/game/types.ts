@@ -52,6 +52,10 @@ export interface OperatorEntity {
   shotsFired: number;
   shotsHit: number;
   pendingPromotion: boolean;
+  /** Side-op health (only drops on side ops; 0 = KIA, permanent) */
+  hp?: number;
+  /** Came back from a side op badly hurt: sits out the next main wave */
+  wounded?: boolean;
 }
 
 export interface EnemyEntity {
@@ -239,6 +243,11 @@ export interface UISnapshot {
   radioSeq: number;
   /** Most recent attachment drops (newest first) */
   lootFeed: { id: number; attachmentId: string; tier: 'basic' | 'tactical' | 'spec' | 'elite' | 'proto'; source: string; at: number }[];
+  /** Side op in progress (loot farming between waves) */
+  sideOp: import('./sideops').SideOpView | null;
+  salvageRunsLeft: number;
+  sideOpUsedThisBreak: boolean;
+  lastSideOpResult: import('./sideops').SideOpResult | null;
   doctrines: DoctrineId[];
   operators: OperatorEntity[];
   selectedOperatorId: number;

@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { AfterimagePass } from 'three/addons/postprocessing/AfterimagePass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { WEAPON_BY_ID, type FovMode, type OpticMode, type QualityMode } from '../config/balance';
@@ -244,6 +245,8 @@ function createFootprintTexture(): THREE.CanvasTexture {
   return new THREE.CanvasTexture(c);
 }
 
+/** Afterimage persistence (0 = off, higher = longer smear). Subtle, like compressed drone footage. */
+const MOTION_TRAIL_DAMP = 0.62;
 const _tmpVec = new THREE.Vector3();
 const _upAxis = new THREE.Vector3(0, 1, 0);
 const _projVec = new THREE.Vector3();
@@ -576,6 +579,9 @@ export class DroneRenderer {
     // Telephoto depth of field: the look point is sharp, the near wall edge and the far avenue soften
     this.thermalDof = new BokehPass(this.scene, this.camera, { focus: 80, aperture: 0.00011, maxblur: 0.0045 });
     this.thermalComposer.addPass(this.thermalDof);
+    // Drone-video persistence: hot movers leave a faint, fast-fading smear (applied to the heat image,
+    // before the palette / grain pass, so the sensor noise itself stays crisp)
+    this.thermalComposer.addPass(new AfterimagePass(MOTION_TRAIL_DAMP));
     this.thermalPostPass = new ShaderPass(ThermalPostShader);
     this.thermalComposer.addPass(this.thermalPostPass);
 
@@ -596,6 +602,7 @@ export class DroneRenderer {
       0.66
     );
     this.nvgComposer.addPass(this.nvgBloomPass);
+    this.nvgComposer.addPass(new AfterimagePass(MOTION_TRAIL_DAMP));
     this.nvgPostPass = new ShaderPass(NvgPostShader);
     this.nvgComposer.addPass(this.nvgPostPass);
 

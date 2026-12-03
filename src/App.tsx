@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ATTACHMENT_BY_ID,
   CAPS,
@@ -19,6 +19,8 @@ import { ClassTag } from './art/classIcon';
 import { IS_TOUCH } from './game/device';
 import { LoadingScreen, type LoadState } from './components/LoadingScreen';
 import { LootFeed } from './components/LootFeed';
+import { SideOpHud, SideOpResultModal, SideOpsModal } from './components/SideOps';
+import { TutorialModal } from './components/Tutorial';
 import { soundsDownloaded } from './game/audio';
 import { EnemyIntelSvg, OperatorPortraitSvg, WeaponCardSvg } from './art/tacticalSvg';
 import { ArmoryModal } from './components/ArmoryModal';
@@ -50,11 +52,13 @@ function GameApp() {
   const [snap, setSnap] = useState<UISnapshot>(() => engine.getSnapshot());
   const [showArmory, setShowArmory] = useState(false);
   const [showBriefing, setShowBriefing] = useState(false);
+  const [showSideOps, setShowSideOps] = useState(false);
+  const [showTutorial, setShowTutorial] = useState(false);
   // Title menu on launch; pause menu (ESC / MENU button) in game
   const [menuMode, setMenuMode] = useState<'title' | 'pause' | null>('title');
   const menuModeRef = useRef(menuMode);
   menuModeRef.current = menuMode;
-  const overlaysRef = useRef({ armory: false, briefing: false, debug: false });
+  const overlaysRef = useRef({ armory: false, briefing: false, debug: false, sideOps: false });
   const [openUpgrades, setOpenUpgrades] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
   const [radioVisible, setRadioVisible] = useState(false);
@@ -140,8 +144,8 @@ function GameApp() {
 
   // Sync modal pause flag to engine
   useEffect(() => {
-    engine.setPausedByModal(showArmory || showBriefing || menuMode !== null);
-  }, [engine, showArmory, showBriefing, menuMode]);
+    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || menuMode !== null);
+  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, menuMode]);
 
   // Global tactical hotkeys
   useEffect(() => {
@@ -174,10 +178,11 @@ function GameApp() {
       } else if (e.key === 'Escape') {
         // First ESC closes whatever is open; with nothing open it brings up the pause menu
         const o = overlaysRef.current;
-        const anyOpen = o.armory || o.briefing || o.debug || !!engine.pendingPromotionModal;
+        const anyOpen = o.armory || o.briefing || o.debug || o.sideOps || !!engine.pendingPromotionModal;
         setShowArmory(false);
         setShowBriefing(false);
         setShowDebug(false);
+        setShowSideOps(false);
         if (engine.pendingPromotionModal) engine.dismissPromotionModal();
         if (!anyOpen) setMenuMode('pause');
       }
@@ -186,7 +191,7 @@ function GameApp() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [engine]);
 
-  overlaysRef.current = { armory: showArmory, briefing: showBriefing, debug: showDebug };
+  overlaysRef.current = { armory: showArmory, briefing: showBriefing, debug: showDebug, sideOps: showSideOps || showTutorial };
   const selectedOp = snap.operators.find((o) => o.id === snap.selectedOperatorId) ?? snap.operators[0];
   const hpPct = Math.max(0, Math.min(100, (snap.baseHp / Math.max(1, snap.baseMaxHp)) * 100));
   const recruitCost = ECONOMY.recruitCost(snap.operators.length);
@@ -316,7 +321,7 @@ function GameApp() {
           >
             F3
           </button>
-          <button onClick={() => setShowBriefing(true)} className="px-2 py-1 c2-btn hide-compact" title="Tactical Manual">
+          <button onClick={() => setShowTutorial(true)} className="px-2 py-1 c2-btn hide-compact" title="How to play">
             ?
           </button>
           <button onClick={() => setMenuMode('pause')} className="px-2 py-1 c2-btn whitespace-nowrap" title="Menu / Save (Esc)">
@@ -404,7 +409,7 @@ function GameApp() {
                       <div className="flex justify-between text-[10px] font-mono-tech" style={{ color: 'var(--text-dim)' }}>
                         <span>{op.reloading > 0 ? 'RELOAD' : `${op.ammo}/${st.mag}`}</span>
                         <span style={{ color: op.acidDebuffTimer > 0 ? 'var(--accent-crimson)' : 'var(--text-main)' }}>
-                          {op.acidDebuffTimer > 0 ? 'ACID ' : ''}HIT:{op.currentHitPct}%
+                          {op.wounded ? 'WIA · SITS OUT ' : op.acidDebuffTimer > 0 ? 'ACID ' : ''}HIT:{op.currentHitPct}%
                         </span>
                       </div>
                     </>
@@ -529,6 +534,7 @@ function GameApp() {
           </div>
         </div>
         <LootFeed feed={snap.lootFeed} />
+        <SideOpHud snap={snap} engine={engine} />
       </main>
 
       {/* 4. RIGHT PANEL: UNIT INSPECTOR & XCOM PROMOTION */}
@@ -867,6 +873,15 @@ function GameApp() {
             </span>
           </button>
 
+          {snap.phase === 'PREP' && snap.wave >= 2 && (
+            <button
+              onClick={() => setShowSideOps(true)}
+              className="c2-btn px-3 py-1.5 text-xs font-bold tracking-wider whitespace-nowrap"
+              style={snap.sideOpUsedThisBreak ? { opacity: 0.45 } : undefined}
+            >
+              SIDE OPS
+            </button>
+          )}
           <button
             onClick={() => engine.startNextWave()}
             disabled={snap.phase !== 'PREP'}
@@ -878,6 +893,8 @@ function GameApp() {
                 : isMiniBossNext
                 ? `MINI-BOSS WAVE ${String(snap.wave).padStart(2, '0')} ▶`
                 : `DEPLOY WAVE ${String(snap.wave).padStart(2, '0')} ▶`
+              : snap.sideOp
+              ? `SIDE OP · HOSTILES: ${snap.sideOp.hostiles}`
               : `HOSTILES: ${snap.hostilesRemaining}`}
           </button>
         </div>
@@ -897,6 +914,9 @@ function GameApp() {
 
       {/* MODALS & OVERLAYS */}
       {showArmory && <ArmoryModal snap={snap} engine={engine} onClose={() => setShowArmory(false)} />}
+      {showSideOps && <SideOpsModal snap={snap} engine={engine} onClose={() => setShowSideOps(false)} />}
+      <SideOpResultModal snap={snap} engine={engine} />
+      {showTutorial && <TutorialModal onClose={() => setShowTutorial(false)} />}
       <PromotionModal snap={snap} engine={engine} />
       <AirdropModal snap={snap} engine={engine} />
       {showBriefing && (

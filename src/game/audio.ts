@@ -318,7 +318,7 @@ class SoundEngineImpl {
     this.lastHit = t;
     // bullet strikes / blood splats are heard from the drone's altitude too: duller, further away,
     // with a short tail off the open ground (same chain as the gunshots)
-    this.playSample('hit', 0.62, { lowpass: 2400, echo: 0.24 });
+    this.playSample('hit', 0.3, { lowpass: 2200, echo: 0.16 });
   }
   public playWaveStart() {
     if (!this.playSample('waveStart', 0.5)) this.playAlarm();

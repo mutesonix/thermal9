@@ -3,9 +3,30 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+import { execSync } from 'child_process';
+
+/** Shown in the menu footer so every deploy is identifiable: package version + build stamp + commit */
+function buildVersion() {
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')) as { version: string };
+  let sha = (process.env.WORKERS_CI_COMMIT_SHA || '').slice(0, 7);
+  if (!sha) {
+    try {
+      sha = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    } catch {
+      sha = 'local';
+    }
+  }
+  const d = new Date();
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${String(d.getUTCFullYear()).slice(2)}${p2(d.getUTCMonth() + 1)}${p2(d.getUTCDate())}.${p2(d.getUTCHours())}${p2(d.getUTCMinutes())}`;
+  return { version: pkg.version, build: stamp, sha };
+}
 
 export default defineConfig(() => {
   return {
+    define: {
+      __APP_BUILD__: JSON.stringify(buildVersion()),
+    },
     plugins: [
       react(),
       tailwindcss(),

@@ -1,9 +1,11 @@
-﻿import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { GameEngine, type SaveSummary } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { getMeta } from '../game/meta';
 import { CommandUpgrades } from './CommandUpgrades';
 import { AccountBar } from './AccountScreens';
+import { VERSION_LABEL } from '../version';
+import { TutorialModal } from './Tutorial';
 
 /**
  * Main menu / pause menu — same technical-poster frame as the armory:
@@ -13,7 +15,7 @@ import { AccountBar } from './AccountScreens';
  * The live FLIR feed keeps running behind the translucent frame.
  */
 type Mode = 'title' | 'pause';
-type Sec = 'continue' | 'resume' | 'save' | 'new' | 'load' | 'upgrades' | 'settings' | 'mainmenu';
+type Sec = 'continue' | 'resume' | 'save' | 'new' | 'load' | 'upgrades' | 'tutorial' | 'settings' | 'mainmenu';
 
 function fmtAgo(ts: number) {
   const s = Math.max(0, (Date.now() - ts) / 1000);
@@ -47,6 +49,7 @@ export function MainMenu({
   const [manual, setManual] = useState<SaveSummary | null>(() => GameEngine.readSave('manual'));
   const [confirmNew, setConfirmNew] = useState(false);
   const [showUpgrades, setShowUpgrades] = useState(openUpgrades ?? false);
+  const [showTutorial, setShowTutorial] = useState(false);
   const refresh = () => {
     setAuto(GameEngine.readSave('auto'));
     setManual(GameEngine.readSave('manual'));
@@ -73,6 +76,7 @@ export function MainMenu({
     { id: 'new', label: 'New operation', th: 'เริ่มภารกิจใหม่', count: '+' },
     { id: 'load', label: 'Load', th: 'โหลดเซฟ', count: pad(slots.length), disabled: !slots.length },
     { id: 'upgrades', label: 'Command upgrades', th: 'อัปเกรดถาวร · Intel', count: pad(meta.intel), act: () => setShowUpgrades(true) },
+    { id: 'tutorial', label: 'How to play', th: 'วิธีเล่น · 10 บท', count: '?', act: () => setShowTutorial(true) },
     { id: 'settings', label: 'Settings', th: 'เซ็นเซอร์ · ภาพ · เสียง', count: snap.optic.toUpperCase() },
     ...(paused ? [{ id: 'mainmenu' as Sec, label: 'Main menu', th: 'ออกสู่หน้าหลัก', count: '←', act: onMainMenu }] : []),
   ];
@@ -81,6 +85,7 @@ export function MainMenu({
   const cur = sections.find((s) => s.id === sel) ?? sections[0];
 
   if (showUpgrades) return <CommandUpgrades optic={snap.optic} onBack={() => setShowUpgrades(false)} />;
+  if (showTutorial) return <TutorialModal onClose={() => setShowTutorial(false)} />;
 
   const startNew = () => {
     if ((latest || paused) && !confirmNew) {
@@ -293,6 +298,15 @@ export function MainMenu({
               </Sheet>
             )}
 
+            {cur.id === 'tutorial' && (
+              <Sheet>
+                <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  คู่มือภาคสนาม 10 บท: เป้าหมาย · กล้อง · ทีม · คลังแสง · ของแต่ง · การสนับสนุน · ยศ · ศัตรู · ภารกิจเสริม · เซฟ
+                </p>
+                <Primary onClick={() => setShowTutorial(true)}>OPEN FIELD MANUAL ▶</Primary>
+              </Sheet>
+            )}
+
             {cur.id === 'settings' && (
               <Sheet>
                 <div className="tp-grid grid-cols-1">
@@ -336,7 +350,7 @@ export function MainMenu({
         {/* ── Footer ───────────────────────────────────────────────────────── */}
         <div className="px-5 py-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-[10px] tracking-[0.16em]" style={{ borderColor: 'var(--border-hair)', color: 'var(--text-dim)' }}>
           <AccountBar />
-          <span>AUTOSAVE AFTER EVERY CLEARED WAVE · BUILD SPEC v2.2 · {new Date().getFullYear()}</span>
+          <span>AUTOSAVE AFTER EVERY CLEARED WAVE · {VERSION_LABEL.toUpperCase()}</span>
         </div>
       </div>
     </div>
