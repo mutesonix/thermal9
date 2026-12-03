@@ -1,5 +1,6 @@
-﻿import {
+import {
   AIRDROP_WEIGHTS,
+  attachmentSellValue,
   ATTACHMENTS,
   ATTACHMENT_BY_ID,
   ATTACHMENT_TIERS,
@@ -11,6 +12,8 @@
   explosiveMult,
   weaknessMult,
   CLASSES,
+  DEMO_ALLOWED,
+  SPECIALIST_FROM,
   DOCTRINES,
   DOCTRINE_BY_ID,
   ECONOMY,
@@ -35,7 +38,23 @@
   type SoldierClassId,
   type SoldierPerkId,
   type TargetPriority,
+  type WeaponCategory,
 } from '../config/balance';
+import {
+  AMMO,
+  FOB_UPGRADES,
+  MAG_COST,
+  MINES,
+  SPECIALIST_RULES,
+  TURRETS,
+  TURRET_SLOTS_X,
+  TURRET_Z,
+  fobNextCost,
+  fobValue,
+  type FobUpgradeId,
+  type MineTier,
+  type TurretId,
+} from '../config/fob';
 import { LITE_RENDER } from './device';
 import { SoundEngine } from './audio';
 import {
@@ -80,7 +99,9 @@ import type {
   DebugRow,
   DelayedStrikeEntity,
   EnemyEntity,
+  MineEntity,
   OperatorEntity,
+  TurretEntity,
   ProjectileEntity,
   PromotionModalState,
   ThermalEvent,
@@ -120,6 +141,11 @@ export interface SaveData {
   quality: QualityMode;
   salvageRunsLeft?: number;
   sideOpUsedThisBreak?: boolean;
+  fobLevels?: Record<FobUpgradeId, number>;
+  ammoStock?: number;
+  grenades?: Record<GrenadeType, number>;
+  turrets?: TurretEntity[];
+  mines?: MineEntity[];
 }
 
 export interface SaveSummary {
@@ -173,7 +199,15 @@ export class GameEngine {
   public lastRunIntel = 0;
   public lastTierDrop: { baseId: string; tier: 1 | 2 | 3 } | null = null;
   public fireDisciplineTimer = 0;
-  public armedSupport: 'mortar' | 'a10' | GrenadeType | null = null;
+  public armedSupport: 'mortar' | 'a10' | GrenadeType | 'mine1' | 'mine2' | 'mine3' | null = null;
+
+  // ---- round 16: FOB logistics, turrets and mines (see config/fob.ts)
+  public fobLevels: Record<FobUpgradeId, number> = { barracks: 1, bunker: 1, locker: 1 };
+  public ammoStock: number = AMMO.START;
+  public turrets: TurretEntity[] = [];
+  public mines: MineEntity[] = [];
+  private fieldIdCounter = 1;
+  private dryWarned = false;
 
   public laserActive = false;
   public laserWorldX = 0;
@@ -283,6 +317,11 @@ export class GameEngine {
     this.baseHp = ECONOMY.BASE_MAX_HP;
     this.baseMaxHp = ECONOMY.BASE_MAX_HP;
     this.wallLevel = 1;
+    this.fobLevels = { barracks: 1, bunker: 1, locker: 1 };
+    this.ammoStock = AMMO.START;
+    this.turrets = [];
+    this.mines = [];
+    this.dryWarned = false;
     this.repairsThisWave = 0;
     this.kills = 0;
     this.bossesKilled = 0;
@@ -328,7 +367,8 @@ export class GameEngine {
     this.baseMaxHp = Math.round(ECONOMY.BASE_MAX_HP * (1 + metaFobHpPct() / 100));
     this.baseHp = this.baseMaxHp;
     const n = metaStartGrenades();
-    this.grenades = { frag: 1 + n, flash: n, stun: n };
+    const gc = this.grenadeCap();
+    this.grenades = { frag: Math.min(gc, 1 + n), flash: Math.min(gc, n), stun: Math.min(gc, n) };
     this.cooldowns.uav = 0;
     this.lastRunIntel = 0;
     this.selectedOperatorId = 0;
@@ -384,6 +424,14 @@ export class GameEngine {
 
   public repositionOperators() {
     const count = this.operators.length;
+    if (this.sideOp) {
+      // tight back-to-back huddle out in the open street
+      this.operators.forEach((op, idx) => {
+        op.x = (idx - (count - 1) / 2) * 2.6;
+        op.z = SIDE_OP_RULES.FORWARD_Z + (idx % 2 ? 0.9 : -0.4);
+      });
+      return;
+    }
     const m2Op = this.operators.find((o) => o.weapon?.baseId === 'M2');
     const others = this.operators.filter((o) => o !== m2Op);
 
@@ -487,6 +535,8 @@ export class GameEngine {
     if (this.armedSupport) {
       if (this.armedSupport === 'mortar' || this.armedSupport === 'a10') {
         this.dispatchSupportStrike(this.armedSupport, this.laserWorldX, this.laserWorldZ);
+      } else if (this.armedSupport === 'mine1' || this.armedSupport === 'mine2' || this.armedSupport === 'mine3') {
+        this.plantMine(Number(this.armedSupport.slice(4)) as MineTier, worldX, worldZ);
       } else {
         this.throwGrenade(this.armedSupport, this.laserWorldX, this.laserWorldZ);
       }
@@ -599,6 +649,10 @@ export class GameEngine {
   public buyGrenade(type: GrenadeType) {
     const g = GRENADES[type];
     if (this.scrap < g.cost) return;
+    if (this.grenades[type] >= this.grenadeCap()) {
+      this.showRadio(`ORDNANCE LOCKER FULL (${this.grenadeCap()} PER TYPE) — UPGRADE THE LOCKER`);
+      return;
+    }
     this.scrap -= g.cost;
     this.grenades[type]++;
     SoundEngine.playUpgrade();
@@ -836,6 +890,33 @@ export class GameEngine {
     });
   }
 
+  /**
+   * Side ops are fought out in the open street: contacts come down the avenue as usual, but a share
+   * break out of the side alleys at close range and some circle in BEHIND the team (between it and the wire).
+   */
+  private spawnSideOpContact(type: EnemyTypeId) {
+    const op = this.sideOp!;
+    const hw = WAVE_CONFIG.CORRIDOR_HALF_W - 1;
+    const fz = SIDE_OP_RULES.FORWARD_Z;
+    const big = type === 'JUG' || type === 'TYR';
+    const r = Math.random();
+    if (!big && r < SIDE_OP_RULES.REAR_PCT[op.id]) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      this.spawnEnemy(type, side * (hw - Math.random() * 2), fz + 14 + Math.random() * 8);
+      const e = this.enemies[this.enemies.length - 1];
+      e.rear = true;
+      e.laneX = side * (2 + Math.random() * 4);
+      if (op.elapsed > 1 && Math.random() < 0.15) this.showRadio('CONTACT REAR — THEY ARE BEHIND US!');
+    } else if (!big && r < SIDE_OP_RULES.REAR_PCT[op.id] + SIDE_OP_RULES.FLANK_PCT[op.id]) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      this.spawnEnemy(type, side * hw, fz - 8 - Math.random() * 16);
+      const e = this.enemies[this.enemies.length - 1];
+      e.laneX = side * (1 + Math.random() * 5);
+    } else {
+      this.spawnEnemy(type, undefined, fz - (34 + Math.random() * 12));
+    }
+  }
+
   // ============================================================================
   // FIXED-TIMESTEP SIMULATION (30 Hz)
   // ============================================================================
@@ -879,6 +960,10 @@ export class GameEngine {
       this.spawnElapsed += dt;
       while (this.spawnQueue.length > 0 && this.spawnQueue[0].delay <= this.spawnElapsed) {
         const next = this.spawnQueue.shift()!;
+        if (this.sideOp) {
+          this.spawnSideOpContact(next.type);
+          continue;
+        }
         const vanguardZ = next.vanguard ? -(46 + Math.random() * 13) : undefined;
         this.spawnEnemy(next.type, undefined, vanguardZ);
       }
@@ -889,6 +974,8 @@ export class GameEngine {
 
     // Operators
     this.updateOperators(dt);
+    this.updateTurrets(dt);
+    this.updateMines();
 
     // Projectiles
     this.updateProjectiles(dt);
@@ -1071,8 +1158,9 @@ export class GameEngine {
       // Innate class skills that change the gun's rhythm
       const beltFeed = hasClassSkill(op, 'belt_feed') && (op.sustainFire ?? 0) >= 3;
       const lastStand = hasClassSkill(op, 'last_stand') && this.baseHp < this.baseMaxHp * 0.35;
-      if (beltFeed || lastStand) {
-        const rpmMult = (beltFeed ? 1.2 : 1) * (lastStand ? 1.25 : 1);
+      const adren = hasClassSkill(op, 'adrenaline') ? Math.min(0.2, (op.adrenaline ?? 0) * 0.02) : 0;
+      if (beltFeed || lastStand || adren > 0) {
+        const rpmMult = (beltFeed ? 1.2 : 1) * (lastStand ? 1.25 : 1) * (1 + adren);
         stats = { ...stats, rpm: Math.round(stats.rpm * rpmMult), reload: lastStand ? +(stats.reload * 0.7).toFixed(2) : stats.reload };
       }
       const weather = this.weatherMods();
@@ -1151,15 +1239,11 @@ export class GameEngine {
 
         if (op.fireCooldown <= 0) {
           this.fireOperatorWeapon(op, stats, aimYaw, target, hitPct, dist);
-          op.ammo--;
+          if (!(hasClassSkill(op, 'mag_discipline') && Math.random() < 0.25)) op.ammo--;
           op.burstRemaining--;
 
           if (op.ammo <= 0) {
-            op.reloading = stats.reload;
-            op.reloadDuration = stats.reload;
-            op.burstRemaining = stats.burst;
-            this.thermalEvents.push({ type: 'mag_drop', x: op.x, y: 1.15, z: op.z, yaw: aimYaw });
-            SoundEngine.playReload();
+            this.beginReload(op, stats, aimYaw);
           } else if (rapid || stats.pause <= 0) {
             op.fireCooldown = 60 / stats.rpm;
             if (op.burstRemaining <= 0) op.burstRemaining = stats.burst;
@@ -1177,15 +1261,36 @@ export class GameEngine {
         op.currentTargetDist = 0;
         op.sustainFire = 0;
         // RIFLEMAN combat reload: top the mag up during a lull
-        if (hasClassSkill(op, 'combat_reload') && op.ammo < stats.mag * 0.5) {
-          op.reloading = stats.reload;
-          op.reloadDuration = stats.reload;
-          op.burstRemaining = stats.burst;
-          this.thermalEvents.push({ type: 'mag_drop', x: op.x, y: 1.15, z: op.z, yaw: op.yaw });
-          SoundEngine.playReload();
+        // (only while the bunker still has magazines: nobody burns a scarce mag on a top-up)
+        if (hasClassSkill(op, 'combat_reload') && op.ammo < stats.mag * 0.5 && this.ammoStock >= 1) {
+          this.beginReload(op, stats, op.yaw);
         }
       }
     }
+  }
+
+  /** Every reload draws magazines from the FOB stock; a dry bunker means scrounging loose rounds (slow) */
+  private beginReload(op: OperatorEntity, stats: ReturnType<typeof computeEffectiveWeaponStats>, yaw: number) {
+    let t = stats.reload;
+    const cost = MAG_COST[stats.category as WeaponCategory] ?? 1;
+    if (!hasClassSkill(op, 'ammo_bearer')) {
+      if (this.ammoStock >= cost) {
+        this.ammoStock -= cost;
+        if (this.ammoStock < 6 && this.ammoStock + cost >= 6) this.showRadio('AMMO LOW — 5 MAGS LEFT IN THE BUNKER. BUY AN AMMO CRATE!');
+      } else {
+        this.ammoStock = 0;
+        t *= AMMO.DRY_RELOAD_MULT;
+        if (!this.dryWarned) {
+          this.dryWarned = true;
+          this.showRadio('WINCHESTER! BUNKER IS DRY — SQUAD SCROUNGING ROUNDS (RELOADS x3 SLOWER)');
+        }
+      }
+    }
+    op.reloading = t;
+    op.reloadDuration = t;
+    op.burstRemaining = stats.burst;
+    this.thermalEvents.push({ type: 'mag_drop', x: op.x, y: 1.15, z: op.z, yaw });
+    SoundEngine.playReload();
   }
 
   private fireOperatorWeapon(
@@ -1300,7 +1405,7 @@ export class GameEngine {
         isIntentionalMiss,
         dmg: stats.dmgPerPellet,
         pen: stats.pen,
-        critChance: stats.critPct / 100,
+        critChance: stats.critPct / 100 + (hasClassSkill(op, 'overwatch') ? 0.2 : 0),
         ownerId: op.id,
         isHeavyCaliber: isHeavy,
         isSuppressed: stats.suppressed,
@@ -1357,6 +1462,15 @@ export class GameEngine {
               if (dOwner <= 14 && hasClassSkill(owner, 'wire_defender')) skillMult *= 1.4;
               if (dOwner <= 16 && !e.isBoss && !e.isMiniBoss && hasClassSkill(owner, 'stopping_power')) {
                 e.slowTimer = Math.max(e.slowTimer ?? 0, 1.0);
+              }
+              // round 16 class skills
+              if (dOwner <= 25 && hasClassSkill(owner, 'close_support')) skillMult *= 1.2;
+              if ((e.isBoss || e.isMiniBoss) && hasClassSkill(owner, 'headhunter')) skillMult *= 1.35;
+              if (hasClassSkill(owner, 'hot_barrel')) skillMult *= 1 + Math.min(0.15, (owner.sustainFire ?? 0) * 0.01);
+              if (hasClassSkill(owner, 'spotter')) e.vulnerabilityTimer = Math.max(e.vulnerabilityTimer, 3);
+              if ((e.type === 'SHAM' || e.type === 'RUN') && hasClassSkill(owner, 'tracer_storm')) e.slowTimer = Math.max(e.slowTimer ?? 0, 0.6);
+              if (dOwner <= 10 && !e.isBoss && hasClassSkill(owner, 'breach_bang') && Math.random() < 0.2) {
+                e.stunTimer = Math.max(e.stunTimer ?? 0, 0.7);
               }
             }
             // weak points: weapon class × ammo type (see WEAKNESS)
@@ -1462,6 +1576,10 @@ export class GameEngine {
 
       if (owner) {
         owner.kills++;
+        if (hasClassSkill(owner, 'adrenaline')) owner.adrenaline = Math.min(10, (owner.adrenaline ?? 0) + 1);
+        if (hasClassSkill(owner, 'scavenger') && Math.hypot(e.x - owner.x, e.z - owner.z) <= 14) {
+          this.ammoStock = Math.min(this.ammoCap(), this.ammoStock + 0.25);
+        }
         this.grantOperatorXp(owner, e.xpReward);
       }
 
@@ -1515,7 +1633,7 @@ export class GameEngine {
     let useTable: keyof typeof LOOT_TABLES = table;
     if (this.sideOp) {
       const frac = this.sideOp.id === 'salvage' ? Math.min(1, this.sideOp.elapsed / (SIDE_OPS.salvage.duration ?? 75)) : 0.5;
-      chance = Math.min(1, chance * (this.sideOp.id === 'blacksite' ? 6 : 4 + frac * 6));
+      chance = Math.min(1, chance * (this.sideOp.id === 'blacksite' ? 5 : 3 + frac * 4));
       if (table === 'common' && frac > 0.6) useTable = 'special';
     }
     if (Math.random() >= chance) return;
@@ -1594,9 +1712,37 @@ export class GameEngine {
     }
   }
 
+  /**
+   * Runner gait: an uneven sprint instead of a constant glide. Every 1-3.5 s (random, per runner) it
+   * gathers for a beat, bursts forward in a short lunge with a sidestep, then stumbles back to its
+   * stride. The envelope is smooth (sine-shaped) so it reads as a body, not a speed toggle.
+   */
+  private runnerGait(e: EnemyEntity, dt: number) {
+    if (e.lungeCd === undefined) e.lungeCd = 0.4 + Math.random() * 2.5;
+    if (e.lungeTimer && e.lungeTimer > 0) {
+      e.lungeTimer = Math.max(0, e.lungeTimer - dt);
+      const LUNGE = 0.55;
+      const t = 1 - e.lungeTimer / LUNGE; // 0..1 through the burst
+      if (e.lungeTimer === 0) e.lungeCd = 1.0 + Math.random() * 2.5;
+      return 1 + 1.15 * Math.sin(Math.PI * Math.min(1, t * 1.15));
+    }
+    e.lungeCd -= dt;
+    if (e.lungeCd <= 0) {
+      e.lungeTimer = 0.55;
+      e.laneX += (Math.random() - 0.5) * 3.2; // break line as it launches
+      e.steerTimer = 0.9;
+      return 1;
+    }
+    // gather for a beat just before the next lunge; slight stride wobble otherwise
+    if (e.lungeCd < 0.22) return 0.72;
+    return 0.95 + 0.08 * Math.sin(e.stridePhase * 0.5);
+  }
+
   private updateEnemies(dt: number) {
-    const stopZ = WAVE_CONFIG.BARRICADE_Z - 1.3;
-    const wireSlow = Math.min(0.35, (this.wallLevel - 1) * 0.06);
+    // side ops are fought out in the open street, with no wire to slow anything down
+    const lineZ = this.sideOp ? SIDE_OP_RULES.FORWARD_Z : WAVE_CONFIG.BARRICADE_Z;
+    const stopZ = lineZ - 1.3;
+    const wireSlow = this.sideOp ? 0 : Math.min(0.35, (this.wallLevel - 1) * 0.06);
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -1633,7 +1779,7 @@ export class GameEngine {
       }
 
       // Spitter ranged acid attack at <= 28m
-      if (e.type === 'SPIT' && Math.abs(e.z - WAVE_CONFIG.BARRICADE_Z) <= (def.spitRange ?? 28)) {
+      if (e.type === 'SPIT' && Math.abs(e.z - lineZ) <= (def.spitRange ?? 28)) {
         e.spitCd -= dt;
         if (e.spitCd <= 0) {
           e.spitCd = def.spitInterval ?? 3.0;
@@ -1657,7 +1803,7 @@ export class GameEngine {
             startX: e.x,
             startZ: e.z,
             targetX: targetOp ? targetOp.x : e.x,
-            targetZ: targetOp ? targetOp.z : WAVE_CONFIG.BARRICADE_Z,
+            targetZ: targetOp ? targetOp.z : lineZ,
             targetOpId: targetOp ? targetOp.id : null,
             progress: 0,
             duration: 0.75,
@@ -1666,15 +1812,25 @@ export class GameEngine {
         }
       }
 
-      const stopDist = e.type === 'SPIT' ? -(def.spitRange ?? 28) * 0.75 : stopZ - e.radius;
+      // dir: +1 walks down the avenue toward the line, -1 is a side-op contact closing from behind the team
+      const dir = e.rear ? -1 : 1;
+      const spitStand = (def.spitRange ?? 28) * 0.75;
+      const stopDist = e.rear
+        ? lineZ + 1.3 + e.radius + (e.type === 'SPIT' ? spitStand * 0.5 : 0)
+        : e.type === 'SPIT'
+        ? lineZ - spitStand
+        : stopZ - e.radius;
+      const stillClosing = e.rear ? e.z > stopDist : e.z < stopDist;
 
-      if (e.z < stopDist) {
-        const nearWire = stopZ - e.z < 5.0;
+      if (stillClosing) {
+        const nearWire = !e.rear && stopZ - e.z < 5.0;
         let spd = e.baseSpeed;
         if (e.chargeTimer > 0) spd *= ENEMIES.JUG.chargeSpeedMult ?? 2.0;
         if (e.suppressionTimer > 0 && e.type === 'RUN') spd *= 1 - CLASSES.GUNNER.runnerSlowPct / 100;
         if (e.slowTimer && e.slowTimer > 0) spd *= 0.4; // concussed
         if (nearWire) spd *= 1 - wireSlow;
+        if (e.type === 'RUN') spd *= this.runnerGait(e, dt);
+        e.speedNow = spd;
 
         // Smooth pursuit: each contact steers toward a lane point and only occasionally re-picks it,
         // so heading changes are gentle arcs that match the run/walk cycle (no sinusoidal zig-zag).
@@ -1684,7 +1840,7 @@ export class GameEngine {
           const drift = isRunner ? 2.6 : 1.2;
           e.laneX += (Math.random() - 0.5) * 2 * drift;
           // Close to the wire everybody funnels a little toward the centre of the barricade
-          if (e.z > -14) e.laneX *= 0.85;
+          if (Math.abs(e.z - lineZ) < 14) e.laneX *= 0.85;
           e.steerTimer = isRunner ? 1.6 + Math.random() * 2.2 : 3 + Math.random() * 4;
         }
         const hw = WAVE_CONFIG.CORRIDOR_HALF_W - e.radius - 0.5;
@@ -1694,7 +1850,7 @@ export class GameEngine {
         e.vx = (e.vx ?? 0) + (wantVx - (e.vx ?? 0)) * Math.min(1, dt * 2.5);
         // Keep total ground speed constant: lateral motion is taken out of forward motion
         const fwd = Math.sqrt(Math.max(0, spd * spd - e.vx * e.vx));
-        e.z += fwd * dt;
+        e.z += fwd * dt * dir;
         e.x = Math.max(-hw, Math.min(hw, e.x + e.vx * dt));
         e.stridePhase += dt * spd * 3.2;
 
@@ -1729,6 +1885,278 @@ export class GameEngine {
     }
   }
 
+  // ============================================================================
+  // ROUND 16 — FOB LOGISTICS, ENGINEER TURRETS, DEMO MINES
+  // ============================================================================
+  public squadCap() {
+    return Math.min(CAPS.MAX_SQUAD_SIZE, fobValue('barracks', this.fobLevels.barracks) + (metaExtraOperator() ? 1 : 0));
+  }
+  public ammoCap() {
+    return fobValue('bunker', this.fobLevels.bunker);
+  }
+  public grenadeCap() {
+    return fobValue('locker', this.fobLevels.locker);
+  }
+  public mineCap() {
+    return this.operators
+      .filter((o) => o.unitClass === 'DEMO')
+      .reduce((s, o) => s + SPECIALIST_RULES.MINES_PER_DEMO + (hasClassSkill(o, 'extra_charges') ? 2 : 0), 0);
+  }
+
+  public upgradeFob(id: FobUpgradeId) {
+    const cost = fobNextCost(id, this.fobLevels[id]);
+    if (cost === null || this.scrap < cost) return;
+    this.scrap -= cost;
+    this.fobLevels[id]++;
+    if (id === 'bunker') this.ammoStock = Math.min(this.ammoCap(), this.ammoStock + 10);
+    SoundEngine.playUpgrade();
+    this.showRadio(`${FOB_UPGRADES[id].name.toUpperCase()} UPGRADED TO LV.${this.fobLevels[id]}`);
+    this.notifyUI(true);
+  }
+
+  public buyAmmo() {
+    if (this.scrap < AMMO.CRATE_COST) return;
+    if (this.ammoStock >= this.ammoCap() - 0.01) {
+      this.showRadio(`AMMO BUNKER FULL (${this.ammoCap()} MAGS) — UPGRADE THE BUNKER`);
+      return;
+    }
+    this.scrap -= AMMO.CRATE_COST;
+    this.ammoStock = Math.min(this.ammoCap(), this.ammoStock + AMMO.CRATE_MAGS);
+    this.dryWarned = false;
+    SoundEngine.playUpgrade();
+    this.notifyUI(true);
+  }
+
+  /** Why an operator can't retrain into a specialist yet (null = can) */
+  public retrainBlock(opId: number, cls: SoldierClassId): string | null {
+    const op = this.operators.find((o) => o.id === opId);
+    if (!op) return 'ไม่พบทหาร';
+    if (SPECIALIST_FROM[cls] !== op.unitClass) return `ต้องเป็น ${CLASSES[SPECIALIST_FROM[cls]!].name}`;
+    if (this.wave < SPECIALIST_RULES.UNLOCK_WAVE) return `ปลดหลังผ่าน WAVE ${SPECIALIST_RULES.UNLOCK_WAVE - 1}`;
+    if (op.level < SPECIALIST_RULES.MIN_LEVEL) return 'ต้องยศ SSG (LV.5) ขึ้นไป';
+    if (this.scrap < SPECIALIST_RULES.RETRAIN_COST) return `ต้องใช้ ${SPECIALIST_RULES.RETRAIN_COST} SALVAGE`;
+    if (this.phase !== 'PREP') return 'ทำได้ช่วงพักเท่านั้น';
+    return null;
+  }
+
+  public retrainSpecialist(opId: number, cls: SoldierClassId) {
+    if (this.retrainBlock(opId, cls)) return;
+    const op = this.operators.find((o) => o.id === opId)!;
+    this.scrap -= SPECIALIST_RULES.RETRAIN_COST;
+    op.unitClass = cls;
+    // bomb planters are nerfed to pistol / SMG: anything heavier goes back to storage
+    if (cls === 'DEMO' && op.weapon && !DEMO_ALLOWED.includes(WEAPON_BY_ID[op.weapon.baseId]?.category)) {
+      this.inventoryWeapons.push(op.weapon);
+      op.weapon = null;
+    }
+    SoundEngine.playUpgrade(true);
+    this.showRadio(`${op.callsign.split(' ')[0]} RETRAINED AS ${CLASSES[cls].name.toUpperCase()}`);
+    this.repositionOperators();
+    this.notifyUI(true);
+  }
+
+  public startTurretBuild(opId: number, turret: TurretId) {
+    const op = this.operators.find((o) => o.id === opId);
+    const def = TURRETS[turret];
+    if (!op || op.unitClass !== 'ENGINEER' || op.build || this.phase !== 'PREP') return;
+    const building = this.operators.filter((o) => o.build).length;
+    if (this.turrets.length + building >= SPECIALIST_RULES.MAX_TURRETS) {
+      this.showRadio(`TURRET PADS FULL (${SPECIALIST_RULES.MAX_TURRETS})`);
+      return;
+    }
+    if (this.scrap < def.cost) return;
+    this.scrap -= def.cost;
+    const waves = Math.max(1, def.waves - (hasClassSkill(op, 'rapid_build') ? 1 : 0));
+    op.build = { turret, wavesLeft: waves };
+    SoundEngine.playUpgrade();
+    this.showRadio(`${op.callsign.split(' ')[0]}: BUILDING ${def.name.toUpperCase()} — READY IN ${waves} WAVE${waves > 1 ? 'S' : ''}`);
+    this.notifyUI(true);
+  }
+
+  public dismantleTurret(id: number) {
+    const t = this.turrets.find((x) => x.id === id);
+    if (!t || this.phase !== 'PREP') return;
+    this.turrets = this.turrets.filter((x) => x !== t);
+    this.scrap += Math.round(TURRETS[t.type].cost * 0.4);
+    SoundEngine.playClick(560);
+    this.notifyUI(true);
+  }
+
+  /** after each main wave: resupply, turret construction, field repairs, per-wave skill stacks */
+  private onWaveClearedLogistics() {
+    this.ammoStock = Math.min(this.ammoCap(), this.ammoStock + AMMO.WAVE_RESUPPLY);
+    this.dryWarned = false;
+    for (const op of this.operators) {
+      op.adrenaline = 0;
+      if (hasClassSkill(op, 'field_repair')) this.baseHp = Math.min(this.baseMaxHp, this.baseHp + 60);
+      if (op.unitClass !== 'ENGINEER' || !op.build) continue;
+      op.build.wavesLeft--;
+      if (op.build.wavesLeft > 0) continue;
+      const used = new Set(this.turrets.map((t) => t.slot));
+      const slot = TURRET_SLOTS_X.findIndex((_, i) => !used.has(i));
+      if (slot >= 0) {
+        this.turrets.push({
+          id: this.fieldIdCounter++,
+          type: op.build.turret,
+          slot,
+          x: TURRET_SLOTS_X[slot],
+          z: TURRET_Z,
+          yaw: Math.PI,
+          cd: 0,
+          targetId: null,
+          flash: 1,
+        });
+        this.showRadio(`${TURRETS[op.build.turret].name.toUpperCase()} ONLINE — BUILT BY ${op.callsign.split(' ')[0]}`);
+      }
+      op.build = null;
+    }
+  }
+
+  private updateTurrets(dt: number) {
+    if (this.sideOp || this.turrets.length === 0) return;
+    const overclock = this.operators.some((o) => hasClassSkill(o, 'overclock')) ? 1.25 : 1;
+    for (const t of this.turrets) {
+      const def = TURRETS[t.type];
+      t.flash += dt;
+      t.cd -= dt;
+      let target: EnemyEntity | null = null;
+      let best = Infinity;
+      for (const e of this.enemies) {
+        if (e.rear) continue;
+        const d = Math.hypot(e.x - t.x, e.z - t.z);
+        if (d > def.range) continue;
+        // heavy turrets prefer the big ones, the sentry takes whatever is closest
+        const score = t.type === 'SENTRY' ? d : d - e.maxHp * 0.05;
+        if (score < best) {
+          best = score;
+          target = e;
+        }
+      }
+      t.targetId = target ? target.id : null;
+      if (!target) continue;
+      const want = Math.atan2(target.x - t.x, target.z - t.z);
+      let diff = want - t.yaw;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      t.yaw += diff * Math.min(1, dt * 8);
+      if (t.cd > 0 || Math.abs(diff) > 0.25) continue;
+      t.cd = 60 / (def.rpm * overclock);
+      t.flash = 0;
+      const dist = Math.hypot(target.x - t.x, target.z - t.z);
+      const spread = t.type === 'SENTRY' ? 0.02 : 0.008;
+      const yaw = want + (Math.random() - 0.5) * spread;
+      const dirX = Math.sin(yaw);
+      const dirZ = Math.cos(yaw);
+      const speed = def.splash ? (t.type === 'ROCKET' ? 70 : 110) : 140;
+      const mx = t.x + dirX * 1.2;
+      const mz = t.z + dirZ * 1.2;
+      this.thermalEvents.push({ type: 'muzzle', x: mx, y: 1.5, z: mz, yaw, heavy: t.type !== 'SENTRY' });
+      SoundEngine.playGunshot(t.type === 'SENTRY' ? 'LMG' : 'LAUNCHER', false, t.type === 'CANNON');
+      this.projectiles.push({
+        id: this.projIdCounter++,
+        x: mx,
+        y: 1.5,
+        z: mz,
+        vx: dirX * speed,
+        vy: -0.15,
+        vz: dirZ * speed,
+        dirX,
+        dirZ,
+        speed,
+        traveled: 0,
+        maxRange: def.range * 1.15,
+        missDist: def.splash ? dist + 0.5 : def.range * 1.15,
+        isIntentionalMiss: false,
+        dmg: def.dmg,
+        pen: def.pen,
+        critChance: 0.05,
+        ownerId: -1,
+        isHeavyCaliber: t.type !== 'SENTRY',
+        isSuppressed: false,
+        isMachineGunner: t.type === 'SENTRY',
+        hasVulnerabilityScan: false,
+        tracerLen: t.type === 'ROCKET' ? 0.7 : t.type === 'CANNON' ? 2.4 : 1.6,
+        tracerWidth: t.type === 'ROCKET' ? 1.7 : t.type === 'CANNON' ? 1.25 : 0.9,
+        cat: def.splash ? 'LAUNCHER' : 'LMG',
+        ammo: null,
+        splash: def.splash || undefined,
+      });
+    }
+  }
+
+  public armMine(tier: MineTier) {
+    SoundEngine.init();
+    const key = `mine${tier}` as const;
+    if (this.armedSupport === key) {
+      this.armedSupport = null;
+      this.notifyUI(true);
+      return;
+    }
+    if (this.mineCap() === 0) {
+      this.showRadio('ต้องมี BOMB PLANTER ในหมู่ก่อนถึงวางระเบิดได้');
+      return;
+    }
+    if (this.mines.length >= this.mineCap()) {
+      this.showRadio(`MINEFIELD FULL (${this.mineCap()}) — WAIT FOR ONE TO GO OFF`);
+      return;
+    }
+    if (this.scrap < MINES[tier].cost) {
+      this.showRadio(`INSUFFICIENT SALVAGE FOR ${MINES[tier].name} (${MINES[tier].cost})`);
+      return;
+    }
+    this.armedSupport = key;
+    this.showRadio(`${MINES[tier].name} READY — TAP THE FIELD TO PLANT`);
+    this.notifyUI(true);
+  }
+
+  private plantMine(tier: MineTier, x: number, z: number) {
+    this.armedSupport = null;
+    if (this.mines.length >= this.mineCap() || this.scrap < MINES[tier].cost) return;
+    const hw = WAVE_CONFIG.CORRIDOR_HALF_W - 0.6;
+    x = Math.max(-hw, Math.min(hw, x));
+    // only out on the approach: not on top of the wire, not past the far end of the avenue
+    z = Math.max(-WAVE_CONFIG.CORRIDOR_LENGTH * 0.6, Math.min(-4, z));
+    this.scrap -= MINES[tier].cost;
+    this.mines.push({ id: this.fieldIdCounter++, tier, x, z });
+    SoundEngine.playClick(700);
+    const demo = this.operators.find((o) => o.unitClass === 'DEMO');
+    this.showRadio(`${demo?.callsign.split(' ')[0] ?? 'DEMO'}: ${MINES[tier].name} PLANTED (${this.mines.length}/${this.mineCap()})`);
+    this.notifyUI(true);
+  }
+
+  private updateMines() {
+    if (this.sideOp || this.mines.length === 0) return;
+    const demos = this.operators.filter((o) => o.unitClass === 'DEMO');
+    const shaped = demos.some((o) => hasClassSkill(o, 'shaped_charge')) ? 1.3 : 1;
+    const chain = demos.some((o) => hasClassSkill(o, 'chain_reaction'));
+    for (let m = this.mines.length - 1; m >= 0; m--) {
+      const mine = this.mines[m];
+      const def = MINES[mine.tier];
+      const tripped = this.enemies.some((e) => Math.hypot(e.x - mine.x, e.z - mine.z) <= def.trigger + e.radius);
+      if (!tripped) continue;
+      this.mines.splice(m, 1);
+      this.thermalEvents.push({
+        type: 'explosion',
+        x: mine.x,
+        y: 0.4,
+        z: mine.z,
+        radius: def.radius,
+        heavy: mine.tier >= 2,
+        variant: mine.tier === 3 ? 'thermo' : mine.tier === 2 ? 'he' : 'cluster',
+      });
+      this.thermalEvents.push({ type: 'crater', x: mine.x, y: 0.02, z: mine.z, radius: def.radius * 0.5 });
+      SoundEngine.playExplosion(mine.tier >= 2);
+      for (const e of [...this.enemies]) {
+        const d = Math.hypot(e.x - mine.x, e.z - mine.z);
+        if (d > def.radius) continue;
+        const falloff = 1 - (d / def.radius) * 0.55;
+        const dmg = def.dmg * shaped * falloff * computeArmorFactor(e.armor, def.pen) * explosiveMult(e.type);
+        this.damageEnemy(e, dmg, null, false, (e.x - mine.x) / (d || 1), (e.z - mine.z) / (d || 1));
+        if (chain && e.hp > 0 && !e.isBoss) e.stunTimer = Math.max(e.stunTimer ?? 0, 1.5);
+      }
+      this.showRadio(`${def.name.toUpperCase()} DETONATED!`);
+    }
+  }
+
   private onWaveCompleted() {
     this.phase = 'PREP';
     this.night = 'CLEAR';
@@ -1744,9 +2172,11 @@ export class GameEngine {
     const dropped: string[] = [];
     for (let i = 0; i < nDrop; i++) {
       const t = types[Math.floor(Math.random() * types.length)];
+      if (this.grenades[t] >= this.grenadeCap()) continue; // locker full: the crate stays on the truck
       this.grenades[t]++;
       dropped.push(GRENADES[t].name);
     }
+    this.onWaveClearedLogistics();
 
     // Recovered weapons: ONLY on clearing waves 5 and 10 — tiered, permanent (vault, across runs)
     const odds = TIER_DROP_ODDS[this.wave];
@@ -1816,9 +2246,9 @@ export class GameEngine {
     for (const op of team) {
       op.hp = SIDE_OP_RULES.OP_HP;
       op.currentTargetId = null;
+      op.secondWindUsed = false;
     }
     if (!team.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = team[0].id;
-    this.repositionOperators();
 
     if (id === 'salvage') this.salvageRunsLeft--;
     if (id === 'blacksite') markBlackSiteUsed();
@@ -1833,6 +2263,7 @@ export class GameEngine {
       kia: [],
       elapsed: 0,
     };
+    this.repositionOperators();
     this.phase = 'COMBAT';
     this.night = id === 'blacksite' ? 'FOG' : 'CLEAR';
     this.enemies = [];
@@ -1853,6 +2284,11 @@ export class GameEngine {
   private hurtOperator(op: OperatorEntity, dmg: number) {
     if (!this.sideOp || !this.operators.includes(op)) return;
     op.hp = Math.max(0, (op.hp ?? SIDE_OP_RULES.OP_HP) - dmg);
+    if (op.hp > 0 && op.hp < SIDE_OP_RULES.OP_HP * 0.3 && !op.secondWindUsed && hasClassSkill(op, 'second_wind')) {
+      op.secondWindUsed = true;
+      op.hp += 40;
+      this.showRadio(`${op.callsign.split(' ')[0]}: SECOND WIND — STILL IN THE FIGHT!`);
+    }
     if (op.hp > 0) return;
     // KIA — permanent. The weapon (and everything mounted on it) is lost with them.
     this.operators = this.operators.filter((o) => o !== op);
@@ -2081,6 +2517,11 @@ export class GameEngine {
       quality: this.quality,
       salvageRunsLeft: this.salvageRunsLeft,
       sideOpUsedThisBreak: this.sideOpUsedThisBreak,
+      fobLevels: { ...this.fobLevels },
+      ammoStock: this.ammoStock,
+      grenades: { ...this.grenades },
+      turrets: this.turrets.map((t) => ({ ...t })),
+      mines: this.mines.map((m) => ({ ...m })),
     };
     try {
       localStorage.setItem(GameEngine.SAVE_PREFIX + slot, JSON.stringify(data));
@@ -2121,6 +2562,17 @@ export class GameEngine {
     this.quality = data.quality;
     this.salvageRunsLeft = data.salvageRunsLeft ?? SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
     this.sideOpUsedThisBreak = !!data.sideOpUsedThisBreak;
+    // saves from before round 16 had no FOB logistics: grandfather their squad size in
+    this.fobLevels = data.fobLevels ?? {
+      barracks: Math.max(1, Math.min(FOB_UPGRADES.barracks.values.length, data.operators.length - 2)),
+      bunker: 1,
+      locker: 1,
+    };
+    this.ammoStock = data.ammoStock ?? AMMO.START;
+    if (data.grenades) this.grenades = { ...data.grenades };
+    this.turrets = data.turrets ?? [];
+    this.mines = data.mines ?? [];
+    this.fieldIdCounter = 1 + Math.max(0, ...this.turrets.map((t) => t.id), ...this.mines.map((m) => m.id));
     // refill magazines with the (possibly upgraded) weapon stats
     for (const op of this.operators) {
       if (!op.weapon) continue;
@@ -2221,7 +2673,10 @@ export class GameEngine {
   // ARMORY, GUNSMITH, ECONOMY (§B4, §B5, §B8)
   // ============================================================================
   public recruitOperator() {
-    if (this.operators.length >= CAPS.MAX_SQUAD_SIZE) return;
+    if (this.operators.length >= this.squadCap()) {
+      this.showRadio(`BARRACKS FULL (${this.squadCap()}) — UPGRADE THE BARRACKS FOR MORE SOLDIERS`);
+      return;
+    }
     const cost = ECONOMY.recruitCost(this.operators.length);
     if (this.scrap < cost) return;
     this.scrap -= cost;
@@ -2301,6 +2756,9 @@ export class GameEngine {
         return { ok: false, reason: 'ต้องเป็น Machine Gunner ยศ SGT (LV.4+) เท่านั้น' };
       }
     }
+    if (op.unitClass === 'DEMO' && def && !DEMO_ALLOWED.includes(def.category)) {
+      return { ok: false, reason: 'BOMB PLANTER ใช้ได้แค่ PISTOL และ SMG' };
+    }
     return { ok: true };
   }
 
@@ -2334,6 +2792,12 @@ export class GameEngine {
       !w || !WEAPON_BY_ID[w.baseId]?.isEmplacement || (op.unitClass === 'GUNNER' && op.level >= 4);
     if (!emplaceOk(b, a.weapon) || !emplaceOk(a, b.weapon)) {
       this.showRadio('ต้องเป็น Machine Gunner ยศ SGT (LV.4+) เท่านั้น');
+      return;
+    }
+    const demoOk = (op: OperatorEntity, w: WeaponInstance | null) =>
+      op.unitClass !== 'DEMO' || !w || DEMO_ALLOWED.includes(WEAPON_BY_ID[w.baseId]?.category);
+    if (!demoOk(b, a.weapon) || !demoOk(a, b.weapon)) {
+      this.showRadio('BOMB PLANTER ใช้ได้แค่ PISTOL และ SMG');
       return;
     }
     [a.weapon, b.weapon] = [b.weapon, a.weapon];
@@ -2473,6 +2937,18 @@ export class GameEngine {
     this.parts += 1;
     SoundEngine.playClick(500);
     this.showRadio(`DISMANTLED ${def?.name}: +${salvage} SALVAGE, +1 PART`);
+    this.notifyUI(true);
+  }
+
+  /** Sell a loose attachment from storage for salvage (value by loot class) */
+  public sellAttachment(uid: string) {
+    const idx = this.inventoryAttachments.findIndex((a) => a.uid === uid);
+    if (idx === -1) return;
+    const [a] = this.inventoryAttachments.splice(idx, 1);
+    const v = attachmentSellValue(a.baseId);
+    this.scrap += v;
+    SoundEngine.playClick(720);
+    this.showRadio(`SOLD ${ATTACHMENT_BY_ID[a.baseId]?.name ?? 'ATTACHMENT'}: +${v} SALVAGE`);
     this.notifyUI(true);
   }
 
@@ -2693,6 +3169,14 @@ export class GameEngine {
       baseHp: this.baseHp,
       baseMaxHp: this.baseMaxHp,
       wallLevel: this.wallLevel,
+      fobLevels: { ...this.fobLevels },
+      squadCap: this.squadCap(),
+      ammoStock: this.ammoStock,
+      ammoCap: this.ammoCap(),
+      grenadeCap: this.grenadeCap(),
+      turrets: this.turrets.map((t) => ({ ...t })),
+      mines: this.mines.map((m) => ({ ...m })),
+      mineCap: this.mineCap(),
       repairsThisWave: this.repairsThisWave,
       kills: this.kills,
       bossesKilled: this.bossesKilled,

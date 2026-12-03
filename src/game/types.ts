@@ -56,6 +56,32 @@ export interface OperatorEntity {
   hp?: number;
   /** Came back from a side op badly hurt: sits out the next main wave */
   wounded?: boolean;
+  /** ENGINEER: turret under construction (finishes after this many more cleared main waves) */
+  build?: { turret: import('../config/fob').TurretId; wavesLeft: number } | null;
+  /** RIFLEMAN 'adrenaline' stacks this wave */
+  adrenaline?: number;
+  /** BREACHER 'second wind' already used on this side op */
+  secondWindUsed?: boolean;
+}
+
+export interface TurretEntity {
+  id: number;
+  type: import('../config/fob').TurretId;
+  slot: number;
+  x: number;
+  z: number;
+  yaw: number;
+  cd: number;
+  targetId: number | null;
+  /** seconds since the last shot (drives the muzzle flash on the model) */
+  flash: number;
+}
+
+export interface MineEntity {
+  id: number;
+  tier: import('../config/fob').MineTier;
+  x: number;
+  z: number;
 }
 
 export interface EnemyEntity {
@@ -71,6 +97,13 @@ export interface EnemyEntity {
   wobblePhase: number;
   /** Seconds until this contact re-picks the lane it is steering toward (smooth pursuit, no zig-zag) */
   steerTimer?: number;
+  /** side ops: came in behind the team (walks toward -Z) */
+  rear?: boolean;
+  /** runner gait: seconds left in a burst lunge, and until the next one */
+  lungeTimer?: number;
+  lungeCd?: number;
+  /** ground speed this tick (drives the walk/run clip rate) */
+  speedNow?: number;
   /** Lateral velocity (m/s), eased toward the lane target so heading changes stay smooth */
   vx?: number;
   stridePhase: number;
@@ -168,6 +201,8 @@ export interface ThermalEvent {
   enemyType?: EnemyTypeId;
   suppressed?: boolean;
   isCrit?: boolean;
+  /** explosion look (renderer picks one from radius/heavy when unset) */
+  variant?: 'grenade' | 'he' | 'cluster' | 'thermo';
 }
 
 export interface AirdropChoice {
@@ -229,13 +264,21 @@ export interface UISnapshot {
   baseHp: number;
   baseMaxHp: number;
   wallLevel: number;
+  fobLevels: Record<import('../config/fob').FobUpgradeId, number>;
+  squadCap: number;
+  ammoStock: number;
+  ammoCap: number;
+  grenadeCap: number;
+  turrets: TurretEntity[];
+  mines: MineEntity[];
+  mineCap: number;
   repairsThisWave: number;
   kills: number;
   bossesKilled: number;
   hostilesRemaining: number;
   cooldowns: { mortar: number; a10: number; flare: number; uav: number };
   fireDisciplineTimer: number;
-  armedSupport: 'mortar' | 'a10' | 'frag' | 'flash' | 'stun' | null;
+  armedSupport: 'mortar' | 'a10' | 'frag' | 'flash' | 'stun' | 'mine1' | 'mine2' | 'mine3' | null;
   grenades: { frag: number; flash: number; stun: number };
   uavTimer: number;
   lastRunIntel: number;

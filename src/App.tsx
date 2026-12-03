@@ -12,6 +12,7 @@ import {
 } from './config/balance';
 import { computeEffectiveWeaponStats, getRankDef, getXpProgress } from './game/combat';
 import { GameEngine, GRENADES } from './game/engine';
+import { MINES } from './config/fob';
 import { SoundEngine } from './game/audio';
 import type { UISnapshot } from './game/types';
 import { DroneRenderer } from './render/DroneRenderer';
@@ -323,7 +324,10 @@ function GameApp() {
           >
             F3
           </button>
-          <button onClick={() => setShowIntel(true)} className="px-2 py-1 c2-btn hide-compact" title="Infected index">`n            IX`n          </button>`n          <button onClick={() => setShowTutorial(true)} className="px-2 py-1 c2-btn hide-compact" title="How to play">
+          <button onClick={() => setShowIntel(true)} className="px-2 py-1 c2-btn hide-compact" title="Infected index">
+            IX
+          </button>
+          <button onClick={() => setShowTutorial(true)} className="px-2 py-1 c2-btn hide-compact" title="How to play">
             ?
           </button>
           <button onClick={() => setMenuMode('pause')} className="px-2 py-1 c2-btn whitespace-nowrap" title="Menu / Save (Esc)">
@@ -347,7 +351,7 @@ function GameApp() {
             SQUAD ROSTER · กำลังพล
           </span>
           <span className="text-[10px] font-mono-tech" style={{ color: 'var(--text-main)' }}>
-            {snap.operators.length}/{CAPS.MAX_SQUAD_SIZE}
+            {snap.operators.length}/{snap.squadCap}
           </span>
         </div>
 
@@ -429,10 +433,10 @@ function GameApp() {
         <div className="p-2 border-t" style={{ borderColor: 'var(--border-hair)', backgroundColor: 'var(--bg-void)' }}>
           <button
             onClick={() => engine.recruitOperator()}
-            disabled={snap.operators.length >= CAPS.MAX_SQUAD_SIZE || snap.scrap < recruitCost}
+            disabled={snap.operators.length >= snap.squadCap || snap.scrap < recruitCost}
             className="c2-btn w-full py-1.5 px-2 text-[11px] font-mono-tech font-bold"
           >
-            {snap.operators.length >= CAPS.MAX_SQUAD_SIZE ? 'SQUAD FULL (6/6)' : `+ RECRUIT PVT (${recruitCost})`}
+            {snap.operators.length >= snap.squadCap ? `BARRACKS FULL (${snap.squadCap}) · UPGRADE FOB` : `+ RECRUIT PVT (${recruitCost})`}
           </button>
         </div>
       </aside>
@@ -849,6 +853,31 @@ function GameApp() {
               </span>
             </button>
           ))}
+          {snap.mineCap > 0 &&
+            ([1, 2, 3] as const).map((tier) => (
+              <button
+                key={`mine${tier}`}
+                onClick={() => engine.armMine(tier)}
+                disabled={snap.mines.length >= snap.mineCap || snap.scrap < MINES[tier].cost}
+                className={`px-2 py-1 text-left ${snap.armedSupport === `mine${tier}` ? 'c2-btn-amber' : 'c2-btn'}`}
+                title={MINES[tier].name}
+                style={{ borderColor: '#c58cf0' }}
+              >
+                <span className="font-bold block">MINE T{tier}</span>
+                <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                  {MINES[tier].cost} · {snap.mines.length}/{snap.mineCap}
+                </span>
+              </button>
+            ))}
+          <div className="w-px self-stretch mx-1" style={{ background: 'var(--border-hair)' }} />
+          <div className="px-2 py-1 text-left font-mono-tech" title="แม็กสำรองในคลัง (ซื้อเพิ่มใน ARMORY → FOB)">
+            <span className="font-bold block text-[11px]" style={{ color: snap.ammoStock < 6 ? 'var(--accent-crimson)' : undefined }}>
+              AMMO {Math.floor(snap.ammoStock)}/{snap.ammoCap}
+            </span>
+            <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+              {snap.ammoStock < 1 ? 'DRY · RELOAD ×3' : 'MAGS'}
+            </span>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -875,13 +904,22 @@ function GameApp() {
             </span>
           </button>
 
-          {snap.phase === 'PREP' && snap.wave >= 2 && (
+          {snap.phase === 'PREP' && (
             <button
               onClick={() => setShowSideOps(true)}
-              className="c2-btn px-3 py-1.5 text-xs font-bold tracking-wider whitespace-nowrap"
-              style={snap.sideOpUsedThisBreak ? { opacity: 0.45 } : undefined}
+              disabled={snap.wave < 2}
+              className="px-3 py-1 text-left whitespace-nowrap font-mono-tech"
+              style={{
+                border: '1px solid #e0533d',
+                background: snap.wave < 2 || snap.sideOpUsedThisBreak ? 'rgba(224,83,61,0.06)' : 'rgba(224,83,61,0.18)',
+                color: '#ff8a6e',
+                opacity: snap.wave < 2 || snap.sideOpUsedThisBreak ? 0.55 : 1,
+              }}
             >
-              SIDE OPS
+              <span className="font-bold block text-xs tracking-wider">◆ SIDE OPS</span>
+              <span className="text-[10px] block" style={{ color: 'var(--text-muted)' }}>
+                {snap.wave < 2 ? 'ปลดหลัง WAVE 1' : snap.sideOpUsedThisBreak ? 'ใช้แล้วรอบนี้' : 'ภารกิจหาของ'}
+              </span>
             </button>
           )}
           <button

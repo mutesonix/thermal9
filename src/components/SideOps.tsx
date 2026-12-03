@@ -156,7 +156,11 @@ export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engi
                   );
                 })}
               </div>
-              <div className="text-[11px] mt-2 max-w-[760px]" style={{ color: 'var(--accent-crimson)' }}>
+              <div className="text-[11px] mt-2 max-w-[760px]" style={{ color: 'var(--text-secondary)' }}>
+                ▣ สนามรบนอกฐาน: ทีมออกไปตั้งจุดกลางถนน 24 ม. หน้ากำแพง ไม่มีลวดหนามช่วย ศัตรูมาทั้งด้านหน้า
+                แตกออกจากซอยด้านข้าง และอ้อมมาด้านหลังทีม เลือกปืนให้ยิงได้รอบตัว
+              </div>
+              <div className="text-[11px] mt-1 max-w-[760px]" style={{ color: 'var(--accent-crimson)' }}>
                 ⚠ ทหารที่ตายจะหายถาวร พร้อมปืนและของแต่งที่ติดอยู่บนปืน
               </div>
             </div>

@@ -1,0 +1,171 @@
+/**
+ * Round 16 — FOB logistics and the two late-game specialist classes.
+ *
+ *  - Barracks / Ammo Bunker / Ordnance Locker are FOB upgrades that gate squad size, the team's magazine
+ *    stock and how many of each grenade can be stored. A fresh run starts at 3 soldiers.
+ *  - Ammunition is a team-wide stock of magazines. Every reload draws from it; running dry makes the squad
+ *    scrounge (reloads take far longer) until the next resupply or a bought ammo crate.
+ *  - ENGINEER (retrained Machine Gunner) builds a turret over 2-5 cleared waves.
+ *  - DEMO / Bomb Planter (retrained Breacher) plants mines on the field; nerfed to pistol and SMG only.
+ */
+import type { WeaponCategory } from './balance';
+
+export type FobUpgradeId = 'barracks' | 'bunker' | 'locker';
+
+export interface FobUpgradeDef {
+  id: FobUpgradeId;
+  name: string;
+  th: string;
+  /** value at each level (index 0 = LV1) */
+  values: readonly number[];
+  /** cost to reach each level (index 0 = LV1, free) */
+  costs: readonly number[];
+  unit: string;
+}
+
+export const FOB_UPGRADES: Record<FobUpgradeId, FobUpgradeDef> = {
+  barracks: {
+    id: 'barracks',
+    name: 'Barracks',
+    th: 'ค่ายทหาร · จำนวนทหารสูงสุด',
+    values: [3, 4, 5, 6, 7, 8],
+    costs: [0, 260, 420, 620, 880, 1200],
+    unit: 'นาย',
+  },
+  bunker: {
+    id: 'bunker',
+    name: 'Ammo Bunker',
+    th: 'คลังกระสุน · แม็กสำรองสูงสุด',
+    values: [40, 70, 110, 160, 230],
+    costs: [0, 180, 320, 520, 760],
+    unit: 'แม็ก',
+  },
+  locker: {
+    id: 'locker',
+    name: 'Ordnance Locker',
+    th: 'คลังระเบิด · เก็บระเบิดแต่ละชนิดได้',
+    values: [2, 4, 6, 9],
+    costs: [0, 150, 280, 450],
+    unit: 'ลูก',
+  },
+};
+export const FOB_UPGRADE_ORDER: FobUpgradeId[] = ['barracks', 'bunker', 'locker'];
+
+export const fobValue = (id: FobUpgradeId, level: number) => {
+  const v = FOB_UPGRADES[id].values;
+  return v[Math.min(v.length - 1, Math.max(0, level - 1))];
+};
+export const fobNextCost = (id: FobUpgradeId, level: number) => FOB_UPGRADES[id].costs[level] ?? null;
+
+export const AMMO = {
+  START: 30,
+  /** free magazines trucked in after every main wave */
+  WAVE_RESUPPLY: 10,
+  CRATE_MAGS: 15,
+  CRATE_COST: 45,
+  /** reload time multiplier while the stock is empty (scrounging loose rounds) */
+  DRY_RELOAD_MULT: 3,
+};
+
+/** magazines one reload draws from the stock, by weapon family (belts are heavy, pistol mags are light) */
+export const MAG_COST: Record<WeaponCategory, number> = {
+  HANDGUN: 0.5,
+  SMG: 0.75,
+  AR: 1,
+  SHOTGUN: 1,
+  SNIPER: 1,
+  LMG: 2,
+  LAUNCHER: 0.5,
+};
+
+// ---------------------------------------------------------------------------------------- specialist classes
+export const SPECIALIST_RULES = {
+  /** main wave the retraining opens (after the wave-10 boss) */
+  UNLOCK_WAVE: 11,
+  /** operator rank needed (SSG) */
+  MIN_LEVEL: 5,
+  RETRAIN_COST: 300,
+  MAX_TURRETS: 4,
+  MINES_PER_DEMO: 3,
+};
+
+export type TurretId = 'SENTRY' | 'CANNON' | 'ROCKET';
+
+export interface TurretDef {
+  id: TurretId;
+  name: string;
+  th: string;
+  /** cleared main waves the engineer needs to finish it */
+  waves: number;
+  cost: number;
+  dmg: number;
+  pen: number;
+  rpm: number;
+  range: number;
+  splash: number;
+  desc: string;
+}
+
+export const TURRETS: Record<TurretId, TurretDef> = {
+  SENTRY: {
+    id: 'SENTRY',
+    name: 'M240 Sentry',
+    th: 'ป้อมปืนกลอัตโนมัติ',
+    waves: 2,
+    cost: 220,
+    dmg: 26,
+    pen: 20,
+    rpm: 520,
+    range: 65,
+    splash: 0,
+    desc: 'ยิงเร็ว กวาดฝูง Shambler/Runner ใกล้กำแพง',
+  },
+  CANNON: {
+    id: 'CANNON',
+    name: 'Mk44 30mm Autocannon',
+    th: 'ป้อมปืนใหญ่ 30 มม.',
+    waves: 3,
+    cost: 420,
+    dmg: 120,
+    pen: 60,
+    rpm: 110,
+    range: 90,
+    splash: 2.2,
+    desc: 'กระสุนระเบิด เจาะเกราะ Plated/Riot ได้ ระยะไกล',
+  },
+  ROCKET: {
+    id: 'ROCKET',
+    name: 'Hydra Rocket Pod',
+    th: 'ป้อมจรวดหลายลำกล้อง',
+    waves: 5,
+    cost: 700,
+    dmg: 340,
+    pen: 80,
+    rpm: 26,
+    range: 115,
+    splash: 5,
+    desc: 'ชุดจรวดลงกลุ่มใหญ่ ทำดาเมจหนักใส่ Juggernaut/บอส',
+  },
+};
+export const TURRET_ORDER: TurretId[] = ['SENTRY', 'CANNON', 'ROCKET'];
+/** turret pads just behind the wall, outboard of the squad */
+export const TURRET_SLOTS_X = [-11.5, 11.5, -7.5, 7.5];
+export const TURRET_Z = 0.9;
+
+export type MineTier = 1 | 2 | 3;
+export interface MineDef {
+  tier: MineTier;
+  name: string;
+  th: string;
+  cost: number;
+  dmg: number;
+  pen: number;
+  radius: number;
+  /** contact within this many metres sets it off */
+  trigger: number;
+}
+export const MINES: Record<MineTier, MineDef> = {
+  1: { tier: 1, name: 'M18 Claymore', th: 'เคลย์มอร์', cost: 60, dmg: 220, pen: 20, radius: 4, trigger: 2.2 },
+  2: { tier: 2, name: 'M15 Heavy AT Mine', th: 'กับระเบิดหนัก', cost: 150, dmg: 700, pen: 70, radius: 5, trigger: 1.6 },
+  3: { tier: 3, name: 'Thermobaric Charge', th: 'ระเบิดเทอร์โมบาริก', cost: 320, dmg: 1500, pen: 90, radius: 8, trigger: 2.0 },
+};

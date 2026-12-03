@@ -81,10 +81,12 @@ function pairWithOriginal(thermalPair: DualMaterialPair, original: THREE.Materia
     let cached = perBase.get(original);
     if (!cached) {
       cached = thermalPair.thermal.clone();
-      // clone() deep-copies textures; point back at the originals so nothing is re-uploaded blank
+      // clone() deep-copies every uniform. Share the base material's uniform objects instead (except the
+      // per-texture detail ones), otherwise the clone never sees the shared fog/rain haze (THERMAL_HAZE),
+      // the sun direction or temperature changes: that is why some GLB models showed straight through fog.
       for (const key of Object.keys(cached.uniforms)) {
-        const v = thermalPair.thermal.uniforms[key].value;
-        if (v && (v as THREE.Texture).isTexture) cached.uniforms[key].value = v;
+        if (key.startsWith('uDetail')) continue;
+        cached.uniforms[key] = thermalPair.thermal.uniforms[key];
       }
       cached.uniforms.uDetailMap.value = std.map;
       cached.uniforms.uDetailAmp.value = detailAmp;
@@ -286,7 +288,7 @@ export class GlbZombieHorde {
 
       // Cadence locked to ground speed (clip strides ~1.25 m/s at rate 1) so feet don't skate
       const atBarricade = e.z >= -3.6;
-      const rate = atBarricade ? 0.55 : THREE.MathUtils.clamp(e.baseSpeed / 1.25, 0.6, 3.0);
+      const rate = atBarricade ? 0.55 : THREE.MathUtils.clamp((e.speedNow ?? e.baseSpeed) / 1.25, 0.6, 3.4);
       inst.mixer.update(dt * rate);
     }
 

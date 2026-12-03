@@ -10,6 +10,7 @@ import { WEAPON_BY_ID, type FovMode, type OpticMode, type QualityMode } from '..
 import { SoundEngine } from '../game/audio';
 import { computeEffectiveWeaponStats } from '../game/combat';
 import type { GameEngine } from '../game/engine';
+import { SIDE_OP_RULES } from '../game/sideops';
 import type { ThermalEvent } from '../game/types';
 import { buildEnvironment3D, type EnvironmentHandles } from './environment';
 import { buildMapFortifications, MAP_HIGHWAY_FOB } from './procedural/maps';
@@ -73,6 +74,8 @@ interface KineticParticle {
   isCasing?: boolean;
   fadeOut?: boolean;
   baseScale?: number;
+  /** cluster sparks: seconds until the next smoke-trail puff (undefined = no trail) */
+  trail?: number;
 }
 
 interface SmokePuff {
@@ -521,6 +524,16 @@ export class DroneRenderer {
       this.scene.add(pl);
       this.muzzleLightPool.push({ light: pl, life: 0 });
     }
+    // Explosion flash: one shadow-casting light shared by whichever blast is freshest, so walls, cars and
+    // bodies throw real shadows away from the fireball. Phones / low quality keep it unshadowed.
+    this.blastLight = new THREE.PointLight(0xe6ffd8, 0, 48, 1.6);
+    this.blastLight.castShadow = !this.isSoftwareGl && !LITE_RENDER && !IS_PHONE;
+    this.blastLight.shadow.mapSize.set(512, 512);
+    this.blastLight.shadow.camera.near = 0.5;
+    this.blastLight.shadow.camera.far = 48;
+    this.blastLight.shadow.bias = -0.004;
+    this.blastLight.shadow.autoUpdate = false;
+    this.scene.add(this.blastLight);
 
     // Build shared materials, 130m highway environment, and instanced zombie horde
     this.modelMats = createSharedModelMaterials(this.reg);
@@ -1172,6 +1185,7 @@ export class DroneRenderer {
 
     this.processThermalEvents();
     this.syncOperators(realDt);
+    this.syncFieldObjects();
     this.syncEnemies();
     this.syncProjectilesAndAcid();
     this.syncParticlesAndDecals(realDt);
@@ -1300,6 +1314,183 @@ export class DroneRenderer {
     }
   }
 
+  // ---- explosions (round 16): four looks, debris, ground dust, smoke-trailed sparks, shadow-casting flash
+  private blastDebrisGeo = new THREE.BoxGeometry(0.16, 0.1, 0.12);
+  private debrisMatThermal = new THREE.MeshBasicMaterial({ color: 0x6a6a6a });
+  private debrisMatNvg = new THREE.MeshStandardMaterial({ color: 0x1d241e, roughness: 0.9 });
+  private blastLight: THREE.PointLight | null = null;
+  private blastLife = 0;
+  private blastMax = 0;
+  private blastPeak = 0;
+
+  private spawnBlastLight(x: number, z: number, intensity: number, life: number) {
+    if (this.currentOptic !== 'nvg') return; // FLIR materials don't take point lights; the fireball carries it there
+    if (!this.blastLight) return;
+    if (this.blastLife > 0 && intensity < this.blastPeak * (this.blastLife / this.blastMax)) return;
+    this.blastLight.position.set(x, 2.2, z);
+    this.blastPeak = intensity;
+    this.blastLife = this.blastMax = life;
+  }
+
+  private updateBlastLight(dt: number) {
+    if (!this.blastLight) return;
+    // The light stays in the scene permanently (adding/removing or hiding a light recompiles every NVG
+    // program); when idle it sits at intensity 0 and its six-face shadow pass is frozen via autoUpdate.
+    if (this.blastLife <= 0 || this.currentOptic !== 'nvg') {
+      this.blastLight.intensity = 0;
+      this.blastLight.shadow.autoUpdate = false;
+      return;
+    }
+    this.blastLife = Math.max(0, this.blastLife - dt);
+    const t = this.blastLife / this.blastMax;
+    this.blastLight.shadow.autoUpdate = true;
+    // fast flash, then a flickering afterglow from the burning cloud
+    this.blastLight.intensity = this.blastPeak * t * t * (0.85 + Math.random() * 0.3);
+  }
+
+  private spawnExplosionFx(ev: ThermalEvent, isNvg: boolean) {
+    const radius = ev.radius ?? 5.0;
+    const heavy = !!ev.heavy;
+    const variant = ev.variant ?? (radius < 4.5 ? 'grenade' : heavy ? (Math.random() < 0.5 ? 'cluster' : 'he') : Math.random() < 0.3 ? 'cluster' : 'he');
+    const lite = this.currentQuality !== 'HIGH';
+    const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+    const k = variant === 'thermo' ? 1.5 : variant === 'grenade' ? 0.7 : 1;
+    const hot = isNvg ? 0xeaffdc : 0xffffff;
+    const warm = isNvg ? 0x9fbf98 : 0xd8d8d8;
+    const smoke = isNvg ? 0x2a362b : 0x8e8e8e;
+    const dust = isNvg ? 0x3a4636 : 0x9a8c74;
+
+    // 1. flash: shadow-casting NVG light + the old pooled light for the near-field pop
+    this.spawnBlastLight(ev.x, ev.z, (heavy ? 260 : 170) * k, variant === 'thermo' ? 0.9 : 0.45);
+    this.spawnMuzzlePointLight(ev.x, 2.8, ev.z, heavy ? 115 : 75, 0.2);
+
+    // 2. fireball: a white-hot core plus lumpy lobes that billow up and out (not one perfect sprite)
+    this.spawnSmokePuff(ev.x, 0.8, ev.z, 0, 2.4, 0, radius * 0.4 * k, radius * 1.05 * k, 0.22, hot, 0.95);
+    const lobes = variant === 'grenade' ? 3 : lite ? 4 : 7;
+    for (let i = 0; i < lobes; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = rnd(0.2, 0.6) * radius * 0.35;
+      this.spawnSmokePuff(
+        ev.x + Math.cos(a) * r,
+        rnd(0.6, 1.6) * k,
+        ev.z + Math.sin(a) * r,
+        Math.cos(a) * rnd(0.6, 2.0),
+        rnd(1.6, 3.6),
+        Math.sin(a) * rnd(0.6, 2.0),
+        radius * rnd(0.22, 0.34) * k,
+        radius * rnd(0.6, 0.9) * k,
+        rnd(0.3, 0.55) * (variant === 'thermo' ? 2 : 1),
+        i % 2 ? hot : warm,
+        0.85
+      );
+    }
+
+    // 3. dark smoke column that keeps rising after the fire is gone
+    const column = variant === 'grenade' ? 3 : lite ? 5 : 9;
+    for (let i = 0; i < column; i++) {
+      const a = Math.random() * Math.PI * 2;
+      this.spawnSmokePuff(
+        ev.x + Math.cos(a) * rnd(0, radius * 0.25),
+        rnd(0.8, 2.2),
+        ev.z + Math.sin(a) * rnd(0, radius * 0.25),
+        Math.cos(a) * rnd(0.2, 0.9),
+        rnd(1.6, 3.4) * k,
+        Math.sin(a) * rnd(0.2, 0.9),
+        radius * rnd(0.3, 0.45),
+        radius * rnd(0.9, 1.4) * k,
+        rnd(1.6, 2.8) * k,
+        smoke,
+        0.5
+      );
+    }
+
+    // 4. ground dust ring: low, wide, rolls outward and hangs (the "skirt" under a real ground burst)
+    const skirt = variant === 'grenade' ? 5 : lite ? 7 : 13;
+    for (let i = 0; i < skirt; i++) {
+      const a = (i / skirt) * Math.PI * 2 + rnd(-0.2, 0.2);
+      const spd = rnd(3.5, 7.5) * k;
+      this.spawnSmokePuff(
+        ev.x + Math.cos(a) * radius * 0.25,
+        0.35,
+        ev.z + Math.sin(a) * radius * 0.25,
+        Math.cos(a) * spd,
+        rnd(0.1, 0.45),
+        Math.sin(a) * spd,
+        radius * 0.3,
+        radius * rnd(0.8, 1.2) * k,
+        rnd(2.2, 3.6),
+        dust,
+        0.42
+      );
+    }
+
+    // 5. debris: dark chunks and clods that tumble out and land
+    const chunks = variant === 'grenade' ? 6 : lite ? 8 : 16;
+    for (let i = 0; i < chunks && this.particles.length < 260; i++) {
+      const m = new THREE.Mesh(this.blastDebrisGeo, isNvg ? this.debrisMatNvg : this.debrisMatThermal);
+      const s = rnd(0.6, 2.0) * (variant === 'thermo' ? 1.3 : 1);
+      m.scale.set(s, s * rnd(0.6, 1.2), s);
+      m.position.set(ev.x, 0.4, ev.z);
+      m.castShadow = !lite;
+      this.scene.add(m);
+      const a = Math.random() * Math.PI * 2;
+      const spd = rnd(3, 11);
+      this.particles.push({
+        mesh: m,
+        vx: Math.cos(a) * spd,
+        vy: rnd(4, 13),
+        vz: Math.sin(a) * spd,
+        gravity: 16,
+        drag: 0.985,
+        rx: rnd(-12, 12),
+        rz: rnd(-12, 12),
+        life: rnd(1.6, 3.2),
+        maxLife: 3.2,
+        alignToVelocity: false,
+      });
+    }
+
+    // 6. sparks: a short hot spray for grenades / HE; long smoke-trailed bomblets for cluster & thermobaric
+    const trailed = variant === 'cluster' || variant === 'thermo';
+    const sparks = trailed ? (lite ? 8 : 16) : heavy ? 20 : 12;
+    for (let i = 0; i < sparks && this.particles.length < 280; i++) {
+      const m = new THREE.Mesh(this.sparkGeo, this.sparkMat);
+      m.position.set(ev.x, 0.5, ev.z);
+      const s = trailed ? rnd(1.4, 2.2) : rnd(1.0, 2.2);
+      m.scale.set(s, s * 1.8, s);
+      this.scene.add(m);
+      const a = Math.random() * Math.PI * 2;
+      // cluster bomblets fan up and out in a wide crown like the reference shot
+      const up = trailed ? rnd(9, 17) : rnd(5.5, 16);
+      const out = trailed ? rnd(5, 12) : rnd(6.5, 19);
+      this.particles.push({
+        mesh: m,
+        vx: Math.cos(a) * out,
+        vy: up,
+        vz: Math.sin(a) * out,
+        gravity: trailed ? 11 : 18,
+        drag: trailed ? 0.985 : 0.96,
+        rx: 0,
+        rz: 0,
+        life: trailed ? rnd(0.9, 1.5) : rnd(0.4, 0.9),
+        maxLife: trailed ? 1.5 : 0.9,
+        alignToVelocity: true,
+        trail: trailed ? 0 : undefined,
+      });
+    }
+
+    // 7. shockwave ring + scorch (thermobaric: a long-burning heat pool that cools over a minute)
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.68, side: THREE.DoubleSide, depthWrite: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1.0, 32), mat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(ev.x, 0.12, ev.z);
+    this.scene.add(ring);
+    this.shockRings.push({ mesh: ring, mat, life: 0.28, maxLife: 0.28, startScale: 0.6, endScale: radius * 1.45 * k });
+    if (variant === 'thermo') {
+      this.spawnCoolingDecal(ev.x, ev.z, radius * 0.55, 0.95, 0.3, 45, this.craterTex, Math.random() * Math.PI * 2, 0x24301f);
+    }
+  }
+
   private spawnMuzzlePointLight(x: number, y: number, z: number, intensity: number, life: number) {
     if (this.currentOptic !== 'nvg') return;
     let slot = this.muzzleLightPool.find((p) => p.life <= 0);
@@ -1322,7 +1513,7 @@ export class DroneRenderer {
     colorHex: number,
     baseOpacity: number
   ) {
-    const cap = this.currentQuality === 'HIGH' ? 110 : 48;
+    const cap = this.currentQuality === 'HIGH' ? 200 : 70;
     if (this.smokePuffs.length >= cap) {
       const old = this.smokePuffs.shift()!;
       this.scene.remove(old.sprite);
@@ -1502,94 +1693,7 @@ export class DroneRenderer {
       const scale = ev.enemyType === 'TYR' ? 2.35 : ev.enemyType === 'JUG' ? 1.52 : 1.0;
       this.spawnCoolingCorpse(ev.x, ev.z, scale, ev.dirX ?? 0, ev.dirZ ?? -1, !!ev.isCrit);
     } else if (ev.type === 'explosion') {
-      // VOLUMETRIC MULTI-STAGE MILSIM DETONATION (Mortar 60mm / A-10 30mm)
-      const radius = ev.radius ?? 5.0;
-      const heavy = !!ev.heavy;
-
-      // 1. Intense thermal / NVG light flash
-      this.spawnMuzzlePointLight(ev.x, 2.8, ev.z, heavy ? 115 : 75, 0.24);
-
-      // 2. White-hot core fireball puff
-      this.spawnSmokePuff(
-        ev.x,
-        0.7,
-        ev.z,
-        0,
-        2.2,
-        0,
-        radius * 0.42,
-        radius * 1.15,
-        0.26,
-        0xffffff,
-        0.92
-      );
-
-      // 3. Billowing rising smoke & debris column (10-15 clouds)
-      const cloudCount = heavy ? 12 : 9;
-      for (let i = 0; i < cloudCount; i++) {
-        const ang = (i / cloudCount) * Math.PI * 2 + Math.random() * 0.4;
-        const spread = (0.3 + Math.random() * 0.8) * radius * 0.38;
-        this.spawnSmokePuff(
-          ev.x + Math.cos(ang) * spread * 0.6,
-          0.35 + Math.random() * 0.8,
-          ev.z + Math.sin(ang) * spread * 0.6,
-          Math.cos(ang) * (1.2 + Math.random() * 2.2),
-          2.2 + Math.random() * 3.8,
-          Math.sin(ang) * (1.2 + Math.random() * 2.2),
-          radius * (0.28 + Math.random() * 0.18),
-          radius * (0.85 + Math.random() * 0.55),
-          1.25 + Math.random() * 1.1,
-          isNvg ? 0x3b4d3c : i < 4 ? 0xf0f0f0 : 0xa6a6a6,
-          0.62
-        );
-      }
-
-      // 4. Ballistic shrapnel / hot debris sparks arcing high
-      const shrapnelCount = heavy ? 22 : 14;
-      for (let i = 0; i < shrapnelCount; i++) {
-        if (this.particles.length > 220) break;
-        const m = new THREE.Mesh(this.sparkGeo, this.sparkMat);
-        m.position.set(ev.x, 0.35, ev.z);
-        const s = 1.0 + Math.random() * 1.2;
-        m.scale.set(s, s * 1.8, s);
-        this.scene.add(m);
-        const ang = Math.random() * Math.PI * 2;
-        const spd = 6.5 + Math.random() * 13.0;
-        this.particles.push({
-          mesh: m,
-          vx: Math.cos(ang) * spd,
-          vy: 5.5 + Math.random() * 10.5,
-          vz: Math.sin(ang) * spd,
-          gravity: 18,
-          drag: 0.96,
-          rx: 0,
-          rz: 0,
-          life: 0.42 + Math.random() * 0.45,
-          maxLife: 0.87,
-          alignToVelocity: true,
-        });
-      }
-
-      // 5. Fast thin ground shockwave ring
-      const mat = new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.68,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1.0, 32), mat);
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(ev.x, 0.12, ev.z);
-      this.scene.add(ring);
-      this.shockRings.push({
-        mesh: ring,
-        mat,
-        life: 0.28,
-        maxLife: 0.28,
-        startScale: 0.6,
-        endScale: radius * 1.45,
-      });
+      this.spawnExplosionFx(ev, isNvg);
     } else if (ev.type === 'acid_splash') {
       // Toxic vapor cloud + organic splatter decal
       for (let i = 0; i < 4; i++) {
@@ -1797,6 +1901,115 @@ export class DroneRenderer {
     }
   }
 
+  // ---- round 16: engineer turrets and planted mines -----------------------------------------------
+  private turretRigs = new Map<number, { root: THREE.Group; head: THREE.Group; barrelPair: DualMaterialPair }>();
+  private mineMeshes = new Map<number, THREE.Mesh>();
+  private fieldMats: { body: DualMaterialPair; mine: DualMaterialPair; mineGeo: THREE.CylinderGeometry } | null = null;
+
+  private fieldMaterials() {
+    if (!this.fieldMats) {
+      this.fieldMats = {
+        body: this.reg.createDualMaterial({ temp: 0.4, nvgColor: 0x4a524a, roughness: 0.6, metalness: 0.4 }),
+        mine: this.reg.createDualMaterial({ temp: 0.52, nvgColor: 0x3d4438, roughness: 0.8 }),
+        mineGeo: new THREE.CylinderGeometry(0.32, 0.36, 0.12, 12),
+      };
+    }
+    return this.fieldMats;
+  }
+
+  private buildTurretRig(type: string) {
+    const m = this.fieldMaterials();
+    const barrelPair = this.reg.createDualMaterial({ temp: 0.45, nvgColor: 0x2c312c, roughness: 0.5, metalness: 0.6 });
+    const root = new THREE.Group();
+    const mk = (geo: THREE.BufferGeometry, pair: DualMaterialPair, x: number, y: number, z: number, parent: THREE.Object3D) => {
+      const mesh = new THREE.Mesh(geo, pair.thermal);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.reg.bind(mesh, pair);
+      parent.add(mesh);
+      return mesh;
+    };
+    // tripod / sandbagged pad
+    mk(new THREE.CylinderGeometry(0.75, 0.9, 0.35, 10), m.body, 0, 0.17, 0, root);
+    mk(new THREE.CylinderGeometry(0.12, 0.16, 0.8, 8), m.body, 0, 0.7, 0, root);
+    const head = new THREE.Group();
+    head.position.y = 1.15;
+    root.add(head);
+    if (type === 'ROCKET') {
+      mk(new THREE.BoxGeometry(1.1, 0.75, 1.3), m.body, 0, 0.15, 0.1, head);
+      for (let i = 0; i < 6; i++) {
+        mk(new THREE.CylinderGeometry(0.09, 0.09, 0.08, 8).rotateX(Math.PI / 2), barrelPair, -0.33 + (i % 3) * 0.33, -0.05 + Math.floor(i / 3) * 0.36, 0.77, head);
+      }
+    } else if (type === 'CANNON') {
+      mk(new THREE.BoxGeometry(0.85, 0.55, 1.0), m.body, 0, 0.05, 0, head);
+      mk(new THREE.CylinderGeometry(0.07, 0.09, 2.2, 8).rotateX(Math.PI / 2), barrelPair, 0, 0.05, 1.55, head);
+      mk(new THREE.CylinderGeometry(0.13, 0.13, 0.3, 8).rotateX(Math.PI / 2), barrelPair, 0, 0.05, 2.6, head);
+    } else {
+      mk(new THREE.BoxGeometry(0.45, 0.35, 0.95), m.body, 0, 0.05, 0, head);
+      mk(new THREE.BoxGeometry(0.55, 0.32, 0.4), m.body, 0.4, 0.0, -0.05, head); // ammo can
+      mk(new THREE.CylinderGeometry(0.04, 0.05, 1.3, 8).rotateX(Math.PI / 2), barrelPair, 0, 0.08, 1.1, head);
+    }
+    this.scene.add(root);
+    return { root, head, barrelPair };
+  }
+
+  private syncFieldObjects() {
+    const turrets = this.engine.turrets;
+    const seen = new Set<number>();
+    for (const t of turrets) {
+      seen.add(t.id);
+      let rig = this.turretRigs.get(t.id);
+      if (!rig) {
+        rig = this.buildTurretRig(t.type);
+        this.turretRigs.set(t.id, rig);
+      }
+      rig.root.position.set(t.x, 0, t.z);
+      rig.head.rotation.y = t.yaw;
+      // the barrel glows while it works and cools off between bursts
+      rig.barrelPair.setTemperature(0.45 + 0.5 * Math.exp(-t.flash * 0.6));
+    }
+    for (const [id, rig] of this.turretRigs) {
+      if (seen.has(id)) continue;
+      rig.root.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          this.reg.unbind(o);
+          o.geometry.dispose();
+        }
+      });
+      this.scene.remove(rig.root);
+      this.turretRigs.delete(id);
+    }
+
+    const mines = this.engine.mines;
+    const seenM = new Set<number>();
+    if (mines.length) {
+      const m = this.fieldMaterials();
+      // a faint arming-light pulse so the field reads in FLIR without giving the position away too much
+      m.mine.setTemperature(0.5 + 0.12 * (0.5 + 0.5 * Math.sin(this.elapsed * 3)));
+      for (const mine of mines) {
+        seenM.add(mine.id);
+        let mesh = this.mineMeshes.get(mine.id);
+        if (!mesh) {
+          mesh = new THREE.Mesh(m.mineGeo, m.mine.thermal);
+          mesh.castShadow = true;
+          this.reg.bind(mesh, m.mine);
+          this.scene.add(mesh);
+          this.mineMeshes.set(mine.id, mesh);
+        }
+        const s = mine.tier === 3 ? 1.5 : mine.tier === 2 ? 1.2 : 0.9;
+        mesh.scale.set(s, 1, s);
+        mesh.position.set(mine.x, 0.06, mine.z);
+      }
+    }
+    for (const [id, mesh] of this.mineMeshes) {
+      if (seenM.has(id)) continue;
+      this.reg.unbind(mesh);
+      this.scene.remove(mesh);
+      this.mineMeshes.delete(id);
+    }
+  }
+
   private syncEnemies() {
     const animDt = this.engine.pausedByModal ? 0 : this.lastRealDt * this.engine.gameSpeed;
     const glbCap = this.currentQuality === 'LOW' || this.isSoftwareGl ? 30 : 90;
@@ -1883,6 +2096,7 @@ export class DroneRenderer {
   }
 
   private syncParticlesAndDecals(dt: number) {
+    this.updateBlastLight(dt);
     // 1. Kinetic particles (sparks, blood droplets, ejected brass, dropped mags)
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
@@ -1894,6 +2108,16 @@ export class DroneRenderer {
         p.mesh.position.x += p.vx * dt;
         p.mesh.position.y += p.vy * dt;
         p.mesh.position.z += p.vz * dt;
+
+        // cluster bomblets lay a grey smoke trail behind them
+        if (p.trail !== undefined) {
+          p.trail -= dt;
+          if (p.trail <= 0) {
+            p.trail = this.currentQuality === 'HIGH' ? 0.06 : 0.11;
+            const pos = p.mesh.position;
+            this.spawnSmokePuff(pos.x, pos.y, pos.z, 0, 0.25, 0, 0.35, 1.1, 1.3, this.currentOptic === 'nvg' ? 0x34423a : 0xb0b0b0, 0.4);
+          }
+        }
 
         if (p.alignToVelocity) {
           _tmpVec.set(p.vx, p.vy, p.vz);
@@ -2084,7 +2308,8 @@ export class DroneRenderer {
     // Locked framing: look point and depression angle are fixed, zoom only within a narrow band,
     // orbit (yaw) stays free as before
     this.goalTargetX = DEFAULT_TARGET_X;
-    this.goalTargetZ = DEFAULT_TARGET_Z;
+    // side ops: the team is out in the street, so the drone holds over them instead of the wire
+    this.goalTargetZ = this.engine.sideOp ? SIDE_OP_RULES.FORWARD_Z - 3 : DEFAULT_TARGET_Z;
     this.goalPitchDeg = DEFAULT_PITCH_DEG;
     this.goalZoomMult = THREE.MathUtils.clamp(this.goalZoomMult, ZOOM_MIN, ZOOM_MAX);
 

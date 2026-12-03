@@ -5,7 +5,7 @@ import { metaRepairDiscountPct } from '../game/meta';
 // ============================================================================
 
 export type WeaponCategory = 'HANDGUN' | 'SMG' | 'AR' | 'SHOTGUN' | 'SNIPER' | 'LMG' | 'LAUNCHER';
-export type SoldierClassId = 'RECRUIT' | 'RIFLEMAN' | 'MARKSMAN' | 'GUNNER' | 'BREACHER';
+export type SoldierClassId = 'RECRUIT' | 'RIFLEMAN' | 'MARKSMAN' | 'GUNNER' | 'BREACHER' | 'ENGINEER' | 'DEMO';
 export type EnemyTypeId = 'SHAM' | 'RUN' | 'RIOT' | 'SPIT' | 'BOMB' | 'ARMR' | 'JUG' | 'TYR';
 export type WeaponRarity = 'standard' | 'milspec' | 'custom' | 'tier1' | 'proto';
 export type OpticMode = 'whot' | 'bhot' | 'nvg';
@@ -25,7 +25,7 @@ export const CAPS = {
   CRIT_MULT: 2.5,
   OVER_RANGE_PENALTY_PP_PER_M: 1.5,
   MAX_OVER_RANGE_MULT: 1.25,
-  MAX_SQUAD_SIZE: 6,
+  MAX_SQUAD_SIZE: 8, // hard ceiling; the Barracks level sets the real cap (round 16)
   MAX_PERKS: 3,
   MAX_DOCTRINES: 5,
   MAX_MK: 3,
@@ -150,7 +150,43 @@ export const CLASSES: Record<SoldierClassId, SoldierClassDef> = {
     runnerSlowPct: 0,
     desc: 'ถนัด Shotgun, SMG & Handgun (+12% RPM, +6 HIT, PEN +20, Reload -10%)',
   },
+  // ---- Round 16 specialists: retrained from a veteran (SSG+) after wave 10
+  ENGINEER: {
+    id: 'ENGINEER',
+    shortTag: 'ENG',
+    name: 'Combat Engineer',
+    thaiName: 'ช่างสร้างป้อม (จาก Machine Gunner)',
+    proficient: ['LMG', 'AR'],
+    rpmBonusPct: 8,
+    accPp: 6,
+    rangeBonusPct: 0,
+    critPct: 0,
+    penBonus: 10,
+    reloadModPct: -15,
+    runnerSlowPct: 10,
+    desc: 'สร้างป้อมปืนอัตโนมัติได้ (2-5 wave ต่อป้อม) · ถนัด LMG & AR',
+  },
+  DEMO: {
+    id: 'DEMO',
+    shortTag: 'DEMO',
+    name: 'Bomb Planter',
+    thaiName: 'ผู้วางระเบิด (จาก Breacher)',
+    proficient: ['HANDGUN', 'SMG'],
+    rpmBonusPct: 6,
+    accPp: 4,
+    rangeBonusPct: 0,
+    critPct: 0,
+    penBonus: 10,
+    reloadModPct: -10,
+    runnerSlowPct: 0,
+    desc: 'วางกับระเบิดบนสนาม 3 ระดับ · ใช้ได้แค่ Pistol & SMG',
+  },
 };
+
+/** Specialist → the class it is retrained from */
+export const SPECIALIST_FROM: Partial<Record<SoldierClassId, SoldierClassId>> = { ENGINEER: 'GUNNER', DEMO: 'BREACHER' };
+/** Bomb planters are nerfed: these are the only guns they can carry */
+export const DEMO_ALLOWED: readonly WeaponCategory[] = ['HANDGUN', 'SMG'];
 
 /** Per-class accent colour + insignia glyph (used on cards, portraits, roster, field tags) */
 export const CLASS_STYLE: Record<SoldierClassId, { accent: string; glyph: string }> = {
@@ -159,7 +195,21 @@ export const CLASS_STYLE: Record<SoldierClassId, { accent: string; glyph: string
   MARKSMAN: { accent: '#d8c56a', glyph: 'reticle' },
   GUNNER: { accent: '#e8894a', glyph: 'belt' },
   BREACHER: { accent: '#e0605a', glyph: 'breach' },
+  ENGINEER: { accent: '#5fd0b4', glyph: 'turret' },
+  DEMO: { accent: '#c58cf0', glyph: 'mine' },
 };
+
+/** Which class a weapon family belongs to (guns are colour-coded by this in the armory) */
+export const CATEGORY_CLASS: Record<WeaponCategory, SoldierClassId> = {
+  AR: 'RIFLEMAN',
+  SMG: 'RIFLEMAN',
+  SNIPER: 'MARKSMAN',
+  LMG: 'GUNNER',
+  LAUNCHER: 'GUNNER',
+  SHOTGUN: 'BREACHER',
+  HANDGUN: 'BREACHER',
+};
+export const categoryColor = (c: WeaponCategory) => CLASS_STYLE[CATEGORY_CLASS[c]].accent;
 
 export type ClassSkillId =
   | 'adaptable'
@@ -174,7 +224,26 @@ export type ClassSkillId =
   | 'belt_feed'
   | 'wire_defender'
   | 'stopping_power'
-  | 'last_stand';
+  | 'last_stand'
+  // round 16 additions
+  | 'mag_discipline'
+  | 'close_support'
+  | 'adrenaline'
+  | 'spotter'
+  | 'headhunter'
+  | 'overwatch'
+  | 'hot_barrel'
+  | 'ammo_bearer'
+  | 'tracer_storm'
+  | 'scavenger'
+  | 'breach_bang'
+  | 'second_wind'
+  | 'field_repair'
+  | 'overclock'
+  | 'rapid_build'
+  | 'shaped_charge'
+  | 'chain_reaction'
+  | 'extra_charges';
 
 export interface ClassSkillDef {
   id: ClassSkillId;
@@ -200,6 +269,25 @@ export const CLASS_SKILLS: readonly ClassSkillDef[] = [
   { id: 'wire_defender', cls: 'BREACHER', name: 'WIRE DEFENDER', th: 'ดาเมจ +40% กับเป้าในระยะ 14 ม.', level: 2 },
   { id: 'stopping_power', cls: 'BREACHER', name: 'STOPPING POWER', th: 'กระสุนทำให้เป้าเซ (ช้าลง 1 วิ) ในระยะ 16 ม.', level: 4 },
   { id: 'last_stand', cls: 'BREACHER', name: 'LAST STAND', th: 'FOB < 35% → RPM +25% และรีโหลดเร็วขึ้น 30%', level: 6 },
+  // ---- round 16: three more per class (CPL / SSG / CPT), each class plays differently
+  { id: 'mag_discipline', cls: 'RIFLEMAN', name: 'MAG DISCIPLINE', th: '25% ของนัดที่ยิงไม่เสียกระสุน', level: 3 },
+  { id: 'close_support', cls: 'RIFLEMAN', name: 'CLOSE SUPPORT', th: 'ดาเมจ +20% ใส่ศัตรูที่เข้ามาใกล้แนวทหารไม่เกิน 25 ม.', level: 5 },
+  { id: 'adrenaline', cls: 'RIFLEMAN', name: 'ADRENALINE', th: 'ทุกการฆ่า RPM +2% สะสมถึง +20% (รีเซ็ตทุก wave)', level: 7 },
+  { id: 'spotter', cls: 'MARKSMAN', name: 'SPOTTER', th: 'เป้าที่ยิงโดนถูกมาร์ก ทั้งหมู่ทำดาเมจเพิ่ม 3 วิ', level: 3 },
+  { id: 'headhunter', cls: 'MARKSMAN', name: 'HEADHUNTER', th: 'ดาเมจ +35% ใส่มินิบอสและบอส', level: 5 },
+  { id: 'overwatch', cls: 'MARKSMAN', name: 'OVERWATCH', th: 'โอกาสคริติคอล +20%', level: 7 },
+  { id: 'hot_barrel', cls: 'GUNNER', name: 'HOT BARREL', th: 'ยิงต่อเนื่อง ดาเมจเพิ่ม 1%/วิ สูงสุด +15%', level: 3 },
+  { id: 'ammo_bearer', cls: 'GUNNER', name: 'AMMO BEARER', th: 'แบกสายกระสุนเอง รีโหลดไม่กินแม็กจากคลัง', level: 5 },
+  { id: 'tracer_storm', cls: 'GUNNER', name: 'TRACER STORM', th: 'กระสุนทำให้ Shambler / Runner เซช้าลง', level: 7 },
+  { id: 'scavenger', cls: 'BREACHER', name: 'SCAVENGER', th: 'ฆ่าในระยะ 14 ม. เก็บกระสุนคืนคลัง', level: 3 },
+  { id: 'breach_bang', cls: 'BREACHER', name: 'BREACH & BANG', th: 'ยิงโดนในระยะ 10 ม. มีโอกาส 20% ทำให้เป้ามึนหยุดนิ่ง', level: 5 },
+  { id: 'second_wind', cls: 'BREACHER', name: 'SECOND WIND', th: 'Side op: เลือดต่ำกว่า 30% ฟื้น 40 HP ทันที (ครั้งเดียว)', level: 7 },
+  { id: 'field_repair', cls: 'ENGINEER', name: 'FIELD REPAIR', th: 'จบ wave ซ่อม FOB ให้ฟรี +60 HP', level: 5 },
+  { id: 'overclock', cls: 'ENGINEER', name: 'OVERCLOCK', th: 'ป้อมปืนทั้งหมดยิงเร็วขึ้น 25%', level: 6 },
+  { id: 'rapid_build', cls: 'ENGINEER', name: 'RAPID BUILD', th: 'สร้างป้อมเสร็จเร็วขึ้น 1 wave', level: 7 },
+  { id: 'shaped_charge', cls: 'DEMO', name: 'SHAPED CHARGE', th: 'กับระเบิดแรงขึ้น 30%', level: 5 },
+  { id: 'chain_reaction', cls: 'DEMO', name: 'CHAIN REACTION', th: 'ตัวที่รอดจากแรงระเบิดมึนหยุดนิ่ง 1.5 วิ', level: 6 },
+  { id: 'extra_charges', cls: 'DEMO', name: 'EXTRA CHARGES', th: 'วางกับระเบิดได้เพิ่มอีก 2 ลูก', level: 7 },
 ];
 
 export function classSkillsFor(cls: SoldierClassId): ClassSkillDef[] {
@@ -603,8 +691,9 @@ export const TIER_ORDER: readonly AttachmentTier[] = ['basic', 'tactical', 'spec
 
 /** Drop chance per kill and which class it rolls (weights) */
 export const LOOT_TABLES: Record<'common' | 'special' | 'miniboss' | 'boss', { chance: number; rolls: number; weights: Partial<Record<AttachmentTier, number>> }> = {
-  common: { chance: 0.012, rolls: 1, weights: { basic: 55, tactical: 40, spec: 5 } },
-  special: { chance: 0.09, rolls: 1, weights: { tactical: 50, spec: 42, elite: 8 } },
+  // round 16: hordes are 2-3x bigger, so per-kill odds are much lower (Tawan: drops were too easy)
+  common: { chance: 0.004, rolls: 1, weights: { basic: 55, tactical: 40, spec: 5 } },
+  special: { chance: 0.035, rolls: 1, weights: { tactical: 50, spec: 42, elite: 8 } },
   miniboss: { chance: 1, rolls: 1, weights: { spec: 55, elite: 38, proto: 7 } },
   boss: { chance: 1, rolls: 2, weights: { spec: 20, elite: 60, proto: 20 } },
 };
@@ -620,6 +709,9 @@ export function rollLootTier(table: keyof typeof LOOT_TABLES, rnd = Math.random)
 }
 export const attachmentTier = (id: string): AttachmentTier => ATTACHMENT_BY_ID[id]?.tier ?? 'basic';
 export const tierColor = (id: string) => ATTACHMENT_TIERS[attachmentTier(id)].color;
+/** Salvage paid for selling a loose attachment from storage */
+export const ATTACHMENT_SELL: Record<AttachmentTier, number> = { basic: 20, tactical: 45, spec: 85, elite: 150, proto: 260 };
+export const attachmentSellValue = (id: string) => ATTACHMENT_SELL[attachmentTier(id)];
 
 export interface EnemyDef {
   id: EnemyTypeId;
@@ -684,7 +776,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     thaiName: 'นักวิ่งคลั่ง',
     hp: 80,
     armor: 0,
-    speed: 3.6,
+    speed: 4.2,
     fobDps: 4,
     salvage: 5,
     xp: 4,
@@ -952,7 +1044,8 @@ export const ECONOMY = {
   SUPPLY_CRATE_COST: 140,
   WALL_UPGRADE_HP: 250,
   recruitCost(currentSquadSize: number): number {
-    return 180 + 60 * Math.max(0, currentSquadSize - 3);
+    // round 16: soldiers are a real investment (4th = 320, then +140 each)
+    return 320 + 140 * Math.max(0, currentSquadSize - 3);
   },
   repairCost(wave: number): number {
     // COMBAT ENGINEERS command upgrade discounts repairs

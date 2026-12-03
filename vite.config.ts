@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, type UserConfig} from 'vite';
 import { execSync } from 'child_process';
 
 /** Shown in the menu footer so every deploy is identifiable: package version + build stamp + commit */
@@ -22,10 +22,11 @@ function buildVersion() {
   return { version: pkg.version, build: stamp, sha };
 }
 
-export default defineConfig(() => {
+export default defineConfig((): UserConfig => {
+  const BUILD = buildVersion();
   return {
     define: {
-      __APP_BUILD__: JSON.stringify(buildVersion()),
+      __APP_BUILD__: JSON.stringify(BUILD),
     },
     plugins: [
       react(),
@@ -66,8 +67,10 @@ export default defineConfig(() => {
               else files.push('/' + path.relative(distDir, p).split(path.sep).join('/'));
             }
           };
+          // live build id: the running game polls this to offer a reload when a new deploy is out
+          fs.writeFileSync(path.join(distDir, 'version.json'), JSON.stringify(BUILD));
           walk(distDir);
-          const precache = files.filter((f) => f !== '/sw.js' && f !== '/_headers' && !f.endsWith('.md') && !f.startsWith('/assets/aistudio/'));
+          const precache = files.filter((f) => f !== '/sw.js' && f !== '/version.json' && f !== '/_headers' && !f.endsWith('.md') && !f.startsWith('/assets/aistudio/'));
           // index.html must be under its route too
           precache.unshift('/');
           const version = Date.now().toString(36);
@@ -91,7 +94,7 @@ export default defineConfig(() => {
       strictPort: true,
       allowedHosts: true,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
+      // Do not modifyâ€”file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},

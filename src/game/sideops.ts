@@ -95,6 +95,11 @@ export const SIDE_OP_RULES = {
   /** below this HP% after the op the operator is WOUNDED and sits out the next main wave */
   WOUND_PCT: 50,
   CONVOY_HP: 400,
+  /** the team fights out in the open street, well forward of the FOB wall */
+  FORWARD_Z: -24,
+  /** share of contacts that break out of the side alleys / come in behind the team */
+  FLANK_PCT: { salvage: 0.25, convoy: 0.3, hunt: 0.25, blacksite: 0.35 } as Record<SideOpId, number>,
+  REAR_PCT: { salvage: 0.2, convoy: 0.25, hunt: 0.15, blacksite: 0.3 } as Record<SideOpId, number>,
 };
 
 /** Spawn schedule for an op at the given main-wave number */

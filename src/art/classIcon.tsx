@@ -49,6 +49,22 @@ export function ClassIcon({
           <path d="M19.5 11 V13" strokeWidth={2.2} />
         </g>
       )}
+      {cls === 'ENGINEER' && (
+        <g {...common}>
+          <path d="M4 20 H20" />
+          <path d="M7 20 L9 13 H15 L17 20" />
+          <path d="M12 13 V9 H20" />
+          <circle cx="12" cy="9" r="2.2" />
+        </g>
+      )}
+      {cls === 'DEMO' && (
+        <g {...common}>
+          <ellipse cx="12" cy="15" rx="8" ry="3.6" />
+          <path d="M8 13.6 V11.6 H16 V13.6" />
+          <path d="M12 11.6 V6 L15 3.5" />
+          <circle cx="15.6" cy="3.2" r="0.9" fill={c} stroke="none" />
+        </g>
+      )}
       {cls === 'BREACHER' && (
         <g {...common}>
           <path d="M12 3 L20.5 12 L12 21 L3.5 12 Z" />

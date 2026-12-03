@@ -51,7 +51,7 @@ self.addEventListener('fetch', (event) => {
 
   // The game HEAD-checks optional models before loading them: answer from the cache when offline
   // accounts / cloud save always go to the network
-  if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname === '/version.json') return;
 
   if (req.method === 'HEAD') {
     event.respondWith(

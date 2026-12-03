@@ -14,6 +14,8 @@ SRC = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else 'addmodel/guns_src')
 OUT = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else 'public/assets/weapons')
 OUT.mkdir(parents=True, exist_ok=True)
 W, H = 900, 300
+# per-gun grow threshold: guns photographed cooler (darker polymer) need a lower floor
+GROW = {'G19': 96}
 
 for f in sorted(SRC.glob('*.jpg')):
     im = Image.open(f).convert('L')
@@ -26,12 +28,18 @@ for f in sorted(SRC.glob('*.jpg')):
     sizes = ndi.sum(seed, lab, range(1, n + 1))
     big = sizes.max()
     keep = np.isin(lab, [i + 1 for i, s in enumerate(sizes) if s > big * 0.04])
-    grow = ndi.binary_propagation(keep, mask=L > 128)
+    grow = ndi.binary_propagation(keep, mask=L > GROW.get(f.stem, 128))
     grow = ndi.binary_closing(grow, iterations=3)
     # drop any loose islands that survived the closing
     lab, n = ndi.label(grow)
     sizes = ndi.sum(grow, lab, range(1, n + 1))
     grow = np.isin(lab, [i + 1 for i, s in enumerate(sizes) if s > sizes.max() * 0.03])
+    # plug small pin-holes inside the body, but keep real openings (trigger guard, stock cut-outs)
+    holes = ndi.binary_fill_holes(grow) & ~grow
+    hl, hn = ndi.label(holes)
+    if hn:
+        hs = ndi.sum(holes, hl, range(1, hn + 1))
+        grow = grow | np.isin(hl, [i + 1 for i, s in enumerate(hs) if s < grow.sum() * 0.004])
     soft = ndi.gaussian_filter(grow.astype(np.float32), 1.2)
     alpha = np.clip(soft * 1.6 - 0.3, 0, 1)
 

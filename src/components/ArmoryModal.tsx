@@ -14,6 +14,9 @@ import {
   WEAPONS,
   WEAPON_BY_ID,
   classSkillsFor,
+  attachmentSellValue,
+  categoryColor,
+  CATEGORY_CLASS,
   type AttachmentSlot,
   type WeaponCategory,
 } from '../config/balance';
@@ -25,6 +28,7 @@ import { WeaponCardSvg } from '../art/tacticalSvg';
 import { ClassIcon } from '../art/classIcon';
 import { GunsmithBench } from './GunsmithBench';
 import { LoadoutBoard } from './LoadoutBoard';
+import { FobLogistics, SpecialistPanel } from './FobPanels';
 
 /**
  * ARMORY — technical-poster layout.
@@ -84,7 +88,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
   const nadeCount = snap.grenades.frag + snap.grenades.flash + snap.grenades.stun;
 
   const sections: { id: Section; no: string; label: string; th: string; count: string; alert?: boolean }[] = [
-    { id: 'SQUAD', no: '01', label: 'Squad loadout', th: 'ทหารและปืนที่ถือ', count: `${snap.operators.length}/${CAPS.MAX_SQUAD_SIZE}`, alert: unarmed > 0 },
+    { id: 'SQUAD', no: '01', label: 'Squad loadout', th: 'ทหารและปืนที่ถือ', count: `${snap.operators.length}/${snap.squadCap}`, alert: unarmed > 0 },
     { id: 'STORAGE', no: '02', label: 'Storage', th: 'ปืน/ชุดแต่งในคลัง', count: pad(storageCount) },
     { id: 'GUNS', no: '03', label: 'Requisition', th: 'ซื้อปืน (Salvage)', count: pad(WEAPONS.filter((w) => snap.wave >= w.unlockWave).length) },
     { id: 'MODS', no: '04', label: 'Attachments', th: 'ซื้อชุดแต่ง (Parts)', count: pad(ATTACHMENTS.filter((a) => !a.prototypeOnly).length) },
@@ -171,10 +175,10 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                 <SectionHead no="01" title="Squad loadout" sub="ใครถือปืนอะไร · ลากวางเพื่อติดตั้ง สลับ หรือแยกชิ้นส่วน">
                   <button
                     onClick={() => engine.recruitOperator()}
-                    disabled={snap.operators.length >= CAPS.MAX_SQUAD_SIZE || snap.scrap < recruitCost}
+                    disabled={snap.operators.length >= snap.squadCap || snap.scrap < recruitCost}
                     className="tp-chip disabled:opacity-35"
                   >
-                    {snap.operators.length >= CAPS.MAX_SQUAD_SIZE ? 'Squad full' : `+ Recruit · ${recruitCost}`}
+                    {snap.operators.length >= snap.squadCap ? `Barracks full · upgrade FOB` : `+ Recruit · ${recruitCost}`}
                   </button>
                 </SectionHead>
                 <LoadoutBoard snap={snap} engine={engine} selectedUid={selectedUid} onSelect={(uid) => select('WEAPON', uid)} />
@@ -234,11 +238,12 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                     const def = ATTACHMENT_BY_ID[a.baseId];
                     if (!def) return null;
                     return (
-                      <button
+                      <div
                         key={a.uid}
+                        role="button"
                         onClick={() => select('MOD', a.uid)}
                         data-on={selectedUid === a.uid}
-                        className="tp-item tp-reveal p-2.5 flex flex-col gap-1"
+                        className="tp-item tp-reveal p-2.5 flex flex-col gap-1 cursor-pointer"
                         style={{ ['--i' as string]: i, borderLeft: `2px solid ${ATTACHMENT_TIERS[def.tier].color}` }}
                       >
                         <span className="tp-label flex justify-between gap-2">
@@ -254,7 +259,20 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                         <span className="text-[10px]" style={{ color: 'var(--text-dim)' }}>
                           {def.tradeoffText}
                         </span>
-                      </button>
+                        <button
+                          className="tp-chip !py-1 mt-1 self-start"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            engine.sellAttachment(a.uid);
+                            if (selectedUid === a.uid) {
+                              setSelectedKind(null);
+                              setSelectedUid(null);
+                            }
+                          }}
+                        >
+                          SELL · +{attachmentSellValue(def.id)} SALVAGE
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -279,11 +297,11 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                       <div
                         key={w.id}
                         className="tp-item tp-reveal p-2.5 flex flex-col gap-1.5"
-                        style={{ ['--i' as string]: i, opacity: locked ? 0.45 : 1 }}
+                        style={{ ['--i' as string]: i, opacity: locked ? 0.45 : 1, boxShadow: `inset 2px 0 0 ${categoryColor(w.category)}` }}
                       >
                         <div className="flex justify-between tp-label">
                           <span>
-                            {w.category} · {w.caliber}
+                            <span style={{ color: categoryColor(w.category) }}>{CLASSES[CATEGORY_CLASS[w.category]].name.toUpperCase()}</span> · {w.category}
                           </span>
                           <span>{owned > 0 ? `OWNED ${owned}` : ''}</span>
                         </div>
@@ -379,7 +397,9 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
 
             {section === 'FOB' && (
               <>
-                <SectionHead no="05" title="FOB & ordnance" sub="เสริมกำแพง ซ่อมฐาน และซื้อระเบิดขว้าง (G / H / J)" />
+                <SectionHead no="05" title="FOB & ordnance" sub="อัปเกรดฐาน (ทหาร / กระสุน / ระเบิด) ซื้อกระสุน ซ่อมฐาน และหน่วยพิเศษ" />
+                <FobLogistics snap={snap} engine={engine} />
+                <div className="mt-4 tp-label mb-1.5">Wall &amp; repairs</div>
                 <div className="grid grid-cols-2 gap-2">
                   <button onClick={() => engine.upgradeWall()} disabled={snap.scrap < wallCost} className="tp-item tp-reveal p-4 flex flex-col gap-2">
                     <span className="tp-label">Hesco wall</span>
@@ -402,22 +422,30 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                     </span>
                   </button>
                 </div>
-                <div className="mt-4 tp-label mb-1.5">Ordnance</div>
+                <div className="mt-4 tp-label mb-1.5">Ordnance · เก็บได้ {snap.grenadeCap} ลูกต่อชนิด</div>
                 <div className="grid grid-cols-3 gap-2">
                   {(['frag', 'flash', 'stun'] as const).map((t, i) => (
                     <button
                       key={t}
-                      disabled={snap.scrap < GRENADES[t].cost}
+                      disabled={snap.scrap < GRENADES[t].cost || snap.grenades[t] >= snap.grenadeCap}
                       onClick={() => engine.buyGrenade(t)}
                       className="tp-item tp-reveal p-3 flex flex-col gap-1"
                       style={{ ['--i' as string]: i + 2 }}
                     >
                       <span className="tp-label">{GRENADES[t].name}</span>
-                      <span className="tp-num text-[38px]">×{snap.grenades[t]}</span>
-                      <span className="text-[11px] tracking-[0.1em]">+1 · {GRENADES[t].cost} SALVAGE</span>
+                      <span className="tp-num text-[38px]">
+                        ×{snap.grenades[t]}
+                        <span className="text-[14px]" style={{ color: 'var(--text-dim)' }}>
+                          /{snap.grenadeCap}
+                        </span>
+                      </span>
+                      <span className="text-[11px] tracking-[0.1em]">
+                        {snap.grenades[t] >= snap.grenadeCap ? 'LOCKER FULL' : `+1 · ${GRENADES[t].cost} SALVAGE`}
+                      </span>
                     </button>
                   ))}
                 </div>
+                <SpecialistPanel snap={snap} engine={engine} />
               </>
             )}
           </main>
@@ -485,6 +513,16 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                     <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
                       {def.tradeoffText}
                     </div>
+                    <button
+                      className="tp-chip mt-3"
+                      onClick={() => {
+                        engine.sellAttachment(selectedMod.uid);
+                        setSelectedKind(null);
+                        setSelectedUid(null);
+                      }}
+                    >
+                      SELL · +{attachmentSellValue(def.id)} SALVAGE
+                    </button>
                     <div className="tp-label mt-4 mb-1.5">Mount on</div>
                     <div className="flex flex-col gap-1">
                       {targets.map(({ label, weapon, cls }) => {
@@ -677,9 +715,14 @@ function WeaponTile({
 }) {
   const st = computeEffectiveWeaponStats(w, null, [], false);
   return (
-    <button onClick={onClick} data-on={on} className="tp-item tp-reveal p-2.5 flex flex-col gap-1.5" style={{ ['--i' as string]: i }}>
+    <button
+      onClick={onClick}
+      data-on={on}
+      className="tp-item tp-reveal p-2.5 flex flex-col gap-1.5"
+      style={{ ['--i' as string]: i, boxShadow: `inset 2px 0 0 ${categoryColor(st.category as WeaponCategory)}` }}
+    >
       <div className="flex justify-between items-center tp-label">
-        <span>{st.category}</span>
+        <span style={{ color: categoryColor(st.category as WeaponCategory) }}>{st.category}</span>
         <span className="flex items-center gap-1">
           {w.tier && (
             <span className="tier-chip" data-tier={w.tier}>
