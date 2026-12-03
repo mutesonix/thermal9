@@ -427,6 +427,11 @@ export const NvgPostShader = {
         c = pow(clamp(c * 0.85 + uWhiteout * 0.3, 0.0, 1.0), vec3(1.15));
         float nz = rand(vUv * uResolution + fract(uTime * 23.1)) - 0.5;
         c += nz * (0.05 + 0.08 * (1.0 - smoothstep(0.0, 0.25, l)));
+        // round 20: no auto-iris on a cheap camera: gunfire and blasts bloom and blow the frame out
+        vec2 tx = 7.0 / uResolution;
+        float hb = dot(texture2D(tDiffuse, vUv + vec2(tx.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(tx.x, 0.0)).rgb
+          + texture2D(tDiffuse, vUv + vec2(0.0, tx.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, tx.y)).rgb, vec3(0.25 * 0.333));
+        c += vec3(1.0, 0.97, 0.9) * (smoothstep(0.3, 0.9, hb) * 0.55 + smoothstep(0.45, 1.0, l) * 0.5);
         c *= 0.94 + 0.06 * sin(vUv.y * uResolution.y * 1.6 + uTime * 40.0);
         float vg = smoothstep(0.85, 0.3, length(vUv - 0.5));
         c *= 0.55 + 0.45 * vg;

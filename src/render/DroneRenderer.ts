@@ -558,7 +558,7 @@ export class DroneRenderer {
 
     // Each pooled light is evaluated by every lit NVG fragment, even at intensity 0: keep the pool small
     for (let i = 0; i < 3; i++) {
-      const pl = new THREE.PointLight(0xd8ffd4, 0, 26, 1.5);
+      const pl = new THREE.PointLight(0xd8ffd4, 0, 30, 1.15);
       this.scene.add(pl);
       this.muzzleLightPool.push({ light: pl, life: 0 });
     }
@@ -1409,12 +1409,12 @@ export class DroneRenderer {
   }
 
   private spawnBlastLight(x: number, z: number, intensity: number, life: number) {
-    this.pushThermalFlash(x, 2.2, z, Math.min(1.4, intensity / 200), life * 1.4);
+    this.pushThermalFlash(x, 2.2, z, Math.min(1.9, intensity / 120), life * 1.6);
     if (this.currentOptic !== 'nvg') return; // FLIR materials don't take point lights; the fireball carries it there
     if (!this.blastLight) return;
     if (this.blastLife > 0 && intensity < this.blastPeak * (this.blastLife / this.blastMax)) return;
     this.blastLight.position.set(x, 2.2, z);
-    this.blastPeak = intensity;
+    this.blastPeak = intensity * (this.opticSel === 'cctv' ? 3 : 1.7);
     this.blastLife = this.blastMax = life;
   }
 
@@ -1651,13 +1651,16 @@ export class DroneRenderer {
   }
 
   private spawnMuzzlePointLight(x: number, y: number, z: number, intensity: number, life: number) {
-    if (intensity < 60) this.pushThermalFlash(x, y + 0.4, z, Math.min(0.32, intensity / 80), Math.max(0.06, life));
+    if (intensity < 60) this.pushThermalFlash(x, y + 0.4, z, Math.min(0.55, intensity / 40), Math.max(0.06, life));
     if (this.currentOptic !== 'nvg') return;
     let slot = this.muzzleLightPool.find((p) => p.life <= 0);
     if (!slot) slot = this.muzzleLightPool[0];
     slot.light.position.set(x, y, z);
-    slot.light.intensity = intensity;
-    slot.life = life;
+    // round 20 (Tawan): a real muzzle flash lights the street for a frame or two; on a dark CCTV feed it
+    // should blow the picture out around the shooter, so gun lights are far stronger there
+    const gain = intensity < 60 ? (this.opticSel === 'cctv' ? 9 : 5) : this.opticSel === 'cctv' ? 2.2 : 1.4;
+    slot.light.intensity = intensity * gain * (0.8 + Math.random() * 0.4);
+    slot.life = Math.max(life, 0.055);
   }
 
   private spawnSmokePuff(
