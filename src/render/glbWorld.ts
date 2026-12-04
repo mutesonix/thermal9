@@ -6,6 +6,7 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { Cell, SiteMask } from './siteMask';
 import { WAVE_CONFIG } from '../config/balance';
 import type { EnemyEntity } from '../game/types';
+import type { Alley } from '../game/nav';
 import type { DualMaterialPair, MaterialRegistry } from './thermalShaders';
 
 // ============================================================================
@@ -31,6 +32,45 @@ export const site = new SiteMask();
   site.markBox(-(hw + 0.5), hw + 0.5, -175, 24, Cell.Path); // zombie lanes
   site.markBox(-(hw + 12), hw + 12, -3, 22, Cell.Path); // FOB yard
 }
+/**
+ * Round 28: the side alleys between the flank buildings that the horde pours out of. Scans the site
+ * mask (buildings stamped) per flank for z runs where the strip from the kerb out to ~55 m has no
+ * building at all, and keeps those lanes clear of trees (marked Path) so nothing grows across them.
+ */
+export function findAlleys(): Alley[] {
+  const hw = WAVE_CONFIG.CORRIDOR_HALF_W;
+  const out: Alley[] = [];
+  for (const side of [-1, 1] as const) {
+    let runStart: number | null = null;
+    const flush = (zEnd: number) => {
+      if (runStart === null) return;
+      const len = zEnd - runStart;
+      if (len >= 3.5) {
+        // a wide open block becomes several lanes, ~14 m apart
+        const lanes = Math.max(1, Math.floor(len / 14));
+        for (let k = 0; k < lanes; k++) {
+          const zc = runStart! + (len * (k + 0.5)) / lanes;
+          const halfW = Math.min(3.2, len / lanes / 2 - 0.6);
+          if (halfW < 1.2) continue;
+          out.push({ side, z: zc, halfW, outerX: hw + 42 });
+        }
+      }
+    };
+    for (let z = -128; z <= -28; z += 1) {
+      let open = true;
+      for (let d = hw + 1.5; d <= hw + 42 && open; d += 1) if (site.get(side * d, z + 0.5) === Cell.Building) open = false;
+      if (open && runStart === null) runStart = z;
+      else if (!open && runStart !== null) {
+        flush(z);
+        runStart = null;
+      }
+    }
+    if (runStart !== null) flush(-27);
+  }
+  for (const a of out) site.markBox(a.side * (hw + 1), a.side * (hw + 46), a.z - a.halfW, a.z + a.halfW, Cell.Path);
+  return out;
+}
+
 // GLBs are shipped meshopt-compressed with WebP textures (scripts/compress-models.ps1); originals in /models_original
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
@@ -266,8 +306,9 @@ export class GlbZombieHorde {
       // Face the direction of travel (smoothed), default +Z toward the FOB
       const dx = e.x - inst.lastX;
       const dz = e.z - inst.lastZ;
-      if (dx * dx + dz * dz > 1e-5) {
-        const targetYaw = Math.atan2(dx, dz);
+      if (e.faceYaw !== undefined || dx * dx + dz * dz > 1e-5) {
+        // round 28: the engine's heading (crowd shoving would otherwise twist them sideways)
+        const targetYaw = e.faceYaw ?? Math.atan2(dx, dz);
         let diff = targetYaw - inst.yaw;
         diff = Math.atan2(Math.sin(diff), Math.cos(diff));
         inst.yaw += diff * Math.min(1, dt * 6);

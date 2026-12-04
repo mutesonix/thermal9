@@ -846,7 +846,7 @@ export function createBossRigV2(
 // True joint-chained Walk (asymmetric drag-limp), Sprint (aggressive forward crouch,
 // high-knee heel-kick & arms driving back), Barricade Slam & Hit-Stagger!
 // ============================================================================
-const MAX_HORDE = 160;
+const MAX_HORDE = 640; // round 28: DEV horde spam / SWARM waves go to 500+
 
 export class ZombieHordeInstancedRenderer {
   public group = new THREE.Group();
@@ -934,8 +934,8 @@ export class ZombieHordeInstancedRenderer {
     this.rArmInst = makeInst(upperArmGeo, mats.zombieClothes, MAX_HORDE);
     this.lForeInst = makeInst(foreArmGeo, mats.zombieSkin, MAX_HORDE);
     this.rForeInst = makeInst(foreArmGeo, mats.zombieSkin, MAX_HORDE);
-    this.riotShieldInst = makeInst(shieldGeo, mats.zombieArmor, 64);
-    this.riotHelmInst = makeInst(helmGeo, mats.zombieArmor, 96);
+    this.riotShieldInst = makeInst(shieldGeo, mats.zombieArmor, 160);
+    this.riotHelmInst = makeInst(helmGeo, mats.zombieArmor, 220);
     this.acidSacInst = makeInst(sacGeo, mats.acidSac, 48);
 
     // Wire hierarchical FK joint tree once
@@ -1143,11 +1143,11 @@ export class ZombieHordeInstancedRenderer {
       this.rArmInst.setMatrixAt(idx, this.skRShoulder.matrixWorld);
       this.rForeInst.setMatrixAt(idx, this.skRElbow.matrixWorld);
 
-      if (isRiot && riotIdx < 64) {
+      if (isRiot && riotIdx < 160) {
         this.riotShieldInst.setMatrixAt(riotIdx, this.skShield.matrixWorld);
         riotIdx++;
       }
-      if ((isRiot || isPlated) && helmIdx < 96) {
+      if ((isRiot || isPlated) && helmIdx < 220) {
         this.riotHelmInst.setMatrixAt(helmIdx, this.skHelm.matrixWorld);
         helmIdx++;
       }

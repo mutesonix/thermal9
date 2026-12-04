@@ -804,13 +804,13 @@ function GameApp() {
             disabled={
               snap.cooldowns.a10 > 0 ||
               (snap.armedSupport !== 'a10' &&
-                (snap.wave < SUPPORTS.A10.unlockWave || snap.a10SortiesLeft <= 0 || snap.scrap < SUPPORTS.A10.cost))
+                ((snap.wave < SUPPORTS.A10.unlockWave && !engine.devNoCooldown) || snap.a10SortiesLeft <= 0 || snap.scrap < SUPPORTS.A10.cost))
             }
             className={`px-2.5 py-1 text-left ${snap.armedSupport === 'a10' ? 'c2-btn-amber' : 'c2-btn'}`}
           >
             <span className="font-bold block">[E] A-10 STRAFE</span>
             <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-              {snap.wave < SUPPORTS.A10.unlockWave
+              {(snap.wave < SUPPORTS.A10.unlockWave && !engine.devNoCooldown)
                 ? `LOCKED · WAVE ${SUPPORTS.A10.unlockWave}`
                 : snap.a10SortiesLeft <= 0
                 ? 'WINCHESTER · NEXT WAVE'
@@ -854,13 +854,13 @@ function GameApp() {
             onClick={() => engine.armSupport('napalm')}
             disabled={
               snap.cooldowns.napalm > 0 ||
-              (snap.armedSupport !== 'napalm' && (snap.wave < SUPPORTS.NAPALM.unlockWave || snap.scrap < SUPPORTS.NAPALM.cost || !!engine.sideOp))
+              (snap.armedSupport !== 'napalm' && ((snap.wave < SUPPORTS.NAPALM.unlockWave && !engine.devNoCooldown) || snap.scrap < SUPPORTS.NAPALM.cost || !!engine.sideOp))
             }
             className={`px-2.5 py-1 text-left ${snap.armedSupport === 'napalm' ? 'c2-btn-amber' : 'c2-btn'}`}
           >
             <span className="font-bold block">[N] NAPALM</span>
             <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-              {snap.wave < SUPPORTS.NAPALM.unlockWave
+              {(snap.wave < SUPPORTS.NAPALM.unlockWave && !engine.devNoCooldown)
                 ? `LOCKED · WAVE ${SUPPORTS.NAPALM.unlockWave}`
                 : snap.cooldowns.napalm > 0
                 ? `CD: ${snap.cooldowns.napalm.toFixed(1)}s`

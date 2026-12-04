@@ -7,7 +7,7 @@ import { AfterimagePass } from 'three/addons/postprocessing/AfterimagePass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { WEAPON_BY_ID, type FovMode, type OpticMode, type QualityMode } from '../config/balance';
+import { WAVE_CONFIG, WEAPON_BY_ID, type FovMode, type OpticMode, type QualityMode } from '../config/balance';
 import { SoundEngine } from '../game/audio';
 import { computeEffectiveWeaponStats } from '../game/combat';
 import { FLARE_BURN, FLARE_RISE, flareRadius, type GameEngine } from '../game/engine';
@@ -15,6 +15,7 @@ import { FlameSystem } from './fx/flames';
 import { FireFlipbook } from './fx/fireFlipbook';
 import { SIDE_OP_RULES } from '../game/sideops';
 import type { ThermalEvent } from '../game/types';
+import type { Alley } from '../game/nav';
 import { buildEnvironment3D, type EnvironmentHandles } from './environment';
 import { buildMapFortifications, MAP_HIGHWAY_FOB } from './procedural/maps';
 import { buildSceneDressing, type DressingHandles } from './procedural/dressing';
@@ -22,6 +23,7 @@ import {
   GlbAircraft,
   GlbVehicles,
   GlbZombieHorde,
+  findAlleys,
   loadBuildings,
   loadCityLayout,
   loadForest,
@@ -794,6 +796,88 @@ export class DroneRenderer {
     this.scheduleNextFrame();
   }
 
+  private alleys: Alley[] = [];
+
+  /**
+   * Round 28: bake the scenery the horde must walk around (wrecks, street props, lamp posts, barriers,
+   * building shells) into ground footprints for the engine's nav grid, and knock a breach into the
+   * jersey-barrier line at every alley mouth so contacts pouring out of the alleys never walk through it.
+   */
+  private bakeWorldNav() {
+    const hw = WAVE_CONFIG.CORRIDOR_HALF_W;
+    const quads: number[][] = [];
+    const box = new THREE.Box3();
+    const m = new THREE.Matrix4();
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    const v = new THREE.Vector3();
+    const inGap = (x: number, z: number) =>
+      Math.abs(x) > hw - 0.6 && Math.abs(x) < hw + 2.2 && this.alleys.some((a) => Math.sign(x) === a.side && Math.abs(z - a.z) < a.halfW + 1.2);
+    this.scene.updateMatrixWorld(true);
+    for (const top of this.scene.children) {
+      const name = top.name || '';
+      const fort = name.startsWith('Fortifications');
+      if (!(fort || /^(GlbVehicles|GlbStreetProps|SceneDressing|GlbBuildings)$/.test(name))) continue;
+      if (!top.visible) continue;
+      top.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        for (let p: THREE.Object3D | null = mesh; p; p = p.parent) if (!p.visible) return;
+        const geo = mesh.geometry;
+        if (!geo.boundingBox) geo.computeBoundingBox();
+        const gb = geo.boundingBox!;
+        const stamp = (world: THREE.Matrix4) => {
+          box.copy(gb).applyMatrix4(world);
+          const h = box.max.y - box.min.y;
+          if (h < 0.5 || box.min.y > 1.2 || box.max.y < 0.2) return; // flat decals, overhead arms, buried
+          if (box.max.x - box.min.x > 70 || box.max.z - box.min.z > 70) return; // ground sheets
+          if (box.max.z > -3) return; // the FOB wire / yard: contacts stop there anyway
+          const q: number[] = [];
+          for (const [cx, cz] of [
+            [gb.min.x, gb.min.z],
+            [gb.max.x, gb.min.z],
+            [gb.max.x, gb.max.z],
+            [gb.min.x, gb.max.z],
+          ]) {
+            v.set(cx, gb.min.y, cz).applyMatrix4(world);
+            q.push(v.x, v.z);
+          }
+          quads.push(q);
+        };
+        const inst = mesh as THREE.InstancedMesh;
+        if (inst.isInstancedMesh) {
+          let dirty = false;
+          for (let i = 0; i < inst.count; i++) {
+            inst.getMatrixAt(i, m);
+            m.premultiply(inst.matrixWorld);
+            if (fort) {
+              v.setFromMatrixPosition(m);
+              if (inGap(v.x, v.z)) {
+                inst.setMatrixAt(i, zero);
+                dirty = true;
+                continue;
+              }
+            }
+            stamp(m);
+          }
+          if (dirty) {
+            inst.instanceMatrix.needsUpdate = true;
+            inst.computeBoundingSphere();
+          }
+        } else {
+          if (fort) {
+            v.setFromMatrixPosition(mesh.matrixWorld);
+            if (inGap(v.x, v.z)) {
+              mesh.visible = false;
+              return;
+            }
+          }
+          stamp(mesh.matrixWorld);
+        }
+      });
+    }
+    this.engine.setWorldNav(quads, this.alleys);
+  }
+
   private async loadGlbWorld() {
     // Each asset fails soft on its own so one bad file never blocks the others
     const soft = <T,>(p: Promise<T>, what: string) => {
@@ -813,7 +897,9 @@ export class DroneRenderer {
     // Ground layout is order-dependent (site mask): city roads -> buildings -> vegetation
     const groundChain = (async () => {
       const city = await soft(loadCityLayout(this.scene, this.reg), 'city');
-      await soft(loadBuildings(this.scene, this.reg), 'buildings');
+      const buildings = await soft(loadBuildings(this.scene, this.reg), 'buildings');
+      // round 28: alleys between the buildings, kept clear of trees (forest reads the site mask next)
+      if (buildings) this.alleys = findAlleys();
       // Mobile: the 40 MB forest pack and dense grass are the main memory/thermal hogs on iPhone Safari
       const [forest] = await Promise.all([
         IS_PHONE ? Promise.resolve(null) : soft(loadForest(this.scene, this.reg), 'forest'),
@@ -849,6 +935,7 @@ export class DroneRenderer {
       this.envHandles.corridorSurfaces.forEach((m) => (m.visible = false));
     }
     void props;
+    this.bakeWorldNav();
     if (forest) {
       this.envHandles.proceduralTrees.forEach((m) => (m.visible = false));
     }

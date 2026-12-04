@@ -13,14 +13,36 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+const THEMES: [string, string][] = [
+  ['AUTO', 'AUTO · สุ่มปกติ'],
+  ['SWARM', 'SWARM · ฝูงมด WWZ'],
+  ['TIDE', 'TIDE · คลื่นซอมบี้เดิน'],
+  ['RUNNERS', 'RUNNERS · ฝูงวิ่ง'],
+  ['ARMOR', 'ARMOR · เกราะ/โล่'],
+  ['BROOD', 'BROOD · ตัวท้อง'],
+];
+
+/** one-click wave previews: label, wave, theme */
+const PRESETS: [string, number, string][] = [
+  ['WWZ SWARM', 12, 'SWARM'],
+  ['TIDE W8', 8, 'TIDE'],
+  ['STAMPEDE W9', 9, 'RUNNERS'],
+  ['ARMOR W11', 11, 'ARMOR'],
+  ['JUGGERNAUT W5', 5, 'AUTO'],
+  ['TYRANT W10', 10, 'AUTO'],
+  ['LATE W25', 25, 'AUTO'],
+];
+
 /**
  * Round 24 (Tawan): test console for the admin account (and the local dev server). Everything here
  * acts on the admin's own run / save only. Opened from the DEV button in the top bar or with F9.
  */
 export function DevPanel({ engine, snap, onClose }: { engine: GameEngine; snap: UISnapshot; onClose: () => void }) {
   const enemyIds = Object.keys(ENEMIES) as EnemyTypeId[];
-  const [enemy, setEnemy] = useState<EnemyTypeId>(enemyIds[0]);
-  const [count, setCount] = useState(5);
+  const [enemy, setEnemy] = useState<EnemyTypeId | 'MIX'>('MIX');
+  const [count, setCount] = useState(40);
+  const [noCd, setNoCd] = useState(engine.devNoCooldown);
+  const [theme, setTheme] = useState('AUTO');
   const [weapon, setWeapon] = useState(WEAPONS[0].id);
   const [mk, setMk] = useState<1 | 2 | 3>(1);
   const [wave, setWave] = useState(snap.wave);
@@ -70,30 +92,56 @@ export function DevPanel({ engine, snap, onClose }: { engine: GameEngine; snap: 
         <button className={btn} onClick={() => engine.devGiveWeapon(weapon, mk)}>GIVE</button>
       </Section>
 
-      <Section title="SPAWN INFECTED · เสกซอมบี้">
-        <select className={sel} style={{ borderColor: 'var(--border-strong)' }} value={enemy} onChange={(e) => setEnemy(e.target.value as EnemyTypeId)}>
+      <Section title="PROMO / RECORDING · อัดคลิปโปรโมท">
+        <button className={`${btn} ${noCd ? 'c2-btn-amber' : ''}`} onClick={() => { engine.setDevNoCooldown(!engine.devNoCooldown); setNoCd(engine.devNoCooldown); }}>
+          NO COOLDOWN {noCd ? 'ON' : 'OFF'}
+        </button>
+        <button className={`${btn} ${god ? 'c2-btn-amber' : ''}`} onClick={() => { engine.devGod = !engine.devGod; setGod(engine.devGod); }}>
+          GOD MODE {god ? 'ON' : 'OFF'}
+        </button>
+      </Section>
+
+      <Section title="SPAWN INFECTED · เสกซอมบี้ (ไหลเข้ามาจากซอย/ปลายถนน)">
+        <select className={sel} style={{ borderColor: 'var(--border-strong)' }} value={enemy} onChange={(e) => setEnemy(e.target.value as EnemyTypeId | 'MIX')}>
+          <option value="MIX">MIX · HORDE BLEND</option>
           {enemyIds.map((id) => (
             <option key={id} value={id}>
               {id} · {ENEMIES[id].name}
             </option>
           ))}
         </select>
-        <input className={`${sel} w-14`} style={{ borderColor: 'var(--border-strong)' }} type="number" min={1} max={60} value={count}
-          onChange={(e) => setCount(Math.max(1, Math.min(60, Number(e.target.value) || 1)))} />
+        <input className={`${sel} w-16`} style={{ borderColor: 'var(--border-strong)' }} type="number" min={1} max={500} value={count}
+          onChange={(e) => setCount(Math.max(1, Math.min(500, Number(e.target.value) || 1)))} />
         <button className={btn} onClick={() => engine.devSpawn(enemy, count)}>SPAWN</button>
         <button className={btn} onClick={() => engine.devClearEnemies()}>CLEAR FIELD</button>
       </Section>
+      <div className="flex flex-wrap gap-1.5 mt-1.5">
+        {[50, 150, 300, 500].map((n) => (
+          <button key={n} className={btn} onClick={() => engine.devSpawn('MIX', n)}>HORDE {n}</button>
+        ))}
+      </div>
 
-      <Section title="WAVE · เวฟ">
+      <Section title="WAVE PREVIEW · ดูตัวอย่างเวฟ (เริ่มทันที)">
         <input className={`${sel} w-16`} style={{ borderColor: 'var(--border-strong)' }} type="number" min={1} max={60} value={wave}
           onChange={(e) => setWave(Number(e.target.value) || 1)} />
-        <button className={btn} onClick={() => engine.devSetWave(wave)} disabled={snap.phase !== 'PREP'}>SET NEXT WAVE</button>
-        <button className={`${btn} ${god ? 'c2-btn-amber' : ''}`} onClick={() => { engine.devGod = !engine.devGod; setGod(engine.devGod); }}>
-          GOD MODE {god ? 'ON' : 'OFF'}
-        </button>
+        <select className={sel} style={{ borderColor: 'var(--border-strong)' }} value={theme} onChange={(e) => setTheme(e.target.value)}>
+          {THEMES.map(([id, label]) => (
+            <option key={id} value={id}>{label}</option>
+          ))}
+        </select>
+        <button className={btn} onClick={() => engine.devPreviewWave(wave, theme)}>PLAY WAVE</button>
+      </Section>
+      <div className="flex flex-wrap gap-1.5 mt-1.5">
+        {PRESETS.map(([label, w, t]) => (
+          <button key={label} className={btn} onClick={() => { setWave(w); setTheme(t); engine.devPreviewWave(w, t); }}>{label}</button>
+        ))}
+      </div>
+
+      <Section title="WAVE · เวฟ">
+        <button className={btn} onClick={() => engine.devSetWave(wave)} disabled={snap.phase !== 'PREP'}>SET NEXT WAVE = {wave}</button>
       </Section>
       <div className="mt-2 text-[10px]" style={{ color: 'var(--text-dim)' }}>
-        SET NEXT WAVE ใช้ได้ระหว่างพัก wave · กล้อง/อัปเกรดบางอย่างมีผลตั้งแต่ภารกิจถัดไป
+        PLAY WAVE ล้างสนามแล้วเริ่มเวฟนั้นทันที · SET NEXT WAVE ใช้ได้ระหว่างพัก wave · กล้อง/อัปเกรดบางอย่างมีผลตั้งแต่ภารกิจถัดไป
       </div>
     </div>
   );

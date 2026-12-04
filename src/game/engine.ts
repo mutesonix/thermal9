@@ -56,6 +56,7 @@ import {
   type TurretId,
 } from '../config/fob';
 import { LITE_RENDER } from './device';
+import { NavGrid, type Alley } from './nav';
 import { SoundEngine } from './audio';
 import {
   addToVault,
@@ -584,18 +585,94 @@ export class GameEngine {
     this.notifyUI(true);
   }
 
-  public devSpawn(type: EnemyTypeId, n: number) {
-    for (let i = 0; i < n; i++) {
-      if (this.sideOp) this.spawnSideOpContact(type);
-      else this.spawnEnemy(type);
-    }
-    this.showRadio(`DEV: SPAWNED ${n} × ${ENEMIES[type].name}`);
+  /**
+   * round 28 (promo recording): every support / grenade / skill is instantly ready again and free:
+   * cooldowns held at zero, A-10 sorties and unlock waves ignored, grenades, ammo and salvage topped up.
+   */
+  public devNoCooldown = false;
+  private devQueue: { type: EnemyTypeId; at: number }[] = [];
+  private devClock = 0;
+
+  public setDevNoCooldown(on: boolean) {
+    this.devNoCooldown = on;
+    this.showRadio(on ? 'DEV: NO COOLDOWN — ALL SUPPORT HOT' : 'DEV: COOLDOWNS NORMAL');
     this.notifyUI(true);
+  }
+
+  private devTick(dt: number) {
+    this.devClock += dt;
+    // spawn spam is streamed (~40/s) so a 500 horde pours in instead of popping into one blob
+    let budget = 6;
+    while (this.devQueue.length && this.devQueue[0].at <= this.devClock && budget-- > 0) {
+      const d = this.devQueue.shift()!;
+      if (this.sideOp) this.spawnSideOpContact(d.type);
+      else this.spawnEnemy(d.type);
+    }
+    if (!this.devNoCooldown) return;
+    for (const k of Object.keys(this.cooldowns) as (keyof typeof this.cooldowns)[]) this.cooldowns[k] = 0;
+    this.a10SortiesThisWave = 0;
+    if (this.scrap < 5000) this.scrap = 5000;
+    for (const t of Object.keys(this.grenades) as GrenadeType[]) if (this.grenades[t] < 5) this.grenades[t] = 5;
+    this.ammoStock = Math.max(this.ammoStock, this.ammoCap());
+    this.thermalBattery = 100;
+  }
+
+  /** n contacts of a type ('MIX' = a realistic horde blend), streamed in from the alleys and the far road */
+  public devSpawn(type: EnemyTypeId | 'MIX', n: number) {
+    const mix: [EnemyTypeId, number][] = [
+      ['SHAM', 1],
+      ['RUN', 0.3],
+      ['SPIT', 0.04],
+      ['RIOT', 0.05],
+    ];
+    const pick = (): EnemyTypeId => {
+      if (type !== 'MIX') return type;
+      let r = Math.random() * mix.reduce((s, [, w]) => s + w, 0);
+      for (const [t, w] of mix) if ((r -= w) <= 0) return t;
+      return 'SHAM';
+    };
+    const start = Math.max(this.devClock, this.devQueue.length ? this.devQueue[this.devQueue.length - 1].at : 0);
+    for (let i = 0; i < n; i++) this.devQueue.push({ type: pick(), at: start + i * 0.025 });
+    this.showRadio(`DEV: ${n} × ${type === 'MIX' ? 'HORDE' : ENEMIES[type].name} INBOUND`);
+    this.notifyUI(true);
+  }
+
+  /** forced theme for the next startNextWave (DEV wave preview) */
+  private devTheme: string | null = null;
+
+  /** DEV: drop the current fight and launch wave n right now with a chosen theme ('AUTO' = normal roll) */
+  public devPreviewWave(n: number, theme: string) {
+    if (this.sideOp) {
+      this.showRadio('DEV: WAVE PREVIEW NOT AVAILABLE IN A SIDE OP');
+      return;
+    }
+    if (this.phase !== 'PREP' && this.phase !== 'COMBAT') return;
+    this.enemies = [];
+    this.spawnQueue = [];
+    this.devQueue = [];
+    this.phase = 'PREP';
+    this.wave = Math.max(1, Math.min(60, Math.round(n)));
+    this.devTheme = theme;
+    this.startNextWave();
+    this.devTheme = null;
+  }
+
+  // ---------------------------------------------------------------- round 28: horde navigation
+  /** scenery footprints baked by the renderer once the GLB world is in (empty = nothing to avoid) */
+  public readonly nav = new NavGrid();
+  /** side alleys the horde pours out of (main map) */
+  public alleys: Alley[] = [];
+
+  public setWorldNav(quads: number[][], alleys: Alley[]) {
+    this.nav.clear();
+    for (const q of quads) this.nav.stampQuad(q, 0.45);
+    this.alleys = alleys;
   }
 
   public devClearEnemies() {
     this.enemies = [];
     this.spawnQueue = [];
+    this.devQueue = [];
     this.showRadio('DEV: FIELD CLEARED');
     this.notifyUI(true);
   }
@@ -750,7 +827,7 @@ export class GameEngine {
           this.notifyUI(true);
           return;
         }
-        if (this.wave < SUPPORTS.NAPALM.unlockWave) {
+        if (this.wave < SUPPORTS.NAPALM.unlockWave && !this.devNoCooldown) {
           this.showRadio(`NAPALM UNAVAILABLE UNTIL WAVE ${SUPPORTS.NAPALM.unlockWave}`);
           this.notifyUI(true);
           return;
@@ -769,7 +846,7 @@ export class GameEngine {
     // Fire support is a scarce asset: salvage cost, A-10 unlock wave and limited sorties per wave
     if (this.armedSupport !== type) {
       const cost = type === 'mortar' ? SUPPORTS.MORTAR.cost : SUPPORTS.A10.cost;
-      if (type === 'a10' && this.wave < SUPPORTS.A10.unlockWave) {
+      if (type === 'a10' && this.wave < SUPPORTS.A10.unlockWave && !this.devNoCooldown) {
         this.showRadio(`HAWG FLIGHT UNAVAILABLE UNTIL WAVE ${SUPPORTS.A10.unlockWave}`);
         this.notifyUI(true);
         return;
@@ -1139,10 +1216,17 @@ export class GameEngine {
     // a brood night, or a plain massive shambler tide
     let count = baseCount;
     let theme = '';
-    if (w >= 4 && w % 5 !== 0 && Math.random() < 0.38) {
-      const pool = ['RUNNERS', 'ARMOR', 'TIDE', ...(w >= 7 ? ['BROOD'] : [])];
-      theme = pool[Math.floor(Math.random() * pool.length)];
-      if (theme === 'RUNNERS') {
+    let hpScale = 1;
+    const forced = this.devTheme && this.devTheme !== 'AUTO' ? this.devTheme : null;
+    if (forced || (w >= 4 && w % 5 !== 0 && Math.random() < 0.38)) {
+      const pool = ['RUNNERS', 'ARMOR', 'TIDE', ...(w >= 7 ? ['BROOD'] : []), ...(w >= 8 ? ['SWARM'] : [])];
+      theme = forced ?? pool[Math.floor(Math.random() * pool.length)];
+      if (theme === 'SWARM') {
+        // round 28: the World War Z ant swarm, hundreds of weaker infected pouring from every alley at once
+        weights = { SHAM: 1, RUN: 0.45 };
+        count = forced ? Math.min(500, Math.max(360, Math.round(baseCount * 3))) : Math.min(260, Math.round(baseCount * 2));
+        hpScale = 0.6;
+      } else if (theme === 'RUNNERS') {
         weights = { RUN: 1, ...(w >= 9 ? { RRUN: 0.25 } : {}), ...(w >= 7 ? { SPAWN: 0.15 } : {}) };
         count = Math.round(baseCount * 0.85);
       } else if (theme === 'ARMOR') {
@@ -1183,7 +1267,7 @@ export class GameEngine {
           surgeT = Math.max(surgeT, 0.9 + frac * activeWindow);
         }
         surgeLeft--;
-        surgeT += 0.08 + Math.random() * 0.18;
+        surgeT += (0.08 + Math.random() * 0.18) * (theme === 'SWARM' ? 0.35 : 1);
         queue.push({ type, delay: surgeT });
       }
     }
@@ -1205,6 +1289,7 @@ export class GameEngine {
         ARMOR: 'ARMOURED COLUMN — SHIELDS AND PLATE, BRING AP / EXPLOSIVES!',
         TIDE: 'HUMAN TIDE — MASSIVE SHAMBLER HORDE INBOUND!',
         BROOD: 'BROOD NIGHT — PREGNANT INFECTED, KILL THEM FAR OUT!',
+        SWARM: 'SWARM — THEY ARE POURING OUT OF EVERY ALLEY, HOLD THE LINE!',
       };
       if (theme) this.showRadio(`WAVE ${String(w).padStart(2, '0')} · ${themeMsg[theme]}`);
       else this.showRadio(
@@ -1217,10 +1302,32 @@ export class GameEngine {
     queue.sort((a, b) => a.delay - b.delay);
     this.spawnQueue = queue;
     this.spawnElapsed = 0;
+    this.waveTheme = theme;
+    this.waveHpScale = hpScale;
     this.notifyUI(true);
   }
 
-  private spawnEnemy(type: EnemyTypeId, overrideX?: number, overrideZ?: number) {
+  /** round 28: this wave's theme ('' = plain) and the HP scale its contacts get (SWARM ones are weaker) */
+  public waveTheme = '';
+  private waveHpScale = 1;
+
+  private spawnEnemy(type: EnemyTypeId, overrideX?: number, overrideZ?: number, vanguard = false) {
+    // round 28 (Tawan: "they warp in"): on the main map, wave contacts start OUT of the camera's view,
+    // either far up the avenue (beyond ~95 m) or deep in a side alley, and hurry until they're in view
+    let alley: EnemyEntity['alley'];
+    if (overrideX === undefined && overrideZ === undefined && !this.sideOp) {
+      const big = type === 'JUG' || type === 'TYR';
+      const alleyShare = vanguard ? 0.65 : this.waveTheme === 'SWARM' ? 0.55 : 0.4;
+      if (!big && this.alleys.length && Math.random() < alleyShare) {
+        // favour alleys in the middle of the kill-zone, the far ones bring the stream in later anyway
+        const a = this.alleys[Math.floor(Math.random() * this.alleys.length)];
+        overrideX = a.side * (a.outerX - Math.random() * 6);
+        overrideZ = a.z + (Math.random() - 0.5) * 2 * a.halfW * 0.7;
+        alley = { side: a.side, z: a.z, halfW: a.halfW };
+      } else {
+        overrideZ = -(96 + Math.random() * (vanguard ? 6 : 22));
+      }
+    }
     const def = ENEMIES[type];
     const w = this.wave + this.hpWaveBonus;
     let hp = def.hp;
@@ -1229,7 +1336,7 @@ export class GameEngine {
     } else if (type === 'TYR') {
       hp = Math.round(def.hp * WAVE_CONFIG.tyrantHpMult(w));
     } else {
-      hp = Math.round(def.hp * WAVE_CONFIG.hpMult(w));
+      hp = Math.max(1, Math.round(def.hp * WAVE_CONFIG.hpMult(w) * (this.sideOp ? 1 : this.waveHpScale)));
     }
 
     const laneX =
@@ -1270,6 +1377,8 @@ export class GameEngine {
       xpReward: def.xp,
       isBoss: !!def.isBoss,
       isMiniBoss: !!def.isMiniBoss,
+      alley,
+      vx: 0,
     });
   }
 
@@ -1531,6 +1640,7 @@ export class GameEngine {
     }
 
     // Spawner
+    this.devTick(dt);
     if (this.phase === 'COMBAT') {
       this.spawnElapsed += dt;
       while (this.spawnQueue.length > 0 && this.spawnQueue[0].delay <= this.spawnElapsed) {
@@ -1539,8 +1649,8 @@ export class GameEngine {
           this.spawnSideOpContact(next.type);
           continue;
         }
-        const vanguardZ = next.vanguard ? -(46 + Math.random() * 13) : undefined;
-        this.spawnEnemy(next.type, undefined, vanguardZ);
+        // round 28: nobody materialises on screen any more; the vanguard just leans on the alleys
+        this.spawnEnemy(next.type, undefined, undefined, next.vanguard);
       }
     }
 
@@ -2454,7 +2564,7 @@ export class GameEngine {
       const stillClosing = e.rear ? e.z > stopDist : e.z < stopDist;
 
       e.attacking = !stillClosing && e.type !== 'SPIT';
-      e.faceYaw = undefined;
+      if (!stillClosing) e.faceYaw = undefined;
       if (stillClosing) {
         const nearWire = !e.rear && stopZ - e.z < 5.0;
         let spd = e.baseSpeed;
@@ -2463,28 +2573,62 @@ export class GameEngine {
         if (e.slowTimer && e.slowTimer > 0) spd *= 0.4; // concussed
         if (nearWire) spd *= 1 - wireSlow;
         if (isRunnerType(e.type)) spd *= this.runnerGait(e, dt);
+        // round 28: hurry while still out of the camera's view (far up the avenue / deep in an alley)
+        spd *= this.offscreenBoost(e);
         e.speedNow = spd;
 
-        // Smooth pursuit: each contact steers toward a lane point and only occasionally re-picks it,
-        // so heading changes are gentle arcs that match the run/walk cycle (no sinusoidal zig-zag).
         const isRunner = isRunnerType(e.type) || e.type === 'BOMB';
-        e.steerTimer = (e.steerTimer ?? Math.random() * 2) - dt;
-        if (e.steerTimer <= 0) {
-          const drift = isRunner ? 2.6 : 1.2;
-          e.laneX += (Math.random() - 0.5) * 2 * drift;
-          // Close to the wire everybody funnels a little toward the centre of the barricade
-          if (Math.abs(e.z - lineZ) < 14) e.laneX *= 0.85;
-          e.steerTimer = isRunner ? 1.6 + Math.random() * 2.2 : 3 + Math.random() * 4;
-        }
         const hw = WAVE_CONFIG.CORRIDOR_HALF_W - e.radius - 0.5;
-        e.laneX = Math.max(-hw, Math.min(hw, e.laneX));
-        const maxLat = spd * (isRunner ? 0.3 : 0.22);
-        const wantVx = Math.max(-maxLat, Math.min(maxLat, (e.laneX - e.x) * 0.9));
-        e.vx = (e.vx ?? 0) + (wantVx - (e.vx ?? 0)) * Math.min(1, dt * 2.5);
-        // Keep total ground speed constant: lateral motion is taken out of forward motion
-        const fwd = Math.sqrt(Math.max(0, spd * spd - e.vx * e.vx));
-        e.z += fwd * dt * dir;
-        e.x = Math.max(-hw, Math.min(hw, e.x + e.vx * dt));
+        let mvx: number;
+        let mvz: number;
+        if (e.alley) {
+          // round 28: coming down a side alley: hold a line inside its width, cross the breach in the
+          // barrier line, then bend toward the wire and join the stream on the avenue
+          const a = e.alley;
+          const hwc = WAVE_CONFIG.CORRIDOR_HALF_W;
+          const laneZ = a.z + (e.wobblePhase / Math.PI - 1) * a.halfW * 0.55;
+          const hx = a.side * (hwc - 3) - e.x;
+          const hz = (laneZ - e.z) * 1.2 + (Math.abs(e.x) < hwc + 0.5 ? 2.2 : 0);
+          const hl = Math.hypot(hx, hz) || 1;
+          mvx = (hx / hl) * spd;
+          mvz = (hz / hl) * spd;
+          e.vx = mvx;
+          if (Math.abs(e.x) < hwc - 1.5) {
+            e.alley = undefined;
+            e.laneX = e.x - a.side * Math.random() * 5;
+            e.steerTimer = 1 + Math.random() * 2;
+          }
+        } else {
+          // Smooth pursuit: each contact steers toward a lane point and only occasionally re-picks it,
+          // so heading changes are gentle arcs that match the run/walk cycle (no sinusoidal zig-zag).
+          e.steerTimer = (e.steerTimer ?? Math.random() * 2) - dt;
+          if (e.steerTimer <= 0) {
+            const drift = isRunner ? 2.6 : 1.2;
+            e.laneX += (Math.random() - 0.5) * 2 * drift;
+            // round 28 ant swarm: drawn toward the pack around it, so the horde moves as streams and clumps
+            if (e.flockX !== undefined) e.laneX += (e.flockX - e.laneX) * 0.28;
+            // Close to the wire everybody funnels a little toward the centre of the barricade
+            if (Math.abs(e.z - lineZ) < 14) e.laneX *= 0.85;
+            e.steerTimer = isRunner ? 1.6 + Math.random() * 2.2 : 3 + Math.random() * 4;
+          }
+          e.laneX = Math.max(-hw, Math.min(hw, e.laneX));
+          const maxLat = spd * (isRunner ? 0.3 : 0.22);
+          const wantVx = Math.max(-maxLat, Math.min(maxLat, (e.laneX - e.x) * 0.9));
+          e.vx = (e.vx ?? 0) + (wantVx - (e.vx ?? 0)) * Math.min(1, dt * 2.5);
+          // Keep total ground speed constant: lateral motion is taken out of forward motion
+          mvx = e.vx;
+          mvz = Math.sqrt(Math.max(0, spd * spd - e.vx * e.vx)) * dir;
+        }
+        // round 28: walk round wrecks, props, posts and walls instead of through them
+        if (e.ghost && e.ghost > 0) e.ghost -= dt;
+        else if (this.nav.active && e.z < -4) [mvx, mvz] = this.navSteer(e, mvx, mvz, dt);
+        let nx = e.x + mvx * dt;
+        if (!e.alley) nx = Math.max(-hw, Math.min(hw, nx));
+        this.navMove(e, nx, e.z + mvz * dt, dt);
+        const yaw = Math.atan2(mvx, mvz);
+        const cur = e.faceYaw ?? 0;
+        const dy = Math.atan2(Math.sin(yaw - cur), Math.cos(yaw - cur));
+        e.faceYaw = cur + dy * Math.min(1, dt * 5);
         e.stridePhase += dt * spd * 3.2;
 
         // Thermal footprints (§C2)
@@ -2508,6 +2652,174 @@ export class GameEngine {
           }
         }
       }
+    }
+    if (!this.sideOp) this.crowdStep(stopZ);
+  }
+
+  /** round 28: contacts hurry while they're still outside the camera's view, so off-screen spawns cost no time */
+  private offscreenBoost(e: EnemyEntity) {
+    if (this.sideOp || e.rear) return 1;
+    let b = e.z < -85 ? Math.min(1, (-85 - e.z) / 15) : 0;
+    if (e.alley) b = Math.max(b, Math.min(1, (Math.abs(e.x) - (WAVE_CONFIG.CORRIDOR_HALF_W + 9)) / 12));
+    return 1 + 1.4 * b;
+  }
+
+  /**
+   * round 28: look a couple of metres ahead along the intended heading; if scenery is in the way, swing
+   * the heading left/right (sticking to the side it already chose) until the way is clear.
+   */
+  private navSteer(e: EnemyEntity, mvx: number, mvz: number, dt: number): [number, number] {
+    const s = Math.hypot(mvx, mvz);
+    if (s < 1e-3) return [mvx, mvz];
+    if (e.avoidT !== undefined) {
+      e.avoidT -= dt;
+      if (e.avoidT <= 0) e.avoidT = e.avoidSide = undefined;
+    }
+    const hx = mvx / s;
+    const hz = mvz / s;
+    const L = 1.4 + Math.min(2, s * 0.8);
+    if (this.nav.clearLine(e.x, e.z, e.x + hx * L, e.z + hz * L)) return [mvx, mvz];
+    // default: go round toward the avenue's centre line (road) / toward the wire (alley)
+    const pref = e.avoidSide ?? (e.alley ? -Math.sign(hx) || 1 : e.x > 0 ? -1 : 1);
+    for (const a of [0.45, 0.9, 1.35, 1.8]) {
+      for (const sg of [pref, -pref]) {
+        const c = Math.cos(a * sg);
+        const sn = Math.sin(a * sg);
+        const rx = hx * c + hz * sn;
+        const rz = -hx * sn + hz * c;
+        if (!this.nav.clearLine(e.x, e.z, e.x + rx * L, e.z + rz * L)) continue;
+        e.avoidSide = sg;
+        e.avoidT = 0.8;
+        if (!e.alley && Math.abs(rx) > 0.2) {
+          // commit to that side of the obstacle instead of drifting back into it
+          e.laneX = e.x + Math.sign(rx) * 3;
+          e.steerTimer = Math.max(e.steerTimer ?? 0, 0.9);
+          e.vx = rx * s;
+        }
+        return [rx * s, rz * s];
+      }
+    }
+    return [mvx, mvz];
+  }
+
+  /** round 28: move with hard collision against scenery: slide along it, and ghost through if pinned */
+  private navMove(e: EnemyEntity, nx: number, nz: number, dt: number) {
+    const nav = this.nav;
+    if (!nav.active || (e.ghost ?? 0) > 0 || nz > -4 || nav.blocked(e.x, e.z) || !nav.blocked(nx, nz)) {
+      e.x = nx;
+      e.z = nz;
+      if (e.stuck) e.stuck = Math.max(0, e.stuck - dt);
+      return;
+    }
+    if (!nav.blocked(nx, e.z)) {
+      e.x = nx;
+      e.stuck = (e.stuck ?? 0) + dt * 0.3;
+    } else if (!nav.blocked(e.x, nz)) {
+      e.z = nz;
+      e.stuck = (e.stuck ?? 0) + dt * 0.3;
+    } else e.stuck = (e.stuck ?? 0) + dt;
+    if (e.stuck > 1.5) {
+      e.stuck = 0;
+      e.ghost = 1.2;
+    }
+  }
+
+  private crowdHead = new Int32Array(80 * 105);
+  private crowdNext = new Int32Array(256);
+  private crowdPush = new Float32Array(512);
+
+  /**
+   * round 28 ant swarm: bodies shove each other apart (heavy ones barge through), and each contact
+   * notes where the pack around it is (cohesion, read when it re-picks its lane). Spatial hash, 2 m cells.
+   */
+  private crowdStep(stopZ: number) {
+    const list = this.enemies;
+    const n = list.length;
+    if (n < 2) return;
+    const C = 2, X0 = -80, Z0 = -190, GW = 80, GH = 105;
+    const head = this.crowdHead;
+    head.fill(-1);
+    if (this.crowdNext.length < n) {
+      this.crowdNext = new Int32Array(n * 2);
+      this.crowdPush = new Float32Array(n * 4);
+    }
+    const next = this.crowdNext;
+    const push = this.crowdPush;
+    const cellOf = (x: number, z: number) => {
+      const cx = Math.max(0, Math.min(GW - 1, Math.floor((x - X0) / C)));
+      const cz = Math.max(0, Math.min(GH - 1, Math.floor((z - Z0) / C)));
+      return cz * GW + cx;
+    };
+    for (let i = 0; i < n; i++) {
+      const c = cellOf(list[i].x, list[i].z);
+      next[i] = head[c];
+      head[c] = i;
+    }
+    for (let i = 0; i < n; i++) {
+      const e = list[i];
+      const mi = e.radius * e.radius * (e.isBoss || e.isMiniBoss ? 8 : 1);
+      const cx = Math.max(0, Math.min(GW - 1, Math.floor((e.x - X0) / C)));
+      const cz = Math.max(0, Math.min(GH - 1, Math.floor((e.z - Z0) / C)));
+      let px = 0, pz = 0, sx = 0, cnt = 0;
+      for (let gz = Math.max(0, cz - 1); gz <= Math.min(GH - 1, cz + 1); gz++) {
+        for (let gx = Math.max(0, cx - 1); gx <= Math.min(GW - 1, cx + 1); gx++) {
+          for (let j = head[gz * GW + gx]; j >= 0; j = next[j]) {
+            if (j === i) continue;
+            const o = list[j];
+            let dx = e.x - o.x;
+            let dz = e.z - o.z;
+            const d2 = dx * dx + dz * dz;
+            if (d2 < 12 && !o.alley) {
+              sx += o.x;
+              cnt++;
+            }
+            const min = (e.radius + o.radius) * 0.85;
+            if (d2 >= min * min) continue;
+            let d = Math.sqrt(d2);
+            if (d < 1e-4) {
+              // exactly stacked: split them along a stable direction
+              dx = ((e.id * 7) % 11) - 5 || 1;
+              dz = ((e.id * 3) % 7) - 3;
+              d = Math.hypot(dx, dz);
+              dx /= d;
+              dz /= d;
+              d = 0;
+            } else {
+              dx /= d;
+              dz /= d;
+            }
+            const mj = o.radius * o.radius * (o.isBoss || o.isMiniBoss ? 8 : 1);
+            const k = (min - d) * 0.55 * (mj / (mi + mj));
+            px += dx * k;
+            pz += dz * k;
+          }
+        }
+      }
+      e.flockX = cnt ? sx / cnt : undefined;
+      const pl = Math.hypot(px, pz);
+      if (pl > 0.25) {
+        px *= 0.25 / pl;
+        pz *= 0.25 / pl;
+      }
+      push[i * 2] = px;
+      push[i * 2 + 1] = pz;
+    }
+    const nav = this.nav;
+    for (let i = 0; i < n; i++) {
+      const px = push[i * 2], pz = push[i * 2 + 1];
+      if (px === 0 && pz === 0) continue;
+      const e = list[i];
+      let nx = e.x + px;
+      let nz = e.z + pz;
+      if (!e.alley) {
+        const hw = WAVE_CONFIG.CORRIDOR_HALF_W - e.radius - 0.5;
+        nx = Math.max(-hw, Math.min(hw, nx));
+      }
+      // never shoved through the wire
+      if (!e.rear) nz = Math.min(nz, Math.max(e.z, stopZ - e.radius));
+      if (nav.active && !(e.ghost && e.ghost > 0) && nav.blocked(nx, nz) && !nav.blocked(e.x, e.z)) continue;
+      e.x = nx;
+      e.z = nz;
     }
   }
 

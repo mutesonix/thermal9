@@ -125,6 +125,16 @@ export interface EnemyEntity {
   focusCiv?: boolean;
   /** Lateral velocity (m/s), eased toward the lane target so heading changes stay smooth */
   vx?: number;
+  /** round 28: still coming down a side alley toward the avenue (main map) */
+  alley?: { side: -1 | 1; z: number; halfW: number };
+  /** round 28 crowd: average x of the pack around this contact (ant-swarm cohesion) */
+  flockX?: number;
+  /** round 28 nav: seconds pinned against scenery, then ghosts through for `ghost` s so nothing deadlocks */
+  stuck?: number;
+  ghost?: number;
+  /** round 28 nav: which way it is going round the obstacle ahead (sticky so it commits) */
+  avoidSide?: number;
+  avoidT?: number;
   stridePhase: number;
   hp: number;
   maxHp: number;
