@@ -135,7 +135,7 @@ function turnToward(from: number, to: number, maxStep: number) {
   return Math.abs(diff) <= maxStep ? to : from + Math.sign(diff) * maxStep;
 }
 
-export type GrenadeType = 'frag' | 'flash' | 'stun' | 'flare';
+export type GrenadeType = 'frag' | 'flash' | 'stun' | 'flare' | 'molotov';
 
 /** Hand-thrown ordnance (from the nearest operator to the designated point) */
 export const GRENADES: Record<GrenadeType, { name: string; th: string; cost: number; radius: number; fuse: number; maxRange: number }> = {
@@ -145,7 +145,27 @@ export const GRENADES: Record<GrenadeType, { name: string; th: string; cost: num
   // round 23 (Tawan): a red hand flare lights the ground around it; troops see and hit everything inside
   // round 25 (Tawan): fired from a flare pistol, climbs, then hangs under a parachute and drifts down
   flare: { name: 'RED PARA FLARE', th: 'พลุร่มแดง', cost: 20, radius: 15, fuse: 0, maxRange: 70 },
+  // round 26 (Tawan): bottle of fuel, splashes a burning pool that sets anything walking through alight
+  molotov: { name: 'MOLOTOV', th: 'ระเบิดขวด', cost: 30, radius: 4.2, fuse: 1.1, maxRange: 30 },
 };
+
+/** a patch of burning ground (molotov pool, napalm strip, a burning body) */
+export interface FireZone {
+  id: number;
+  x: number;
+  z: number;
+  r: number;
+  life: number;
+  max: number;
+  /** damage per second to anything standing in it */
+  dps: number;
+  kind: 'molotov' | 'napalm' | 'spread';
+}
+/** seconds an infected keeps burning after leaving the flames */
+export const AFTERBURN = 2.6;
+export const AFTERBURN_DPS = 11;
+export const MOLOTOV_BURN = 10;
+export const MOLOTOV_DPS = 30;
 /** seconds a para flare lives, from the shot until it burns out */
 export const FLARE_BURN = 30;
 /** seconds the flare star takes to climb to its apex */
@@ -225,9 +245,12 @@ export class GameEngine {
   public bossesKilled = 0;
   public waveTotalXp = 0;
 
-  public cooldowns = { mortar: 0, a10: 0, flare: 0, uav: 0 };
+  public cooldowns = { mortar: 0, a10: 0, flare: 0, uav: 0, napalm: 0 };
   public a10SortiesThisWave = 0;
-  public grenades: Record<GrenadeType, number> = { frag: 1, flash: 0, stun: 0, flare: 2 };
+  public grenades: Record<GrenadeType, number> = { frag: 1, flash: 0, stun: 0, flare: 2, molotov: 1 };
+  /** burning ground (molotov / napalm / burning bodies) */
+  public fires: FireZone[] = [];
+  private fireId = 1;
   /** burning hand flares on the ground (renderer lights them) */
   public flares: {
     id: number; x: number; y: number; z: number; life: number;
@@ -243,7 +266,7 @@ export class GameEngine {
   public lastRunIntel = 0;
   public lastTierDrop: { baseId: string; tier: 1 | 2 | 3 } | null = null;
   public fireDisciplineTimer = 0;
-  public armedSupport: 'mortar' | 'a10' | GrenadeType | 'mine1' | 'mine2' | 'mine3' | null = null;
+  public armedSupport: 'mortar' | 'a10' | 'napalm' | GrenadeType | 'mine1' | 'mine2' | 'mine3' | null = null;
 
   // ---- round 16: FOB logistics, turrets and mines (see config/fob.ts)
   public fobLevels: Record<FobUpgradeId, number> = { barracks: 1, bunker: 1, locker: 1 };
@@ -378,7 +401,7 @@ export class GameEngine {
     this.bossesKilled = 0;
     this.waveTotalXp = 0;
 
-    this.cooldowns = { mortar: 0, a10: 0, flare: 0, uav: 0 };
+    this.cooldowns = { mortar: 0, a10: 0, flare: 0, uav: 0, napalm: 0 };
     this.a10SortiesThisWave = 0;
     this.uavTimer = 0;
     this.lastTierDrop = null;
@@ -419,8 +442,9 @@ export class GameEngine {
     this.baseHp = this.baseMaxHp;
     const n = metaStartGrenades();
     const gc = this.grenadeCap();
-    this.grenades = { frag: Math.min(gc, 1 + n), flash: Math.min(gc, n), stun: Math.min(gc, n), flare: Math.min(gc, 2 + n) };
+    this.grenades = { frag: Math.min(gc, 1 + n), flash: Math.min(gc, n), stun: Math.min(gc, n), flare: Math.min(gc, 2 + n), molotov: Math.min(gc, 1 + n) };
     this.flares = [];
+    this.fires = [];
     this.cooldowns.uav = 0;
     this.lastRunIntel = 0;
     this.selectedOperatorId = 0;
@@ -676,6 +700,8 @@ export class GameEngine {
     if (this.armedSupport) {
       if (this.armedSupport === 'mortar' || this.armedSupport === 'a10') {
         this.dispatchSupportStrike(this.armedSupport, this.laserWorldX, this.laserWorldZ);
+      } else if (this.armedSupport === 'napalm') {
+        this.dispatchNapalm(this.laserWorldX, this.laserWorldZ);
       } else if (this.armedSupport === 'mine1' || this.armedSupport === 'mine2' || this.armedSupport === 'mine3') {
         this.plantMine(Number(this.armedSupport.slice(4)) as MineTier, worldX, worldZ);
       } else {
@@ -714,9 +740,32 @@ export class GameEngine {
     };
   }
 
-  public armSupport(type: 'mortar' | 'a10') {
+  public armSupport(type: 'mortar' | 'a10' | 'napalm') {
     SoundEngine.init();
     if (this.cooldowns[type] > 0) return;
+    if (type === 'napalm') {
+      if (this.armedSupport !== 'napalm') {
+        if (this.sideOp) {
+          this.showRadio('NO FAST MOVERS ON STATION FOR THE SIDE OP');
+          this.notifyUI(true);
+          return;
+        }
+        if (this.wave < SUPPORTS.NAPALM.unlockWave) {
+          this.showRadio(`NAPALM UNAVAILABLE UNTIL WAVE ${SUPPORTS.NAPALM.unlockWave}`);
+          this.notifyUI(true);
+          return;
+        }
+        if (this.scrap < SUPPORTS.NAPALM.cost) {
+          this.showRadio(`INSUFFICIENT SALVAGE FOR NAPALM (${SUPPORTS.NAPALM.cost} REQUIRED)`);
+          this.notifyUI(true);
+          return;
+        }
+      }
+      this.armedSupport = this.armedSupport === 'napalm' ? null : 'napalm';
+      if (this.armedSupport) this.showRadio('DESIGNATE THE NAPALM RUN — STRIP BURNS ACROSS THE CORRIDOR');
+      this.notifyUI(true);
+      return;
+    }
     // Fire support is a scarce asset: salvage cost, A-10 unlock wave and limited sorties per wave
     if (this.armedSupport !== type) {
       const cost = type === 'mortar' ? SUPPORTS.MORTAR.cost : SUPPORTS.A10.cost;
@@ -808,7 +857,8 @@ export class GameEngine {
     this.notifyUI(true);
   }
 
-  private pendingNades: { type: GrenadeType; x: number; z: number; timer: number }[] = [];
+  /** grenades in the air (the renderer draws the burning molotov bottle along its arc) */
+  public pendingNades: { type: GrenadeType; x: number; z: number; timer: number; sx: number; sz: number; fuse: number }[] = [];
 
   private throwGrenade(type: GrenadeType, x: number, z: number) {
     if (this.grenades[type] <= 0) return;
@@ -828,7 +878,7 @@ export class GameEngine {
       z = thrower.z + (z - thrower.z) * k;
       this.showRadio(`OUT OF THROWING RANGE — ${g.name} LANDS SHORT (${g.maxRange}M)`);
     } else {
-      this.showRadio(`${thrower?.callsign.split(' ')[0] ?? 'OPERATOR'}: ${type === 'frag' ? 'FRAG OUT!' : type === 'flash' ? 'FLASHBANG OUT!' : type === 'flare' ? 'FLARE UP — LIGHTING IT UP!' : 'CONCUSSION OUT!'}`);
+      this.showRadio(`${thrower?.callsign.split(' ')[0] ?? 'OPERATOR'}: ${type === 'frag' ? 'FRAG OUT!' : type === 'flash' ? 'FLASHBANG OUT!' : type === 'flare' ? 'FLARE UP — LIGHTING IT UP!' : type === 'molotov' ? 'MOLOTOV OUT — BURN THEM!' : 'CONCUSSION OUT!'}`);
     }
     this.grenades[type]--;
     if (type === 'flare') {
@@ -838,7 +888,7 @@ export class GameEngine {
       if (this.flares.length >= 2) this.flares.shift(); // two up at once; a third replaces the oldest
       this.flares.push({ id: this.flareId++, x: sx, y: 1.5, z: sz, life: FLARE_BURN, sx, sz, tx: x, tz: z });
     } else {
-      this.pendingNades.push({ type, x, z, timer: g.fuse });
+      this.pendingNades.push({ type, x, z, timer: g.fuse, sx: thrower?.x ?? x, sz: thrower?.z ?? z, fuse: g.fuse });
     }
     this.armedSupport = null;
     this.notifyUI(true);
@@ -884,6 +934,12 @@ export class GameEngine {
       if (n.timer > 0) continue;
       this.pendingNades.splice(i, 1);
       const r = GRENADES[n.type].radius * sk.nadeRadiusMult;
+      if (n.type === 'molotov') {
+        // glass breaks, fuel splashes and catches with a soft whump
+        SoundEngine.playExplosion(false);
+        this.addFire(n.x, n.z, r, MOLOTOV_BURN, MOLOTOV_DPS, 'molotov');
+        continue;
+      }
       if (n.type === 'frag') {
         SoundEngine.playExplosion(false);
         this.agcWhiteoutPulse = Math.min(1, this.agcWhiteoutPulse + 0.45);
@@ -908,6 +964,108 @@ export class GameEngine {
             e.hitFlinch = 0.25;
           }
         }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- fire (round 26)
+  private addFire(x: number, z: number, r: number, life: number, dps: number, kind: FireZone['kind']) {
+    if (this.fires.length >= 28) {
+      // drop the weakest small fire first
+      const i = this.fires.findIndex((f) => f.kind === 'spread');
+      this.fires.splice(i >= 0 ? i : 0, 1);
+    }
+    this.fires.push({ id: this.fireId++, x, z, r, life, max: life, dps, kind });
+  }
+
+  /** inside burning ground? (strength 0..1 by how fresh the fire is) */
+  public fireAt(x: number, z: number) {
+    for (const f of this.fires) if (Math.hypot(x - f.x, z - f.z) <= f.r) return f;
+    return null;
+  }
+
+  private updateFires(dt: number) {
+    for (let i = this.fires.length - 1; i >= 0; i--) {
+      this.fires[i].life -= dt;
+      if (this.fires[i].life <= 0) this.fires.splice(i, 1);
+    }
+    for (let j = this.enemies.length - 1; j >= 0; j--) {
+      const e = this.enemies[j];
+      let dps = 0;
+      for (const f of this.fires) {
+        if (Math.hypot(e.x - f.x, e.z - f.z) > f.r + e.radius * 0.5) continue;
+        // a fire dies down over its last few seconds
+        dps = Math.max(dps, f.dps * Math.min(1, f.life / 2.5));
+      }
+      if (dps > 0) e.burnTimer = AFTERBURN;
+      else if ((e.burnTimer ?? 0) > 0) {
+        e.burnTimer = Math.max(0, e.burnTimer! - dt);
+        dps = AFTERBURN_DPS;
+      }
+      if (dps <= 0) continue;
+      // fire cooks through flesh but big armoured things shrug a lot of it off
+      const resist = e.isBoss ? 0.45 : e.isMiniBoss ? 0.7 : 1;
+      e.burnAcc = (e.burnAcc ?? 0) + dps * resist * dt;
+      e.burnTick = (e.burnTick ?? 0) - dt;
+      if (e.burnTick <= 0) {
+        e.burnTick = 0.4;
+        const dmg = e.burnAcc;
+        e.burnAcc = 0;
+        const wasAlive = e.hp > 0;
+        this.damageEnemy(e, dmg, null, false, 0, 0);
+        // a body that burns out where it falls keeps smouldering for a moment
+        if (wasAlive && e.hp <= 0 && Math.random() < 0.45) this.addFire(e.x, e.z, 1.4, 3.5, 14, 'spread');
+      }
+    }
+  }
+
+  private dispatchNapalm(x: number, z: number) {
+    const N = SUPPORTS.NAPALM;
+    this.cooldowns.napalm = N.cooldown;
+    this.scrap -= N.cost;
+    this.delayedStrikes.push({ id: this.strikeIdCounter++, type: 'napalm', x, z, timer: N.delay, totalDelay: N.delay, roundsRemaining: 1, nextRoundTimer: 0 });
+    this.showRadio(`NAPALM INBOUND — FAST MOVER ETA ${N.delay}S — CLEAR THE STRIP`);
+    this.armedSupport = null;
+    this.notifyUI(true);
+  }
+
+  private dropNapalm(x: number, z: number) {
+    const N = SUPPORTS.NAPALM;
+    SoundEngine.playA10Brrrt();
+    SoundEngine.playExplosion(true);
+    this.agcWhiteoutPulse = Math.min(1, this.agcWhiteoutPulse + 0.7);
+    this.thermalEvents.push({ type: 'a10_pass', x, y: 8, z });
+    const half = N.length / 2;
+    for (let p = 0; p < N.patches; p++) {
+      const t = p / (N.patches - 1);
+      const px = Math.max(-WAVE_CONFIG.CORRIDOR_HALF_W, Math.min(WAVE_CONFIG.CORRIDOR_HALF_W, x - half + t * N.length + (Math.random() - 0.5) * 2));
+      const pz = z + (Math.random() - 0.5) * 3;
+      // canisters tumble in one after another along the run
+      this.pendingFireDrops.push({ x: px, z: pz, timer: p * 0.09 });
+    }
+    if (z > N.dangerCloseZ) {
+      this.baseHp = Math.max(0, this.baseHp - N.dangerCloseFobDmg);
+      this.showRadio('DANGER CLOSE! NAPALM SPLASHED THE PERIMETER');
+    } else {
+      this.showRadio('NAPALM ON TARGET — THE STRIP IS BURNING');
+    }
+  }
+
+  private pendingFireDrops: { x: number; z: number; timer: number }[] = [];
+
+  private updateFireDrops(dt: number) {
+    const N = SUPPORTS.NAPALM;
+    for (let i = this.pendingFireDrops.length - 1; i >= 0; i--) {
+      const d = this.pendingFireDrops[i];
+      d.timer -= dt;
+      if (d.timer > 0) continue;
+      this.pendingFireDrops.splice(i, 1);
+      this.thermalEvents.push({ type: 'explosion', x: d.x, y: 0.3, z: d.z, radius: N.patchRadius * 1.1, heavy: true, variant: 'thermo' });
+      this.addFire(d.x, d.z, N.patchRadius, N.burn * (0.85 + Math.random() * 0.3), N.dps, 'napalm');
+      // the splash itself scorches whatever it lands on
+      for (let j = this.enemies.length - 1; j >= 0; j--) {
+        const e = this.enemies[j];
+        if (Math.hypot(e.x - d.x, e.z - d.z) <= N.patchRadius + e.radius) this.damageEnemy(e, 60 * (e.isBoss ? 0.5 : 1), null, false, 0, 0);
       }
     }
   }
@@ -1362,8 +1520,10 @@ export class GameEngine {
     // Cooldowns
     if (this.uavTimer > 0) this.uavTimer = Math.max(0, this.uavTimer - dt);
     this.updateGrenades(dt);
+    this.updateFireDrops(dt);
+    this.updateFires(dt);
     this.updateWeather(dt);
-    for (const k of ['mortar', 'a10', 'flare', 'uav'] as const) {
+    for (const k of ['mortar', 'a10', 'flare', 'uav', 'napalm'] as const) {
       if (this.cooldowns[k] > 0) this.cooldowns[k] = Math.max(0, this.cooldowns[k] - dt);
     }
     if (this.fireDisciplineTimer > 0) {
@@ -1421,7 +1581,10 @@ export class GameEngine {
         continue;
       }
 
-      if (s.type === 'mortar') {
+      if (s.type === 'napalm') {
+        this.dropNapalm(s.x, s.z);
+        this.delayedStrikes.splice(i, 1);
+      } else if (s.type === 'mortar') {
         s.nextRoundTimer -= dt;
         if (s.nextRoundTimer <= 0 && s.roundsRemaining > 0) {
           const scatterX = s.x + (Math.random() - 0.5) * SUPPORTS.MORTAR.scatter;
@@ -1674,8 +1837,14 @@ export class GameEngine {
         // round 19: soldiers swing onto a target at a human rate and only shoot once on it
         op.yaw = turnToward(op.yaw, aimYaw, OP_TURN_RATE * dt);
         const onTarget = Math.abs(Math.atan2(Math.sin(aimYaw - op.yaw), Math.cos(aimYaw - op.yaw))) < 0.18;
+        // round 26 (Tawan): switching targets takes a beat to settle the sights (no snap-aim)
+        if (op.lastTargetId !== target.id) {
+          op.lastTargetId = target.id;
+          op.aimSettle = 0.22 + Math.min(0.3, dist * 0.006) + Math.random() * 0.12;
+        }
+        if (onTarget) op.aimSettle = Math.max(0, (op.aimSettle ?? 0) - dt);
 
-        if (op.fireCooldown <= 0 && onTarget) {
+        if (op.fireCooldown <= 0 && onTarget && (op.aimSettle ?? 0) <= 0) {
           this.fireOperatorWeapon(op, stats, aimYaw, target, hitPct, dist);
           if (!(hasClassSkill(op, 'mag_discipline') && Math.random() < 0.25)) op.ammo--;
           op.burstRemaining--;
@@ -2629,7 +2798,7 @@ export class GameEngine {
     this.uavTimer = 0;
 
     // Ordnance resupply: every cleared wave drops 1-2 random grenades
-    const types: GrenadeType[] = ['frag', 'flash', 'stun', 'flare'];
+    const types: GrenadeType[] = ['frag', 'flash', 'stun', 'flare', 'molotov'];
     const nDrop = Math.random() < 0.3 ? 2 : 1;
     const dropped: string[] = [];
     for (let i = 0; i < nDrop; i++) {
@@ -2721,6 +2890,8 @@ export class GameEngine {
     const kind: ArenaKind = id === 'salvage' ? 'alley' : id === 'convoy' ? 'street' : id === 'hunt' ? 'plaza' : 'compound';
     const arena = buildArena(kind, (Math.random() * 1e9) >>> 0);
     const start = arena.route[0];
+    this.fires = [];
+    this.flares = [];
     this.sideOp = {
       id,
       timeLeft: def.duration ?? null,
@@ -2867,6 +3038,7 @@ export class GameEngine {
     this.projectiles = [];
     this.acidGlobs = [];
     this.delayedStrikes = [];
+    this.fires = [];
     this.spawnQueue = [];
     this.night = 'CLEAR';
     this.phase = 'PREP';
@@ -3048,7 +3220,7 @@ export class GameEngine {
       locker: 1,
     };
     this.ammoStock = data.ammoStock ?? AMMO.START;
-    if (data.grenades) this.grenades = { ...data.grenades, flare: data.grenades.flare ?? 0 };
+    if (data.grenades) this.grenades = { ...data.grenades, flare: data.grenades.flare ?? 0, molotov: data.grenades.molotov ?? 0 };
     this.turrets = data.turrets ?? [];
     this.mines = data.mines ?? [];
     this.fieldIdCounter = 1 + Math.max(0, ...this.turrets.map((t) => t.id), ...this.mines.map((m) => m.id));

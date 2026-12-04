@@ -231,6 +231,10 @@ export function FlirHud({ snap, rendererRef }: { snap: UISnapshot; rendererRef: 
               ? 'M84 FLASHBANG'
               : snap.armedSupport === 'flare'
               ? 'RED PARA FLARE'
+              : snap.armedSupport === 'molotov'
+              ? 'MOLOTOV'
+              : snap.armedSupport === 'napalm'
+              ? 'NAPALM RUN'
               : snap.armedSupport.startsWith('mine')
               ? `MINE T${snap.armedSupport.slice(4)}`
               : 'CONCUSSION'}

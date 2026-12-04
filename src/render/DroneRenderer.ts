@@ -11,6 +11,7 @@ import { WEAPON_BY_ID, type FovMode, type OpticMode, type QualityMode } from '..
 import { SoundEngine } from '../game/audio';
 import { computeEffectiveWeaponStats } from '../game/combat';
 import { FLARE_BURN, FLARE_RISE, flareRadius, type GameEngine } from '../game/engine';
+import { FlameSystem } from './fx/flames';
 import { SIDE_OP_RULES } from '../game/sideops';
 import type { ThermalEvent } from '../game/types';
 import { buildEnvironment3D, type EnvironmentHandles } from './environment';
@@ -638,6 +639,14 @@ export class DroneRenderer {
     }
     this.fireballs = new FireballSystem(this.scene);
     this.smokeTrails = new SmokeTrailSystem(this.scene);
+    // round 26: molotov / napalm flames + three always-present fire lights (intensity only)
+    this.flames = new FlameSystem(this.scene);
+    for (let i = 0; i < 3; i++) {
+      const l = new THREE.PointLight(0xff7a2c, 0, 20, 1.1);
+      l.position.set(0, -50, 0);
+      this.scene.add(l);
+      this.fireLights.push(l);
+    }
 
     // Build shared materials, 130m highway environment, and instanced zombie horde
     this.modelMats = createSharedModelMaterials(this.reg);
@@ -1321,7 +1330,7 @@ export class DroneRenderer {
     this.syncEnemies();
     this.syncProjectilesAndAcid();
     this.syncParticlesAndDecals(realDt);
-    this.syncTacticalOverlays();
+    this.syncTacticalOverlays(realDt);
     this.updateCameraAndSensors(realDt);
 
     if (this.isSoftwareGl) {
@@ -1412,8 +1421,8 @@ export class DroneRenderer {
         });
       }
       // flat dust fan along the shot line + a slow haze that hangs
-      this.spawnSmokePuff(ev.x, 0.1, ev.z, dx * 2.2, 0.35, dz * 2.2, 0.18 * k, 1.1 * k, 0.32, isNvg ? 0x55685a : 0xcfcfcf, 0.42);
-      this.spawnSmokePuff(ev.x, 0.18, ev.z, dx * 0.5 + rnd(-0.3, 0.3), 0.25, dz * 0.5 + rnd(-0.3, 0.3), 0.35 * k, 1.7 * k, rnd(1.1, 1.6), isNvg ? 0x4b5e4d : 0xbdbdbd, 0.18);
+      this.spawnSmokePuff(ev.x, 0.1, ev.z, dx * 2.2, 0.35, dz * 2.2, 0.18 * k, 1.1 * k, 0.32, isNvg ? 0x5a5650 : 0xcfcfcf, 0.42);
+      this.spawnSmokePuff(ev.x, 0.18, ev.z, dx * 0.5 + rnd(-0.3, 0.3), 0.25, dz * 0.5 + rnd(-0.3, 0.3), 0.35 * k, 1.7 * k, rnd(1.1, 1.6), isNvg ? 0x4c4842 : 0xbdbdbd, 0.18);
       // small hot pockmark that cools
       this.spawnCoolingDecal(ev.x, ev.z, (heavy ? 0.42 : 0.24), 0.78, 0.28, 8.0, this.craterTex, Math.random() * Math.PI * 2, 0x161a17);
       if (heavy) this.spawnMuzzlePointLight(ev.x, 0.4, ev.z, 10, 0.04);
@@ -1439,8 +1448,8 @@ export class DroneRenderer {
         });
       }
       // brown dust column that rises then mushrooms out and drifts
-      this.spawnSmokePuff(ev.x, 0.15, ev.z, dx * 0.3, 2.6 * k, dz * 0.3, 0.2 * k, 1.0 * k, 0.55, isNvg ? 0x4a5a46 : 0x9a8c74, 0.5);
-      this.spawnSmokePuff(ev.x, 0.4, ev.z, rnd(-0.4, 0.4), 1.2, rnd(-0.4, 0.4), 0.45 * k, 2.1 * k, rnd(1.2, 1.8), isNvg ? 0x405040 : 0x8a7e68, 0.24);
+      this.spawnSmokePuff(ev.x, 0.15, ev.z, dx * 0.3, 2.6 * k, dz * 0.3, 0.2 * k, 1.0 * k, 0.55, isNvg ? 0x4e463a : 0x9a8c74, 0.5);
+      this.spawnSmokePuff(ev.x, 0.4, ev.z, rnd(-0.4, 0.4), 1.2, rnd(-0.4, 0.4), 0.45 * k, 2.1 * k, rnd(1.2, 1.8), isNvg ? 0x463f34 : 0x8a7e68, 0.24);
       // cooler scuffed divot (fresh soil is colder than the sun-warmed surface)
       this.spawnCoolingDecal(ev.x, ev.z, (heavy ? 0.6 : 0.35), 0.12, 0.16, 12.0, this.craterTex, Math.random() * Math.PI * 2, 0x14130f);
     }
@@ -1500,6 +1509,92 @@ export class DroneRenderer {
       }
     });
   }
+  private laserAim = new Map<number, { x: number; z: number; vx: number; vz: number; seed: number }>();
+  private flames!: FlameSystem;
+  private fireLights: THREE.PointLight[] = [];
+  private fireFx = new Map<number, { acc: number; smoke: number; heat: number }>();
+
+  /** round 26: burning ground, burning infected and molotovs in flight */
+  private syncFires(dt: number) {
+    const isNvg = this.currentOptic === 'nvg';
+    const cctv = this.opticSel === 'cctv';
+    const fires = this.engine.fires;
+    const live = new Set<number>();
+    for (const f of fires) {
+      live.add(f.id);
+      let fx = this.fireFx.get(f.id);
+      if (!fx) {
+        fx = { acc: 0, smoke: 0, heat: 0 };
+        this.fireFx.set(f.id, fx);
+        // ignition: a soft whoomph of light and a scorched, fuel-stained patch that stays warm
+        this.spawnMuzzlePointLight(f.x, 1.6, f.z, f.kind === 'spread' ? 20 : 70, 0.25);
+        this.spawnCoolingDecal(f.x, f.z, f.r * 0.95, 0.95, 0.3, f.max + 25, this.craterTex, Math.random() * Math.PI * 2, 0x0f0c09);
+      }
+      const fade = Math.min(1, f.life / 2.5) * Math.min(1, (f.max - f.life) / 0.3 + 0.3);
+      const rate = Math.min(f.kind === 'napalm' ? 34 : 55, f.r * f.r * 2.6) * fade;
+      fx.acc += rate * dt;
+      while (fx.acc >= 1) {
+        fx.acc -= 1;
+        const a = Math.random() * Math.PI * 2;
+        const d = f.r * Math.sqrt(Math.random()) * 0.9;
+        const big = f.kind === 'napalm' ? 2.4 : f.kind === 'spread' ? 1.1 : 1.9;
+        this.flames.emit(f.x + Math.cos(a) * d, 0.05, f.z + Math.sin(a) * d, big * (1.2 - (d / f.r) * 0.5) * (0.5 + 0.5 * fade));
+      }
+      // oily black smoke rolling off the top
+      fx.smoke -= dt;
+      if (fx.smoke <= 0) {
+        fx.smoke = f.kind === 'spread' ? 0.5 : 0.22;
+        const a = Math.random() * Math.PI * 2;
+        const d = f.r * Math.random() * 0.6;
+        this.spawnSmokePuff(f.x + Math.cos(a) * d, 1.6, f.z + Math.sin(a) * d, 0.35 + (Math.random() - 0.5) * 0.3, 1.6 + Math.random(), (Math.random() - 0.5) * 0.3,
+          f.r * 0.25, f.r * 0.9, 3.2, isNvg ? 0x221e1b : 0xb0b0b0, 0.5 * fade);
+      }
+      // FLIR: the ground under the fire glows white-hot
+      fx.heat -= dt;
+      if (!isNvg && fx.heat <= 0) {
+        fx.heat = 0.1;
+        this.pushThermalFlash(f.x, 0.8, f.z, 0.45 * fade, 0.16);
+      }
+    }
+    for (const id of this.fireFx.keys()) if (!live.has(id)) this.fireFx.delete(id);
+
+    // fire lights: the three biggest fires light their surroundings with a nervous orange flicker
+    const ranked = [...fires].sort((a, b) => b.r * Math.min(1, b.life / 2.5) - a.r * Math.min(1, a.life / 2.5));
+    this.fireLights.forEach((l, i) => {
+      const f = ranked[i];
+      if (!f || !isNvg) {
+        l.intensity = 0;
+        return;
+      }
+      const fade = Math.min(1, f.life / 2.5);
+      const flick = 0.75 + Math.random() * 0.35 + Math.sin(this.elapsed * 17 + i * 3) * 0.08;
+      l.position.set(f.x, 1.4, f.z);
+      l.distance = f.r * 5 + 6;
+      l.intensity = (cctv ? 260 : 120) * (f.r / 4) * fade * flick;
+    });
+
+    // infected on fire: flames licking up the body
+    for (const e of this.engine.enemies) {
+      if (!e.burnTimer || e.burnTimer <= 0) continue;
+      if (Math.random() < dt * (e.isBoss ? 30 : 16)) {
+        const h = e.isBoss ? 2.4 : 1.4;
+        this.flames.emit(e.x + (Math.random() - 0.5) * 0.5, Math.random() * h * 0.6, e.z + (Math.random() - 0.5) * 0.5, e.isBoss ? 1.3 : 0.8, 0.45);
+      }
+    }
+
+    // molotov in flight: the burning rag tumbling along its arc
+    for (const n of this.engine.pendingNades) {
+      if (n.type !== 'molotov') continue;
+      const u = 1 - Math.max(0, n.timer) / n.fuse;
+      const x = n.sx + (n.x - n.sx) * u;
+      const z = n.sz + (n.z - n.sz) * u;
+      const y = 1.7 * (1 - u) + 7 * u * (1 - u);
+      if (Math.random() < dt * 45) this.flames.emit(x, y, z, 0.35, 0.22);
+    }
+
+    this.flames.update(dt, isNvg ? (cctv ? 'color' : 'nvg') : 'thermal');
+  }
+
   private blastLife = 0;
   private blastMax = 0;
   private blastPeak = 0;
@@ -1557,10 +1652,10 @@ export class DroneRenderer {
     const lite = this.currentQuality !== 'HIGH';
     const rnd = (a: number, b: number) => a + Math.random() * (b - a);
     const k = variant === 'thermo' ? 1.5 : variant === 'grenade' ? 0.7 : 1;
-    const hot = isNvg ? 0xeaffdc : 0xffffff;
-    const warm = isNvg ? 0x9fbf98 : 0xd8d8d8;
-    const smoke = isNvg ? 0x2a362b : 0x8e8e8e;
-    const dust = isNvg ? 0x3a4636 : 0x9a8c74;
+    const hot = isNvg ? 0xffc870 : 0xffffff;
+    const warm = isNvg ? 0x8a5a38 : 0xd8d8d8;
+    const smoke = isNvg ? 0x2e2b28 : 0x8e8e8e;
+    const dust = isNvg ? 0x4a4236 : 0x9a8c74;
 
     // 1. flash: shadow-casting NVG light + the old pooled light for the near-field pop
     this.spawnBlastLight(ev.x, ev.z, (heavy ? 260 : 170) * k, variant === 'thermo' ? 0.9 : 0.45);
@@ -1700,8 +1795,9 @@ export class DroneRenderer {
 
   private spawnBlastClouds(x: number, z: number, R: number, variant: 'grenade' | 'he' | 'cluster' | 'thermo', nvg: boolean, lite: boolean) {
     const rnd = (a: number, b: number) => a + Math.random() * (b - a);
-    const fire = nvg ? { hot: 0xf2ffe6, warm: 0xa9c9a0, smoke: 0x55675a } : { hot: 0xffffff, warm: 0xd2d2d2, smoke: 0xa4a4a4 };
-    const dust = nvg ? { hot: 0xf2ffe6, warm: 0xa9c9a0, smoke: 0x5d6a57 } : { hot: 0xffffff, warm: 0xd2d2d2, smoke: 0x8a857c };
+    // round 26: visible-light sensors get real flame colours (blackbody) and sooty smoke, not a green tint
+    const fire = nvg ? { hot: 0xfff2d0, warm: 0xff8a20, smoke: 0x3a3531, body: true } : { hot: 0xffffff, warm: 0xd2d2d2, smoke: 0xa4a4a4 };
+    const dust = nvg ? { hot: 0xfff2d0, warm: 0xff8a20, smoke: 0x5e5446, body: true } : { hot: 0xffffff, warm: 0xd2d2d2, smoke: 0x8a857c };
     const cap = lite ? 70 : 150;
     // round 19: smoke hangs around ~70% longer (the hot phase is set by heat, not life, so the flash stays snappy)
     const add = (o: BallOpts, pal = fire) => this.fireballs.spawn({ ...o, life: o.life * 1.7 }, pal, cap);
@@ -1852,7 +1948,7 @@ export class DroneRenderer {
         puffScale * 0.45,
         puffScale * 1.9,
         ev.heavy ? 0.72 : 0.48,
-        isNvg ? 0x5c7860 : 0xd8d8d8,
+        isNvg ? 0x5e5a54 : 0xd8d8d8,
         ev.suppressed ? 0.22 : 0.36
       );
     } else if (ev.type === 'casing') {
@@ -2372,7 +2468,7 @@ export class DroneRenderer {
       if (this.extractionSmoke <= 0) {
         this.extractionSmoke = 0.35;
         const nvg = this.currentOptic === 'nvg';
-        this.spawnSmokePuff(ex.x + 3, 0.4, ex.z - 3, 0.5, 1.4, -0.2, 0.4, 3.2, 4.5, nvg ? 0x9fd197 : 0xe6e6e6, 0.45);
+        this.spawnSmokePuff(ex.x + 3, 0.4, ex.z - 3, 0.5, 1.4, -0.2, 0.4, 3.2, 4.5, nvg ? 0x9a958c : 0xe6e6e6, 0.45);
       }
     }
   }
@@ -2447,7 +2543,7 @@ export class DroneRenderer {
           this.rocketPuff.set(b.id, b.traveled);
           const nvg = this.currentOptic === 'nvg';
           const sp = (Math.random() - 0.5) * 0.5;
-          this.spawnSmokePuff(b.x - (b.vx / v) * 0.6, b.y, b.z - (b.vz / v) * 0.6, sp, 0.25 + Math.random() * 0.3, -sp, 0.35, 2.2 + Math.random() * 0.8, 2.6 + Math.random(), nvg ? 0x55675a : 0xb4b4b4, 0.55);
+          this.spawnSmokePuff(b.x - (b.vx / v) * 0.6, b.y, b.z - (b.vz / v) * 0.6, sp, 0.25 + Math.random() * 0.3, -sp, 0.35, 2.2 + Math.random() * 0.8, 2.6 + Math.random(), nvg ? 0x58544e : 0xb4b4b4, 0.55);
           this.pushThermalFlash(b.x, b.y, b.z, 0.35, 0.05);
         }
       }
@@ -2470,7 +2566,7 @@ export class DroneRenderer {
         dy: b.vy,
         dz: b.vz || b.dirZ,
         len: Math.max(0.8, Math.min(slow ? 14 : 28, want, b.traveled + 0.6)),
-        width: (slow ? 0.12 : 0.085) * b.tracerWidth * (b.isHeavyCaliber ? 1.35 : 1),
+        width: (slow ? 0.18 : 0.128) * b.tracerWidth * (b.isHeavyCaliber ? 1.35 : 1),
       });
     }
     if (seen.size > 600) for (const id of seen.keys()) if (!alive.has(id)) seen.delete(id);
@@ -2497,6 +2593,7 @@ export class DroneRenderer {
   private syncParticlesAndDecals(dt: number) {
     this.updateBlastLight(dt);
     this.syncFlares(dt);
+    this.syncFires(dt);
     this.fireballs.update(dt);
     this.smokeTrails.update(dt, this.camera, this.currentOptic === 'nvg');
     this.updateThermalFlash(dt);
@@ -2633,7 +2730,7 @@ export class DroneRenderer {
     }
   }
 
-  private syncTacticalOverlays() {
+  private syncTacticalOverlays(dt: number) {
     // Selection is drawn as HUD symbology (leader line + track box, see SelectionTracker);
     // the old ground ring and range arc are gone from the map.
     this.selectionRing.visible = false;
@@ -2651,37 +2748,37 @@ export class DroneRenderer {
         const target = op.currentTargetId ? this.engine.enemies.find((e) => e.id === op.currentTargetId) : null;
         const tx = this.engine.laserActive ? this.engine.laserWorldX : target ? target.x : op.x + Math.sin(op.yaw) * 35;
         const tz = this.engine.laserActive ? this.engine.laserWorldZ : target ? target.z : op.z + Math.cos(op.yaw) * 35;
-        const pts = [new THREE.Vector3(op.x, 1.45, op.z), new THREE.Vector3(tx, 1.0, tz)];
+        // round 26 (Tawan): a person holds the laser, not an aimbot. The dot lags behind a target
+        // switch (bigger jumps take longer to settle, with a little overshoot), and it never sits
+        // still: slow breathing drift plus a fine pulse tremor, bigger the farther the target is.
+        let s = this.laserAim.get(op.id);
+        if (!s) {
+          s = { x: tx, z: tz, vx: 0, vz: 0, seed: Math.random() * 100 };
+          this.laserAim.set(op.id, s);
+        }
+        const gap = Math.hypot(tx - s.x, tz - s.z);
+        const stiff = gap > 6 ? 26 : 42; // spring: ~0.35-0.5 s to swing onto a new target
+        const damp = 2 * Math.sqrt(stiff) * 0.78; // a touch under-damped: small overshoot, then settles
+        const sdt = Math.min(dt, 0.05);
+        s.vx += ((tx - s.x) * stiff - s.vx * damp) * sdt;
+        s.vz += ((tz - s.z) * stiff - s.vz * damp) * sdt;
+        s.x += s.vx * sdt;
+        s.z += s.vz * sdt;
+        const range = Math.hypot(s.x - op.x, s.z - op.z);
+        const amp = 0.06 + range * 0.012;
+        const tt = this.elapsed + s.seed;
+        const breath = Math.sin(tt * 1.5); // ~14 breaths a minute
+        const swayX = (Math.sin(tt * 0.9) * 0.8 + breath * 0.4 + Math.sin(tt * 11.3) * 0.12 + Math.sin(tt * 17.1) * 0.07) * amp;
+        const swayZ = (breath * 0.9 + Math.cos(tt * 0.7) * 0.5 + Math.sin(tt * 13.7) * 0.12) * amp;
+        const pts = [new THREE.Vector3(op.x, 1.45, op.z), new THREE.Vector3(s.x + swayX, 1.0, s.z + swayZ)];
         const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), this.peqLaserMat);
         this.peqLaserGroup.add(line);
       }
     }
 
-    if (this.engine.armedSupport || this.engine.laserActive) {
-      this.laserTargetRing.visible = true;
-      this.laserTargetRing.position.set(this.engine.laserWorldX, 0.08, this.engine.laserWorldZ);
-      const scale = this.engine.armedSupport === 'mortar' ? 3.8 : this.engine.armedSupport === 'a10' ? 4.4 : 3.2;
-      this.laserTargetRing.scale.set(scale, scale, 1);
-    } else {
-      this.laserTargetRing.visible = false;
-    }
-
-    while (this.strikeMarkersGroup.children.length > 0) {
-      const ch = this.strikeMarkersGroup.children[0] as THREE.Mesh;
-      ch.geometry.dispose();
-      (ch.material as THREE.Material).dispose();
-      this.strikeMarkersGroup.remove(ch);
-    }
-    for (const s of this.engine.delayedStrikes) {
-      const r = s.type === 'mortar' ? 6.0 : 5.0;
-      const m = new THREE.Mesh(
-        new THREE.RingGeometry(r - 0.32, r, 24),
-        new THREE.MeshBasicMaterial({ color: 0xeef1ef, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
-      );
-      m.rotation.x = -Math.PI / 2;
-      m.position.set(s.x, 0.10, s.z);
-      this.strikeMarkersGroup.add(m);
-    }
+    // round 26 (Tawan): aim point and incoming fire missions are HUD lock brackets now
+    // (components/TargetDesignator.tsx); the old fat ground rings stay hidden
+    this.laserTargetRing.visible = false;
   }
 
   private updateCameraAndSensors(dt: number) {

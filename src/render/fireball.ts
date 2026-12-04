@@ -46,10 +46,19 @@ uniform float uOpacity;
 uniform vec3 uHot;
 uniform vec3 uWarm;
 uniform vec3 uSmoke;
+uniform float uBody;
 varying vec3 vN;
 varying vec3 vView;
 varying float vNoise;
 varying float vH;
+// round 26 (Tawan): real flame colour by temperature (~900 K dull red -> ~2400 K yellow-white)
+vec3 blackbody(float t) {
+  vec3 c = mix(vec3(0.32, 0.03, 0.0), vec3(0.95, 0.27, 0.03), smoothstep(0.0, 0.35, t));
+  c = mix(c, vec3(1.0, 0.56, 0.12), smoothstep(0.3, 0.65, t));
+  c = mix(c, vec3(1.0, 0.8, 0.42), smoothstep(0.6, 0.86, t));
+  c = mix(c, vec3(1.0, 0.95, 0.82), smoothstep(0.86, 1.0, t));
+  return c;
+}
 void main() {
   vec3 n = normalize(vN);
   float facing = clamp(dot(n, vView), 0.0, 1.0);
@@ -59,7 +68,11 @@ void main() {
   float t = uHeat * 1.05 + (vNoise - 0.45) * 1.5 + (facing - 0.55) * 0.8 * uHeat - vH * 0.25 * (1.0 - uHeat) - 0.2;
   t = clamp(t, 0.0, 1.0);
   vec3 fire = mix(uWarm, uHot, smoothstep(0.55, 0.98, t)) * (0.62 + 0.42 * lit);
-  vec3 col = mix(uSmoke * lit, fire, smoothstep(0.12, 0.5, t));
+  // emissive: the hotter it burns the more light it gives off, shading barely matters
+  if (uBody > 0.5) fire = blackbody(t) * (0.85 + 1.1 * t) * (0.82 + 0.22 * lit);
+  // smoke right next to the flame picks up its glow (dark soot lit orange from inside)
+  vec3 smokeCol = uSmoke * lit + (uBody > 0.5 ? vec3(0.32, 0.1, 0.02) * smoothstep(0.0, 0.3, t) * uHeat : vec3(0.0));
+  vec3 col = mix(smokeCol, fire, smoothstep(0.12, 0.5, t));
   float a = uOpacity * smoothstep(0.04, 0.6, facing) * (0.7 + 0.3 * lit);
   gl_FragColor = vec4(col, a);
   #include <colorspace_fragment>
@@ -120,6 +133,7 @@ export class FireballSystem {
         uHot: { value: new THREE.Color(0xffffff) },
         uWarm: { value: new THREE.Color(0xcfcfcf) },
         uSmoke: { value: new THREE.Color(0x777777) },
+        uBody: { value: 0 },
       },
     });
     // one invisible ball lives in the scene for good so the program compiles at load, not on the first blast
@@ -135,7 +149,7 @@ export class FireballSystem {
     return this.balls.length;
   }
 
-  spawn(o: BallOpts, palette: { hot: number; warm: number; smoke: number }, cap: number) {
+  spawn(o: BallOpts, palette: { hot: number; warm: number; smoke: number; body?: boolean }, cap: number) {
     if (this.balls.length >= cap) {
       const old = this.balls.shift()!;
       this.scene.remove(old.mesh);
@@ -146,6 +160,7 @@ export class FireballSystem {
     mat.uniforms.uHot.value = new THREE.Color(palette.hot);
     mat.uniforms.uWarm.value = new THREE.Color(palette.warm);
     mat.uniforms.uSmoke.value = new THREE.Color(palette.smoke);
+    mat.uniforms.uBody.value = palette.body ? 1 : 0;
     mat.uniforms.uHeat.value = o.heat > 0 ? 1 : 0;
     mat.uniforms.uOpacity.value = 0;
     mat.uniforms.uDisp.value = o.heat > 0 ? 0.5 : 0.62;

@@ -1103,6 +1103,20 @@ export const SUPPORTS = {
     cooldown: 60,
     cost: 30,
   },
+  // round 26 (Tawan): a fast mover drops napalm canisters across the corridor; burning strip
+  NAPALM: {
+    delay: 4.5,
+    length: 32, // strip runs across the corridor (along X)
+    patches: 7,
+    patchRadius: 3.6,
+    burn: 11,
+    dps: 46,
+    cooldown: 90,
+    cost: 120,
+    unlockWave: 4,
+    dangerCloseZ: -7,
+    dangerCloseFobDmg: 60,
+  },
   IR_DESIGNATOR: {
     radius: 6,
     baseBonusPp: 5,

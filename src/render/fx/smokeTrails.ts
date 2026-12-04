@@ -103,7 +103,7 @@ export class SmokeTrailSystem {
     head.scale.setScalar(0.45);
     head.renderOrder = 6;
     this.scene.add(mesh, head);
-    this.smoke.set(opts.nvg ? 0x6f8a72 : 0xc4c4c4);
+    this.smoke.set(opts.nvg ? 0x6c6862 : 0xc4c4c4);
     this.trails.push({ head, mesh, geo, pos, col, pts: [], x, y, z, vx, vy, vz, burn, emit: 0, age: 0, smokeLife: opts.smokeLife ?? 2.6, width: opts.width ?? 0.4 });
   }
 
@@ -115,7 +115,7 @@ export class SmokeTrailSystem {
   }
 
   update(dt: number, camera: THREE.Camera, nvg: boolean) {
-    this.smoke.set(nvg ? 0x6f8a72 : 0xc4c4c4);
+    this.smoke.set(nvg ? 0x6c6862 : 0xc4c4c4);
     for (let i = this.trails.length - 1; i >= 0; i--) {
       const t = this.trails[i];
       t.age += dt;

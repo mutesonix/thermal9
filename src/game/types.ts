@@ -22,6 +22,9 @@ export interface WeaponInstance {
 
 export interface OperatorEntity {
   id: number;
+  /** round 26: target the sights are settling on, and how long until they're steady */
+  lastTargetId?: number;
+  aimSettle?: number;
   callsign: string;
   portraitSeed: number;
   unitClass: SoldierClassId;
@@ -96,6 +99,10 @@ export interface EnemyEntity {
   stunTimer?: number;
   /** concussion grenade: movement slowed */
   slowTimer?: number;
+  /** round 26: on fire (seconds of afterburn left) and the burn damage being accumulated */
+  burnTimer?: number;
+  burnAcc?: number;
+  burnTick?: number;
   x: number;
   z: number;
   laneX: number;
@@ -191,7 +198,7 @@ export interface AcidGlobEntity {
 
 export interface DelayedStrikeEntity {
   id: number;
-  type: 'mortar' | 'a10';
+  type: 'mortar' | 'a10' | 'napalm';
   x: number;
   z: number;
   timer: number;
@@ -288,10 +295,10 @@ export interface UISnapshot {
   kills: number;
   bossesKilled: number;
   hostilesRemaining: number;
-  cooldowns: { mortar: number; a10: number; flare: number; uav: number };
+  cooldowns: { mortar: number; a10: number; flare: number; uav: number; napalm: number };
   fireDisciplineTimer: number;
-  armedSupport: 'mortar' | 'a10' | 'frag' | 'flash' | 'stun' | 'flare' | 'mine1' | 'mine2' | 'mine3' | null;
-  grenades: { frag: number; flash: number; stun: number; flare: number };
+  armedSupport: 'mortar' | 'a10' | 'napalm' | 'frag' | 'flash' | 'stun' | 'flare' | 'molotov' | 'mine1' | 'mine2' | 'mine3' | null;
+  grenades: { frag: number; flash: number; stun: number; flare: number; molotov: number };
   uavTimer: number;
   lastRunIntel: number;
   lastTierDrop: { baseId: string; tier: 1 | 2 | 3 } | null;

@@ -29,6 +29,7 @@ import { ArmoryModal } from './components/ArmoryModal';
 import { FlirHud } from './components/FlirHud';
 import { MainMenu } from './components/MainMenu';
 import { SelectionTracker } from './components/SelectionTracker';
+import { TargetDesignator } from './components/TargetDesignator';
 import { AirdropModal, BriefingModal, DebugOverlay, GameOverModal, PromotionModal } from './components/Modals';
 import { ModelLab } from './lab/ModelLab';
 import { opticUnlocked } from './game/meta';
@@ -177,6 +178,8 @@ function GameApp() {
       else if (e.key === 'h' || e.key === 'H') engine.armGrenade('flash');
       else if (e.key === 'j' || e.key === 'J') engine.armGrenade('stun');
       else if (e.key === 'k' || e.key === 'K') engine.armGrenade('flare');
+      else if (e.key === 'l' || e.key === 'L') engine.armGrenade('molotov');
+      else if (e.key === 'n' || e.key === 'N') engine.armSupport('napalm');
       else if (e.key === ' ') {
         e.preventDefault();
         engine.toggleGameSpeed();
@@ -847,6 +850,24 @@ function GameApp() {
             </span>
           </button>
 
+          <button
+            onClick={() => engine.armSupport('napalm')}
+            disabled={
+              snap.cooldowns.napalm > 0 ||
+              (snap.armedSupport !== 'napalm' && (snap.wave < SUPPORTS.NAPALM.unlockWave || snap.scrap < SUPPORTS.NAPALM.cost || !!engine.sideOp))
+            }
+            className={`px-2.5 py-1 text-left ${snap.armedSupport === 'napalm' ? 'c2-btn-amber' : 'c2-btn'}`}
+          >
+            <span className="font-bold block">[N] NAPALM</span>
+            <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+              {snap.wave < SUPPORTS.NAPALM.unlockWave
+                ? `LOCKED · WAVE ${SUPPORTS.NAPALM.unlockWave}`
+                : snap.cooldowns.napalm > 0
+                ? `CD: ${snap.cooldowns.napalm.toFixed(1)}s`
+                : `${SUPPORTS.NAPALM.cost} SALV · FIRE STRIP`}
+            </span>
+          </button>
+
           <div className="w-px self-stretch mx-1" style={{ background: 'var(--border-hair)' }} />
           {(
             [
@@ -854,6 +875,7 @@ function GameApp() {
               ['flash', 'H', 'FLASH'],
               ['stun', 'J', 'STUN'],
               ['flare', 'K', 'FLARE'],
+              ['molotov', 'L', 'MOLOTOV'],
             ] as const
           ).map(([t, key, label]) => (
             <button
@@ -1004,6 +1026,7 @@ function GameApp() {
         rendererRef={rendererRef}
         hidden={!!menuMode || showArmory || showBriefing || (compact && drawer !== 'squad')}
       />
+      <TargetDesignator engine={engine} rendererRef={rendererRef} hidden={!!menuMode || showArmory || showBriefing} />
       {!booted && <LoadingScreen state={load} />}
       {booted && menuMode && (
         <MainMenu
