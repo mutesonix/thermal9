@@ -12,6 +12,7 @@ import { SoundEngine } from '../game/audio';
 import { computeEffectiveWeaponStats } from '../game/combat';
 import { FLARE_BURN, FLARE_RISE, flareRadius, type GameEngine } from '../game/engine';
 import { FlameSystem } from './fx/flames';
+import { FireFlipbook } from './fx/fireFlipbook';
 import { SIDE_OP_RULES } from '../game/sideops';
 import type { ThermalEvent } from '../game/types';
 import { buildEnvironment3D, type EnvironmentHandles } from './environment';
@@ -641,6 +642,11 @@ export class DroneRenderer {
     this.smokeTrails = new SmokeTrailSystem(this.scene);
     // round 26: molotov / napalm flames + three always-present fire lights (intensity only)
     this.flames = new FlameSystem(this.scene);
+    // round 27: Tawan's filmed fire, baked into looping 32-frame atlases (public/assets/fx)
+    this.firePool = new FireFlipbook(this.scene, '/assets/fx/fire_pool.jpg', 48);
+    this.fireBig = new FireFlipbook(this.scene, '/assets/fx/fire_big.jpg', 40);
+    this.fireSmall = new FireFlipbook(this.scene, '/assets/fx/fire_small.jpg', 64);
+    this.fireEmbers = new FireFlipbook(this.scene, '/assets/fx/fire_embers.jpg', 24);
     for (let i = 0; i < 3; i++) {
       const l = new THREE.PointLight(0xff7a2c, 0, 20, 1.1);
       l.position.set(0, -50, 0);
@@ -1511,6 +1517,10 @@ export class DroneRenderer {
   }
   private laserAim = new Map<number, { x: number; z: number; vx: number; vz: number; seed: number }>();
   private flames!: FlameSystem;
+  private firePool!: FireFlipbook;
+  private fireBig!: FireFlipbook;
+  private fireSmall!: FireFlipbook;
+  private fireEmbers!: FireFlipbook;
   private fireLights: THREE.PointLight[] = [];
   private fireFx = new Map<number, { acc: number; smoke: number; heat: number }>();
 
@@ -1520,6 +1530,7 @@ export class DroneRenderer {
     const cctv = this.opticSel === 'cctv';
     const fires = this.engine.fires;
     const live = new Set<number>();
+    for (const b of [this.firePool, this.fireBig, this.fireSmall, this.fireEmbers]) b.begin();
     for (const f of fires) {
       live.add(f.id);
       let fx = this.fireFx.get(f.id);
@@ -1531,14 +1542,27 @@ export class DroneRenderer {
         this.spawnCoolingDecal(f.x, f.z, f.r * 0.95, 0.95, 0.3, f.max + 25, this.craterTex, Math.random() * Math.PI * 2, 0x0f0c09);
       }
       const fade = Math.min(1, f.life / 2.5) * Math.min(1, (f.max - f.life) / 0.3 + 0.3);
-      const rate = Math.min(f.kind === 'napalm' ? 34 : 55, f.r * f.r * 2.6) * fade;
-      fx.acc += rate * dt;
-      while (fx.acc >= 1) {
-        fx.acc -= 1;
-        const a = Math.random() * Math.PI * 2;
-        const d = f.r * Math.sqrt(Math.random()) * 0.9;
-        const big = f.kind === 'napalm' ? 2.4 : f.kind === 'spread' ? 1.1 : 1.9;
-        this.flames.emit(f.x + Math.cos(a) * d, 0.05, f.z + Math.sin(a) * d, big * (1.2 - (d / f.r) * 0.5) * (0.5 + 0.5 * fade));
+      // round 27: filmed fire loops (Tawan's clips) standing across the burning patch. Each billboard
+      // gets a stable spot / phase / speed / mirror from the fire id so the pool doesn't shimmer around
+      const hash = (k: number) => {
+        const s = Math.sin(f.id * 127.1 + k * 311.7) * 43758.5453;
+        return s - Math.floor(s);
+      };
+      const book = f.kind === 'napalm' ? this.fireBig : f.kind === 'spread' ? this.fireSmall : this.firePool;
+      const count = f.kind === 'napalm' ? 3 : f.kind === 'spread' ? 1 : 4;
+      const grow = Math.min(1, (f.max - f.life) / 0.6); // flames climb up out of the splash
+      for (let k = 0; k < count; k++) {
+        const a = hash(k) * Math.PI * 2;
+        const d = k === 0 ? 0 : f.r * (0.35 + 0.35 * hash(k + 7));
+        const s = (f.kind === 'napalm' ? 2.1 : f.kind === 'spread' ? 1.3 : 1.75) * f.r * (k === 0 ? 1 : 0.72) * (0.85 + 0.3 * hash(k + 3));
+        const w = s * (hash(k + 11) < 0.5 ? -1 : 1);
+        const h = s * (0.35 + 0.65 * grow) * (0.55 + 0.45 * Math.min(1, f.life / 3));
+        this.fireBookAdd(book, f.x + Math.cos(a) * d, 0.02, f.z + Math.sin(a) * d, w, h, hash(k + 19), 9 + 3 * hash(k + 23), fade);
+      }
+      // glowing embers spread across the ground, strongest as the flames die back
+      if (f.kind !== 'spread') {
+        const embers = Math.max(0.25, 1 - f.life / 4) * Math.min(1, (f.max - f.life) / 1.2);
+        this.fireBookAdd(this.fireEmbers, f.x, 0.02, f.z, f.r * 2.4, f.r * 1.2, hash(31), 8, embers * 0.9);
       }
       // oily black smoke rolling off the top
       fx.smoke -= dt;
@@ -1573,13 +1597,12 @@ export class DroneRenderer {
       l.intensity = (cctv ? 260 : 120) * (f.r / 4) * fade * flick;
     });
 
-    // infected on fire: flames licking up the body
+    // infected on fire: a filmed flame clinging to the body, shrinking as the afterburn runs out
     for (const e of this.engine.enemies) {
       if (!e.burnTimer || e.burnTimer <= 0) continue;
-      if (Math.random() < dt * (e.isBoss ? 30 : 16)) {
-        const h = e.isBoss ? 2.4 : 1.4;
-        this.flames.emit(e.x + (Math.random() - 0.5) * 0.5, Math.random() * h * 0.6, e.z + (Math.random() - 0.5) * 0.5, e.isBoss ? 1.3 : 0.8, 0.45);
-      }
+      const k = Math.min(1, e.burnTimer / 1.2);
+      const s = (e.isBoss ? 3.4 : e.isMiniBoss ? 2.4 : 1.7) * (0.6 + 0.4 * k);
+      this.fireBookAdd(this.fireSmall, e.x, 0.05, e.z, (e.id % 2 ? 1 : -1) * s * 0.8, s, (e.id * 0.137) % 1, 11, 0.85 * k);
     }
 
     // molotov in flight: the burning rag tumbling along its arc
@@ -1593,6 +1616,12 @@ export class DroneRenderer {
     }
 
     this.flames.update(dt, isNvg ? (cctv ? 'color' : 'nvg') : 'thermal');
+    const mode = isNvg ? (cctv ? 0 : 1) : 2;
+    for (const b of [this.firePool, this.fireBig, this.fireSmall, this.fireEmbers]) b.end(this.elapsed, mode, cctv ? 1.15 : isNvg ? 1.0 : 0.9);
+  }
+
+  private fireBookAdd(b: FireFlipbook, x: number, y: number, z: number, w: number, h: number, phase: number, rate: number, alpha: number) {
+    b.add(x, y, z, w, h, phase, rate, alpha);
   }
 
   private blastLife = 0;
