@@ -572,42 +572,43 @@ export class DroneRenderer {
     this.blastLight.shadow.bias = -0.004;
     this.blastLight.shadow.autoUpdate = false;
     this.scene.add(this.blastLight);
-    // round 22 (Tawan): a weak, short-throw floodlight on the FOB wall lighting the ground just beyond
-    // the perimeter, so the approach is faintly visible on CCTV / NVG (FLIR materials ignore it)
-    this.fobFlood = new THREE.SpotLight(0xffe7c2, 0, 48, 0.7, 0.55, 1.0);
-    this.fobFlood.position.set(0, 6.5, 1.5);
-    this.fobFlood.target.position.set(0, 0, -20);
-    this.scene.add(this.fobFlood, this.fobFlood.target);
-    // round 23: the lamp itself and a faint dusty beam, so the floodlight reads even before it hits anything
-    {
-      const lampPos = this.fobFlood.position.clone();
-      const dir = this.fobFlood.target.position.clone().sub(lampPos);
-      const len = Math.min(dir.length(), 26);
+    // round 23b (Tawan's sketch): two narrow, low-mounted lamps on the wall, aimed far down the road, so
+    // their light lands as long headlight-like tongues stretching away from the FOB
+    const beamMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: { uStrength: { value: 0 } },
+      vertexShader: 'attribute float aFade; varying float vF; void main(){ vF = aFade; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: 'uniform float uStrength; varying float vF; void main(){ float a = pow(vF, 1.6) * uStrength; gl_FragColor = vec4(vec3(1.0, 0.92, 0.78) * a, a); }',
+    });
+    this.fobBeam = beamMat;
+    const ANGLE = 0.26;
+    for (const [lx, tx] of [[-4.5, -9], [4.5, 8]] as const) {
+      const flood = new THREE.SpotLight(0xffe7c2, 0, 60, ANGLE, 0.45, 0.9);
+      flood.position.set(lx, 2.6, 0.6);
+      flood.target.position.set(tx, 0, -30);
+      this.scene.add(flood, flood.target);
+      this.fobFloods.push(flood);
+      // the lamp head and a faint dusty beam so the light reads even before it hits anything
+      const lampPos = flood.position.clone();
+      const dir = flood.target.position.clone().sub(lampPos);
+      const len = Math.min(dir.length(), 22);
       dir.normalize();
-      const beamGeo = new THREE.ConeGeometry(Math.tan(0.62) * len, len, 24, 1, true);
+      const beamGeo = new THREE.ConeGeometry(Math.tan(ANGLE) * len, len, 20, 1, true);
       beamGeo.translate(0, -len / 2, 0); // apex at the lamp
       const uv = beamGeo.attributes.uv as THREE.BufferAttribute;
       const alpha = new Float32Array(uv.count);
       for (let i = 0; i < uv.count; i++) alpha[i] = uv.getY(i); // 1 at apex, 0 at the far end
       beamGeo.setAttribute('aFade', new THREE.BufferAttribute(alpha, 1));
-      const beamMat = new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-        uniforms: { uStrength: { value: 0 } },
-        vertexShader: 'attribute float aFade; varying float vF; void main(){ vF = aFade; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-        fragmentShader: 'uniform float uStrength; varying float vF; void main(){ float a = pow(vF, 1.6) * uStrength; gl_FragColor = vec4(vec3(1.0, 0.92, 0.78) * a, a); }',
-      });
       const beam = new THREE.Mesh(beamGeo, beamMat);
       beam.position.copy(lampPos);
       beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
       beam.renderOrder = 9;
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.45, 0.35), new THREE.MeshBasicMaterial({ color: 0xfff4dc }));
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.38, 0.3), new THREE.MeshBasicMaterial({ color: 0xfff4dc }));
       lamp.position.copy(lampPos);
-      lamp.lookAt(this.fobFlood.target.position);
-      this.fobBeam = beamMat;
-      this.fobLamp = lamp;
+      lamp.lookAt(flood.target.position);
       this.scene.add(beam, lamp);
     }
     // round 23: red hand flares. Lights live in the scene for good (intensity only) like every other light
@@ -931,7 +932,7 @@ export class DroneRenderer {
       this.irSpotLight.visible = true;
       // CCTV has no IR illuminator (intensity, not visibility: toggling a light recompiles every program)
       this.irSpotLight.intensity = cctv ? 0 : 52;
-      this.fobFlood.intensity = cctv ? 900 : 320;
+      for (const fl of this.fobFloods) fl.intensity = cctv ? 1400 : 500;
       this.fobBeam.uniforms.uStrength.value = cctv ? 0.16 : 0.08;
     } else {
       this.fobBeam.uniforms.uStrength.value = 0; // FLIR doesn't see visible light
@@ -1448,9 +1449,8 @@ export class DroneRenderer {
   private debrisMatThermal = new THREE.MeshBasicMaterial({ color: 0x6a6a6a });
   private debrisMatNvg = new THREE.MeshStandardMaterial({ color: 0x1d241e, roughness: 0.9 });
   private blastLight: THREE.PointLight | null = null;
-  private fobFlood!: THREE.SpotLight;
+  private fobFloods: THREE.SpotLight[] = [];
   private fobBeam!: THREE.ShaderMaterial;
-  private fobLamp!: THREE.Mesh;
   private flarePool: { light: THREE.PointLight; sprite: THREE.Sprite; id: number; puff: number }[] = [];
 
   /** burning red hand flares: sputtering red light on CCTV / NVG, a white-hot point on FLIR */
