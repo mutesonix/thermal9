@@ -143,10 +143,19 @@ export const GRENADES: Record<GrenadeType, { name: string; th: string; cost: num
   flash: { name: 'M84 FLASHBANG', th: 'ระเบิดแสง', cost: 35, radius: 8, fuse: 1.2, maxRange: 38 },
   stun: { name: 'CONCUSSION', th: 'ระเบิดสั่นสะเทือน', cost: 35, radius: 9, fuse: 1.3, maxRange: 38 },
   // round 23 (Tawan): a red hand flare lights the ground around it; troops see and hit everything inside
-  flare: { name: 'RED HAND FLARE', th: 'พลุแดง', cost: 20, radius: 15, fuse: 0.5, maxRange: 42 },
+  // round 25 (Tawan): fired from a flare pistol, climbs, then hangs under a parachute and drifts down
+  flare: { name: 'RED PARA FLARE', th: 'พลุร่มแดง', cost: 20, radius: 15, fuse: 0, maxRange: 70 },
 };
-/** seconds a hand flare burns */
+/** seconds a para flare lives, from the shot until it burns out */
 export const FLARE_BURN = 30;
+/** seconds the flare star takes to climb to its apex */
+export const FLARE_RISE = 1.7;
+/** apex height (m) the flare pops its parachute at */
+export const FLARE_APEX = 24;
+/** lit radius on the ground for a flare at height y: higher = wider */
+export function flareRadius(y: number) {
+  return GRENADES.flare.radius + Math.max(0, y) * 0.6;
+}
 
 export interface SaveData {
   v: 1;
@@ -220,7 +229,11 @@ export class GameEngine {
   public a10SortiesThisWave = 0;
   public grenades: Record<GrenadeType, number> = { frag: 1, flash: 0, stun: 0, flare: 2 };
   /** burning hand flares on the ground (renderer lights them) */
-  public flares: { id: number; x: number; z: number; life: number }[] = [];
+  public flares: {
+    id: number; x: number; y: number; z: number; life: number;
+    /** muzzle and aim point of the shot */
+    sx: number; sz: number; tx: number; tz: number;
+  }[] = [];
   private flareId = 1;
   public uavTimer = 0;
   /** Special night for the current wave (rolled at wave start, cleared on wave clear) */
@@ -806,7 +819,7 @@ export class GameEngine {
     const free = byDist.filter((o) => o.reloading <= 0 && Math.hypot(o.x - x, o.z - z) <= g.maxRange);
     const thrower = free.length ? free[Math.floor(Math.random() * free.length)] : byDist[0];
     if (thrower) {
-      thrower.throwing = 1.6;
+      if (type !== 'flare') thrower.throwing = 1.6; // the flare is a pistol shot, not a throw
       thrower.yaw = Math.atan2(x - thrower.x, z - thrower.z);
     }
     if (thrower && Math.hypot(thrower.x - x, thrower.z - z) > g.maxRange) {
@@ -815,25 +828,55 @@ export class GameEngine {
       z = thrower.z + (z - thrower.z) * k;
       this.showRadio(`OUT OF THROWING RANGE — ${g.name} LANDS SHORT (${g.maxRange}M)`);
     } else {
-      this.showRadio(`${thrower?.callsign.split(' ')[0] ?? 'OPERATOR'}: ${type === 'frag' ? 'FRAG OUT!' : type === 'flash' ? 'FLASHBANG OUT!' : type === 'flare' ? 'FLARE OUT — LIGHTING IT UP!' : 'CONCUSSION OUT!'}`);
+      this.showRadio(`${thrower?.callsign.split(' ')[0] ?? 'OPERATOR'}: ${type === 'frag' ? 'FRAG OUT!' : type === 'flash' ? 'FLASHBANG OUT!' : type === 'flare' ? 'FLARE UP — LIGHTING IT UP!' : 'CONCUSSION OUT!'}`);
     }
     this.grenades[type]--;
-    this.pendingNades.push({ type, x, z, timer: g.fuse });
+    if (type === 'flare') {
+      const sx = thrower?.x ?? 0;
+      const sz = thrower?.z ?? 0;
+      SoundEngine.playGunshot('LAUNCHER', true, false);
+      if (this.flares.length >= 2) this.flares.shift(); // two up at once; a third replaces the oldest
+      this.flares.push({ id: this.flareId++, x: sx, y: 1.5, z: sz, life: FLARE_BURN, sx, sz, tx: x, tz: z });
+    } else {
+      this.pendingNades.push({ type, x, z, timer: g.fuse });
+    }
     this.armedSupport = null;
     this.notifyUI(true);
   }
 
   /** inside a burning flare's pool of light: the dark/optic handicap doesn't apply */
   public inFlare(e: { x: number; z: number }) {
-    for (const f of this.flares) if (Math.hypot(e.x - f.x, e.z - f.z) <= GRENADES.flare.radius) return true;
+    for (const f of this.flares) {
+      if (FLARE_BURN - f.life < FLARE_RISE * 0.8) continue; // still climbing: the star isn't lit yet
+      if (Math.hypot(e.x - f.x, e.z - f.z) <= flareRadius(f.y)) return true;
+    }
     return false;
   }
 
   private updateGrenades(dt: number) {
     const sk = this.skillStats();
     for (let i = this.flares.length - 1; i >= 0; i--) {
-      this.flares[i].life -= dt;
-      if (this.flares[i].life <= 0) this.flares.splice(i, 1);
+      const f = this.flares[i];
+      f.life -= dt;
+      if (f.life <= 0) {
+        this.flares.splice(i, 1);
+        continue;
+      }
+      const t = FLARE_BURN - f.life;
+      if (t < FLARE_RISE) {
+        // climbing star: straight-ish line toward the aim point, decelerating up to the apex
+        const u = t / FLARE_RISE;
+        const ease = 1 - (1 - u) * (1 - u);
+        f.x = f.sx + (f.tx - f.sx) * ease;
+        f.z = f.sz + (f.tz - f.sz) * ease;
+        f.y = 1.5 + (FLARE_APEX - 1.5) * ease;
+      } else {
+        // under the canopy: sinks slowly and drifts with the wind, burns out just above the ground
+        const fall = (FLARE_APEX - 3) / (FLARE_BURN - FLARE_RISE);
+        f.y = Math.max(2, f.y - fall * dt);
+        f.x += 0.35 * dt + Math.sin(t * 0.7 + f.id) * 0.25 * dt;
+        f.z += Math.cos(t * 0.5 + f.id) * 0.2 * dt;
+      }
     }
     for (let i = this.pendingNades.length - 1; i >= 0; i--) {
       const n = this.pendingNades[i];
@@ -841,11 +884,6 @@ export class GameEngine {
       if (n.timer > 0) continue;
       this.pendingNades.splice(i, 1);
       const r = GRENADES[n.type].radius * sk.nadeRadiusMult;
-      if (n.type === 'flare') {
-        if (this.flares.length >= 2) this.flares.shift(); // two burn at once; a third replaces the oldest
-        this.flares.push({ id: this.flareId++, x: n.x, z: n.z, life: FLARE_BURN });
-        continue;
-      }
       if (n.type === 'frag') {
         SoundEngine.playExplosion(false);
         this.agcWhiteoutPulse = Math.min(1, this.agcWhiteoutPulse + 0.45);

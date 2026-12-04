@@ -10,7 +10,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { WEAPON_BY_ID, type FovMode, type OpticMode, type QualityMode } from '../config/balance';
 import { SoundEngine } from '../game/audio';
 import { computeEffectiveWeaponStats } from '../game/combat';
-import { FLARE_BURN, type GameEngine } from '../game/engine';
+import { FLARE_BURN, FLARE_RISE, flareRadius, type GameEngine } from '../game/engine';
 import { SIDE_OP_RULES } from '../game/sideops';
 import type { ThermalEvent } from '../game/types';
 import { buildEnvironment3D, type EnvironmentHandles } from './environment';
@@ -1472,25 +1472,31 @@ export class DroneRenderer {
         slot.id = f.id;
         slot.puff = 0;
       }
-      // ignites, burns steady with a nervous flicker, gutters in the last seconds
-      const ignite = Math.min(1, (FLARE_BURN - f.life) / 0.35);
+      // round 25: para flare. A dim climbing star with a smoke trail, then it pops at the apex and
+      // hangs, sinking slowly: the higher it is, the wider (and softer) the pool of red light below
+      const t = FLARE_BURN - f.life;
+      const climbing = t < FLARE_RISE;
+      const pop = climbing ? 0 : Math.min(1, (t - FLARE_RISE) / 0.4);
       const gutter = Math.min(1, f.life / 3);
-      const flick = 0.78 + Math.random() * 0.32 + Math.sin(this.elapsed * 23 + i) * 0.06;
-      const k = ignite * gutter * flick;
-      slot.light.position.set(f.x, 0.9, f.z);
-      slot.light.intensity = isNvg ? (cctv ? 380 : 160) * k : 0;
+      const flick = 0.8 + Math.random() * 0.28 + Math.sin(this.elapsed * 19 + i) * 0.06;
+      const k = (climbing ? 0.08 : pop) * gutter * flick;
+      const reach = flareRadius(f.y);
+      slot.light.position.set(f.x, f.y, f.z);
+      slot.light.distance = f.y + reach * 1.6;
+      slot.light.intensity = isNvg ? (cctv ? 380 : 160) * Math.pow(1 + f.y * 0.2, 1.05) * k : 0;
       slot.sprite.visible = true;
-      slot.sprite.position.set(f.x, 0.25, f.z);
-      const s = (isNvg ? 1.5 : 1.1) * (0.85 + 0.25 * flick) * Math.max(0.3, ignite * gutter);
+      slot.sprite.position.set(f.x, f.y, f.z);
+      const s = climbing ? 1.4 : (isNvg ? 3.2 : 2.2) * (0.85 + 0.25 * flick) * Math.max(0.35, pop * gutter);
       slot.sprite.scale.set(s, s, 1);
-      (slot.sprite.material as THREE.SpriteMaterial).color.setHex(isNvg ? 0xffffff : 0xffffff);
-      // FLIR: the burning composite is the hottest thing on the field and warms the ground around it
-      if (!isNvg && Math.random() < dt * 20) this.pushThermalFlash(f.x, 0.6, f.z, 0.5 * k, 0.12);
+      // FLIR: the burning star is the hottest thing in the sky and warms the field under it
+      if (!isNvg && !climbing && Math.random() < dt * 20) this.pushThermalFlash(f.x, f.y, f.z, 0.5 * k, 0.12);
       slot.puff -= dt;
       if (slot.puff <= 0) {
-        slot.puff = 0.18;
-        this.spawnSmokePuff(f.x, 0.4, f.z, (Math.random() - 0.5) * 0.4, 0.9 + Math.random() * 0.5, (Math.random() - 0.5) * 0.4, 0.4, 2.6, 3.2,
-          isNvg ? (cctv ? 0x8a4a44 : 0x6a7f6c) : 0xcfcfcf, 0.22 * gutter);
+        // dense trail behind the climbing star, then a thin drifting wisp under the canopy
+        slot.puff = climbing ? 0.03 : 0.22;
+        this.spawnSmokePuff(f.x, f.y, f.z, (Math.random() - 0.5) * 0.3, climbing ? 0.1 : 0.35, (Math.random() - 0.5) * 0.3,
+          climbing ? 0.35 : 0.5, climbing ? 1.6 : 2.4, climbing ? 2.2 : 3.4,
+          isNvg ? (cctv ? 0x8a4a44 : 0x6a7f6c) : 0xcfcfcf, (climbing ? 0.3 : 0.16) * gutter);
       }
     });
   }
