@@ -423,8 +423,8 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                   </button>
                 </div>
                 <div className="mt-4 tp-label mb-1.5">Ordnance · เก็บได้ {snap.grenadeCap} ลูกต่อชนิด</div>
-                <div className="grid grid-cols-3 gap-2">
-                  {(['frag', 'flash', 'stun'] as const).map((t, i) => (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(['frag', 'flash', 'stun', 'flare'] as const).map((t, i) => (
                     <button
                       key={t}
                       disabled={snap.scrap < GRENADES[t].cost || snap.grenades[t] >= snap.grenadeCap || !!engine.sideOp}

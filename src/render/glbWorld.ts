@@ -1182,7 +1182,8 @@ export async function loadHumvees(scene: THREE.Scene, reg: MaterialRegistry): Pr
   const s = HUMVEE_LENGTH / Math.max(size.x, size.z);
 
   // FOB vehicles were driven recently: engine/hood and tyres warmer than the hull
-  const hull = reg.createDualMaterial({ temp: 0.36, nvgColor: 0x4a4f44, metalness: 0.3, solar: 0.08 });
+  const hull = reg.createDualMaterial({ temp: 0.3, nvgColor: 0x4a4f44, metalness: 0.3, solar: 0.08 });
+  const dimmed = new Map<string, THREE.MeshStandardMaterial>();
   const wheel = reg.createDualMaterial({ temp: 0.44, nvgColor: 0x1a1a1a });
 
   const out = new THREE.Group();
@@ -1203,7 +1204,18 @@ export async function loadHumvees(scene: THREE.Scene, reg: MaterialRegistry): Pr
       if (!m.isMesh) return;
       m.castShadow = true;
       m.receiveShadow = true;
-      reg.bind(m, pairWithOriginal(/wheel/i.test(m.name) ? wheel : hull, firstMaterial(m), 0.32));
+      // round 23 (Tawan): the desert-tan paint glowed like the ambulance did; dull it for NVG / CCTV
+      const orig = firstMaterial(m) as THREE.MeshStandardMaterial;
+      let dim = dimmed.get(orig.uuid);
+      if (!dim) {
+        dim = orig.clone();
+        if (dim.color) dim.color.multiplyScalar(0.42);
+        dim.roughness = 1;
+        dim.metalness = Math.min(dim.metalness ?? 0, 0.15);
+        if ('emissive' in dim && dim.emissive) dim.emissive.setHex(0x000000);
+        dimmed.set(orig.uuid, dim);
+      }
+      reg.bind(m, pairWithOriginal(/wheel/i.test(m.name) ? wheel : hull, dim, 0.14));
     });
     out.add(placed);
   }

@@ -171,6 +171,7 @@ function GameApp() {
       else if (e.key === 'g' || e.key === 'G') engine.armGrenade('frag');
       else if (e.key === 'h' || e.key === 'H') engine.armGrenade('flash');
       else if (e.key === 'j' || e.key === 'J') engine.armGrenade('stun');
+      else if (e.key === 'k' || e.key === 'K') engine.armGrenade('flare');
       else if (e.key === ' ') {
         e.preventDefault();
         engine.toggleGameSpeed();
@@ -839,6 +840,7 @@ function GameApp() {
               ['frag', 'G', 'FRAG'],
               ['flash', 'H', 'FLASH'],
               ['stun', 'J', 'STUN'],
+              ['flare', 'K', 'FLARE'],
             ] as const
           ).map(([t, key, label]) => (
             <button

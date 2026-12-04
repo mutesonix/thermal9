@@ -133,14 +133,18 @@ function turnToward(from: number, to: number, maxStep: number) {
   return Math.abs(diff) <= maxStep ? to : from + Math.sign(diff) * maxStep;
 }
 
-export type GrenadeType = 'frag' | 'flash' | 'stun';
+export type GrenadeType = 'frag' | 'flash' | 'stun' | 'flare';
 
 /** Hand-thrown ordnance (from the nearest operator to the designated point) */
 export const GRENADES: Record<GrenadeType, { name: string; th: string; cost: number; radius: number; fuse: number; maxRange: number }> = {
   frag: { name: 'M67 FRAG', th: 'ระเบิดสังหาร', cost: 45, radius: 6, fuse: 1.4, maxRange: 38 },
   flash: { name: 'M84 FLASHBANG', th: 'ระเบิดแสง', cost: 35, radius: 8, fuse: 1.2, maxRange: 38 },
   stun: { name: 'CONCUSSION', th: 'ระเบิดสั่นสะเทือน', cost: 35, radius: 9, fuse: 1.3, maxRange: 38 },
+  // round 23 (Tawan): a red hand flare lights the ground around it; troops see and hit everything inside
+  flare: { name: 'RED HAND FLARE', th: 'พลุแดง', cost: 20, radius: 15, fuse: 0.5, maxRange: 42 },
 };
+/** seconds a hand flare burns */
+export const FLARE_BURN = 30;
 
 export interface SaveData {
   v: 1;
@@ -212,7 +216,10 @@ export class GameEngine {
 
   public cooldowns = { mortar: 0, a10: 0, flare: 0, uav: 0 };
   public a10SortiesThisWave = 0;
-  public grenades: Record<GrenadeType, number> = { frag: 1, flash: 0, stun: 0 };
+  public grenades: Record<GrenadeType, number> = { frag: 1, flash: 0, stun: 0, flare: 2 };
+  /** burning hand flares on the ground (renderer lights them) */
+  public flares: { id: number; x: number; z: number; life: number }[] = [];
+  private flareId = 1;
   public uavTimer = 0;
   /** Special night for the current wave (rolled at wave start, cleared on wave clear) */
   public night: NightCondition = 'CLEAR';
@@ -397,7 +404,8 @@ export class GameEngine {
     this.baseHp = this.baseMaxHp;
     const n = metaStartGrenades();
     const gc = this.grenadeCap();
-    this.grenades = { frag: Math.min(gc, 1 + n), flash: Math.min(gc, n), stun: Math.min(gc, n) };
+    this.grenades = { frag: Math.min(gc, 1 + n), flash: Math.min(gc, n), stun: Math.min(gc, n), flare: Math.min(gc, 2 + n) };
+    this.flares = [];
     this.cooldowns.uav = 0;
     this.lastRunIntel = 0;
     this.selectedOperatorId = 0;
@@ -731,7 +739,7 @@ export class GameEngine {
       z = thrower.z + (z - thrower.z) * k;
       this.showRadio(`OUT OF THROWING RANGE — ${g.name} LANDS SHORT (${g.maxRange}M)`);
     } else {
-      this.showRadio(`${thrower?.callsign.split(' ')[0] ?? 'OPERATOR'}: ${type === 'frag' ? 'FRAG OUT!' : type === 'flash' ? 'FLASHBANG OUT!' : 'CONCUSSION OUT!'}`);
+      this.showRadio(`${thrower?.callsign.split(' ')[0] ?? 'OPERATOR'}: ${type === 'frag' ? 'FRAG OUT!' : type === 'flash' ? 'FLASHBANG OUT!' : type === 'flare' ? 'FLARE OUT — LIGHTING IT UP!' : 'CONCUSSION OUT!'}`);
     }
     this.grenades[type]--;
     this.pendingNades.push({ type, x, z, timer: g.fuse });
@@ -739,14 +747,29 @@ export class GameEngine {
     this.notifyUI(true);
   }
 
+  /** inside a burning flare's pool of light: the dark/optic handicap doesn't apply */
+  public inFlare(e: { x: number; z: number }) {
+    for (const f of this.flares) if (Math.hypot(e.x - f.x, e.z - f.z) <= GRENADES.flare.radius) return true;
+    return false;
+  }
+
   private updateGrenades(dt: number) {
     const sk = this.skillStats();
+    for (let i = this.flares.length - 1; i >= 0; i--) {
+      this.flares[i].life -= dt;
+      if (this.flares[i].life <= 0) this.flares.splice(i, 1);
+    }
     for (let i = this.pendingNades.length - 1; i >= 0; i--) {
       const n = this.pendingNades[i];
       n.timer -= dt;
       if (n.timer > 0) continue;
       this.pendingNades.splice(i, 1);
       const r = GRENADES[n.type].radius * sk.nadeRadiusMult;
+      if (n.type === 'flare') {
+        if (this.flares.length >= 2) this.flares.shift(); // two burn at once; a third replaces the oldest
+        this.flares.push({ id: this.flareId++, x: n.x, z: n.z, life: FLARE_BURN });
+        continue;
+      }
       if (n.type === 'frag') {
         SoundEngine.playExplosion(false);
         this.agcWhiteoutPulse = Math.min(1, this.agcWhiteoutPulse + 0.45);
@@ -1452,7 +1475,8 @@ export class GameEngine {
         stats = { ...stats, rpm: Math.round(stats.rpm * rpmMult), reload: lastStand ? +(stats.reload * 0.7).toFixed(2) : stats.reload };
       }
       const weather = this.weatherMods();
-      const maxFireDist = Math.min(stats.range * CAPS.MAX_OVER_RANGE_MULT, weather.sensorRange);
+      const rangeCap = stats.range * CAPS.MAX_OVER_RANGE_MULT;
+      const maxFireDist = Math.min(rangeCap, weather.sensorRange);
 
       if (op.reloading > 0) {
         op.reloading -= dt;
@@ -1480,7 +1504,7 @@ export class GameEngine {
         let bestLaserDist: number = SUPPORTS.IR_DESIGNATOR.radius;
         for (const e of this.enemies) {
           const dOp = Math.hypot(e.x - op.x, e.z - op.z);
-          if (dOp > maxFireDist) continue;
+          if (dOp > (this.inFlare(e) ? rangeCap : maxFireDist)) continue;
           const dLaser = Math.hypot(e.x - this.laserWorldX, e.z - this.laserWorldZ);
           if (dLaser <= bestLaserDist) {
             bestLaserDist = dLaser;
@@ -1495,7 +1519,7 @@ export class GameEngine {
         let bestScore = -Infinity;
         for (const e of this.enemies) {
           const dOp = Math.hypot(e.x - op.x, e.z - op.z);
-          if (dOp > maxFireDist) continue;
+          if (dOp > (this.inFlare(e) ? rangeCap : maxFireDist)) continue;
           let score = 0;
           if (op.targetMode === 'CLOSEST') score = -dOp;
           else if (op.targetMode === 'STRONGEST') score = e.maxHp * 2 - dOp;
@@ -1521,7 +1545,7 @@ export class GameEngine {
               enemyHitPenaltyPp: enemyDef.hitPenaltyPp ?? 0,
             }) +
               leads * 3 -
-              weather.hitPenalty
+              (this.inFlare(target) ? -4 : weather.hitPenalty)
           )
         );
         op.currentTargetId = target.id;
@@ -2487,7 +2511,7 @@ export class GameEngine {
     this.uavTimer = 0;
 
     // Ordnance resupply: every cleared wave drops 1-2 random grenades
-    const types: GrenadeType[] = ['frag', 'flash', 'stun'];
+    const types: GrenadeType[] = ['frag', 'flash', 'stun', 'flare'];
     const nDrop = Math.random() < 0.3 ? 2 : 1;
     const dropped: string[] = [];
     for (let i = 0; i < nDrop; i++) {
@@ -2906,7 +2930,7 @@ export class GameEngine {
       locker: 1,
     };
     this.ammoStock = data.ammoStock ?? AMMO.START;
-    if (data.grenades) this.grenades = { ...data.grenades };
+    if (data.grenades) this.grenades = { ...data.grenades, flare: data.grenades.flare ?? 0 };
     this.turrets = data.turrets ?? [];
     this.mines = data.mines ?? [];
     this.fieldIdCounter = 1 + Math.max(0, ...this.turrets.map((t) => t.id), ...this.mines.map((m) => m.id));

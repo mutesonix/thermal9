@@ -10,7 +10,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { WEAPON_BY_ID, type FovMode, type OpticMode, type QualityMode } from '../config/balance';
 import { SoundEngine } from '../game/audio';
 import { computeEffectiveWeaponStats } from '../game/combat';
-import type { GameEngine } from '../game/engine';
+import { FLARE_BURN, type GameEngine } from '../game/engine';
 import { SIDE_OP_RULES } from '../game/sideops';
 import type { ThermalEvent } from '../game/types';
 import { buildEnvironment3D, type EnvironmentHandles } from './environment';
@@ -574,10 +574,65 @@ export class DroneRenderer {
     this.scene.add(this.blastLight);
     // round 22 (Tawan): a weak, short-throw floodlight on the FOB wall lighting the ground just beyond
     // the perimeter, so the approach is faintly visible on CCTV / NVG (FLIR materials ignore it)
-    this.fobFlood = new THREE.SpotLight(0xffe7c2, 0, 34, 0.62, 0.75, 1.3);
-    this.fobFlood.position.set(0, 5.5, 2.5);
-    this.fobFlood.target.position.set(0, 0, -16);
+    this.fobFlood = new THREE.SpotLight(0xffe7c2, 0, 48, 0.7, 0.55, 1.0);
+    this.fobFlood.position.set(0, 6.5, 1.5);
+    this.fobFlood.target.position.set(0, 0, -20);
     this.scene.add(this.fobFlood, this.fobFlood.target);
+    // round 23: the lamp itself and a faint dusty beam, so the floodlight reads even before it hits anything
+    {
+      const lampPos = this.fobFlood.position.clone();
+      const dir = this.fobFlood.target.position.clone().sub(lampPos);
+      const len = Math.min(dir.length(), 26);
+      dir.normalize();
+      const beamGeo = new THREE.ConeGeometry(Math.tan(0.62) * len, len, 24, 1, true);
+      beamGeo.translate(0, -len / 2, 0); // apex at the lamp
+      const uv = beamGeo.attributes.uv as THREE.BufferAttribute;
+      const alpha = new Float32Array(uv.count);
+      for (let i = 0; i < uv.count; i++) alpha[i] = uv.getY(i); // 1 at apex, 0 at the far end
+      beamGeo.setAttribute('aFade', new THREE.BufferAttribute(alpha, 1));
+      const beamMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        uniforms: { uStrength: { value: 0 } },
+        vertexShader: 'attribute float aFade; varying float vF; void main(){ vF = aFade; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+        fragmentShader: 'uniform float uStrength; varying float vF; void main(){ float a = pow(vF, 1.6) * uStrength; gl_FragColor = vec4(vec3(1.0, 0.92, 0.78) * a, a); }',
+      });
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.copy(lampPos);
+      beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
+      beam.renderOrder = 9;
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.45, 0.35), new THREE.MeshBasicMaterial({ color: 0xfff4dc }));
+      lamp.position.copy(lampPos);
+      lamp.lookAt(this.fobFlood.target.position);
+      this.fobBeam = beamMat;
+      this.fobLamp = lamp;
+      this.scene.add(beam, lamp);
+    }
+    // round 23: red hand flares. Lights live in the scene for good (intensity only) like every other light
+    {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d')!;
+      const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, 'rgba(255,255,255,1)');
+      grad.addColorStop(0.18, 'rgba(255,170,150,0.95)');
+      grad.addColorStop(0.45, 'rgba(255,40,20,0.45)');
+      grad.addColorStop(1, 'rgba(255,0,0,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 64, 64);
+      const tex = new THREE.CanvasTexture(c);
+      for (let i = 0; i < 2; i++) {
+        const light = new THREE.PointLight(0xff2a14, 0, 34, 1.05);
+        light.position.set(0, -50, 0);
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xffffff, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+        sprite.visible = false;
+        sprite.renderOrder = 11;
+        this.scene.add(light, sprite);
+        this.flarePool.push({ light, sprite, id: 0, puff: 0 });
+      }
+    }
     this.fireballs = new FireballSystem(this.scene);
     this.smokeTrails = new SmokeTrailSystem(this.scene);
 
@@ -876,8 +931,10 @@ export class DroneRenderer {
       this.irSpotLight.visible = true;
       // CCTV has no IR illuminator (intensity, not visibility: toggling a light recompiles every program)
       this.irSpotLight.intensity = cctv ? 0 : 52;
-      this.fobFlood.intensity = cctv ? 140 : 60;
+      this.fobFlood.intensity = cctv ? 900 : 320;
+      this.fobBeam.uniforms.uStrength.value = cctv ? 0.16 : 0.08;
     } else {
+      this.fobBeam.uniforms.uStrength.value = 0; // FLIR doesn't see visible light
       this.scene.background = new THREE.Color(0x1a1a1a);
       this.scene.fog = new THREE.FogExp2(0x1c1c1c, 0.0025);
       // The sun light stays on in FLIR: thermal materials ignore its colour but read its shadow map
@@ -1392,6 +1449,49 @@ export class DroneRenderer {
   private debrisMatNvg = new THREE.MeshStandardMaterial({ color: 0x1d241e, roughness: 0.9 });
   private blastLight: THREE.PointLight | null = null;
   private fobFlood!: THREE.SpotLight;
+  private fobBeam!: THREE.ShaderMaterial;
+  private fobLamp!: THREE.Mesh;
+  private flarePool: { light: THREE.PointLight; sprite: THREE.Sprite; id: number; puff: number }[] = [];
+
+  /** burning red hand flares: sputtering red light on CCTV / NVG, a white-hot point on FLIR */
+  private syncFlares(dt: number) {
+    const flares = this.engine.flares;
+    const isNvg = this.currentOptic === 'nvg';
+    const cctv = this.opticSel === 'cctv';
+    this.flarePool.forEach((slot, i) => {
+      const f = flares[i];
+      if (!f) {
+        slot.light.intensity = 0;
+        slot.sprite.visible = false;
+        slot.id = 0;
+        return;
+      }
+      if (slot.id !== f.id) {
+        slot.id = f.id;
+        slot.puff = 0;
+      }
+      // ignites, burns steady with a nervous flicker, gutters in the last seconds
+      const ignite = Math.min(1, (FLARE_BURN - f.life) / 0.35);
+      const gutter = Math.min(1, f.life / 3);
+      const flick = 0.78 + Math.random() * 0.32 + Math.sin(this.elapsed * 23 + i) * 0.06;
+      const k = ignite * gutter * flick;
+      slot.light.position.set(f.x, 0.9, f.z);
+      slot.light.intensity = isNvg ? (cctv ? 380 : 160) * k : 0;
+      slot.sprite.visible = true;
+      slot.sprite.position.set(f.x, 0.25, f.z);
+      const s = (isNvg ? 1.5 : 1.1) * (0.85 + 0.25 * flick) * Math.max(0.3, ignite * gutter);
+      slot.sprite.scale.set(s, s, 1);
+      (slot.sprite.material as THREE.SpriteMaterial).color.setHex(isNvg ? 0xffffff : 0xffffff);
+      // FLIR: the burning composite is the hottest thing on the field and warms the ground around it
+      if (!isNvg && Math.random() < dt * 20) this.pushThermalFlash(f.x, 0.6, f.z, 0.5 * k, 0.12);
+      slot.puff -= dt;
+      if (slot.puff <= 0) {
+        slot.puff = 0.18;
+        this.spawnSmokePuff(f.x, 0.4, f.z, (Math.random() - 0.5) * 0.4, 0.9 + Math.random() * 0.5, (Math.random() - 0.5) * 0.4, 0.4, 2.6, 3.2,
+          isNvg ? (cctv ? 0x8a4a44 : 0x6a7f6c) : 0xcfcfcf, 0.22 * gutter);
+      }
+    });
+  }
   private blastLife = 0;
   private blastMax = 0;
   private blastPeak = 0;
@@ -2388,6 +2488,7 @@ export class DroneRenderer {
 
   private syncParticlesAndDecals(dt: number) {
     this.updateBlastLight(dt);
+    this.syncFlares(dt);
     this.fireballs.update(dt);
     this.smokeTrails.update(dt, this.camera, this.currentOptic === 'nvg');
     this.updateThermalFlash(dt);

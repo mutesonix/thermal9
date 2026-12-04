@@ -1,4 +1,4 @@
-﻿import type {
+import type {
   DoctrineId,
   EnemyTypeId,
   FovMode,
@@ -290,8 +290,8 @@ export interface UISnapshot {
   hostilesRemaining: number;
   cooldowns: { mortar: number; a10: number; flare: number; uav: number };
   fireDisciplineTimer: number;
-  armedSupport: 'mortar' | 'a10' | 'frag' | 'flash' | 'stun' | 'mine1' | 'mine2' | 'mine3' | null;
-  grenades: { frag: number; flash: number; stun: number };
+  armedSupport: 'mortar' | 'a10' | 'frag' | 'flash' | 'stun' | 'flare' | 'mine1' | 'mine2' | 'mine3' | null;
+  grenades: { frag: number; flash: number; stun: number; flare: number };
   uavTimer: number;
   lastRunIntel: number;
   lastTierDrop: { baseId: string; tier: 1 | 2 | 3 } | null;

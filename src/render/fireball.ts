@@ -9,6 +9,7 @@ const VERT = /* glsl */ `
 uniform float uTime;
 uniform float uSeed;
 uniform float uDisp;
+uniform float uBoil;
 varying vec3 vN;
 varying vec3 vView;
 varying float vNoise;
@@ -22,9 +23,15 @@ float vnoise(vec3 x) {
 float fbm(vec3 p) { float a = 0.5; float s = 0.0; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p *= 2.07; a *= 0.5; } return s; }
 void main() {
   vec3 p = position;
-  float n = fbm(p * 1.9 + vec3(uSeed, uSeed * 0.71, uSeed * 1.3) + vec3(0.0, -uTime * 0.55, 0.0));
+  // round 23 (Tawan: the shapes were good but rigid): the surface boils. A time-driven domain warp
+  // rolls the lumps over each other and a slow low-frequency wobble breathes the whole cloud
+  vec3 sp = vec3(uSeed, uSeed * 0.71, uSeed * 1.3);
+  float tb = uBoil; // accumulated churn phase (fast while hot, lazy as smoke)
+  vec3 warp = vec3(fbm(p * 1.3 + sp + vec3(tb, 0.0, 0.0)), fbm(p * 1.3 + sp + vec3(7.1, -tb, 2.3)), fbm(p * 1.3 + sp + vec3(3.3, 1.7, tb))) - 0.5;
+  float n = fbm(p * 1.9 + sp + warp * 1.6 + vec3(0.0, -uTime * 0.55, 0.0));
   vNoise = n;
-  vec3 d = p + normal * (n - 0.42) * uDisp;
+  float wob = sin(dot(p, vec3(1.7, 2.3, 1.1)) * 1.6 + tb * 2.2 + uSeed) * 0.5 + sin(dot(p, vec3(-2.1, 0.7, 1.9)) * 1.3 - tb * 1.7) * 0.5;
+  vec3 d = p + normal * ((n - 0.42) * uDisp + wob * 0.09 * uDisp);
   vec4 wp = modelMatrix * vec4(d, 1.0);
   vN = normalize(mat3(modelMatrix) * normal);
   vView = normalize(cameraPosition - wp.xyz);
@@ -88,6 +95,7 @@ interface Ball extends BallOpts {
   mesh: THREE.Mesh;
   mat: THREE.ShaderMaterial;
   age: number;
+  phase?: number;
 }
 
 export class FireballSystem {
@@ -106,6 +114,7 @@ export class FireballSystem {
         uTime: { value: 0 },
         uSeed: { value: 0 },
         uDisp: { value: 0.55 },
+        uBoil: { value: 0 },
         uHeat: { value: 1 },
         uOpacity: { value: 0 },
         uHot: { value: new THREE.Color(0xffffff) },
@@ -172,6 +181,9 @@ export class FireballSystem {
       b.mesh.scale.set(r, r * (b.sy ?? 1), r);
       b.mesh.rotation.y += dt * 0.25;
       u.uTime.value = a;
+      // churns fast while burning, then rolls lazily as smoke
+      b.phase = (b.phase ?? 0) + dt * (0.35 + hot * 1.4);
+      u.uBoil.value = b.phase;
       u.uHeat.value = hot * hot * (3 - 2 * hot);
       const fadeIn = Math.min(1, a / 0.04);
       const fadeOut = 1 - THREE.MathUtils.smoothstep(a, b.life * 0.45, b.life);
