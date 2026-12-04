@@ -72,6 +72,8 @@ import {
   metaStartSalvage,
   metaWaveBountyPct,
   metaXpPct,
+  saveMeta,
+  UPGRADES,
   TIER_DROP_ODDS,
   WEAPON_TIERS,
 } from './meta';
@@ -503,6 +505,80 @@ export class GameEngine {
         op.z = WAVE_CONFIG.OPERATOR_Z;
       });
     }
+  }
+
+  // ---------------------------------------------------------------- DEV / ADMIN test tools (round 24)
+  // Only reachable from the DEV panel, which shows for admin accounts and the local dev server.
+  /** FOB and squad can't be hurt */
+  public devGod = false;
+
+  public devGive(kind: 'salvage' | 'parts' | 'medals' | 'ammo' | 'grenades') {
+    if (kind === 'salvage') this.scrap += 1000;
+    else if (kind === 'parts') this.parts += 10;
+    else if (kind === 'ammo') this.ammoStock = this.ammoCap();
+    else if (kind === 'grenades') for (const t of Object.keys(this.grenades) as GrenadeType[]) this.grenades[t] += 5;
+    else {
+      getMeta().medals += 10;
+      saveMeta();
+    }
+    this.showRadio(`DEV: +${kind.toUpperCase()}`);
+    this.notifyUI(true);
+  }
+
+  /** every Command Upgrade (sensors included) to its max level */
+  public devMaxUpgrades() {
+    const m = getMeta();
+    for (const u of UPGRADES) m.levels[u.id] = u.maxLevel;
+    saveMeta();
+    this.showRadio('DEV: ALL COMMAND UPGRADES + SENSORS UNLOCKED (most apply from the next operation)');
+    this.notifyUI(true);
+  }
+
+  public devGiveWeapon(id: string, mk: 1 | 2 | 3 = 1) {
+    if (!WEAPON_BY_ID[id]) return;
+    this.inventoryWeapons.push(this.createWeapon(id, mk));
+    this.showRadio(`DEV: ${WEAPON_BY_ID[id].name} MK.${mk} → ARMORY`);
+    this.notifyUI(true);
+  }
+
+  public devGiveAllAttachments() {
+    for (const a of ATTACHMENTS) this.inventoryAttachments.push(this.createAttachment(a.id));
+    this.showRadio(`DEV: ${ATTACHMENTS.length} ATTACHMENTS → ARMORY`);
+    this.notifyUI(true);
+  }
+
+  public devSpawn(type: EnemyTypeId, n: number) {
+    for (let i = 0; i < n; i++) {
+      if (this.sideOp) this.spawnSideOpContact(type);
+      else this.spawnEnemy(type);
+    }
+    this.showRadio(`DEV: SPAWNED ${n} × ${ENEMIES[type].name}`);
+    this.notifyUI(true);
+  }
+
+  public devClearEnemies() {
+    this.enemies = [];
+    this.spawnQueue = [];
+    this.showRadio('DEV: FIELD CLEARED');
+    this.notifyUI(true);
+  }
+
+  /** between waves only: the next DEPLOY starts wave n */
+  public devSetWave(n: number) {
+    if (this.phase !== 'PREP') {
+      this.showRadio('DEV: SET WAVE ONLY BETWEEN WAVES');
+      return;
+    }
+    this.wave = Math.max(1, Math.min(60, Math.round(n)));
+    this.showRadio(`DEV: NEXT WAVE = ${this.wave}`);
+    this.notifyUI(true);
+  }
+
+  public devResetSideOps() {
+    this.salvageRunsLeft = SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
+    this.sideOpUsedThisBreak = false;
+    this.showRadio('DEV: SIDE OPS RESET');
+    this.notifyUI(true);
   }
 
   public setOptic(mode: OpticMode) {
@@ -1430,6 +1506,10 @@ export class GameEngine {
 
   private updateWeather(dt: number) {
     if (!opticUnlocked(this.optic)) this.optic = defaultOptic();
+    if (this.devGod) {
+      this.baseHp = this.baseMaxHp;
+      for (const op of this.operators) if (op.hp !== undefined) op.hp = SIDE_OP_RULES.OP_HP;
+    }
     if (this.phase !== 'COMBAT' || this.night !== 'BLACKOUT' || this.optic === 'nvg' || this.optic === 'cctv') return;
     if (this.thermalBattery <= 0) return;
     const before = this.thermalBattery;

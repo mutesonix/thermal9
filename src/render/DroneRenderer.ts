@@ -585,10 +585,12 @@ export class DroneRenderer {
     });
     this.fobBeam = beamMat;
     const ANGLE = 0.26;
-    for (const [lx, tx] of [[-4.5, -9], [4.5, 8]] as const) {
-      const flood = new THREE.SpotLight(0xffe7c2, 0, 60, ANGLE, 0.45, 0.9);
-      flood.position.set(lx, 2.6, 0.6);
-      flood.target.position.set(tx, 0, -30);
+    // [lamp x, aim x, aim z]: splayed diagonally across the front, short throw (flares stay worth using)
+    // (Tawan's sketch: lamps on the two front corners, beams crossing inward into the kill-zone)
+    for (const [lx, lz, tx, tz] of [[-14, -4, 0, -16], [11, -2, -4, -15]] as const) {
+      const flood = new THREE.SpotLight(0xffe7c2, 0, 26, ANGLE, 0.45, 1.1);
+      flood.position.set(lx, 2.8, lz);
+      flood.target.position.set(tx, 0, tz);
       this.scene.add(flood, flood.target);
       this.fobFloods.push(flood);
       // the lamp head and a faint dusty beam so the light reads even before it hits anything

@@ -32,6 +32,8 @@ import { SelectionTracker } from './components/SelectionTracker';
 import { AirdropModal, BriefingModal, DebugOverlay, GameOverModal, PromotionModal } from './components/Modals';
 import { ModelLab } from './lab/ModelLab';
 import { opticUnlocked } from './game/meta';
+import { currentUser } from './account';
+import { DevPanel } from './components/DevPanel';
 
 export default function App() {
   const isModelLab =
@@ -58,6 +60,9 @@ function GameApp() {
   const [showSideOps, setShowSideOps] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
   const [showIntel, setShowIntel] = useState(false);
+  const [showDev, setShowDev] = useState(false);
+  // admin accounts (and the local dev server) get the DEV test console
+  const devAllowed = import.meta.env.DEV || currentUser()?.role === 'admin';
   // Title menu on launch; pause menu (ESC / MENU button) in game
   const [menuMode, setMenuMode] = useState<'title' | 'pause' | null>('title');
   const menuModeRef = useRef(menuMode);
@@ -178,6 +183,9 @@ function GameApp() {
       } else if (e.key === 'Tab') {
         e.preventDefault();
         setShowArmory((prev) => !prev);
+      } else if (e.key === 'F9' && devAllowed) {
+        e.preventDefault();
+        setShowDev((prev) => !prev);
       } else if (e.key === 'F3') {
         e.preventDefault();
         setShowDebug((prev) => !prev);
@@ -328,6 +336,11 @@ function GameApp() {
           >
             F3
           </button>
+          {devAllowed && (
+            <button onClick={() => setShowDev((v) => !v)} className={`px-2 py-1 ${showDev ? 'c2-btn-amber' : 'c2-btn'}`} title="Admin test tools (F9)">
+              DEV
+            </button>
+          )}
           <button onClick={() => setShowIntel(true)} className="px-2 py-1 c2-btn hide-compact" title="Infected index">
             IX
           </button>
@@ -963,6 +976,7 @@ function GameApp() {
       <SideOpResultModal snap={snap} engine={engine} />
       {showTutorial && <TutorialModal onClose={() => setShowTutorial(false)} />}
       {showIntel && <ZombieIndex optic={snap.optic} onClose={() => setShowIntel(false)} />}
+      {showDev && devAllowed && <DevPanel engine={engine} snap={snap} onClose={() => setShowDev(false)} />}
       <PromotionModal snap={snap} engine={engine} />
       <AirdropModal snap={snap} engine={engine} />
       {showBriefing && (
