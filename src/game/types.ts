@@ -135,6 +135,9 @@ export interface EnemyEntity {
   /** round 28 nav: which way it is going round the obstacle ahead (sticky so it commits) */
   avoidSide?: number;
   avoidT?: number;
+  /** progress watchdog: best progress toward the wire so far, and seconds since it last improved */
+  progBest?: number;
+  progT?: number;
   stridePhase: number;
   hp: number;
   maxHp: number;

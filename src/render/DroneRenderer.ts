@@ -811,7 +811,7 @@ export class DroneRenderer {
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     const v = new THREE.Vector3();
     const inGap = (x: number, z: number) =>
-      Math.abs(x) > hw - 0.6 && Math.abs(x) < hw + 2.2 && this.alleys.some((a) => Math.sign(x) === a.side && Math.abs(z - a.z) < a.halfW + 1.2);
+      Math.abs(x) > hw - 0.6 && Math.abs(x) < hw + 2.2 && this.alleys.some((a) => Math.sign(x) === a.side && Math.abs(z - a.z) < a.halfW + 2.0);
     this.scene.updateMatrixWorld(true);
     for (const top of this.scene.children) {
       const name = top.name || '';

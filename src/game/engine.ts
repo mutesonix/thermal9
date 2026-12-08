@@ -2619,6 +2619,19 @@ export class GameEngine {
           mvx = e.vx;
           mvz = Math.sqrt(Math.max(0, spd * spd - e.vx * e.vx)) * dir;
         }
+        // progress watchdog (bug: a contact could dither forever at a narrow alley mouth, steering
+        // round a post without ever touching it, so the wave never ended). No real progress toward the
+        // wire for 4 s -> it walks straight through the scenery for a moment.
+        const prog = e.alley ? -Math.abs(e.x) : e.z * dir;
+        if (e.progBest === undefined || prog > e.progBest + 0.6) {
+          e.progBest = prog;
+          e.progT = 0;
+        } else e.progT = (e.progT ?? 0) + dt;
+        if (e.progT > 4 && !nearWire) {
+          e.ghost = 2.5;
+          e.progT = 1.5;
+          e.progBest = prog;
+        }
         // round 28: walk round wrecks, props, posts and walls instead of through them
         if (e.ghost && e.ghost > 0) e.ghost -= dt;
         else if (this.nav.active && e.z < -4) [mvx, mvz] = this.navSteer(e, mvx, mvz, dt);
