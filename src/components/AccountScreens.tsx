@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { adminDelete, adminListUsers, adminSaveUser, currentUser, login, logout, type AdminUserRow, type AccountUser } from '../account';
+import { adminDelete, adminListUsers, adminSaveUser, currentUser, guestToLogin, login, logout, playAsGuest, type AdminUserRow, type AccountUser } from '../account';
 
 /** Full-screen sign-in shown before the game loads (hosted build only). */
 export function LoginScreen({ onDone }: { onDone: (u: AccountUser) => void }) {
@@ -50,8 +50,15 @@ export function LoginScreen({ onDone }: { onDone: (u: AccountUser) => void }) {
         <button type="submit" disabled={busy} className="py-3 border text-[13px] tracking-[0.25em] hover:bg-white hover:text-black transition-colors disabled:opacity-40" style={{ borderColor: 'var(--border-strong)' }}>
           {busy ? 'AUTHENTICATING…' : 'SIGN IN ▶'}
         </button>
+        <button type="button" disabled={busy} onClick={() => onDone(playAsGuest())}
+          className="-mt-3 py-2.5 border border-dashed text-[12px] tracking-[0.22em] hover:bg-white hover:text-black transition-colors disabled:opacity-40"
+          style={{ borderColor: 'var(--border-strong)', color: 'var(--text-muted)' }}>
+          PLAY AS GUEST · เล่นแบบไม่ล็อกอิน
+        </button>
         <div className="text-[10px] tracking-[0.16em] leading-relaxed" style={{ color: 'var(--text-dim)' }}>
           PROGRESS IS SAVED TO YOUR ACCOUNT · เซฟผูกกับบัญชี เล่นต่อได้ทุกเครื่อง
+          <br />
+          GUEST: SAVED ON THIS DEVICE ONLY · โหมด Guest เซฟไว้ในเครื่องนี้เท่านั้น
           <br />
           GOOGLE / DISCORD SIGN-IN · NEXT PATCH
         </div>
@@ -65,6 +72,17 @@ export function AccountBar() {
   const user = currentUser();
   const [admin, setAdmin] = useState(false);
   if (!user) return null;
+  if (user.role === 'guest')
+    return (
+      <div className="flex items-center gap-3 text-[10px] tracking-[0.16em]" style={{ color: 'var(--text-muted)' }}>
+        <span>
+          <span style={{ color: 'var(--text-primary, #eee)' }}>GUEST</span> · LOCAL SAVE (THIS DEVICE)
+        </span>
+        <button className="underline underline-offset-4 hover:text-white" onClick={guestToLogin}>
+          SIGN IN
+        </button>
+      </div>
+    );
   return (
     <>
       <div className="flex items-center gap-3 text-[10px] tracking-[0.16em]" style={{ color: 'var(--text-muted)' }}>

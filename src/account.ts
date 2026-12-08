@@ -11,7 +11,31 @@
  */
 export interface AccountUser {
   name: string;
-  role: 'admin' | 'player';
+  role: 'admin' | 'player' | 'guest';
+}
+
+/**
+ * Guest play (Tawan): no account, progress stays on this device only (never sent to the server).
+ * The device is marked with this owner so a guest who comes back lands straight in the game, and a
+ * real sign-in later starts that account's own save (guest progress is not merged into it).
+ */
+const GUEST_OWNER = '__guest__';
+const WANT_LOGIN = 'thermal9-want-login'; // sessionStorage: a guest asked for the sign-in screen
+export const isGuest = () => current?.role === 'guest';
+
+export function playAsGuest(): AccountUser {
+  if (localStorage.getItem(OWNER_KEY) !== GUEST_OWNER) {
+    clearLocal();
+    localStorage.setItem(OWNER_KEY, GUEST_OWNER);
+  }
+  current = { name: 'GUEST', role: 'guest' };
+  return current;
+}
+
+/** from the guest's main menu: show the sign-in screen once */
+export function guestToLogin() {
+  sessionStorage.setItem(WANT_LOGIN, '1');
+  location.reload();
 }
 export type BootState = { mode: 'dev' } | { mode: 'login' } | { mode: 'user'; user: AccountUser; offline?: boolean };
 
@@ -52,7 +76,12 @@ export async function bootAccount(): Promise<BootState> {
   try {
     const me = await apiJson('/api/me');
     if (me.status === -1) return { mode: 'dev' };
-    if (me.status === 401) return { mode: 'login' };
+    if (me.status === 401) {
+      // a returning guest goes straight back in, unless they just asked to sign in
+      if (localStorage.getItem(OWNER_KEY) === GUEST_OWNER && !sessionStorage.getItem(WANT_LOGIN)) return { mode: 'user', user: playAsGuest() };
+      sessionStorage.removeItem(WANT_LOGIN);
+      return { mode: 'login' };
+    }
     if (me.status === 200) {
       const user = (me.body as { user: AccountUser }).user;
       await adoptUser(user);
@@ -61,6 +90,7 @@ export async function bootAccount(): Promise<BootState> {
   } catch {
     // no network: let the last player on this device keep playing offline
     const owner = localStorage.getItem(OWNER_KEY);
+    if (owner === GUEST_OWNER) return { mode: 'user', user: playAsGuest(), offline: true };
     if (owner) {
       current = { name: owner, role: 'player' };
       return { mode: 'user', user: current, offline: true };
@@ -121,7 +151,7 @@ async function adoptUser(user: AccountUser) {
 let lastPushed = '';
 let pushing: Promise<void> | null = null;
 export function pushNow(keepalive = false): Promise<void> {
-  if (!current) return Promise.resolve();
+  if (!current || current.role === 'guest') return Promise.resolve();
   const snap = localSnapshot();
   const text = JSON.stringify(snap);
   if (text === lastPushed) return Promise.resolve();
