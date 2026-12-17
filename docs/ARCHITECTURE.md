@@ -18,7 +18,7 @@ draws the engine state each frame with thermal (WHOT/BHOT) and NVG shaders and p
 | `src/game/engine.ts` | Main game state and loop: waves, squad, enemies, grenades, fire zones, save data, night conditions |
 | `src/game/combat.ts` | Weapon stats, hit chance, armor, DPS/TTK, balance self-test |
 | `src/game/arena.ts`, `nav.ts` | Arena layouts (alley/street/plaza/compound) and walkable areas / pathing |
-| `src/game/sideops.ts` | Side operations (Escort, Hunt …) |
+| `src/game/sideops.ts` | Side operations (Escort, Hunt …). Endless: optional, one per break. Campaign: the district's missions are compulsory, scheduled by `missionDue` in campaign.ts (after wave 1 + before the boss wave, Hive recon after wave 2); `engine.startNextWave` refuses to deploy while one is due |
 | `src/game/meta.ts` | Meta progression: upgrade tree, weapon tiers, vault (saved locally) |
 | `src/game/audio.ts` | `SoundEngine` |
 | `src/game/device.ts` | Touch / phone / tablet detection |

@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react';
 import { ATTACHMENT_BY_ID, ATTACHMENT_TIERS, TIER_ORDER, WEAPON_BY_ID } from '../config/balance';
 import type { GameEngine } from '../game/engine';
 import { SIDE_OPS, SIDE_OP_ORDER, SIDE_OP_RULES, type SideOpDef, type SideOpId } from '../game/sideops';
-import { HAZARDS, MISSIONS, CAMPAIGN_RULES } from '../game/campaign';
+import { HAZARDS, MISSIONS, MISSION_FAIL, CAMPAIGN_RULES, type ZoneMission } from '../game/campaign';
+
+const allMissions = (c: NonNullable<UISnapshot['campaign']>): ZoneMission[] => [...c.missions, ...c.missionsDone, ...(c.missionsFailed ?? [])];
 
 /** campaign: a side-op ruleset shown as the district mission it is played for (with its flood / fire clock) */
 function opView(snap: UISnapshot, id: SideOpId): SideOpDef {
   const def = SIDE_OPS[id];
   const c = snap.campaign;
-  const m = c ? [...c.missions, ...c.missionsDone].find((x) => MISSIONS[x].base === id) : null;
+  const m = c ? allMissions(c).find((x) => MISSIONS[x].base === id) : null;
   if (!c || !m) return def;
   const M = MISSIONS[m];
   const secs = c.hazard ? CAMPAIGN_RULES.HAZARD_SECONDS[id] : undefined;
@@ -26,10 +28,11 @@ const heavyLauncher = (id: string) => WEAPON_BY_ID[id]?.category === 'LAUNCHER' 
 export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engine: GameEngine; onClose: () => void }) {
   const c = snap.campaign;
   // campaign: only the district's own missions are on the board
-  const order = c ? SIDE_OP_ORDER.filter((id) => [...c.missions, ...c.missionsDone].some((m) => MISSIONS[m].base === id)) : SIDE_OP_ORDER;
+  const order = c ? SIDE_OP_ORDER.filter((id) => allMissions(c).some((m) => MISSIONS[m].base === id)) : SIDE_OP_ORDER;
   const firstOpen = order.find((id) => !engine.sideOpBlock(id)) ?? order[0] ?? 'salvage';
   const [sel, setSel] = useState<SideOpId>(firstOpen);
   const def = opView(snap, sel);
+  const selMission = c ? c.missions.find((m) => MISSIONS[m].base === sel) ?? null : null;
   const ready = snap.operators.filter((o) => o.weapon && !o.wounded && !heavyLauncher(o.weapon.baseId));
   const [team, setTeam] = useState<number[]>(() => ready.slice(0, def.maxTeam).map((o) => o.id));
   const block = engine.sideOpBlock(sel);
@@ -51,10 +54,14 @@ export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engi
             <div className="tp-display text-[48px]">S0</div>
             <div className="pb-1">
               <div className="text-[10px] tracking-[0.3em]" style={{ color: 'var(--text-muted)' }}>
-                SIDE OPERATIONS · LOOT RECOVERY
+                {c ? 'DISTRICT MISSIONS · COMPULSORY' : 'SIDE OPERATIONS · LOOT RECOVERY · OPTIONAL'}
               </div>
-              <div className="tp-head mt-1">Side ops board</div>
-              <div className="tp-label mt-0.5">ภารกิจเสริมหาของ · ทหารที่ตายในภารกิจจะตายถาวร</div>
+              <div className="tp-head mt-1">{c ? 'District missions' : 'Side ops board'}</div>
+              <div className="tp-label mt-0.5">
+                {c
+                  ? 'ภารกิจบังคับของเขต: หลัง wave 1 และก่อน wave บอส ต้องออกก่อนจึงส่ง wave ถัดไปได้ · ทหารที่ตายจะตายถาวร'
+                  : 'ภารกิจเสริมหาของ ไม่บังคับ 1 ครั้งต่อช่วงพัก · ทหารที่ตายในภารกิจจะตายถาวร'}
+              </div>
             </div>
           </div>
           <div className="flex items-end gap-6">
@@ -109,7 +116,7 @@ export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engi
               );
             })}
             <div className="hidden lg:block mt-auto px-4 pt-4 tp-label leading-relaxed">
-              1 ภารกิจต่อช่วงพัก · ถอนตัวได้ เก็บของได้ครึ่งเดียว
+              {c ? 'ภารกิจบังคับ · ถอนตัวได้ แต่นับว่าล้มเหลว (เสียรางวัล + บทลงโทษ)' : '1 ภารกิจต่อช่วงพัก (ไม่บังคับ) · ถอนตัวได้ เก็บของได้ครึ่งเดียว'}
               <br />
               HP ต่ำกว่า {SIDE_OP_RULES.WOUND_PCT}% = บาดเจ็บ พัก 1 wave
             </div>
@@ -127,7 +134,7 @@ export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engi
             <p className="text-[12.5px] leading-relaxed max-w-[640px]" style={{ color: 'var(--text-muted)' }}>
               {def.brief}
             </p>
-            <div className="tp-grid grid-cols-1 sm:grid-cols-3 max-w-[760px]">
+            <div className={`tp-grid grid-cols-1 ${selMission ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} max-w-[860px]`}>
               <div className="tp-cell">
                 <div className="tp-label">Objective</div>
                 <div className="text-[12px] mt-1 leading-snug">{def.objective}</div>
@@ -136,6 +143,14 @@ export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engi
                 <div className="tp-label">Reward</div>
                 <div className="text-[12px] mt-1 leading-snug">{def.reward}</div>
               </div>
+              {selMission && (
+                <div className="tp-cell">
+                  <div className="tp-label" style={{ color: 'var(--accent-crimson)' }}>
+                    If lost / withdrawn
+                  </div>
+                  <div className="text-[12px] mt-1 leading-snug">ไม่ได้รางวัล · {MISSION_FAIL[selMission]}</div>
+                </div>
+              )}
               <div className="tp-cell">
                 <div className="tp-label">Threat</div>
                 <div className="tp-num text-[22px] mt-1" style={{ color: def.risk >= 3 ? 'var(--accent-crimson)' : undefined }}>
@@ -300,7 +315,7 @@ export function SideOpHud({ snap, engine }: { snap: UISnapshot; engine: GameEngi
           onClick={() => (confirm ? engine.withdrawSideOp() : setConfirm(true))}
           onMouseLeave={() => setConfirm(false)}
         >
-          {confirm ? 'CONFIRM · เก็บได้ครึ่งเดียว' : 'WITHDRAW'}
+          {confirm ? (snap.sideOp?.mission ? 'CONFIRM · นับว่าภารกิจล้มเหลว' : 'CONFIRM · เก็บได้ครึ่งเดียว') : 'WITHDRAW'}
         </button>
       </div>
     </div>

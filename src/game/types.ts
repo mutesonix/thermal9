@@ -352,7 +352,7 @@ export interface UISnapshot {
   /** Side op in progress (loot farming between waves) */
   sideOp: import('./sideops').SideOpView | null;
   /** OPERATION RECLAIM: the district op in progress (null = endless mode) */
-  campaign: (import('./campaign').CampaignOp & { waveIndex: number; waveCount: number }) | null;
+  campaign: (import('./campaign').CampaignOp & { waveIndex: number; waveCount: number; missionDue: boolean; nextMissionWave: number | null }) | null;
   campaignReport: import('./campaign').OpReport | null;
   salvageRunsLeft: number;
   sideOpUsedThisBreak: boolean;
