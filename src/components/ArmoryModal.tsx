@@ -28,6 +28,7 @@ import { OperatorPortraitSvg, WeaponCardSvg } from '../art/tacticalSvg';
 import { ClassIcon } from '../art/classIcon';
 import { Icon, type IconName } from '../art/uiIcons';
 import { GunsmithBench } from './GunsmithBench';
+import { GunsmithScreen } from './GunsmithScreen';
 import { LoadoutBoard } from './LoadoutBoard';
 import { FobLogistics, SpecialistPanel } from './FobPanels';
 
@@ -68,6 +69,9 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
   const [quickEquipUid, setQuickEquipUid] = useState<string | null>(null);
   /** Quartermaster: the soldier the next purchase is for (null = into storage, then the Quick-Equip banner) */
   const [buyForId, setBuyForId] = useState<number | null>(null);
+  /** full-screen Gunsmith bench for this weapon uid */
+  const [gunsmithUid, setGunsmithUid] = useState<string | null>(null);
+  const closeGunsmith = React.useCallback(() => setGunsmithUid(null), []);
 
   const inspectorRef = useRef<HTMLElement | null>(null);
   const select = (kind: 'WEAPON' | 'MOD', uid: string) => {
@@ -230,7 +234,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                         {snap.operators.length >= snap.squadCap ? `BARRACKS FULL (${snap.squadCap})` : `+ RECRUIT PVT · ${recruitCost} SALV`}
                       </button>
                     </div>
-                    <LoadoutBoard snap={snap} engine={engine} selectedUid={selectedUid} onSelect={(uid) => select('WEAPON', uid)} />
+                    <LoadoutBoard snap={snap} engine={engine} selectedUid={selectedUid} onSelect={(uid) => select('WEAPON', uid)} onGunsmith={(uid) => { select('WEAPON', uid); setGunsmithUid(uid); }} />
 
                     {snap.doctrines.length > 0 && (
                       <div className="mt-4">
@@ -673,6 +677,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                 engine={engine}
                 weapon={selectedWeapon}
                 owner={selectedWeaponOwner}
+                onOpenGunsmith={() => setGunsmithUid(selectedWeapon.uid)}
                 onCleared={() => {
                   setSelectedKind(null);
                   setSelectedUid(null);
@@ -745,6 +750,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
           </aside>
         </div>
       </div>
+      {gunsmithUid && <GunsmithScreen snap={snap} engine={engine} weaponUid={gunsmithUid} onClose={closeGunsmith} />}
     </div>
   );
 };
@@ -756,12 +762,14 @@ function WeaponInspector({
   weapon,
   owner,
   onCleared,
+  onOpenGunsmith,
 }: {
   snap: UISnapshot;
   engine: GameEngine;
   weapon: WeaponInstance;
   owner: UISnapshot['operators'][number] | null;
   onCleared: () => void;
+  onOpenGunsmith: () => void;
 }) {
   const def = WEAPON_BY_ID[weapon.baseId];
   const st = computeEffectiveWeaponStats(weapon, owner, snap.doctrines, false);
@@ -822,7 +830,11 @@ function WeaponInspector({
         </div>
       )}
 
-      <div className="mt-4">
+      <button className="aaa-btn-amber w-full mt-4 px-3 py-2 text-[12px] inline-flex items-center justify-center gap-2" onClick={onOpenGunsmith}>
+        <Icon name="mods" size={14} /> Open gunsmith · full bench
+      </button>
+
+      <div className="mt-3">
         <GunsmithBench snap={snap} engine={engine} weapon={weapon} />
       </div>
 
