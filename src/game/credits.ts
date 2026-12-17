@@ -7,6 +7,8 @@ export const CREDITS = {
   /** shown small under the logo */
   createdBy: 'Created by Tawan',
   studio: 'Sunn Studio',
+  /** studio logo shown beside the credit (public path); empty = text only */
+  studioLogo: '/brand/sunn-logo.svg' as string,
   year: 2026,
   /** short legal / content claims, one line each */
   claims: [

@@ -148,10 +148,10 @@ export function MainMenu({
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)]">
+        <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
           {/* ── Left rail ─────────────────────────────────────────────────── */}
           <nav
-            className="border-b lg:border-b-0 lg:border-r flex lg:flex-col overflow-x-auto lg:overflow-visible lg:py-3 h-[74px] min-h-[74px] lg:h-auto lg:min-h-0"
+            className="border-b lg:border-b-0 lg:border-r flex lg:flex-col overflow-x-auto lg:overflow-x-hidden lg:overflow-y-auto lg:py-3 h-[74px] min-h-[74px] lg:h-auto lg:min-h-0"
             style={{ borderColor: 'var(--border-hair)' }}
           >
             {sections.map((s, i) => (

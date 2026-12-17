@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CREDITS, copyrightLine } from '../game/credits';
 import { APP_BUILD } from '../version';
+import { TitleFx } from './TitleFx';
 
 /**
  * Game intro: a short sequence of shots with one caption each, skippable at any time.
  * Media slots: drop files into public/intro/ named shot1.mp4 … shot5.mp4 (or .jpg / .webp). A shot with
  * no file falls back to a drawn placeholder (a slow thermal sweep), so the intro works before the art exists.
- * The last shot is the title card: the logo over a looping background (public/intro/title-loop.mp4) that
- * waits for the player. After the first viewing, the game opens straight on the title card.
+ * The last shot is the title card: shot5 plays once and holds on its last frame (shot5-last.jpg), with
+ * drifting smoke and lightning on top (TitleFx), until the player presses a key. After the first viewing, the game opens straight on the title card.
  * See public/intro/README.md.
  */
 export interface IntroShot {
@@ -24,7 +25,7 @@ export const INTRO_SHOTS: IntroShot[] = [
   { id: 'shot2', media: ['/intro/shot2.mp4', '/intro/shot2.webp', '/intro/shot2.jpg'], caption: 'ผู้รอดชีวิตยังติดอยู่ข้างใน', sub: 'สัญญาณขอความช่วยเหลือมาจากโรงพยาบาล ท่าเรือ และย่านที่พักอาศัย', seconds: 5 },
   { id: 'shot3', media: ['/intro/shot3.mp4', '/intro/shot3.webp', '/intro/shot3.jpg'], caption: 'ฝูงผู้ติดเชื้อมีรังอยู่กลางเมือง', sub: 'ยิ่งรังโต ฝูงยิ่งกลับมายึดพื้นที่ที่เราเอาคืนได้', seconds: 5 },
   { id: 'shot4', media: ['/intro/shot4.mp4', '/intro/shot4.webp', '/intro/shot4.jpg'], caption: 'MQ-9 ISR-04 ขึ้นบินเหนือเมือง', sub: 'คุณคุมกล้องโดรนและสั่งการหน่วยรบภาคพื้น', seconds: 5 },
-  { id: 'shot5', media: ['/intro/title-loop.mp4', '/intro/shot5.mp4', '/intro/shot5.webp', '/intro/shot5.jpg'], caption: 'Operation Reclaim', sub: 'ยึดเมืองคืนทีละเขต แล้วเผารังให้สิ้นซาก', seconds: 0 },
+  { id: 'shot5', media: ['/intro/shot5.mp4', '/intro/shot5-last.jpg'], caption: 'Operation Reclaim', sub: 'ยึดเมืองคืนทีละเขต แล้วเผารังให้สิ้นซาก', seconds: 0 },
 ];
 
 const SEEN_KEY = 'thermal9.introSeen.v1';
@@ -46,7 +47,7 @@ function markIntroSeen() {
 export function IntroSequence({ onDone, titleOnly = false }: { onDone: () => void; titleOnly?: boolean }) {
   const last = INTRO_SHOTS.length - 1;
   const [i, setI] = useState(titleOnly ? last : 0);
-  const [mediaIdx, setMediaIdx] = useState(0);
+  const [mediaIdx, setMediaIdx] = useState(titleOnly ? 1 : 0); // title-only launches start on the held frame
   const shot = INTRO_SHOTS[i];
   const isTitle = i === last;
   const timer = useRef<number | null>(null);
@@ -101,11 +102,10 @@ export function IntroSequence({ onDone, titleOnly = false }: { onDone: () => voi
             autoPlay
             muted
             playsInline
-            loop={isTitle}
             onError={fail}
           />
         ) : (
-          <img key={src} src={src} alt="" className="absolute inset-0 w-full h-full object-cover intro-media intro-kenburns" onError={fail} />
+          <img key={src} src={src} alt="" className={`absolute inset-0 w-full h-full object-cover intro-media ${isTitle ? 'intro-title-bg' : 'intro-kenburns'}`} onError={fail} />
         )
       ) : (
         <div key={shot.id} className="absolute inset-0 intro-placeholder" aria-hidden />
@@ -113,6 +113,7 @@ export function IntroSequence({ onDone, titleOnly = false }: { onDone: () => voi
 
       {isTitle ? (
         <>
+          <TitleFx />
           <div className="absolute inset-0" style={{ background: 'linear-gradient(0deg, rgba(0,0,0,0.85) 0%, transparent 28%), radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0.25) 0%, rgba(0,0,0,0.55) 60%, rgba(0,0,0,0.9) 100%)' }} />
           <div className="absolute inset-0 flex flex-col items-center justify-center px-6 pb-[10vh]">
             <img src="/brand/thermal9-logo-white.svg" alt={CREDITS.title} className="w-[min(760px,82vw)] h-auto intro-logo" draggable={false} />
@@ -122,9 +123,12 @@ export function IntroSequence({ onDone, titleOnly = false }: { onDone: () => voi
             <div className="mt-12 text-[14px] sm:text-[16px] tracking-[0.06em] intro-press">กดปุ่มใดก็ได้เพื่อเริ่ม</div>
           </div>
           <div className="absolute left-0 right-0 bottom-0 px-6 sm:px-10 pb-4 sm:pb-6 flex flex-col sm:flex-row sm:items-end gap-3 sm:gap-8 intro-credits" style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}>
-            <div className="text-[12px] leading-snug shrink-0" style={{ color: 'var(--text-muted)' }}>
-              <div style={{ color: 'var(--text-main)' }}>{CREDITS.createdBy}</div>
-              <div>{CREDITS.studio}</div>
+            <div className="text-[12px] leading-snug shrink-0 flex items-end gap-3" style={{ color: 'var(--text-muted)' }}>
+              {CREDITS.studioLogo && <img src={CREDITS.studioLogo} alt={CREDITS.studio} className="h-9 w-auto opacity-90" draggable={false} />}
+              <div>
+                <div style={{ color: 'var(--text-main)' }}>{CREDITS.createdBy}</div>
+                <div>{CREDITS.studio}</div>
+              </div>
             </div>
             <div className="flex-1 text-[10.5px] sm:text-[11px] leading-snug" style={{ color: 'var(--text-dim)' }}>
               {CREDITS.claims.map((c) => (
