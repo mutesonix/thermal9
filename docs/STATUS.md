@@ -15,4 +15,5 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/campaign-upgrades-endless-lock | claude | #9 | Command upgrades in campaign, Endless locked until campaign won (on top of #8) | merged |
 | claude/save-slots | claude | #10 | 3 profile save slots + manual save in campaign (on top of #9) | merged |
 | claude/menu-base-hub | claude | #11 | Front end screens + FOB base hub before fights | merged |
-| claude/gunsmith-mounts | claude | #12 | Full-screen Gunsmith + procedural attachment mount points | open |
+| claude/gunsmith-mounts | claude | #12 | Full-screen Gunsmith + procedural attachment mount points | merged |
+| claude/attachment-art | claude | #14 | Tawan's 14 attachment renders fitted onto the guns (logos removed) | open |

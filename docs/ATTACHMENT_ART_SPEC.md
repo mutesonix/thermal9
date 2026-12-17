@@ -40,4 +40,4 @@
 ส่งเป็นชุดเล็กก่อนก็ได้ครับ (เช่น ช่อง Muzzle 4 ชิ้น) ผมจะลองวางบนปืนให้ดูก่อน ถ้าต้องปรับกติกาจะได้รู้เร็ว
 
 ## แปลงไฟล์เข้าเกม (ผมทำเอง)
-`python -I scripts/cutout-attachments.py` อ่าน `addmodel/attachments_src/<id>.png|jpg` → ตัดขอบ, ปรับขนาดเป็น 3 px/มม. พอดี → `public/assets/attachments/<id>.webp` และเขียนรายชื่อลง `src/config/attachmentArt.json` ชิ้นที่มีรูปจะขึ้นบนปืนเองทันที ไม่ต้องแก้โค้ด (พื้นดำล้วนก็ได้ สคริปต์ทำพื้นใสให้)
+ถ้ารูปมีโลโก้ยี่ห้อ หรือแม็กวางนอน: `python -I scripts/prep-attachment-src.py` ก่อน (ลบโลโก้ ตั้งแม็ก) แล้ว `python -I scripts/cutout-attachments.py` อ่าน `addmodel/attachments_src/<id>.png|jpg` → ตัดขอบ, ปรับขนาดเป็น 3 px/มม. พอดี → `public/assets/attachments/<id>.webp` และเขียนรายชื่อลง `src/config/attachmentArt.json` ชิ้นที่มีรูปจะขึ้นบนปืนเองทันที ไม่ต้องแก้โค้ด (พื้นดำล้วนก็ได้ สคริปต์ทำพื้นใสให้)

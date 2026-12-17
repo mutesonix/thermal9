@@ -141,5 +141,10 @@ for f in sorted((ROOT / 'public/assets/weapons').glob('*.webp')):
     print(gid, f'{mm_per_px:.3f} mm/px', ' '.join(f"{k}@{int(v['x'])},{int(v['y'])}" for k, v in slots.items()))
 
 p = ROOT / 'src/config/gunMounts.json'
+# photos shot at a tilt: parts are rotated to match (degrees, + = clockwise)
+ANGLE = {'M249': -8.5}
+for gid, a in ANGLE.items():
+    if gid in out:
+        out[gid]['angle'] = a
 p.write_text(json.dumps(out, indent=1) + '\n', encoding='utf-8')
 print('wrote', p, len(out), 'guns')
