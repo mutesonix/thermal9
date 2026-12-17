@@ -1,3 +1,4 @@
+import { BaseBuilder } from './BaseBuilder';
 import { useEffect, useState, type ReactNode } from 'react';
 import { GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
@@ -302,13 +303,8 @@ function BaseView({
     ops,
     { id: 'upgrades', icon: 'doctrine', name: 'Command', th: 'อัปเกรดถาวร · เหรียญบัญชาการ', status: `★ ${pad(meta.medals)}`, act: () => openOverlay('upgrades') },
     { id: 'barracks', icon: 'squad', name: 'Barracks', th: 'ทีม · จัดปืนและแต่งปืนที่ FOB ช่วงพักก่อน wave', status: roster.length ? `${roster.length} นาย` : '—' },
-    { id: 'lab', icon: 'codex', name: 'Intel lab', th: 'ข้อมูลผู้ติดเชื้อ · จุดอ่อน', act: () => openOverlay('intel') },
-    { id: 'range', icon: 'hit', name: 'Training', th: 'วิธีเล่น', act: () => openOverlay('tutorial') },
-    { id: 'infirmary', icon: 'hp', name: 'Infirmary', th: 'ห้องพยาบาล', locked: true },
-    { id: 'workshop', icon: 'mod', name: 'Workshop', th: 'ผลิตของแต่ง Mk สูง', locked: true },
-    { id: 'comms', icon: 'range', name: 'Comms', th: 'สัญญาณ · ภารกิจเพิ่ม', locked: true },
-    { id: 'power', icon: 'dmg', name: 'Generator', th: 'ไฟฟ้าให้ห้องอื่น', locked: true },
-    { id: 'hangar', icon: 'logistics', name: 'Motor pool', th: 'ยานพาหนะ · ส่งกำลังบำรุง', locked: true, span: 2 },
+    { id: 'lab', icon: 'codex', name: 'Intel lab', th: 'ข้อมูลผู้ติดเชื้อ · จุดอ่อน', span: 2, act: () => openOverlay('intel') },
+    { id: 'range', icon: 'hit', name: 'Training', th: 'วิธีเล่น', span: 2, act: () => openOverlay('tutorial') },
   ];
 
   return (
@@ -405,6 +401,9 @@ function BaseView({
           </button>
         ))}
       </div>
+
+      {/* campaign: rooms you dig and build below the command level (fobBase.ts) */}
+      {mode === 'campaign' && camp && <BaseBuilder />}
     </div>
   );
 }
