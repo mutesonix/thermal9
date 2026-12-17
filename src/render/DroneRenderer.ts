@@ -1335,8 +1335,16 @@ export class DroneRenderer {
     this.frameId = window.setTimeout(poll, 5);
   }
 
+  /** true while a full-screen front-end page (menus, base, city map) covers the battlefield: skip drawing */
+  public suspended = false;
+
   private tick() {
     if (this.disposed) return;
+    if (this.suspended) {
+      this.lastTime = performance.now();
+      this.frameId = window.setTimeout(() => this.tick(), 200) as unknown as number;
+      return;
+    }
     const now = performance.now();
     const realDt = Math.min(0.06, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
