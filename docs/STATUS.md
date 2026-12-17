@@ -12,3 +12,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/sig-spear-gfx | claude | #6 | SIG MCX Spear product shot (on top of #5) | open |
 | claude/squad-cards-icons | claude | #7 | Soldier-first squad cards, UI icons, buy-for picker (on top of #6) | open |
 | claude/wave-debrief | claude | #8 | Post-wave debrief, promotions after the wave (on top of #7) | open |
+| claude/campaign-upgrades-endless-lock | claude | #9 | Command upgrades in campaign, Endless locked until campaign won (on top of #8) | open |

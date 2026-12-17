@@ -385,6 +385,26 @@ function readKey(k: string): CampaignState | null {
   }
 }
 
+const COMPLETED_KEY = 'thermal9.campaignCompleted';
+
+/** Endless mode unlocks once any campaign has been won (kept apart from the campaign so a new one doesn't relock it) */
+export function campaignCompleted(): boolean {
+  try {
+    if (localStorage.getItem(COMPLETED_KEY) === '1') return true;
+  } catch {
+    /* storage unavailable */
+  }
+  return !!getCampaign()?.won;
+}
+
+function markCampaignCompleted() {
+  try {
+    localStorage.setItem(COMPLETED_KEY, '1');
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 /** the campaign, or its last good copy if the main one is unreadable (save-systems: keep a .bak) */
 export function getCampaign(): CampaignState | null {
   if (cache) return cache;
@@ -588,7 +608,10 @@ export function finishOp(won: boolean, roster: unknown | null, live?: CampaignOp
     xp = z.archetype === 'hive' ? CAMPAIGN_RULES.XP_HIVE : op.kind === 'defend' ? CAMPAIGN_RULES.XP_DEFEND : z.tier * CAMPAIGN_RULES.XP_CAPTURE_PER_TIER;
     lines.push(op.kind === 'defend' ? `${z.name} — ตีโต้กลับสำเร็จ เขตยังเป็นของเรา` : `${z.name} — ยึดได้แล้ว ตั้ง FOB ใหม่`);
     if (roster) c.roster = roster;
-    if (z.archetype === 'hive') c.won = true;
+    if (z.archetype === 'hive') {
+      c.won = true;
+      markCampaignCompleted();
+    }
   } else {
     lines.push(`${z.name} — ถอยกลับ ทีมกลับสู่สภาพก่อนออกรบ เสีย Salvage ${Math.round(CAMPAIGN_RULES.DEFEAT_SALVAGE_LOSS * 100)}%`);
     const r = c.roster as { scrap?: number; operators?: { id: number; callsign?: string }[] } | null;
