@@ -19,7 +19,13 @@ interface Line {
 }
 
 export function buildDowntown(seed: number, mode: 'escort' | 'hold'): ArenaLayout {
+  // one stream per system (procedural-gen skill): tweaking the dressing never reshuffles the street layout,
+  // so a district seed keeps giving the same streets across game updates
   const R = rng(seed);
+  const RLots = rng(seed ^ 0x51a7e);
+  const REnds = rng(seed ^ 0xe4d5);
+  const RRoute = rng(seed ^ 0x7a0e);
+  const RDress = rng(seed ^ 0xd7e55);
   const escort = mode === 'escort';
   const nA = 3; // avenues (run along z)
   const nC = escort ? 4 : 3; // cross streets (run along x)
@@ -60,7 +66,7 @@ export function buildDowntown(seed: number, mode: 'escort' | 'hold'): ArenaLayou
   const blocks: Block[] = [];
   const streets: Street[] = [];
   const junctions: Junction[] = [];
-  const seedOf = () => Math.floor(R.next() * 1e6);
+  const seedOf = () => Math.floor(RLots.next() * 1e6);
 
   // ---- streets: walkable rects (full width incl. sidewalks) and the kit runs between junctions
   for (const l of av) {
@@ -109,7 +115,7 @@ export function buildDowntown(seed: number, mode: 'escort' | 'hold'): ArenaLayou
       const b = { x0: xs[bi], x1: xs[bi + 1], z1: zs[bj], z0: zs[bj + 1] };
       // which sides of this block face a street (bit 1:+x 2:-x 4:+z 8:-z)
       const street = (bi + 2 < xs.length ? 1 : 0) | (bi > 0 ? 2 : 0) | (bj > 0 ? 4 : 0) | (bj + 2 < zs.length ? 8 : 0);
-      fillBlock(R, b, street, blocks, seedOf, Math.hypot((b.x0 + b.x1) / 2 - gx, (b.z0 + b.z1) / 2 - gz));
+      fillBlock(RLots, b, street, blocks, seedOf, Math.hypot((b.x0 + b.x1) / 2 - gx, (b.z0 + b.z1) / 2 - gz));
     }
   }
 
@@ -123,7 +129,7 @@ export function buildDowntown(seed: number, mode: 'escort' | 'hold'): ArenaLayou
     ends.push({ p: { x: xL, z: k.c }, dir: { x: -1, z: 0 }, a: k.a, node: nodeAt({ x: xL + EDGE, z: k.c }) });
     ends.push({ p: { x: xR, z: k.c }, dir: { x: 1, z: 0 }, a: k.a, node: nodeAt({ x: xR - EDGE, z: k.c }) });
   }
-  for (const e of ends) barricade(R, e.p, e.dir, e.a, blocks, seedOf);
+  for (const e of ends) barricade(REnds, e.p, e.dir, e.a, blocks, seedOf);
 
   // ---- route, spawns, extraction
   const route: Pt[] = [];
@@ -132,8 +138,9 @@ export function buildDowntown(seed: number, mode: 'escort' | 'hold'): ArenaLayou
   const D = (p: Pt, q: Pt) => Math.hypot(p.x - q.x, p.z - q.z);
   if (escort) {
     // down the main avenue, maybe a jog one block over at a cross street, down to the pickup by the last one
-    const jogAt = R.chance(0.7) ? 1 + Math.floor(R.next() * (nC - 2)) : -1;
-    const side = R.chance(0.5) ? -1 : 1;
+    // a jog costs a block of walking, so a jogging route ends one cross street earlier (keeps the op ~150 m)
+    const jogAt = RRoute.chance(0.6) ? 1 + Math.floor(RRoute.next() * (nC - 3)) : -1;
+    const side = RRoute.chance(0.5) ? -1 : 1;
     const a0 = av[main];
     const a1 = jogAt > 0 ? av[main + side] : a0;
     route.push({ x: a0.c, z: cr[0].c + cr[0].a + SW + 3 });
@@ -141,7 +148,7 @@ export function buildDowntown(seed: number, mode: 'escort' | 'hold'): ArenaLayou
       route.push({ x: a0.c, z: cr[jogAt].c });
       route.push({ x: a1.c, z: cr[jogAt].c });
     }
-    const last = cr[nC - 1];
+    const last = cr[jogAt > 0 ? nC - 2 : nC - 1];
     extraction = { x: a1.c, z: last.c - last.a - SW - 9 };
     route.push(extraction);
     blocks.push({ kind: 'pad', x: extraction.x, z: extraction.z - 1, w: 7, d: 7, h: 0.05 });
@@ -182,13 +189,21 @@ export function buildDowntown(seed: number, mode: 'escort' | 'hold'): ArenaLayou
         spawns.push({ ...sp, mouth: { x: p.x + dir.x * (ah + SW + 1.5), z: p.z + dir.z * (ah + SW + 1.5) }, along: s });
       }
     }
-    checkpoint(R, route, junctions, blocks);
+    checkpoint(RDress, route, junctions, blocks);
   } else {
     const hub = { x: av[1].c, z: cr[1].c };
     route.push({ x: hub.x, z: hub.z + 4 });
-    // all street ends feed the hub; the nav graph walks them round the blocks
-    for (const e of ends) {
-      const sp = nodes[e.node];
+    // contacts pour in from the ring of junctions round the hub and the ends of the hub's own two streets
+    // (far street ends would mean 100 m+ walks and a slow trickle; the level-design skill's pacing check)
+    const feeders: Pt[] = [];
+    for (const n of nodes) {
+      const dxi = Math.abs(n.x - hub.x) < 0.1;
+      const dzi = Math.abs(n.z - hub.z) < 0.1;
+      if (dxi && dzi) continue;
+      const isJunction = av.some((l) => Math.abs(l.c - n.x) < 0.1) && cr.some((k) => Math.abs(k.c - n.z) < 0.1);
+      if (isJunction || dxi || dzi) feeders.push(n);
+    }
+    for (const sp of feeders) {
       // mouth: the hub arm they arrive on
       const path = navPath0(nav, hub, sp);
       const via = path.length > 1 ? path[1] : sp;
@@ -199,14 +214,14 @@ export function buildDowntown(seed: number, mode: 'escort' | 'hold'): ArenaLayou
     }
     // sandbagged hold point round the hub + abandoned cars across it
     for (let i = 0; i < 4; i++) {
-      const ang = R.range(0, Math.PI * 2);
-      const d = R.range(7, 10);
-      blocks.push({ kind: 'car', x: hub.x + Math.cos(ang) * d, z: hub.z + Math.sin(ang) * d, w: 1.85, d: 4.4, h: 1.45, rot: R.range(0, 3) });
+      const ang = RDress.range(0, Math.PI * 2);
+      const d = RDress.range(7, 10);
+      blocks.push({ kind: 'car', x: hub.x + Math.cos(ang) * d, z: hub.z + Math.sin(ang) * d, w: 1.85, d: 4.4, h: 1.45, rot: RDress.range(0, 3) });
     }
-    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) blocks.push({ kind: 'jersey', x: hub.x + sx * (av[1].a - 1), z: hub.z + sz * (cr[1].a - 1), w: 2.5, d: 0.8, h: 1.1, rot: Math.atan2(sx, sz) + Math.PI / 2, variant: Math.floor(R.next() * 4) });
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) blocks.push({ kind: 'jersey', x: hub.x + sx * (av[1].a - 1), z: hub.z + sz * (cr[1].a - 1), w: 2.5, d: 0.8, h: 1.1, rot: Math.atan2(sx, sz) + Math.PI / 2, variant: Math.floor(RDress.next() * 4) });
   }
 
-  wrecksAndFurniture(R, av, cr, xL, xR, zT, zB, route, blocks);
+  wrecksAndFurniture(RDress, av, cr, xL, xR, zT, zB, route, blocks);
   // the wrecked sedans are full procedural meshes: keep the ones nearest the action
   const centre = route[Math.floor(route.length / 2)];
   const cars = blocks.filter((b) => b.kind === 'car').sort((p, q) => D(p, centre) - D(q, centre));

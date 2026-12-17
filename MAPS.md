@@ -52,7 +52,9 @@ Everything sits on a 6 m lattice so the kit's street tiles and 2 m × 3 m facade
 - Escort: down the 4-lane main avenue, sometimes a jog one block over, to a pickup pad past the last cross street.
 - Hunt: hold the middle junction of a 3 × 3 grid; contacts come from every barricaded street end.
 - `ArenaLayout.nav` is a junction graph: contacts take `navPath()` round the blocks instead of sticking on corners.
-- Same seed → same map. Preview any seed with `?citylab=1&seed=123` (orbit camera, WHOT/NVG toggle).
+- Same seed → same map. Layout, lots, barricades, route and dressing each draw from their own seeded stream, so changing the dressing rules never moves the streets.
+- Preview any seed with `?citylab=1&seed=123` (orbit camera, WHOT/NVG toggle).
+- `bun run check:maps` sweeps 300 seeds per op: determinism, route on the streets, every spawn reaches its mouth, no building on a street, whole street tiles, plus min/median/max of route length and spawn walk (escort route ~160 m, hunt spawn walks ≤ ~100 m).
 
 Models: `public/models/src/citykit.glb` (Quaternius Downtown City MegaKit, CC0) and `roadblocks.glb`
 (Cones & Barriers pack), built by `node tools/build-citykit.mjs <MegaKit "glTF (Godot)" folder> <"Cones & Barriers" folder>`.
