@@ -1,7 +1,7 @@
 # Compulsory district missions in the campaign
 - Date: 2026-12-17
 - Agent: claude
-- Branch / PR: claude/side-ops-forced
+- Branch / PR: claude/side-ops-forced · #16
 - สรุป (Thai, 1–2 lines for Tawan): ในแคมเปญ ภารกิจเสริมของเขตเป็นภารกิจบังคับแล้ว เล่นหลัง wave 1 และในช่วงพักก่อน wave บอส (รังใหญ่: หลัง wave 2) ถ้ายังไม่ออกภารกิจจะส่ง wave ถัดไปไม่ได้ ถ้าภารกิจล้มเหลวหรือถอนตัว จะเสียรางวัลและโดนบทลงโทษตอนสู้บอส ส่วนโหมด Endless ภารกิจเสริมยังเลือกเล่นได้ตามเดิม
 
 ## What changed
