@@ -30,6 +30,7 @@ draws the engine state each frame with thermal (WHOT/BHOT) and NVG shaders and p
 | `src/styles/aaa-hud.css` | Full-bleed viewport shell, semantic signal tokens, floating C2 docks, cooldown curtains, drawer transitions |
 | `src/account.ts` | Client for the Worker API (sign-in, cloud save) |
 | `src/game/slots.ts` | 3 profile save slots per player: live `thermal9.*` keys = active slot, others parked as `thermal9.slot.<n>` JSON; switching parks/unparks and reloads; synced to cloud with the other keys |
+| `src/game/fobBase.ts` + `src/components/BaseBuilder.tsx` | Campaign base building: dig a 4×3 grid, build rooms with squad salvage, power, jobs by turn, adjacency; effects read by campaign.ts and engine.startCampaignOp |
 | `src/components/FrontEnd.tsx` | Front end as its own screens (never over the battlefield): slot picker → hub → FOB base cut-away → city map / deploy. The renderer is suspended while it shows; menus open before the world finishes loading |
 | `src/art/mountedGun.tsx` + `src/config/gunMounts.json` | Procedural attachment fitting: per-gun mount anchors + mm/px (scripts/gun-mounts.py); parts' cut-outs (scripts/cutout-attachments.py → public/assets/attachments, listed in src/config/attachmentArt.json) are sized by real mm and placed on the photo |
 | `src/components/GunsmithScreen.tsx` | Full-screen Gunsmith: stats with hover deltas, gun with slot callouts, slot tabs + part cards (equip/unequip/sell/build) |
