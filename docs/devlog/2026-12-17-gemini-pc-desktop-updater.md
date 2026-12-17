@@ -1,7 +1,7 @@
 # Tauri v2 Windows PC Build + 1-Click In-App Auto-Updater
 - Date: 2026-12-17
 - Agent: gemini
-- Branch / PR: gemini/pc-desktop-updater · —
+- Branch / PR: gemini/pc-desktop-updater · #17
 - สรุป (Thai, 1–2 lines for Tawan): วางโครงสร้าง compile ตัวเกมลง Windows PC (.exe) ด้วย Tauri v2 พร้อมระบบปุ่ม Update ในเกมอัตโนมัติผ่าน GitHub Releases และ Workflow build อัตโนมัติ โดยไม่แตะไฟล์ UI ที่ Claude กำลังทำอยู่
 
 ## What changed
