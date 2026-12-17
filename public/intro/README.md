@@ -14,7 +14,7 @@ Names: `shot1.mp4` (preferred, muted, about 5 s, 1920x1080) or `shot1.webp` / `s
 A missing file shows a drawn placeholder, so slots can be filled one at a time.
 Captions and timing are in INTRO_SHOTS at the top of IntroSequence.tsx.
 
-Title card: shot5 plays once, then holds on `shot5-last.jpg` (its last frame) with animated smoke and lightning
+Title card: shot5 plays once, then holds on `shot5-last.jpg` (its last frame) with animated smoke
 (src/components/TitleFx.tsx) behind the logo, waiting for any key/click. Credits, claims and copyright: src/game/credits.ts.
 After replacing shot5, refresh the held frame:
 `ffmpeg -sseof -0.2 -i shot5.mp4 -frames:v 1 -q:v 2 shot5-last.jpg`

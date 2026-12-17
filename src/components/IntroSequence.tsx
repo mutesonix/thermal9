@@ -8,7 +8,7 @@ import { TitleFx } from './TitleFx';
  * Media slots: drop files into public/intro/ named shot1.mp4 … shot5.mp4 (or .jpg / .webp). A shot with
  * no file falls back to a drawn placeholder (a slow thermal sweep), so the intro works before the art exists.
  * The last shot is the title card: shot5 plays once and holds on its last frame (shot5-last.jpg), with
- * drifting smoke and lightning on top (TitleFx), until the player presses a key. After the first viewing, the game opens straight on the title card.
+ * drifting smoke on top (TitleFx), until the player presses a key. After the first viewing, the game opens straight on the title card.
  * See public/intro/README.md.
  */
 export interface IntroShot {
