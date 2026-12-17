@@ -1,0 +1,662 @@
+import type { AttachmentTier } from '../config/balance';
+import type { SideOpId } from './sideops';
+
+// ============================================================================
+// OPERATION RECLAIM — campaign layer (persists in localStorage 'thermal9.campaign.v1', synced with the account)
+//
+//  • A seeded city of 3×3 districts: the landing zone (LZ) on one edge, the HIVE in the far opposite district,
+//    seven infected districts in between. Districts connect 4-ways; a few roads are cut (blown bridges).
+//  • One turn = one operation: CAPTURE an infected district next to one of ours (3–5 waves, nest boss on the
+//    last wave), or DEFEND a district under counterattack (2 waves).
+//  • After every turn, our districts that border infected ones build up THREAT; at 4 a counterattack starts and
+//    must be beaten back within 2 turns or the district falls.
+//  • Each district has 2 side missions (rescue / intel / demolition) played in the breaks between its waves;
+//    flood and fire districts put a hazard clock on them (exfil before it runs out or lose the haul).
+//  • Commander RANK (campaign XP) unlocks guns early, attachment crates and extra squad slots, and gates the Hive.
+//  • The squad, its guns, loot, salvage and FOB upgrades carry from district to district (roster snapshot).
+//
+// Pure data + rules: the engine runs the fights, campaign.ts decides what they mean.
+// Design doc: https://claude.ai/artifact/XGnEFixJRm6DRsc1SeXQC5
+// ============================================================================
+
+export type Archetype = 'residential' | 'market' | 'industrial' | 'harbor' | 'hospital' | 'downtown' | 'hive' | 'lz';
+export type Hazard = 'flood' | 'fire' | null;
+export type ZoneMission = 'rescue' | 'intel' | 'demo' | 'recon';
+export type ZoneStatus = 'player' | 'enemy' | 'contested';
+export type OpKind = 'capture' | 'defend';
+
+export const ARCHETYPES: Record<Archetype, { name: string; th: string; hazard: Hazard; missions: ZoneMission[] }> = {
+  lz: { name: 'Landing Zone', th: 'ฐานส่งกำลัง', hazard: null, missions: [] },
+  residential: { name: 'Residential', th: 'ย่านที่พักอาศัย', hazard: 'flood', missions: ['rescue', 'intel'] },
+  market: { name: 'Market', th: 'ย่านตลาด', hazard: 'fire', missions: ['intel', 'demo'] },
+  industrial: { name: 'Industrial', th: 'นิคมอุตสาหกรรม', hazard: 'fire', missions: ['demo', 'rescue'] },
+  harbor: { name: 'Harbor', th: 'ท่าเรือ', hazard: 'flood', missions: ['rescue', 'demo'] },
+  hospital: { name: 'Hospital', th: 'โรงพยาบาล', hazard: null, missions: ['rescue', 'intel'] },
+  downtown: { name: 'Downtown', th: 'ใจกลางเมือง', hazard: null, missions: ['intel', 'demo'] },
+  hive: { name: 'The Hive', th: 'รังใหญ่', hazard: null, missions: ['recon'] },
+};
+
+export const HAZARDS: Record<'flood' | 'fire', { name: string; th: string }> = {
+  flood: { name: 'FLOOD', th: 'น้ำกำลังท่วม' },
+  fire: { name: 'FIRE', th: 'ไฟกำลังลาม' },
+};
+
+/** each campaign mission is played on an existing side-op ruleset (sideops.ts), framed for the campaign */
+export const MISSIONS: Record<ZoneMission, { code: string; name: string; th: string; base: SideOpId; brief: string; reward: string; risk: number }> = {
+  rescue: {
+    code: 'RS',
+    name: 'Rescue',
+    th: 'ช่วยตัวประกัน',
+    base: 'convoy',
+    brief: 'ผู้รอดชีวิตติดอยู่ในเขตนี้ ล้อมเขาไว้แล้วพาไปจุดรับตัว (exfil) ท้ายถนน',
+    reward: 'ทหารใหม่ 1 นายเข้าหน่วยฟรี (ทีมเต็ม: +200 Salvage)',
+    risk: 2,
+  },
+  intel: {
+    code: 'IN',
+    name: 'Intel',
+    th: 'เก็บข่าวกรอง',
+    base: 'salvage',
+    brief: 'กวาดซอยหลังเมืองหาเอกสารและฮาร์ดไดรฟ์ที่บอกทางเข้ารัง อยู่รอดจนครบเวลา',
+    reward: 'รู้ทางเข้ารัง: เขตนี้ใช้ wave น้อยลง 1',
+    risk: 2,
+  },
+  demo: {
+    code: 'DM',
+    name: 'Demolition',
+    th: 'ระเบิดคลังกระสุน',
+    base: 'hunt',
+    brief: 'คลังกระสุนที่ฝูงยึดไว้มี Juggernaut เฝ้าอยู่ ฆ่ามันแล้วเคลียร์พื้นที่เพื่อวางระเบิด',
+    reward: 'wave ที่เหลือในเขตนี้ศัตรูลดลง 20%',
+    risk: 3,
+  },
+  recon: {
+    code: 'HR',
+    name: 'Hive Recon',
+    th: 'เจาะรัง',
+    base: 'blacksite',
+    brief: 'บุกฐานวิจัยที่อยู่ใต้รังใหญ่ หมอกหนา ศัตรูเกราะหนา',
+    reward: 'ของระดับบอส 2 ม้วน + โอกาสได้ปืนเข้า Vault',
+    risk: 4,
+  },
+};
+
+export interface Zone {
+  id: number;
+  gx: number;
+  gy: number;
+  name: string;
+  archetype: Archetype;
+  /** 0 = LZ, 1..4 = distance from the LZ (capped), 5 = Hive */
+  tier: number;
+  neighbors: number[];
+  mapSeed: number;
+  hazard: Hazard;
+  missions: ZoneMission[];
+}
+
+export interface City {
+  seed: number;
+  zones: Zone[];
+  lzId: number;
+  hiveId: number;
+}
+
+export interface ZoneState {
+  status: ZoneStatus;
+  threat: number;
+  /** turns left to answer a counterattack */
+  deadline: number;
+  everCaptured: boolean;
+  missionsDone: ZoneMission[];
+}
+
+/** Context the engine runs a campaign op with (also readable by the map generator) */
+export interface CampaignOp {
+  zoneId: number;
+  kind: OpKind;
+  name: string;
+  archetype: Archetype;
+  hazard: Hazard;
+  tier: number;
+  mapSeed: number;
+  /** engine wave number the op starts at (difficulty) and the last wave of the op */
+  firstWave: number;
+  finalWave: number;
+  boss: 'mini' | 'major';
+  /** mission ids still available in this op */
+  missions: ZoneMission[];
+  missionsDone: ZoneMission[];
+  /** enemy count multiplier for main waves (demolition success) */
+  countMult: number;
+  /** operator ids killed during this op: they stay dead even if the op is lost (permadeath) */
+  kia?: number[];
+}
+
+export interface CampaignState {
+  v: 1;
+  seed: number;
+  startedAt: number;
+  turn: number;
+  xp: number;
+  /** highest rank whose rewards have been granted */
+  rankPaid: number;
+  zones: ZoneState[];
+  /** engine SaveData of the squad between ops (null = fresh squad) */
+  roster: unknown | null;
+  /** an op in progress: its context + the last wave-clear checkpoint (engine SaveData) */
+  active: { op: CampaignOp; checkpoint: unknown | null } | null;
+  /** rewards waiting to be issued at the start of the next op */
+  pending: RankReward[];
+  log: string[];
+  won: boolean;
+  /** turns before the next counterattack may start (keeps the front from locking the player in defence) */
+  calm?: number;
+}
+
+// ---------------------------------------------------------------- ranks
+export interface RankReward {
+  kind: 'attachment' | 'recruit' | 'salvage';
+  tier?: AttachmentTier;
+  amount?: number;
+}
+export interface CommanderRank {
+  code: string;
+  name: string;
+  th: string;
+  xp: number;
+  /** weapons with unlockWave ≤ this can be bought regardless of the current wave */
+  weaponWave: number;
+  /** extra squad slots on top of the barracks */
+  squadBonus: number;
+  rewards: RankReward[];
+  unlockText: string;
+}
+
+export const COMMANDER_RANKS: CommanderRank[] = [
+  { code: '2LT', name: 'Second Lieutenant', th: 'ร้อยตรี', xp: 0, weaponWave: 0, squadBonus: 0, rewards: [], unlockText: 'เริ่มต้น' },
+  { code: '1LT', name: 'First Lieutenant', th: 'ร้อยโท', xp: 150, weaponWave: 4, squadBonus: 0, rewards: [{ kind: 'attachment', tier: 'tactical' }], unlockText: 'ปืนระดับ wave 4 · ของแต่ง TACTICAL' },
+  { code: 'CPT', name: 'Captain', th: 'ร้อยเอก', xp: 400, weaponWave: 6, squadBonus: 1, rewards: [{ kind: 'recruit' }], unlockText: 'ปืนระดับ wave 6 · ทีม +1 ที่ · ทหารใหม่ 1 นาย' },
+  { code: 'MAJ', name: 'Major', th: 'พันตรี', xp: 750, weaponWave: 8, squadBonus: 1, rewards: [{ kind: 'attachment', tier: 'spec' }], unlockText: 'ปืนระดับ wave 8 · ของแต่ง SPEC-OPS' },
+  { code: 'LTC', name: 'Lieutenant Colonel', th: 'พันโท', xp: 1150, weaponWave: 10, squadBonus: 2, rewards: [{ kind: 'recruit' }], unlockText: 'ปืนระดับ wave 10 · ทีม +1 ที่ · ทหารใหม่ 1 นาย · บุก HIVE ได้' },
+  { code: 'COL', name: 'Colonel', th: 'พันเอก', xp: 1700, weaponWave: 14, squadBonus: 2, rewards: [{ kind: 'attachment', tier: 'elite' }], unlockText: 'ปืนระดับ wave 14 · ของแต่ง ELITE' },
+  { code: 'MG', name: 'Major General', th: 'พลตรี', xp: 2600, weaponWave: 99, squadBonus: 2, rewards: [{ kind: 'attachment', tier: 'proto' }], unlockText: 'ปืนทุกกระบอก · ของแต่ง PROTOTYPE' },
+];
+
+/** rank index (0-based) needed to assault the Hive */
+export const HIVE_RANK = 4;
+
+export const CAMPAIGN_RULES = {
+  XP_CAPTURE_PER_TIER: 120,
+  XP_DEFEND: 80,
+  XP_MISSION_PER_RISK: 40,
+  XP_HIVE: 500,
+  THREAT_COUNTER: 4,
+  COUNTER_DEADLINE: 2,
+  /** after a counterattack starts, this many turns pass before another can */
+  CALM_TURNS: 2,
+  SUPPLY_PER_ZONE: 40,
+  DEFEAT_SALVAGE_LOSS: 0.3,
+  DEFEND_WAVES: 2,
+  /** waves and starting wave per tier (tier 5 = Hive) */
+  TIER_WAVES: { 1: 3, 2: 4, 3: 4, 4: 5, 5: 5 } as Record<number, number>,
+  TIER_FIRST_WAVE: { 1: 1, 2: 3, 3: 6, 4: 9, 5: 16 } as Record<number, number>,
+  /** hazard clock for side missions without their own timer (s) */
+  HAZARD_SECONDS: { convoy: 210, hunt: 110, blacksite: 150 } as Partial<Record<SideOpId, number>>,
+};
+
+export function rankIndex(xp: number) {
+  let r = 0;
+  for (let i = 0; i < COMMANDER_RANKS.length; i++) if (xp >= COMMANDER_RANKS[i].xp) r = i;
+  return r;
+}
+
+// ---------------------------------------------------------------- city generation
+function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const NAME_PARTS = {
+  residential: ['Sai Mai', 'Bang Khen', 'Lat Phrao', 'Nong Chok', 'Min Buri'],
+  market: ['Chatuchak', 'Pratunam', 'Yaowarat', 'Bang Rak', 'Talat Noi'],
+  industrial: ['Lat Krabang', 'Bang Phli', 'Samut Works', 'Rail Yard', 'Bang Na'],
+  harbor: ['Khlong Toei', 'Port Sector', 'River Docks', 'Pak Nam', 'Tha Tien'],
+  hospital: ['Siriraj', 'Ramathibodi', 'Medical Ring', 'Chula Block', 'Rajavithi'],
+  downtown: ['Silom', 'Sathorn', 'Asok', 'Ploenchit', 'Ratchada'],
+} as Record<string, string[]>;
+
+const GRID = 3;
+const idOf = (gx: number, gy: number) => gy * GRID + gx;
+
+/** BFS distances over the zone graph */
+export function distances(zones: Zone[], from: number): number[] {
+  const d = zones.map(() => Infinity);
+  d[from] = 0;
+  const q = [from];
+  while (q.length) {
+    const z = q.shift()!;
+    for (const n of zones[z].neighbors) if (d[n] === Infinity) {
+      d[n] = d[z] + 1;
+      q.push(n);
+    }
+  }
+  return d;
+}
+
+export function generateCity(seed: number): City {
+  const R = rng(seed);
+  // LZ on the middle of a random edge, Hive in the farthest district (ties broken randomly)
+  const edges: [number, number][] = [[1, 2], [1, 0], [0, 1], [2, 1]];
+  const [lx, ly] = edges[Math.floor(R() * edges.length)];
+  const zones: Zone[] = [];
+  for (let gy = 0; gy < GRID; gy++)
+    for (let gx = 0; gx < GRID; gx++)
+      zones.push({ id: idOf(gx, gy), gx, gy, name: '', archetype: 'residential', tier: 0, neighbors: [], mapSeed: (R() * 2 ** 31) >>> 0, hazard: null, missions: [] });
+  // full 4-way grid, then cut up to 2 roads while everything stays connected
+  const roads: [number, number][] = [];
+  for (let gy = 0; gy < GRID; gy++)
+    for (let gx = 0; gx < GRID; gx++) {
+      if (gx + 1 < GRID) roads.push([idOf(gx, gy), idOf(gx + 1, gy)]);
+      if (gy + 1 < GRID) roads.push([idOf(gx, gy), idOf(gx, gy + 1)]);
+    }
+  const link = () => {
+    for (const z of zones) z.neighbors = [];
+    for (const [a, b] of roads) {
+      zones[a].neighbors.push(b);
+      zones[b].neighbors.push(a);
+    }
+  };
+  link();
+  const lzId = idOf(lx, ly);
+  for (let cut = 0, tries = 0; cut < 2 && tries < 20; tries++) {
+    const i = Math.floor(R() * roads.length);
+    const [removed] = roads.splice(i, 1);
+    link();
+    if (distances(zones, lzId).some((v) => v === Infinity)) {
+      roads.splice(i, 0, removed);
+      link();
+    } else cut++;
+  }
+  const dist = distances(zones, lzId);
+  const far = Math.max(...dist);
+  const farthest = zones.filter((z) => dist[z.id] === far);
+  const hiveId = farthest[Math.floor(R() * farthest.length)].id;
+  // archetypes: shuffle a pool so every city has a mix
+  const pool: Archetype[] = ['residential', 'market', 'industrial', 'harbor', 'hospital', 'downtown', 'residential'];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(R() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  // downtown sits as close to the Hive as possible (the city centre falls first)
+  const used = new Set<string>();
+  let k = 0;
+  for (const z of zones) {
+    if (z.id === lzId) {
+      z.archetype = 'lz';
+      z.tier = 0;
+      z.name = 'FOB Anchor';
+    } else if (z.id === hiveId) {
+      z.archetype = 'hive';
+      z.tier = 5;
+      z.name = 'The Hive';
+    } else {
+      z.archetype = pool[k++];
+      z.tier = Math.max(1, Math.min(4, dist[z.id]));
+      const names = NAME_PARTS[z.archetype].filter((n) => !used.has(n));
+      z.name = names[Math.floor(R() * names.length)];
+      used.add(z.name);
+    }
+    const a = ARCHETYPES[z.archetype];
+    z.hazard = a.hazard;
+    z.missions = [...a.missions];
+  }
+  return { seed, zones, lzId, hiveId };
+}
+
+// ---------------------------------------------------------------- level-design checks (see scripts/check-campaign.ts)
+/** soft-lock / reachability / pacing problems for a city; empty = it passes */
+export function cityProblems(city: City): string[] {
+  const out: string[] = [];
+  const dist = distances(city.zones, city.lzId);
+  if (dist.some((d) => d === Infinity)) out.push('a district is unreachable from the LZ');
+  if (city.zones[city.lzId].neighbors.includes(city.hiveId)) out.push('the Hive borders the LZ');
+  // rank gate: capture XP alone (no side missions, no defences) must reach the Hive rank
+  const captureXp = city.zones.filter((z) => z.tier >= 1 && z.tier <= 4).reduce((s, z) => s + z.tier * CAMPAIGN_RULES.XP_CAPTURE_PER_TIER, 0);
+  if (captureXp < COMMANDER_RANKS[HIVE_RANK].xp) out.push(`capture XP ${captureXp} < Hive rank ${COMMANDER_RANKS[HIVE_RANK].xp}`);
+  // difficulty never drops along a shortest route LZ → Hive
+  const path: number[] = [city.hiveId];
+  while (path[0] !== city.lzId) {
+    const cur = path[0];
+    const prev = city.zones[cur].neighbors.find((n) => dist[n] === dist[cur] - 1);
+    if (prev === undefined) break;
+    path.unshift(prev);
+  }
+  for (let i = 1; i < path.length; i++)
+    if (city.zones[path[i]].tier < city.zones[path[i - 1]].tier) out.push(`difficulty drops on the route at ${city.zones[path[i]].name}`);
+  for (const z of city.zones) if (z.tier >= 1) for (const p of zonePacingProblems(z.tier)) out.push(`${z.name}: ${p}`);
+  return out;
+}
+
+/** beats of one capture op: each wave is a beat, PREP breaks are rests, the last wave is the climax */
+export function zoneBeats(tier: number) {
+  const n = CAMPAIGN_RULES.TIER_WAVES[tier];
+  const beats: { type: 'teach' | 'combat' | 'rest' | 'climax'; intensity: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    if (i > 0) beats.push({ type: 'rest', intensity: 0.15 });
+    const last = i === n - 1;
+    beats.push({ type: i === 0 ? 'teach' : last ? 'climax' : 'combat', intensity: last ? 1 : 0.3 + (0.5 * i) / Math.max(1, n - 1) });
+  }
+  return beats;
+}
+
+/** the level-design skill's pacing check, applied to a zone op */
+export function zonePacingProblems(tier: number, high = 0.7, maxHighRun = 2) {
+  const beats = zoneBeats(tier);
+  const out: string[] = [];
+  let run = 0;
+  beats.forEach((b, i) => {
+    run = b.intensity >= high ? run + 1 : 0;
+    if (run > maxHighRun) out.push(`${run} high-intensity beats in a row`);
+    if (b.type === 'climax' && (i === 0 || beats[i - 1].type !== 'rest')) out.push('no rest before the climax');
+  });
+  if (beats[0]?.type !== 'teach') out.push('op does not open with a teach beat');
+  return out;
+}
+
+// ---------------------------------------------------------------- state
+const KEY = 'thermal9.campaign.v1';
+let cache: CampaignState | null = null;
+let cityCache: City | null = null;
+
+function readKey(k: string): CampaignState | null {
+  try {
+    const raw = localStorage.getItem(k);
+    const c = raw ? (JSON.parse(raw) as CampaignState) : null;
+    return c && c.v === 1 && Array.isArray(c.zones) ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+/** the campaign, or its last good copy if the main one is unreadable (save-systems: keep a .bak) */
+export function getCampaign(): CampaignState | null {
+  if (cache) return cache;
+  cache = readKey(KEY);
+  if (!cache) {
+    let hasMain = false;
+    try {
+      hasMain = localStorage.getItem(KEY) !== null;
+    } catch {
+      /* storage unavailable */
+    }
+    if (hasMain) cache = readKey(KEY + '.bak');
+  }
+  return cache;
+}
+
+export function getCity(): City | null {
+  const c = getCampaign();
+  if (!c) return null;
+  if (!cityCache || cityCache.seed !== c.seed) cityCache = generateCity(c.seed);
+  return cityCache;
+}
+
+export function saveCampaign() {
+  if (!cache) return;
+  try {
+    const prev = localStorage.getItem(KEY);
+    if (prev && readKey(KEY)) localStorage.setItem(KEY + '.bak', prev);
+    localStorage.setItem(KEY, JSON.stringify(cache));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export function newCampaign(seed = (Math.random() * 2 ** 31) >>> 0): CampaignState {
+  const city = generateCity(seed);
+  cityCache = city;
+  cache = {
+    v: 1,
+    seed,
+    startedAt: Date.now(),
+    turn: 1,
+    xp: 0,
+    rankPaid: 0,
+    zones: city.zones.map((z) => ({ status: z.id === city.lzId ? 'player' : 'enemy', threat: 0, deadline: 0, everCaptured: z.id === city.lzId, missionsDone: [] })),
+    roster: null,
+    active: null,
+    pending: [],
+    log: ['OPERATION RECLAIM — กองกำลังลงจอดที่ FOB Anchor'],
+    won: false,
+  };
+  saveCampaign();
+  return cache;
+}
+
+export function abandonCampaign() {
+  cache = null;
+  try {
+    localStorage.removeItem(KEY);
+    localStorage.removeItem(KEY + '.bak');
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export const currentRank = () => rankIndex(getCampaign()?.xp ?? 0);
+export const campaignWeaponWave = () => COMMANDER_RANKS[currentRank()].weaponWave;
+export const campaignSquadBonus = () => COMMANDER_RANKS[currentRank()].squadBonus;
+
+/** why a zone can't be launched right now (null = it can) */
+export function zoneBlock(zoneId: number): string | null {
+  const c = getCampaign();
+  const city = getCity();
+  if (!c || !city) return 'ไม่มีแคมเปญ';
+  if (c.won) return 'แคมเปญจบแล้ว';
+  if (c.active) return 'มีภารกิจค้างอยู่ · กลับไปเล่นต่อก่อน';
+  const z = city.zones[zoneId];
+  const s = c.zones[zoneId];
+  if (z.archetype === 'lz') return 'ฐานหลัก';
+  if (s.status === 'player') return 'ยึดไว้แล้ว';
+  if (s.status === 'contested') return null;
+  if (!z.neighbors.some((n) => c.zones[n].status !== 'enemy')) return 'ต้องยึดเขตที่ติดกันก่อน';
+  if (z.archetype === 'hive') {
+    if (currentRank() < HIVE_RANK) return `ต้องได้ยศ ${COMMANDER_RANKS[HIVE_RANK].th} (${COMMANDER_RANKS[HIVE_RANK].code}) ก่อน`;
+    const left = city.zones.filter((o) => o.tier >= 1 && o.tier <= 4 && !c.zones[o.id].everCaptured).length;
+    if (left) return `ต้องยึดทุกเขตอย่างน้อยหนึ่งครั้งก่อน (เหลือ ${left})`;
+  }
+  return null;
+}
+
+export function buildOp(zoneId: number): CampaignOp {
+  const c = getCampaign()!;
+  const z = getCity()!.zones[zoneId];
+  const s = c.zones[zoneId];
+  const kind: OpKind = s.status === 'contested' ? 'defend' : 'capture';
+  const first = CAMPAIGN_RULES.TIER_FIRST_WAVE[z.tier];
+  const waves = kind === 'defend' ? CAMPAIGN_RULES.DEFEND_WAVES : CAMPAIGN_RULES.TIER_WAVES[z.tier];
+  // defending: the counterattack comes in at the strength of the district's last waves
+  const firstWave = kind === 'defend' ? first + CAMPAIGN_RULES.TIER_WAVES[z.tier] - 1 : first;
+  return {
+    zoneId,
+    kind,
+    name: z.name,
+    archetype: z.archetype,
+    hazard: z.hazard,
+    tier: z.tier,
+    mapSeed: z.mapSeed,
+    firstWave,
+    finalWave: firstWave + waves - 1,
+    boss: z.tier >= 4 ? 'major' : 'mini',
+    missions: kind === 'capture' ? z.missions.filter((m) => !s.missionsDone.includes(m)) : [],
+    missionsDone: [],
+    countMult: 1,
+  };
+}
+
+export function beginOp(op: CampaignOp) {
+  const c = getCampaign()!;
+  c.active = { op, checkpoint: null };
+  saveCampaign();
+}
+
+export function checkpointOp(op: CampaignOp, data: unknown) {
+  const c = getCampaign();
+  if (!c?.active) return;
+  c.active = { op: { ...op, missions: [...op.missions], missionsDone: [...op.missionsDone] }, checkpoint: data };
+  saveCampaign();
+}
+
+/**
+ * Permadeath without save-scumming: a death is written to the campaign the moment it happens, so quitting
+ * and resuming from the last wave checkpoint does not bring the soldier back.
+ */
+export function markFallen(opId: number) {
+  const c = getCampaign();
+  if (!c?.active) return;
+  const kia = (c.active.op.kia ??= []);
+  if (!kia.includes(opId)) kia.push(opId);
+  saveCampaign();
+}
+
+/** pay out rank rewards that became due; returns the rank-up lines for the UI */
+function settleRanks(c: CampaignState): string[] {
+  const lines: string[] = [];
+  const r = rankIndex(c.xp);
+  while (c.rankPaid < r) {
+    c.rankPaid++;
+    const rk = COMMANDER_RANKS[c.rankPaid];
+    c.pending.push(...rk.rewards);
+    lines.push(`PROMOTED — ${rk.code} ${rk.th}: ${rk.unlockText}`);
+  }
+  return lines;
+}
+
+export function grantXp(amount: number) {
+  const c = getCampaign();
+  if (!c) return [];
+  c.xp += amount;
+  const lines = settleRanks(c);
+  c.log.unshift(...lines);
+  saveCampaign();
+  return lines;
+}
+
+/** a district mission succeeded: XP now; it is struck off the district only if the op is won (see finishOp) */
+export function recordMission(zoneId: number, mission: ZoneMission) {
+  const c = getCampaign();
+  if (!c) return [];
+  c.log.unshift(`T${c.turn} · ${getCity()!.zones[zoneId].name}: ${MISSIONS[mission].th} สำเร็จ`);
+  return grantXp(MISSIONS[mission].risk * CAMPAIGN_RULES.XP_MISSION_PER_RISK);
+}
+
+export interface OpReport {
+  won: boolean;
+  zone: string;
+  kind: OpKind;
+  xp: number;
+  supply: number;
+  lines: string[];
+  campaignWon: boolean;
+}
+
+/**
+ * Settle an op. `roster` = the squad SaveData to carry on (won), or null to fall back to the pre-op roster (lost).
+ * Advances the turn: supply, counterattack threat, deadlines.
+ */
+export function finishOp(won: boolean, roster: unknown | null, live?: CampaignOp): OpReport {
+  const c = getCampaign()!;
+  const city = getCity()!;
+  const op = live ?? c.active!.op;
+  const z = city.zones[op.zoneId];
+  const s = c.zones[op.zoneId];
+  const lines: string[] = [];
+  let xp = 0;
+  if (won) {
+    s.status = 'player';
+    s.threat = 0;
+    s.deadline = 0;
+    s.everCaptured = true;
+    for (const m of op.missionsDone) if (!s.missionsDone.includes(m)) s.missionsDone.push(m);
+    xp = z.archetype === 'hive' ? CAMPAIGN_RULES.XP_HIVE : op.kind === 'defend' ? CAMPAIGN_RULES.XP_DEFEND : z.tier * CAMPAIGN_RULES.XP_CAPTURE_PER_TIER;
+    lines.push(op.kind === 'defend' ? `${z.name} — ตีโต้กลับสำเร็จ เขตยังเป็นของเรา` : `${z.name} — ยึดได้แล้ว ตั้ง FOB ใหม่`);
+    if (roster) c.roster = roster;
+    if (z.archetype === 'hive') c.won = true;
+  } else {
+    lines.push(`${z.name} — ถอยกลับ ทีมกลับสู่สภาพก่อนออกรบ เสีย Salvage ${Math.round(CAMPAIGN_RULES.DEFEAT_SALVAGE_LOSS * 100)}%`);
+    const r = c.roster as { scrap?: number; operators?: { id: number; callsign?: string }[] } | null;
+    if (r && typeof r.scrap === 'number') r.scrap = Math.round(r.scrap * (1 - CAMPAIGN_RULES.DEFEAT_SALVAGE_LOSS));
+    // permadeath: the fallen (and the guns they carried) do not come back with the retreat
+    if (r?.operators && op.kia?.length) {
+      const dead = r.operators.filter((o) => op.kia!.includes(o.id));
+      r.operators = r.operators.filter((o) => !op.kia!.includes(o.id));
+      if (dead.length) lines.push(`KIA: ${dead.map((o) => o.callsign ?? `#${o.id}`).join(', ')}`);
+    }
+  }
+  c.xp += xp;
+  lines.push(...settleRanks(c));
+
+  // ---- end of turn
+  let supply = 0;
+  if (!c.won) {
+    const held = city.zones.filter((o) => c.zones[o.id].status === 'player' && o.archetype !== 'lz').length;
+    supply = held * CAMPAIGN_RULES.SUPPLY_PER_ZONE;
+    const r = c.roster as { scrap?: number } | null;
+    if (r && typeof r.scrap === 'number') r.scrap += supply;
+    else if (supply) c.pending.push({ kind: 'salvage', amount: supply });
+    // deadlines run down on districts already under attack
+    for (const o of city.zones) {
+      const st = c.zones[o.id];
+      if (st.status !== 'contested' || o.id === op.zoneId) continue;
+      st.deadline--;
+      if (st.deadline <= 0) {
+        st.status = 'enemy';
+        st.threat = 0;
+        lines.push(`${o.name} — เสียเขตให้ฝูงผู้ติดเชื้อ`);
+      }
+    }
+    // threat builds (+1 a turn) on our districts that border infected ones; one counterattack at a time,
+    // then a calm spell, so the player always gets turns to push forward
+    c.calm = Math.max(0, (c.calm ?? 0) - 1);
+    const anyContested = city.zones.some((o) => c.zones[o.id].status === 'contested');
+    let worst: number | null = null;
+    for (const o of city.zones) {
+      const st = c.zones[o.id];
+      if (st.status !== 'player' || o.archetype === 'lz' || o.id === op.zoneId) continue;
+      const hostile = o.neighbors.filter((n) => c.zones[n].status === 'enemy').length;
+      st.threat = Math.max(0, Math.min(CAMPAIGN_RULES.THREAT_COUNTER, st.threat + (hostile ? 1 : -1)));
+      if (st.threat >= CAMPAIGN_RULES.THREAT_COUNTER && (worst === null || hostile > 1)) worst = o.id;
+    }
+    if (worst !== null && !anyContested && !c.calm) {
+      c.calm = CAMPAIGN_RULES.CALM_TURNS + 1;
+      const st = c.zones[worst];
+      st.status = 'contested';
+      st.deadline = CAMPAIGN_RULES.COUNTER_DEADLINE;
+      lines.push(`${city.zones[worst].name} — ถูกตีกลับ! ต้องป้องกันภายใน ${CAMPAIGN_RULES.COUNTER_DEADLINE} ตา`);
+    }
+    c.turn++;
+  } else {
+    lines.push('THE HIVE IS DOWN — เมืองถูกยึดคืนแล้ว');
+  }
+  c.active = null;
+  c.log.unshift(...lines.map((l) => `T${c.turn - (c.won ? 0 : 1)} · ${l}`));
+  c.log = c.log.slice(0, 40);
+  saveCampaign();
+  return { won, zone: z.name, kind: op.kind, xp, supply, lines, campaignWon: c.won };
+}
+
+export function takePendingRewards(): RankReward[] {
+  const c = getCampaign();
+  if (!c) return [];
+  const p = c.pending;
+  c.pending = [];
+  saveCampaign();
+  return p;
+}

@@ -180,6 +180,10 @@ export interface SideOpView {
   hostiles: number;
   /** route ops: 0..1 of the way to the end of the alley / the pickup point */
   progress: number | null;
+  /** campaign: flood / fire clock (s) and the district mission being played */
+  hazard?: 'flood' | 'fire' | null;
+  hazardLeft?: number | null;
+  mission?: import('./campaign').ZoneMission | null;
 }
 
 export interface SideOpResult {

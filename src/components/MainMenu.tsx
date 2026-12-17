@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { GameEngine, type SaveSummary } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { getMeta, opticUnlocked } from '../game/meta';
+import { COMMANDER_RANKS, getCampaign, rankIndex } from '../game/campaign';
 import { IS_TOUCH } from '../game/device';
 import { CommandUpgrades } from './CommandUpgrades';
 import { AccountBar } from './AccountScreens';
@@ -17,7 +18,7 @@ import { ZombieIndex } from './ZombieIndex';
  * The live FLIR feed keeps running behind the translucent frame.
  */
 type Mode = 'title' | 'pause';
-type Sec = 'continue' | 'resume' | 'save' | 'new' | 'load' | 'upgrades' | 'tutorial' | 'intel' | 'settings' | 'mainmenu';
+type Sec = 'continue' | 'resume' | 'save' | 'campaign' | 'intro' | 'new' | 'load' | 'upgrades' | 'tutorial' | 'intel' | 'settings' | 'mainmenu';
 
 function fmtAgo(ts: number) {
   const s = Math.max(0, (Date.now() - ts) / 1000);
@@ -36,8 +37,12 @@ export function MainMenu({
   onNewGame,
   onLoaded,
   onMainMenu,
+  onCampaign,
+  onIntro,
   openUpgrades,
 }: {
+  onCampaign: () => void;
+  onIntro: () => void;
   openUpgrades?: boolean;
   mode: Mode;
   snap: UISnapshot;
@@ -63,6 +68,8 @@ export function MainMenu({
   const paused = mode === 'pause';
   const canSave = engine.canSave();
   const slots = [auto, manual].filter(Boolean) as SaveSummary[];
+  const camp = getCampaign();
+  const campHeld = camp ? camp.zones.filter((z) => z.status !== 'enemy').length : 0;
 
   const sections: { id: Sec; label: string; th: string; count: string; disabled?: boolean; act?: () => void }[] = [
     paused
@@ -76,10 +83,15 @@ export function MainMenu({
           act: () => latest && engine.loadGame(latest.slot) && onLoaded(),
         },
     ...(paused ? [{ id: 'save' as Sec, label: 'Save operation', th: 'บันทึกช่อง Manual', count: canSave ? 'OK' : '—', disabled: !canSave }] : []),
-    { id: 'new', label: 'New operation', th: 'เริ่มภารกิจใหม่', count: '+' },
+    // campaign ops are left from the pause menu only through the city map
+    ...(paused && snap.campaign
+      ? []
+      : [{ id: 'campaign' as Sec, label: 'Campaign · Reclaim', th: 'แคมเปญยึดเมืองคืน', count: camp ? `${campHeld}/9` : '+', act: onCampaign }]),
+    { id: 'new', label: 'Endless operation', th: 'โหมดตั้งรับไม่สิ้นสุด', count: '+' },
     { id: 'load', label: 'Load', th: 'โหลดเซฟ', count: pad(slots.length), disabled: !slots.length },
     { id: 'upgrades', label: 'Command upgrades', th: 'อัปเกรดถาวร · เหรียญบัญชาการ', count: pad(meta.medals), act: () => setShowUpgrades(true) },
     { id: 'tutorial', label: 'How to play', th: 'วิธีเล่น · 10 บท', count: '?', act: () => setShowTutorial(true) },
+    ...(paused ? [] : [{ id: 'intro' as Sec, label: 'Intro', th: 'ดูอินโทรเกมอีกครั้ง', count: '▶', act: onIntro }]),
     { id: 'intel', label: 'Infected index', th: 'ข้อมูลซอมบี้ · จุดอ่อน', count: '08', act: () => setShowIntel(true) },
     { id: 'settings', label: 'Settings', th: 'เซ็นเซอร์ · ภาพ · เสียง', count: snap.optic.toUpperCase() },
     ...(paused ? [{ id: 'mainmenu' as Sec, label: 'Main menu', th: 'ออกสู่หน้าหลัก', count: '←', act: onMainMenu }] : []),
@@ -136,10 +148,10 @@ export function MainMenu({
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)]">
+        <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
           {/* ── Left rail ─────────────────────────────────────────────────── */}
           <nav
-            className="border-b lg:border-b-0 lg:border-r flex lg:flex-col overflow-x-auto lg:overflow-visible lg:py-3 h-[74px] min-h-[74px] lg:h-auto lg:min-h-0"
+            className="border-b lg:border-b-0 lg:border-r flex lg:flex-col overflow-x-auto lg:overflow-x-hidden lg:overflow-y-auto lg:py-3 h-[74px] min-h-[74px] lg:h-auto lg:min-h-0"
             style={{ borderColor: 'var(--border-hair)' }}
           >
             {sections.map((s, i) => (
@@ -211,6 +223,26 @@ export function MainMenu({
                 <Primary onClick={cur.act} disabled={cur.disabled}>
                   {cur.id === 'resume' ? 'RESUME OPERATION ▶' : 'CONTINUE ▶'}
                 </Primary>
+              </Sheet>
+            )}
+
+            {cur.id === 'campaign' && (
+              <Sheet>
+                {camp ? (
+                  <SpecGrid
+                    rows={[
+                      ['Rank', COMMANDER_RANKS[rankIndex(camp.xp)].code],
+                      ['Districts', `${campHeld}/9`],
+                      ['Turn', pad(camp.turn)],
+                      ['XP', String(camp.xp)],
+                    ]}
+                  />
+                ) : null}
+                <p className="text-[12px] leading-relaxed mt-3" style={{ color: 'var(--text-muted)' }}>
+                  ยึดเมืองที่สุ่มขึ้นใหม่ทุกแคมเปญคืนทีละเขต ตั้ง FOB ป้องกันการตีกลับ ทำภารกิจย่อยในแต่ละเขต เลื่อนยศเพื่อปลดล็อกปืน ของแต่ง และทหาร แล้วบุกรังใหญ่กลางเมือง
+                  {camp?.active ? ` · มีภารกิจค้างที่ ${camp.active.op.name}` : ''}
+                </p>
+                <Primary onClick={onCampaign}>{camp ? 'OPEN CITY MAP ▶' : 'START CAMPAIGN ▶'}</Primary>
               </Sheet>
             )}
 

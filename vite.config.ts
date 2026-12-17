@@ -70,7 +70,7 @@ export default defineConfig((): UserConfig => {
           // live build id: the running game polls this to offer a reload when a new deploy is out
           fs.writeFileSync(path.join(distDir, 'version.json'), JSON.stringify(BUILD));
           walk(distDir);
-          const precache = files.filter((f) => f !== '/sw.js' && f !== '/version.json' && f !== '/_headers' && !f.endsWith('.md') && !f.startsWith('/assets/aistudio/'));
+          const precache = files.filter((f) => f !== '/sw.js' && f !== '/version.json' && f !== '/_headers' && !f.endsWith('.md') && !f.startsWith('/assets/aistudio/') && !/^\/intro\/shot\d\.mp4$/.test(f));
           // index.html must be under its route too
           precache.unshift('/');
           const version = Date.now().toString(36);

@@ -1,7 +1,20 @@
 import { useEffect, useState } from 'react';
 import { ATTACHMENT_BY_ID, ATTACHMENT_TIERS, TIER_ORDER, WEAPON_BY_ID } from '../config/balance';
 import type { GameEngine } from '../game/engine';
-import { SIDE_OPS, SIDE_OP_ORDER, SIDE_OP_RULES, type SideOpId } from '../game/sideops';
+import { SIDE_OPS, SIDE_OP_ORDER, SIDE_OP_RULES, type SideOpDef, type SideOpId } from '../game/sideops';
+import { HAZARDS, MISSIONS, CAMPAIGN_RULES } from '../game/campaign';
+
+/** campaign: a side-op ruleset shown as the district mission it is played for (with its flood / fire clock) */
+function opView(snap: UISnapshot, id: SideOpId): SideOpDef {
+  const def = SIDE_OPS[id];
+  const c = snap.campaign;
+  const m = c ? [...c.missions, ...c.missionsDone].find((x) => MISSIONS[x].base === id) : null;
+  if (!c || !m) return def;
+  const M = MISSIONS[m];
+  const secs = c.hazard ? CAMPAIGN_RULES.HAZARD_SECONDS[id] : undefined;
+  const hz = c.hazard && secs ? ` · ${HAZARDS[c.hazard].th}: ต้องจบและออกให้ทันใน ${secs} วินาที ไม่ทันเสียของทั้งหมด` : '';
+  return { ...def, code: M.code, name: M.name, th: M.th, brief: M.brief, objective: `${def.objective}${hz}`, reward: `${M.reward} + XP ยศ` };
+}
 import { WEAPON_TIERS } from '../game/meta';
 import type { UISnapshot } from '../game/types';
 
@@ -11,9 +24,12 @@ const heavyLauncher = (id: string) => WEAPON_BY_ID[id]?.category === 'LAUNCHER' 
 
 /** PREP-break board: pick an op, pick the team (1–3), go. Same poster frame as the armory. */
 export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engine: GameEngine; onClose: () => void }) {
-  const firstOpen = SIDE_OP_ORDER.find((id) => !engine.sideOpBlock(id)) ?? 'salvage';
+  const c = snap.campaign;
+  // campaign: only the district's own missions are on the board
+  const order = c ? SIDE_OP_ORDER.filter((id) => [...c.missions, ...c.missionsDone].some((m) => MISSIONS[m].base === id)) : SIDE_OP_ORDER;
+  const firstOpen = order.find((id) => !engine.sideOpBlock(id)) ?? order[0] ?? 'salvage';
   const [sel, setSel] = useState<SideOpId>(firstOpen);
-  const def = SIDE_OPS[sel];
+  const def = opView(snap, sel);
   const ready = snap.operators.filter((o) => o.weapon && !o.wounded && !heavyLauncher(o.weapon.baseId));
   const [team, setTeam] = useState<number[]>(() => ready.slice(0, def.maxTeam).map((o) => o.id));
   const block = engine.sideOpBlock(sel);
@@ -43,8 +59,8 @@ export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engi
           </div>
           <div className="flex items-end gap-6">
             <div className="text-right">
-              <div className="tp-num text-[28px] leading-none">{pad(snap.salvageRunsLeft)}</div>
-              <div className="tp-label mt-1">Salvage runs</div>
+              <div className="tp-num text-[28px] leading-none">{c ? pad(c.missions.length) : pad(snap.salvageRunsLeft)}</div>
+              <div className="tp-label mt-1">{c ? 'Missions left' : 'Salvage runs'}</div>
             </div>
             <div className="text-right">
               <div className="tp-num text-[28px] leading-none">{pad(ready.length)}</div>
@@ -58,8 +74,13 @@ export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engi
 
         <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)]">
           <nav className="border-b lg:border-b-0 lg:border-r flex lg:flex-col overflow-x-auto lg:py-3 h-[74px] min-h-[74px] lg:h-auto" style={{ borderColor: 'var(--border-hair)' }}>
-            {SIDE_OP_ORDER.map((id, i) => {
-              const d = SIDE_OPS[id];
+            {c && order.length === 0 && (
+              <div className="px-4 py-6 text-[12px]" style={{ color: 'var(--text-dim)' }}>
+                {c.kind === 'defend' ? 'ช่วงป้องกันเขตไม่มีภารกิจย่อย' : 'ทำภารกิจของเขตนี้ครบแล้ว'}
+              </div>
+            )}
+            {order.map((id, i) => {
+              const d = opView(snap, id);
               const b = engine.sideOpBlock(id);
               return (
                 <button
@@ -96,7 +117,7 @@ export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engi
 
           <main className="lg:overflow-y-auto px-4 sm:px-6 py-4 flex flex-col gap-4">
             <div className="flex items-end gap-3">
-              <span className="tp-display text-[40px]">{pad(SIDE_OP_ORDER.indexOf(sel) + 1)}</span>
+              <span className="tp-display text-[40px]">{pad(order.indexOf(sel) + 1)}</span>
               <div className="pb-1">
                 <div className="tp-head">{def.name}</div>
                 <div className="tp-label">{def.th}</div>
@@ -196,7 +217,7 @@ export function SideOpHud({ snap, engine }: { snap: UISnapshot; engine: GameEngi
   const [confirm, setConfirm] = useState(false);
   const s = snap.sideOp;
   if (!s) return null;
-  const def = SIDE_OPS[s.id];
+  const def = opView(snap, s.id);
   const counts = TIER_ORDER.map((t) => [t, s.haul.filter((h) => h.tier === t).length] as const).filter(([, n]) => n > 0);
   return (
     <div className="absolute left-1/2 -translate-x-1/2 top-[64px] z-30 w-[min(520px,92vw)] border tp-fade" style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.82)', fontFamily: 'var(--font-ui)' }}>
@@ -220,6 +241,14 @@ export function SideOpHud({ snap, engine }: { snap: UISnapshot; engine: GameEngi
           </div>
         )}
       </div>
+      {s.hazard && s.hazardLeft != null && (
+        <div className="px-3 pt-2 flex items-center justify-between" style={{ color: s.hazardLeft < 30 ? 'var(--accent-crimson)' : 'var(--accent-amber)' }}>
+          <span className="text-[11px] tracking-[0.12em]">{HAZARDS[s.hazard].th}</span>
+          <span className="tp-num text-[18px]">
+            {Math.floor(s.hazardLeft / 60)}:{pad(Math.ceil(s.hazardLeft) % 60)}
+          </span>
+        </div>
+      )}
       {s.progress !== null && (
         <div className="px-3 pt-2">
           <div className="flex justify-between tp-label">
