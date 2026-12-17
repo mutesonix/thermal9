@@ -30,11 +30,14 @@ export function LoadoutBoard({
   engine,
   selectedUid,
   onSelect,
+  onGunsmith,
 }: {
   snap: UISnapshot;
   engine: GameEngine;
   selectedUid: string | null;
   onSelect: (uid: string) => void;
+  /** open the full-screen Gunsmith for this weapon (falls back to selecting it) */
+  onGunsmith?: (uid: string) => void;
 }) {
   const [drag, setDragState] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -278,7 +281,7 @@ export function LoadoutBoard({
                   )}
                   {op.weapon && (
                     <>
-                      <button onClick={() => onSelect(op.weapon!.uid)} className="tp-chip !py-1 inline-flex items-center gap-1">
+                      <button onClick={() => (onGunsmith ?? onSelect)(op.weapon!.uid)} className="tp-chip !py-1 inline-flex items-center gap-1">
                         <Icon name="mod" size={11} /> Gunsmith
                       </button>
                       <button onClick={() => engine.unequipWeapon(op.id)} className="tp-chip !py-1 inline-flex items-center gap-1">

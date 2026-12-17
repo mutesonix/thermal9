@@ -1,0 +1,632 @@
+{
+ "AK74": {
+  "mmPerPx": 1.0892,
+  "slots": {
+   "muzzle": {
+    "x": 0.9778,
+    "y": 0.2533,
+    "edge": "left"
+   },
+   "optic": {
+    "x": 0.3778,
+    "y": 0.11,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.6444,
+    "y": 0.12,
+    "edge": "bottom"
+   },
+   "underbarrel": {
+    "x": 0.6278,
+    "y": 0.3333,
+    "edge": "top"
+   },
+   "magazine": {
+    "x": 0.4556,
+    "y": 0.35,
+    "edge": "top"
+   },
+   "trigger": {
+    "x": 0.3889,
+    "y": 0.3833,
+    "edge": "center"
+   },
+   "ammo": {
+    "x": 0.4889,
+    "y": 0.2,
+    "edge": "center"
+   },
+   "stock": {
+    "x": 0.1,
+    "y": 0.3333,
+    "edge": "center"
+   }
+  }
+ },
+ "BEN": {
+  "mmPerPx": 1.169,
+  "slots": {
+   "muzzle": {
+    "x": 0.9778,
+    "y": 0.2833,
+    "edge": "left"
+   },
+   "optic": {
+    "x": 0.3667,
+    "y": 0.2267,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.7778,
+    "y": 0.24,
+    "edge": "bottom"
+   },
+   "trigger": {
+    "x": 0.3944,
+    "y": 0.4667,
+    "edge": "center"
+   },
+   "ammo": {
+    "x": 0.4444,
+    "y": 0.3,
+    "edge": "center"
+   },
+   "stock": {
+    "x": 0.0667,
+    "y": 0.5333,
+    "edge": "center"
+   }
+  }
+ },
+ "CG84": {
+  "mmPerPx": 1.3459,
+  "slots": {
+   "optic": {
+    "x": 0.6667,
+    "y": 0.1833,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.8,
+    "y": 0.1833,
+    "edge": "bottom"
+   }
+  }
+ },
+ "G19": {
+  "mmPerPx": 0.4859,
+  "slots": {
+   "muzzle": {
+    "x": 0.7144,
+    "y": 0.19,
+    "edge": "left"
+   },
+   "optic": {
+    "x": 0.4222,
+    "y": 0.0733,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.6422,
+    "y": 0.3333,
+    "edge": "top"
+   },
+   "trigger": {
+    "x": 0.4778,
+    "y": 0.46,
+    "edge": "center"
+   },
+   "ammo": {
+    "x": 0.5,
+    "y": 0.15,
+    "edge": "center"
+   }
+  }
+ },
+ "H416": {
+  "mmPerPx": 1.3453,
+  "slots": {
+   "muzzle": {
+    "x": 0.8689,
+    "y": 0.2867,
+    "edge": "left"
+   },
+   "optic": {
+    "x": 0.4667,
+    "y": 0.1833,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.7111,
+    "y": 0.1833,
+    "edge": "bottom"
+   },
+   "underbarrel": {
+    "x": 0.6778,
+    "y": 0.3667,
+    "edge": "top"
+   },
+   "magazine": {
+    "x": 0.5167,
+    "y": 0.54,
+    "edge": "top"
+   },
+   "trigger": {
+    "x": 0.4389,
+    "y": 0.5,
+    "edge": "center"
+   },
+   "ammo": {
+    "x": 0.4889,
+    "y": 0.3,
+    "edge": "center"
+   },
+   "stock": {
+    "x": 0.2111,
+    "y": 0.4,
+    "edge": "center"
+   }
+  }
+ },
+ "M2": {
+  "mmPerPx": 1.9119,
+  "slots": {
+   "muzzle": {
+    "x": 0.9778,
+    "y": 0.29,
+    "edge": "left"
+   },
+   "optic": {
+    "x": 0.2556,
+    "y": 0.15,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.4667,
+    "y": 0.2067,
+    "edge": "bottom"
+   },
+   "ammo": {
+    "x": 0.3778,
+    "y": 0.5,
+    "edge": "center"
+   }
+  }
+ },
+ "M249": {
+  "mmPerPx": 1.1454,
+  "slots": {
+   "muzzle": {
+    "x": 0.9289,
+    "y": 0.1867,
+    "edge": "left"
+   },
+   "optic": {
+    "x": 0.4222,
+    "y": 0.26,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.6667,
+    "y": 0.3067,
+    "edge": "bottom"
+   },
+   "ammo": {
+    "x": 0.4444,
+    "y": 0.5,
+    "edge": "center"
+   },
+   "stock": {
+    "x": 0.1333,
+    "y": 0.5667,
+    "edge": "center"
+   }
+  }
+ },
+ "M32": {
+  "mmPerPx": 0.9386,
+  "slots": {
+   "optic": {
+    "x": 0.6222,
+    "y": 0.1733,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.7778,
+    "y": 0.16,
+    "edge": "bottom"
+   }
+  }
+ },
+ "M4": {
+  "mmPerPx": 1.0012,
+  "slots": {
+   "muzzle": {
+    "x": 0.9633,
+    "y": 0.2967,
+    "edge": "left"
+   },
+   "optic": {
+    "x": 0.4,
+    "y": 0.1733,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.6667,
+    "y": 0.2,
+    "edge": "bottom"
+   },
+   "underbarrel": {
+    "x": 0.6389,
+    "y": 0.3833,
+    "edge": "top"
+   },
+   "magazine": {
+    "x": 0.4667,
+    "y": 0.5333,
+    "edge": "top"
+   },
+   "trigger": {
+    "x": 0.3833,
+    "y": 0.5333,
+    "edge": "center"
+   },
+   "ammo": {
+    "x": 0.4444,
+    "y": 0.3,
+    "edge": "center"
+   },
+   "stock": {
+    "x": 0.1111,
+    "y": 0.35,
+    "edge": "center"
+   }
+  }
+ },
+ "M79": {
+  "mmPerPx": 1.0055,
+  "slots": {
+   "optic": {
+    "x": 0.5778,
+    "y": 0.2267,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.8,
+    "y": 0.16,
+    "edge": "bottom"
+   }
+  }
+ },
+ "M82": {
+  "mmPerPx": 1.6782,
+  "slots": {
+   "muzzle": {
+    "x": 0.9778,
+    "y": 0.2167,
+    "edge": "left"
+   },
+   "optic": {
+    "x": 0.4667,
+    "y": 0.1867,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.6667,
+    "y": 0.1833,
+    "edge": "bottom"
+   },
+   "trigger": {
+    "x": 0.3167,
+    "y": 0.4833,
+    "edge": "center"
+   },
+   "ammo": {
+    "x": 0.3889,
+    "y": 0.3333,
+    "edge": "center"
+   },
+   "stock": {
+    "x": 0.0889,
+    "y": 0.4,
+    "edge": "center"
+   }
+  }
+ },
+ "M870": {
+  "mmPerPx": 1.2195,
+  "slots": {
+   "optic": {
+    "x": 0.2778,
+    "y": 0.08,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.7222,
+    "y": 0.0833,
+    "edge": "bottom"
+   },
+   "trigger": {
+    "x": 0.2167,
+    "y": 0.4333,
+    "edge": "center"
+   },
+   "ammo": {
+    "x": 0.3333,
+    "y": 0.2,
+    "edge": "center"
+   }
+  }
+ },
+ "M9A4": {
+  "mmPerPx": 0.5432,
+  "slots": {
+   "muzzle": {
+    "x": 0.7222,
+    "y": 0.1567,
+    "edge": "left"
+   },
+   "optic": {
+    "x": 0.4778,
+    "y": 0.1167,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.6222,
+    "y": 0.3333,
+    "edge": "top"
+   },
+   "trigger": {
+    "x": 0.4667,
+    "y": 0.4667,
+    "edge": "center"
+   },
+   "ammo": {
+    "x": 0.5222,
+    "y": 0.1833,
+    "edge": "center"
+   }
+  }
+ },
+ "MP5": {
+  "mmPerPx": 1.0836,
+  "slots": {
+   "muzzle": {
+    "x": 0.8556,
+    "y": 0.2533,
+    "edge": "left"
+   },
+   "optic": {
+    "x": 0.4778,
+    "y": 0.15,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.6889,
+    "y": 0.1733,
+    "edge": "bottom"
+   },
+   "underbarrel": {
+    "x": 0.6444,
+    "y": 0.3267,
+    "edge": "top"
+   },
+   "magazine": {
+    "x": 0.5944,
+    "y": 0.45,
+    "edge": "top"
+   },
+   "trigger": {
+    "x": 0.5,
+    "y": 0.5333,
+    "edge": "center"
+   },
+   "ammo": {
+    "x": 0.5333,
+    "y": 0.25,
+    "edge": "center"
+   },
+   "stock": {
+    "x": 0.2222,
+    "y": 0.3167,
+    "edge": "center"
+   }
+  }
+ },
+ "PKM": {
+  "mmPerPx": 1.453,
+  "slots": {
+   "muzzle": {
+    "x": 0.9533,
+    "y": 0.19,
+    "edge": "left"
+   },
+   "optic": {
+    "x": 0.3667,
+    "y": 0.2667,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.6889,
+    "y": 0.3167,
+    "edge": "bottom"
+   },
+   "ammo": {
+    "x": 0.4889,
+    "y": 0.7167,
+    "edge": "center"
+   },
+   "stock": {
+    "x": 0.1111,
+    "y": 0.4667,
+    "edge": "center"
+   }
+  }
+ },
+ "RPK": {
+  "mmPerPx": 1.3317,
+  "slots": {
+   "muzzle": {
+    "x": 0.9389,
+    "y": 0.1667,
+    "edge": "left"
+   },
+   "optic": {
+    "x": 0.3333,
+    "y": 0.2833,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.6444,
+    "y": 0.1933,
+    "edge": "bottom"
+   },
+   "ammo": {
+    "x": 0.3667,
+    "y": 0.3667,
+    "edge": "center"
+   },
+   "stock": {
+    "x": 0.1111,
+    "y": 0.5833,
+    "edge": "center"
+   }
+  }
+ },
+ "SPEAR": {
+  "mmPerPx": 1.1356,
+  "slots": {
+   "muzzle": {
+    "x": 0.9778,
+    "y": 0.3333,
+    "edge": "left"
+   },
+   "optic": {
+    "x": 0.4222,
+    "y": 0.19,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.7222,
+    "y": 0.2067,
+    "edge": "bottom"
+   },
+   "underbarrel": {
+    "x": 0.6667,
+    "y": 0.3433,
+    "edge": "top"
+   },
+   "magazine": {
+    "x": 0.4644,
+    "y": 0.5667,
+    "edge": "top"
+   },
+   "trigger": {
+    "x": 0.3778,
+    "y": 0.55,
+    "edge": "center"
+   },
+   "ammo": {
+    "x": 0.4444,
+    "y": 0.3,
+    "edge": "center"
+   },
+   "stock": {
+    "x": 0.1111,
+    "y": 0.3333,
+    "edge": "center"
+   }
+  }
+ },
+ "SR25": {
+  "mmPerPx": 1.1935,
+  "slots": {
+   "muzzle": {
+    "x": 0.9778,
+    "y": 0.2667,
+    "edge": "left"
+   },
+   "optic": {
+    "x": 0.4333,
+    "y": 0.14,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.7,
+    "y": 0.1533,
+    "edge": "bottom"
+   },
+   "underbarrel": {
+    "x": 0.6667,
+    "y": 0.36,
+    "edge": "top"
+   },
+   "magazine": {
+    "x": 0.4467,
+    "y": 0.5067,
+    "edge": "top"
+   },
+   "trigger": {
+    "x": 0.3722,
+    "y": 0.4833,
+    "edge": "center"
+   },
+   "ammo": {
+    "x": 0.4222,
+    "y": 0.2667,
+    "edge": "center"
+   },
+   "stock": {
+    "x": 0.0889,
+    "y": 0.3667,
+    "edge": "center"
+   }
+  }
+ },
+ "VEC": {
+  "mmPerPx": 0.9748,
+  "slots": {
+   "muzzle": {
+    "x": 0.85,
+    "y": 0.25,
+    "edge": "left"
+   },
+   "optic": {
+    "x": 0.5333,
+    "y": 0.0833,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.6556,
+    "y": 0.08,
+    "edge": "bottom"
+   },
+   "underbarrel": {
+    "x": 0.6444,
+    "y": 0.3333,
+    "edge": "top"
+   },
+   "magazine": {
+    "x": 0.5056,
+    "y": 0.6067,
+    "edge": "top"
+   },
+   "trigger": {
+    "x": 0.4278,
+    "y": 0.3167,
+    "edge": "center"
+   },
+   "ammo": {
+    "x": 0.5222,
+    "y": 0.2,
+    "edge": "center"
+   },
+   "stock": {
+    "x": 0.1833,
+    "y": 0.3167,
+    "edge": "center"
+   }
+  }
+ }
+}
