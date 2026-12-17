@@ -26,7 +26,8 @@ draws the engine state each frame with thermal (WHOT/BHOT) and NVG shaders and p
 | `src/render/` | three.js renderer, thermal shaders, GLB loaders (`glbWorld`, `glbSoldier`, `models`) |
 | `src/render/procedural/` | Code-generated maps, fortifications, vegetation, textures (see `MAPS.md`) |
 | `src/render/fx/` | Flames, fire flipbook, gun FX, smoke trails |
-| `src/components/` | React UI: main menu, HUD (`FlirHud`), armory, gunsmith, loadout, side ops, FOB, dev panel, accounts |
+| `src/components/` | React UI: main menu, HUD (`FlirHud`, `hud/TopTelemetryBar`, `hud/SquadDock`, `hud/UnitInspectorDrawer`, `hud/CommandDeck`), armory, gunsmith, loadout, side ops, FOB, dev panel, accounts |
+| `src/styles/aaa-hud.css` | Full-bleed viewport shell, semantic signal tokens, floating C2 docks, cooldown curtains, drawer transitions |
 | `src/account.ts` | Client for the Worker API (sign-in, cloud save) |
 | `src/pwa.ts`, `scripts/sw-template.js` | Service worker / offline cache |
 | `src/version.ts` | Version label (package.json version + build stamp + commit), injected by `vite.config.ts` |

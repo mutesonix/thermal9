@@ -1,0 +1,247 @@
+/* ============================================================================
+   AAA HUD OVERHAUL (Full-bleed FLIR Viewport + Floating C2 Docks)
+   Imported after index.css so PR #2's index.css remains untouched.
+   Preserves 0px corners, hairline grids, Switzer/Bai Jamjuree, WHOT/BHOT/NVG.
+   ============================================================================ */
+
+:root {
+  --signal-amber: #d4a24c;
+  --signal-amber-bg: rgba(212, 162, 76, 0.14);
+  --signal-amber-border: rgba(212, 162, 76, 0.55);
+  --signal-amber-ink: #080807;
+  --signal-ok: #79b885;
+  --signal-ok-bg: rgba(121, 184, 133, 0.12);
+  --signal-danger: #d4544e;
+  --signal-danger-bg: rgba(212, 84, 78, 0.14);
+  --dock-bg: rgba(7, 8, 8, 0.80);
+  --dock-bg-strong: rgba(8, 9, 9, 0.90);
+}
+
+body.optic-bhot {
+  --dock-bg: rgba(10, 10, 10, 0.82);
+  --dock-bg-strong: rgba(12, 12, 12, 0.92);
+}
+
+body.optic-nvg {
+  --signal-amber: #b9f0a8;
+  --signal-amber-bg: rgba(185, 240, 168, 0.14);
+  --signal-amber-border: rgba(185, 240, 168, 0.55);
+  --signal-amber-ink: #040905;
+  --signal-ok: #8ce89a;
+  --signal-ok-bg: rgba(140, 232, 154, 0.12);
+  --dock-bg: rgba(4, 11, 6, 0.82);
+  --dock-bg-strong: rgba(4, 12, 6, 0.92);
+}
+
+/* Full-bleed viewport shell: 3D canvas takes 100vw × 100dvh, HUD floats cleanly on top */
+.c2-shell.aaa-shell {
+  position: relative;
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--bg-void);
+}
+
+/* Remove 0.88 zoom so HUD typography renders crisp and readable */
+.c2-shell.aaa-shell > header,
+.c2-shell.aaa-shell > aside,
+.c2-shell.aaa-shell > footer,
+.c2-shell.aaa-shell .aaa-layer {
+  zoom: 1;
+}
+
+.aaa-dock {
+  background: var(--dock-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--border-strong);
+}
+
+.aaa-dock-strong {
+  background: var(--dock-bg-strong);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--border-strong);
+}
+
+.aaa-btn {
+  background: rgba(14, 15, 15, 0.82);
+  border: 1px solid var(--border-hair);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.aaa-btn:hover:not(:disabled) {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+}
+
+.aaa-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+.aaa-btn-amber {
+  background: var(--signal-amber);
+  border: 1px solid var(--signal-amber);
+  color: var(--signal-amber-ink);
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 0.12s ease, background-color 0.12s ease, opacity 0.12s ease;
+}
+
+.aaa-btn-amber:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.aaa-btn-amber:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+.aaa-btn-armed {
+  background: var(--signal-amber-bg);
+  border: 1px solid var(--signal-amber);
+  color: var(--signal-amber);
+  box-shadow: 0 0 0 1px var(--signal-amber-border), 0 0 12px var(--signal-amber-bg);
+  cursor: pointer;
+}
+
+.aaa-btn-danger {
+  background: var(--signal-danger-bg);
+  border: 1px solid var(--signal-danger);
+  color: var(--signal-danger);
+  cursor: pointer;
+}
+
+.aaa-btn-danger:hover:not(:disabled) {
+  background: rgba(212, 84, 78, 0.24);
+}
+
+.aaa-keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  line-height: 1;
+  padding: 2px 4px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.aaa-btn-armed .aaa-keycap {
+  border-color: var(--signal-amber);
+  color: var(--signal-amber);
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.aaa-btn-amber .aaa-keycap {
+  border-color: rgba(8, 8, 7, 0.35);
+  background: rgba(8, 8, 7, 0.14);
+  color: var(--signal-amber-ink);
+}
+
+/* Vertical cooldown curtain sweeping downward as cooldown expires */
+.aaa-cd-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(4, 5, 5, 0.72);
+  border-top: 1px solid rgba(255, 255, 255, 0.22);
+  pointer-events: none;
+  transition: height 0.12s linear;
+}
+
+/* Active timer progress bar (Fire Discipline / UAV Mark) */
+.aaa-active-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--signal-amber);
+  pointer-events: none;
+}
+
+@keyframes aaa-pulse-amber {
+  0%, 100% {
+    box-shadow: 0 0 0 0 var(--signal-amber-border);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(212, 162, 76, 0);
+  }
+}
+
+.aaa-pulse-amber {
+  animation: aaa-pulse-amber 2.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aaa-pulse-amber {
+    animation: none;
+  }
+}
+
+/* Collapsible Right Unit Inspector Drawer */
+.aaa-inspector-drawer {
+  transition: transform 0.28s cubic-bezier(0.2, 0.75, 0.1, 1), opacity 0.2s ease;
+}
+
+.aaa-inspector-drawer[data-open='false'] {
+  transform: translateX(calc(100% + 16px));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.aaa-inspector-drawer[data-open='true'] {
+  transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Atmospheric FLIR symbology layer so 3D thermal targets stay readable */
+.flir-hud .aaa-flir-ambient {
+  opacity: 0.42;
+}
+
+.flir-hud .aaa-flir-reticle {
+  opacity: 0.56;
+}
+
+/* Thin custom scrollbars inside floating docks */
+.aaa-scroll::-webkit-scrollbar {
+  width: 3px;
+  height: 3px;
+}
+
+.aaa-scroll::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+}
+
+.aaa-scroll-x {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.aaa-scroll-x::-webkit-scrollbar {
+  display: none;
+}
+
+/* Compact / Touch adaptations */
+.c2-touch.c2-compact .aaa-dock-bottom button {
+  min-height: 44px;
+}
+
+.c2-touch.c2-compact .aaa-dock-top button {
+  min-height: 36px;
+}
