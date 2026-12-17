@@ -13,6 +13,6 @@
 ## Files
 - AGENTS.md, CLAUDE.md, GEMINI.md, .github/copilot-instructions.md, docs/ARCHITECTURE.md, docs/STATUS.md, docs/devlog/*
 ## Tested
-- Docs only; no code changed.
+- Docs only; no game code changed. Added `"previews": {}` to wrangler.jsonc so the Cloudflare PR preview build passes (same fix as PRs #1–#3).
 ## Open issues / next steps
 - If neon or astra read a different instruction file name, add a one-line pointer file for it.
