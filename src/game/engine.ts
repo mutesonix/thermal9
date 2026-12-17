@@ -99,7 +99,7 @@ import {
   type SideOpResult,
   type SideOpView,
 } from './sideops';
-import { buildArena, clampToWalk, pointAlong, type ArenaKind, type ArenaLayout } from './arena';
+import { buildArena, clampToWalk, navPath, pointAlong, segmentClear, type ArenaKind, type ArenaLayout } from './arena';
 import {
   CAMPAIGN_RULES,
   MISSIONS,
@@ -1434,7 +1434,9 @@ export class GameEngine {
     const sp = pool[Math.floor(Math.random() * pool.length)];
     this.spawnEnemy(type, sp.x + (Math.random() - 0.5) * 1.6, sp.z + (Math.random() - 0.5) * 1.6);
     const e = this.enemies[this.enemies.length - 1];
-    e.route = [{ x: sp.mouth.x + (Math.random() - 0.5) * 1.2, z: sp.mouth.z + (Math.random() - 0.5) * 1.2 }];
+    const mouth = { x: sp.mouth.x + (Math.random() - 0.5) * 1.2, z: sp.mouth.z + (Math.random() - 0.5) * 1.2 };
+    // grid maps: walk the streets round the blocks to the mouth
+    e.route = L.nav ? [...navPath(L.nav, L.walk, sp, mouth), mouth] : [mouth];
     e.vx = 0;
     e.vz = 0;
     e.focusCiv = !!s.civ && !big && Math.random() < SIDE_OP_RULES.CIV_FOCUS_PCT;
@@ -1574,6 +1576,24 @@ export class GameEngine {
       const ang = (e.id * 2.399) % (Math.PI * 2);
       gx += Math.sin(ang) * 0.7;
       gz += Math.cos(ang) * 0.7;
+      // grid maps: when a block is in the way, re-route over the street graph (checked a few times a second)
+      const L = s.arena;
+      if (L.nav && dist > 4) {
+        e.navT = (e.navT ?? Math.random() * 0.5) - dt;
+        if (e.navT <= 0) {
+          e.navT = 0.5;
+          const here = { x: e.x, z: e.z };
+          const goal = { x: tx, z: tz };
+          if (!segmentClear(L.walk, here, goal, e.radius * 0.8)) {
+            const path = navPath(L.nav, L.walk, here, goal);
+            if (path.length) {
+              e.route = path;
+              gx = path[0].x;
+              gz = path[0].z;
+            }
+          }
+        }
+      }
     }
 
     if (dist > reach + spitStand || (e.route && e.route.length)) {

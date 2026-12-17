@@ -101,7 +101,7 @@ const detailCache = new Map<THREE.ShaderMaterial, Map<THREE.Material, THREE.Shad
  * With detailAmp > 0 the thermal shader also reads the asset's colour texture, so WHOT/BHOT show the
  * model's real surface (road wear, lane paint, clothing, body panels) instead of a flat temperature.
  */
-function pairWithOriginal(thermalPair: DualMaterialPair, original: THREE.Material, detailAmp = 0): DualMaterialPair {
+export function pairWithOriginal(thermalPair: DualMaterialPair, original: THREE.Material, detailAmp = 0): DualMaterialPair {
   const std = original as THREE.MeshStandardMaterial;
   const nvg = std.isMeshStandardMaterial ? std : new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.85 });
   nvg.envMapIntensity = 0.35;

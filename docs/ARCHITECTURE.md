@@ -1,0 +1,46 @@
+# ARCHITECTURE — how THERMAL-9 is put together
+
+Keep this page true. If your PR changes something described here, update it in the same PR.
+Last full review: 2026-12-17 (claude, from `main` @ cc57260).
+
+## Stack
+React 19 + TypeScript + Vite 8 + Tailwind 4 for UI · three.js 0.187 for rendering ·
+Cloudflare Worker + D1 for accounts and cloud save · installable PWA with offline cache.
+
+## Flow
+`src/main.tsx` → `src/App.tsx` (screens, menus, game mount) → `GameEngine` (`src/game/engine.ts`)
+runs the simulation at a fixed step (`FIXED_DT = 1/30`) → `DroneRenderer` (`src/render/DroneRenderer.ts`)
+draws the engine state each frame with thermal (WHOT/BHOT) and NVG shaders and post-processing.
+
+## Folders
+| Path | What |
+|---|---|
+| `src/game/engine.ts` | Main game state and loop: waves, squad, enemies, grenades, fire zones, save data, night conditions |
+| `src/game/combat.ts` | Weapon stats, hit chance, armor, DPS/TTK, balance self-test |
+| `src/game/arena.ts`, `nav.ts` | Arena layouts (alley/street/plaza/compound) and walkable areas / pathing |
+| `src/game/sideops.ts` | Side operations (Escort, Hunt …) |
+| `src/game/meta.ts` | Meta progression: upgrade tree, weapon tiers, vault (saved locally) |
+| `src/game/audio.ts` | `SoundEngine` |
+| `src/game/device.ts` | Touch / phone / tablet detection |
+| `src/config/balance.ts`, `fob.ts` | All tuning numbers: weapons, enemies, classes, ranks, waves, economy, FOB |
+| `src/render/` | three.js renderer, thermal shaders, GLB loaders (`glbWorld`, `glbSoldier`, `models`) |
+| `src/render/procedural/` | Code-generated maps, fortifications, vegetation, textures (see `MAPS.md`) |
+| `src/render/fx/` | Flames, fire flipbook, gun FX, smoke trails |
+| `src/components/` | React UI: main menu, HUD (`FlirHud`), armory, gunsmith, loadout, side ops, FOB, dev panel, accounts |
+| `src/account.ts` | Client for the Worker API (sign-in, cloud save) |
+| `src/pwa.ts`, `scripts/sw-template.js` | Service worker / offline cache |
+| `src/version.ts` | Version label (package.json version + build stamp + commit), injected by `vite.config.ts` |
+| `worker/index.ts` | `/api/login`, `/api/logout`, `/api/me`, `/api/save`, `/api/admin/*`, `/api/health`; D1 `thermal9-db` |
+| `public/models/` | GLB assets (compress before commit, max 25 MB) |
+| `docs/` | Game data lists (`GUN_LIST.md`, `ATTACHMENT_LIST.md`), this page, `STATUS.md`, `devlog/` |
+
+## Deploy
+Push to `main` → Cloudflare builds (`bun install && bun run build`) and deploys (`npx wrangler deploy`)
+to https://thermal9.sunn-studio-cnx.workers.dev. Other branches get preview builds. Details: `DEPLOY.md`.
+
+## Work in open PRs (not on main yet)
+- #1 `procedural-city` — procedural downtown maps for side ops.
+- #2 `campaign-reclaim` — OPERATION RECLAIM campaign: `src/game/citymap.ts`, `src/components/CityMap3D.tsx`,
+  check script `npx tsx scripts/check-campaign.ts`. Map hook: `engine.campaign {mapSeed, archetype, hazard, tier}`.
+- #3 `claude-gamedev-skills` — `.claude/skills/` design guides.
+Move these into the tables above once they merge.

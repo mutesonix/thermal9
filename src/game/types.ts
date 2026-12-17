@@ -122,6 +122,8 @@ export interface EnemyEntity {
   faceYaw?: number;
   vz?: number;
   route?: { x: number; z: number }[];
+  /** side ops on grid maps: countdown to the next street-graph re-route check */
+  navT?: number;
   focusCiv?: boolean;
   /** Lateral velocity (m/s), eased toward the lane target so heading changes stay smooth */
   vx?: number;

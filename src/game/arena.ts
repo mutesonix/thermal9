@@ -1,6 +1,7 @@
 // Side-op arenas (round 17): every side op is fought on its own procedurally generated map, far
 // off to the side of the FOB map (world X ≈ ARENA_X) so the main battlefield never shows.
 // Pure data: the engine uses it for routes, spawns and walkable space, the renderer builds meshes from it.
+import { buildDowntown } from './cityGen';
 
 export type ArenaKind = 'alley' | 'street' | 'plaza' | 'compound';
 export const ARENA_X = 2000;
@@ -15,7 +16,10 @@ export interface Pt {
   x: number;
   z: number;
 }
-export type BlockKind = 'bldg' | 'wall' | 'car' | 'dumpster' | 'crate' | 'barrel' | 'container' | 'rubble' | 'fence' | 'shed' | 'pad' | 'fountain' | 'ac' | 'stairs';
+export type BlockKind =
+  | 'bldg' | 'wall' | 'car' | 'dumpster' | 'crate' | 'barrel' | 'container' | 'rubble' | 'fence' | 'shed' | 'pad' | 'fountain' | 'ac' | 'stairs'
+  // roadblock kit (Cones & Barriers pack); `variant` picks the model
+  | 'cone' | 'jersey' | 'barrier' | 'bollard' | 'planter';
 export interface Block {
   kind: BlockKind;
   x: number;
@@ -28,6 +32,36 @@ export interface Block {
   /** building faces: which sides get windows (bitmask 1:+x 2:-x 4:+z 8:-z) */
   faces?: number;
   seed?: number;
+  /** building facade style for the modular city kit: 0 brick, 1 metal/glass, 2 painted trim */
+  style?: number;
+  /** model variant for roadblock kinds */
+  variant?: number;
+  /** knocked over (cones) */
+  tipped?: boolean;
+}
+
+/** A street run between junctions (or a junction and the map edge). Kit pieces include the 3 m sidewalks. */
+export interface Street {
+  axis: 'x' | 'z';
+  /** centreline coordinate across the street (x for a street running along z) */
+  c: number;
+  /** asphalt half width (3 = two lanes, 6 = four lanes) */
+  a: number;
+  /** extent along the street; s1 - s0 is a multiple of 6 m */
+  s0: number;
+  s1: number;
+}
+/** Where an avenue (running along z, asphalt half width ax) crosses a street (running along x, half width az) */
+export interface Junction {
+  x: number;
+  z: number;
+  ax: number;
+  az: number;
+}
+/** Graph of street junctions / street ends: contacts route through it so they never get stuck on a block corner */
+export interface NavGraph {
+  nodes: Pt[];
+  links: [number, number][];
 }
 export interface Spawn extends Pt {
   /** where the contact enters the team's space (mouth of a side alley / street); route goes through it */
@@ -47,9 +81,12 @@ export interface ArenaLayout {
   /** ground strips with their own look (sidewalks, gravel) */
   strips: (Rect & { kind: 'sidewalk' | 'gravel' | 'stripe' })[];
   extraction: Pt | null;
+  /** procedural city maps: road network for the street kit (sidewalks are also in `strips` for the fallback) */
+  roads?: { streets: Street[]; junctions: Junction[] };
+  nav?: NavGraph;
 }
 
-function rng(seed: number) {
+export function rng(seed: number) {
   let a = seed >>> 0;
   const next = () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -61,7 +98,7 @@ function rng(seed: number) {
   return { next, range: (lo: number, hi: number) => lo + (hi - lo) * next(), chance: (p: number) => next() < p };
 }
 
-const routeLength = (r: Pt[]) => r.reduce((s, p, i) => (i ? s + Math.hypot(p.x - r[i - 1].x, p.z - r[i - 1].z) : 0), 0);
+export const routeLength = (r: Pt[]) => r.reduce((s, p, i) => (i ? s + Math.hypot(p.x - r[i - 1].x, p.z - r[i - 1].z) : 0), 0);
 
 /** point at distance `s` along a polyline */
 export function pointAlong(route: Pt[], s: number): Pt {
@@ -336,6 +373,74 @@ function buildPlaza(seed: number, compound: boolean): ArenaLayout {
 
 export function buildArena(kind: ArenaKind, seed: number): ArenaLayout {
   if (kind === 'alley') return buildAlley(seed);
-  if (kind === 'street') return buildStreet(seed);
-  return buildPlaza(seed, kind === 'compound');
+  // round 30: the escort and the hunt are fought in a procedurally generated downtown street grid
+  if (kind === 'street') return buildDowntown(seed, 'escort');
+  if (kind === 'plaza') return buildDowntown(seed, 'hold');
+  return buildPlaza(seed, true);
+}
+
+/** the old single-avenue escort map (kept for reference / fallback) */
+export const buildStreetClassic = (seed: number) => buildStreet(seed);
+/** the old open square hunt map */
+export const buildPlazaClassic = (seed: number) => buildPlaza(seed, false);
+
+// ------------------------------------------------------------------------------------------------
+// Navigation on grid maps
+// ------------------------------------------------------------------------------------------------
+const inWalk = (walk: Rect[], x: number, z: number, r: number) => walk.some((w) => x >= w.x0 + r && x <= w.x1 - r && z >= w.z0 + r && z <= w.z1 - r);
+
+/** true when a body of radius r can walk the straight line a→b without leaving the walkable union */
+export function segmentClear(walk: Rect[], a: Pt, b: Pt, r = 0.5): boolean {
+  const d = Math.hypot(b.x - a.x, b.z - a.z);
+  const n = Math.max(1, Math.ceil(d));
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    if (!inWalk(walk, a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, r)) return false;
+  }
+  return true;
+}
+
+/**
+ * Waypoints (junctions) from `from` to `to` over the street graph. Empty when the straight line is clear.
+ * Multi-source Dijkstra: start nodes are the ones `from` can see, the end node the one that sees `to`.
+ */
+export function navPath(nav: NavGraph, walk: Rect[], from: Pt, to: Pt): Pt[] {
+  if (segmentClear(walk, from, to)) return [];
+  const N = nav.nodes.length;
+  const dist = new Array<number>(N).fill(Infinity);
+  const prev = new Array<number>(N).fill(-1);
+  const done = new Array<boolean>(N).fill(false);
+  const D = (p: Pt, q: Pt) => Math.hypot(p.x - q.x, p.z - q.z);
+  for (let i = 0; i < N; i++) if (segmentClear(walk, from, nav.nodes[i], 0.3)) dist[i] = D(from, nav.nodes[i]);
+  const adj: number[][] = Array.from({ length: N }, () => []);
+  for (const [a, b] of nav.links) {
+    adj[a].push(b);
+    adj[b].push(a);
+  }
+  for (;;) {
+    let u = -1;
+    for (let i = 0; i < N; i++) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
+    if (u < 0) break;
+    done[u] = true;
+    for (const v of adj[u]) {
+      const nd = dist[u] + D(nav.nodes[u], nav.nodes[v]);
+      if (nd < dist[v]) {
+        dist[v] = nd;
+        prev[v] = u;
+      }
+    }
+  }
+  let best = -1;
+  let bestCost = Infinity;
+  for (let i = 0; i < N; i++) {
+    if (dist[i] === Infinity) continue;
+    const c = dist[i] + D(nav.nodes[i], to);
+    if (c < bestCost && segmentClear(walk, nav.nodes[i], to, 0.3)) {
+      bestCost = c;
+      best = i;
+    }
+  }
+  const out: Pt[] = [];
+  for (let i = best; i >= 0; i = prev[i]) out.unshift({ ...nav.nodes[i] });
+  return out;
 }
