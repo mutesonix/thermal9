@@ -24,16 +24,16 @@ float fbm(vec2 p){
 void main(){
   vec2 uv = gl_FragCoord.xy / res;
   vec2 p = vec2(uv.x * res.x / res.y * 0.6, uv.y * 1.4) * 2.2;
-  float tt = t * 0.045;
+  float tt = t * 0.07;
   // turbulence: warp the field by itself, drifting right and slightly up
   vec2 q = vec2(fbm(p + vec2(-tt, 0.0)), fbm(p + vec2(5.2, 1.3) + vec2(-tt * 0.7, tt * 0.2)));
   vec2 r = vec2(fbm(p + 2.0 * q + vec2(1.7, 9.2) + vec2(-tt * 1.3, 0.0)), fbm(p + 2.0 * q + vec2(8.3, 2.8) + vec2(-tt * 0.9, tt * 0.3)));
   float s = fbm(p + 1.8 * r);
   // heavier smoke low in the frame and over the skyline band, thin in the middle (logo stays clear)
   float band = smoothstep(0.75, 0.0, uv.y) * 0.85 + smoothstep(0.55, 0.95, uv.y) * 0.75 + 0.18;
-  float dens = smoothstep(0.42, 0.95, s) * band;
-  float a = clamp(dens * 0.55, 0.0, 0.7);
-  vec3 col = vec3(0.62, 0.63, 0.64) * (0.55 + 0.6 * s);
+  float dens = smoothstep(0.34, 0.85, s) * band;
+  float a = clamp(dens * 0.95, 0.0, 0.8);
+  vec3 col = vec3(0.70, 0.71, 0.72) * (0.6 + 0.7 * s);
   gl_FragColor = vec4(col * a, a);
 }`;
 
