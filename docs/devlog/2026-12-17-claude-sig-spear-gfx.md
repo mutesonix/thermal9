@@ -1,7 +1,7 @@
 # SIG MCX Spear thermal product shot
 - Date: 2026-12-17
 - Agent: claude
-- Branch / PR: claude/sig-spear-gfx · (PR number below)
+- Branch / PR: claude/sig-spear-gfx · #6
 - สรุป (Thai, 1–2 lines for Tawan): ใส่รูปปืน SIG MCX Spear (XM7) ที่ Tawan ส่งมา ตัดพื้นหลังด้วย scripts/cutout-guns.py แล้ว ตอนนี้การ์ดปืน SPEAR ใช้รูปจริงแทนภาพวาดเส้น
 
 ## What changed
