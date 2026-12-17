@@ -114,6 +114,9 @@ import {
   getCampaign,
   markFallen,
   recordMission,
+  recordMissionFailed,
+  missionDue,
+  nextMissionWave,
   takePendingRewards,
   type CampaignOp,
   type OpReport,
@@ -1229,8 +1232,18 @@ export class GameEngine {
   // ============================================================================
   // WAVES (§B7)
   // ============================================================================
+  /** campaign: a compulsory district mission must be played before the next wave can deploy */
+  public campaignMissionDue() {
+    return !!this.campaign && !this.campaignWonPending && missionDue(this.campaign, this.wave);
+  }
+
   public startNextWave() {
     if (this.phase !== 'PREP') return;
+    if (this.campaignMissionDue()) {
+      this.showRadio('DEPLOY LOCKED — DISTRICT MISSION REQUIRED (เปิด SIDE OPS เพื่อออกภารกิจ)');
+      this.notifyUI(true);
+      return;
+    }
     SoundEngine.init();
     SoundEngine.playWaveStart();
 
@@ -1280,7 +1293,10 @@ export class GameEngine {
         count = Math.round(baseCount * 0.8);
       }
     }
-    if (this.campaign) count = Math.max(4, Math.round(count * this.campaign.countMult));
+    if (this.campaign) {
+      const bossMult = this.campaign.kind === 'capture' && w === this.campaign.finalWave ? this.campaign.bossCountMult ?? 1 : 1;
+      count = Math.max(4, Math.round(count * this.campaign.countMult * bossMult));
+    }
     const mix = (Object.entries(weights) as [EnemyTypeId, number][]).filter(([, v]) => v > 0);
     const weightSum = mix.reduce((s, [, v]) => s + v, 0);
 
@@ -2319,6 +2335,8 @@ export class GameEngine {
     dirX: number,
     dirZ: number
   ) {
+    // campaign intel: the nest boss's weak point is known
+    if (this.campaign?.weakPoint && !this.sideOp && (e.isBoss || e.isMiniBoss) && this.wave === this.campaign.finalWave) dmg *= CAMPAIGN_RULES.WEAK_POINT_MULT;
     e.hp -= dmg;
     e.hitFlinch = 0.25;
     this.thermalEvents.push({
@@ -3289,9 +3307,12 @@ export class GameEngine {
     if (this.pendingAirdrop || this.pendingPromotionModal || this.pendingDebrief) return 'ปิดหน้าต่างที่ค้างอยู่ก่อน';
     if (this.campaignWonPending) return 'เขตนี้ยึดได้แล้ว';
     if (this.campaign) {
-      // campaign: only this district's own missions, each once
+      // campaign: only this district's own missions, each once, and only when it is due (compulsory)
       if (!this.campaignMissionFor(id)) return this.campaign.kind === 'defend' ? 'ช่วงป้องกันเขตไม่มีภารกิจย่อย' : 'ไม่มีภารกิจนี้ในเขตนี้ (หรือทำไปแล้ว)';
-      if (this.sideOpUsedThisBreak) return 'ช่วงพักนี้ออกภารกิจไปแล้ว (1 ครั้งต่อช่วงพัก)';
+      if (!missionDue(this.campaign, this.wave)) {
+        const at = nextMissionWave(this.campaign);
+        return at !== null ? `ภารกิจถัดไปเปิดในช่วงพักก่อน wave ${at - this.campaign.firstWave + 1}` : 'ไม่มีภารกิจเหลือในเขตนี้';
+      }
     } else {
       if (this.wave < def.unlockWave) return `ปลดล็อกหลังเคลียร์ wave ${def.unlockWave - 1}`;
       if (this.sideOpUsedThisBreak) return 'ช่วงพักนี้ออกภารกิจไปแล้ว (1 ครั้งต่อช่วงพัก)';
@@ -3477,13 +3498,26 @@ export class GameEngine {
       else if (s.mission === 'intel') {
         // this.wave is the next wave to deploy: always leave at least that one
         op.finalWave = Math.max(this.wave, op.finalWave - 1);
-        campaignNote = `NEST LOCATED: ${op.finalWave - this.wave + 1} WAVE(S) LEFT`;
+        op.weakPoint = true;
+        campaignNote = `NEST LOCATED: ${op.finalWave - this.wave + 1} WAVE(S) LEFT · BOSS WEAK POINT +25% DMG`;
       } else if (s.mission === 'demo') {
         op.countMult *= 0.8;
         campaignNote = 'AMMO DUMP DESTROYED: -20% CONTACTS';
       }
       const promo = recordMission(op.zoneId, s.mission);
       if (promo.length) campaignNote += ` · ${promo[0]}`;
+    } else if (this.campaign && s.mission) {
+      // compulsory mission lost (withdrawn, wiped or failed): no reward, a penalty on the boss wave, deploy unlocks
+      const op = this.campaign;
+      op.missions = op.missions.filter((m) => m !== s.mission);
+      (op.missionsFailed ??= []).push(s.mission);
+      if (s.mission === 'demo') {
+        op.bossCountMult = (op.bossCountMult ?? 1) * CAMPAIGN_RULES.FAILED_DEMO_BOSS_MULT;
+        campaignNote = 'MISSION FAILED: NEST WAVE +20% CONTACTS';
+      } else if (s.mission === 'intel') campaignNote = 'MISSION FAILED: NEST WEAK POINT UNKNOWN';
+      else if (s.mission === 'rescue') campaignNote = 'MISSION FAILED: NO RECRUIT';
+      else campaignNote = 'MISSION FAILED';
+      recordMissionFailed(op.zoneId, s.mission);
     }
 
     // survivors: badly hurt ones sit out the next main wave
@@ -4507,6 +4541,9 @@ export class GameEngine {
             ...this.campaign,
             missions: [...this.campaign.missions],
             missionsDone: [...this.campaign.missionsDone],
+            missionsFailed: [...(this.campaign.missionsFailed ?? [])],
+            missionDue: this.campaignMissionDue(),
+            nextMissionWave: nextMissionWave(this.campaign),
             waveIndex: Math.min(this.campaign.finalWave, this.wave) - this.campaign.firstWave + 1,
             waveCount: this.campaign.finalWave - this.campaign.firstWave + 1,
           }

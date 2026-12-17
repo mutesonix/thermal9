@@ -255,29 +255,47 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           </button>
         )}
 
-        {snap.phase === 'PREP' && (snap.wave >= 2 || !!snap.campaign) && (
-          <button
-            onClick={onOpenSideOps}
-            disabled={snap.sideOpUsedThisBreak}
-            className="px-2.5 py-1 text-left whitespace-nowrap aaa-btn"
-            style={{
-              borderColor: snap.sideOpUsedThisBreak ? 'var(--border-hair)' : 'rgba(224, 83, 61, 0.7)',
-              background: snap.sideOpUsedThisBreak ? undefined : 'rgba(224, 83, 61, 0.16)',
-              color: snap.sideOpUsedThisBreak ? 'var(--text-dim)' : '#ff9a82',
-            }}
-          >
-            <span className="font-semibold block text-[10.5px] tracking-[0.06em]">◆ SIDE OPS</span>
-            <span className="text-[9.5px] block opacity-80">
-              {snap.sideOpUsedThisBreak
-                ? 'USED'
-                : snap.campaign
-                ? `เขต ${snap.campaign.missions.length}`
-                : 'LOOT RUN'}
-            </span>
-          </button>
-        )}
+        {snap.phase === 'PREP' && (snap.wave >= 2 || !!snap.campaign) && (() => {
+          // campaign: district missions are compulsory (open only when due); endless: optional, one per break
+          const camp = snap.campaign;
+          const due = !!camp?.missionDue;
+          const off = camp ? !due : snap.sideOpUsedThisBreak;
+          const sub = camp
+            ? due
+              ? 'บังคับ · ออกเลย'
+              : camp.nextMissionWave !== null
+              ? `ถัดไปก่อน W${camp.nextMissionWave - camp.firstWave + 1}`
+              : 'ครบแล้ว'
+            : snap.sideOpUsedThisBreak
+            ? 'USED'
+            : 'LOOT RUN · ไม่บังคับ';
+          return (
+            <button
+              onClick={onOpenSideOps}
+              disabled={off}
+              className={`px-2.5 py-1 text-left whitespace-nowrap aaa-btn ${due ? 'aaa-pulse-amber' : ''}`}
+              style={{
+                borderColor: off ? 'var(--border-hair)' : 'rgba(224, 83, 61, 0.7)',
+                background: off ? undefined : due ? 'rgba(224, 83, 61, 0.3)' : 'rgba(224, 83, 61, 0.16)',
+                color: off ? 'var(--text-dim)' : '#ff9a82',
+              }}
+            >
+              <span className="font-semibold block text-[10.5px] tracking-[0.06em]">◆ {camp ? 'DISTRICT OPS' : 'SIDE OPS'}</span>
+              <span className="text-[9.5px] block opacity-80">{sub}</span>
+            </button>
+          );
+        })()}
 
         {snap.phase === 'PREP' ? (
+          snap.campaign?.missionDue ? (
+            <button
+              onClick={onOpenSideOps}
+              className="px-4 py-2 text-[11.5px] sm:text-[12.5px] tracking-[0.1em] whitespace-nowrap font-semibold aaa-btn-danger"
+              title="แคมเปญ: ต้องออกภารกิจของเขตก่อน จึงจะส่ง wave ถัดไปได้"
+            >
+              MISSION FIRST ▶
+            </button>
+          ) : (
           <button
             onClick={() => engine.startNextWave()}
             className={`px-4 py-2 text-[11.5px] sm:text-[12.5px] tracking-[0.1em] whitespace-nowrap font-semibold ${
@@ -290,6 +308,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
               ? `MINI-BOSS ${String(snap.wave).padStart(2, '0')} ▶`
               : `DEPLOY WAVE ${String(snap.wave).padStart(2, '0')} ▶`}
           </button>
+          )
         ) : (
           <div
             className="px-3 py-1.5 border text-[11px] font-semibold tracking-[0.08em] whitespace-nowrap"

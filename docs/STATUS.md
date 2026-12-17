@@ -6,11 +6,11 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 |---|---|---|---|---|
 | procedural-city | claude | #1 | Procedural downtown maps for Escort and Hunt side ops | open |
 | campaign-reclaim | claude | #2 | OPERATION RECLAIM campaign (reclaim districts, missions, ranks) | open |
-| claude/fob-base-build | claude | #15 | FOB base building in the campaign (dig, rooms, power, adjacency) | open |
+| claude/fob-base-build | claude | #15 | FOB base building in the campaign (dig, rooms, power, adjacency) | merged |
 | claude-gamedev-skills | claude | #3 | Gamedev agent skills for Claude Code | open |
 | agent-rules | claude | #4 | AGENTS.md rules, devlog, docs for multi-agent work | open |
 | gemini/aaa-hud-ux | gemini | #5 | AAA UI/UX overhaul: Full-bleed FLIR HUD, floating docks, phase-aware deck, Gunsmith polish | open |
-| claude/attachment-art | claude | #14 | Tawan's 14 attachment renders fitted onto the guns (logos removed) | open |
+| claude/attachment-art | claude | #14 | Tawan's 14 attachment renders fitted onto the guns (logos removed) | merged |
 | claude/sig-spear-gfx | claude | #6 | SIG MCX Spear product shot (on top of #5) | merged |
 | claude/squad-cards-icons | claude | #7 | Soldier-first squad cards, UI icons, buy-for picker (on top of #6) | merged |
 | claude/wave-debrief | claude | #8 | Post-wave debrief, promotions after the wave (on top of #7) | merged |
@@ -18,4 +18,5 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/save-slots | claude | #10 | 3 profile save slots + manual save in campaign (on top of #9) | merged |
 | claude/menu-base-hub | claude | #11 | Front end screens + FOB base hub before fights | merged |
 | claude/gunsmith-mounts | claude | #12 | Full-screen Gunsmith + procedural attachment mount points | merged |
-| claude/citymap-alive | claude | #13 | Campaign map ambient life: convoys, drone, heat, fire/smoke, flood, LOD | open |
+| claude/citymap-alive | claude | #13 | Campaign map ambient life: convoys, drone, heat, fire/smoke, flood, LOD | merged |
+| claude/side-ops-forced | claude | — | Campaign district missions compulsory (after W1 + before boss), Endless side ops optional | open |

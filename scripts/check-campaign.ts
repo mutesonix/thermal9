@@ -1,6 +1,6 @@
 // Level-design checks for OPERATION RECLAIM (reachability, rank soft-lock, pacing) over many seeds.
 //   npx tsx scripts/check-campaign.ts [count]
-import { cityProblems, generateCity, zonePacingProblems } from '../src/game/campaign';
+import { CAMPAIGN_RULES, cityProblems, generateCity, missionDue, zonePacingProblems, type CampaignOp } from '../src/game/campaign';
 
 const n = Number(process.argv[2] ?? 1000);
 let bad = 0;
@@ -82,3 +82,49 @@ for (let s = 1; s <= 400; s++) {
 }
 console.log(`FOB base: ${baseBad ? `${baseBad} problems` : 'power + reachability OK'}`);
 if (baseBad) process.exit(1);
+
+// Compulsory district missions: in every capture op, each mission becomes due in a break (after wave 1 / before
+// the boss wave; Hive recon after wave 2), never before wave 1 is cleared, and resolving them always unlocks deploy
+// (also when intel shortens the op or a mission is lost).
+{
+  let misBad = 0;
+  for (let seed = 1; seed <= 300; seed++) {
+    const city = generateCity(seed * 7919);
+    for (const z of city.zones) {
+      if (!z.missions.length) continue;
+      for (let trial = 0; trial < 4; trial++) {
+        const first = CAMPAIGN_RULES.TIER_FIRST_WAVE[z.tier];
+        const op: CampaignOp = {
+          zoneId: z.id, kind: 'capture', name: z.name, archetype: z.archetype, hazard: z.hazard, tier: z.tier, mapSeed: z.mapSeed,
+          firstWave: first, finalWave: first + CAMPAIGN_RULES.TIER_WAVES[z.tier] - 1, boss: 'mini',
+          missions: [...z.missions], missionsDone: [], countMult: 1,
+        };
+        const playedAt: number[] = [];
+        let wave = first; // next wave to deploy
+        let guard = 0;
+        while (wave <= op.finalWave && guard++ < 20) {
+          while (missionDue(op, wave)) {
+            if (guard++ > 20) break;
+            const m = op.missions[0];
+            op.missions = op.missions.slice(1);
+            playedAt.push(wave);
+            if (trial % 2 === 0) {
+              op.missionsDone.push(m);
+              if (m === 'intel') op.finalWave = Math.max(wave, op.finalWave - 1);
+            } else (op.missionsFailed ??= []).push(m);
+          }
+          wave++; // deploy + clear
+        }
+        const why =
+          guard >= 20 ? 'deploy never unlocks'
+          : op.missions.length ? `${op.missions.length} mission(s) never came due`
+          : playedAt.some((w) => w <= first) ? 'mission due before wave 1 was cleared'
+          : z.archetype === 'hive' && playedAt[0] !== Math.min(first + 2, op.finalWave) ? `hive recon at ${playedAt[0] - first + 1}`
+          : '';
+        if (why && misBad++ < 10) console.log(`missions seed ${seed} ${z.archetype} t${z.tier}: ${why} (played before waves ${playedAt.map((w) => w - first + 1).join(',')})`);
+      }
+    }
+  }
+  console.log(`District missions: ${misBad ? `${misBad} problems` : 'schedule OK (after W1 + before boss, hive after W2)'}`);
+  if (misBad) process.exit(1);
+}
