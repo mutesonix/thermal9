@@ -1,0 +1,19 @@
+/**
+ * Credits, claims and copyright shown on the title card (src/components/IntroSequence.tsx).
+ * Edit here; nothing else needs to change.
+ */
+export const CREDITS = {
+  title: 'THERMAL 9',
+  /** shown small under the logo */
+  createdBy: 'Created by Tawan',
+  studio: 'Sunn Studio',
+  year: 2026,
+  /** short legal / content claims, one line each */
+  claims: [
+    'This is a work of fiction. Characters, units and events are fictional; real Bangkok locations are used fictitiously.',
+    'Not affiliated with or endorsed by any military, government or agency.',
+    'Intro imagery made with generative AI.',
+  ],
+};
+
+export const copyrightLine = () => `© ${CREDITS.year} ${CREDITS.studio}. All rights reserved.`;

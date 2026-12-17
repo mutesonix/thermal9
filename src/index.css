@@ -748,3 +748,15 @@ body,
 @keyframes coach-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .coach-in { animation: coach-in 0.35s ease-out; }
 @media (prefers-reduced-motion: reduce) { .coach-in { animation: none; } }
+
+/* Title card: logo settles in, prompt breathes, credits arrive last */
+@keyframes intro-logo { from { opacity: 0; transform: scale(1.04); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes intro-press { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+@keyframes intro-fade { from { opacity: 0; } to { opacity: 1; } }
+.intro-logo { animation: intro-logo 1.6s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s both; }
+.intro-press { animation: intro-fade 0.8s ease-out 1.8s both, intro-press 2.4s ease-in-out 2.6s infinite; }
+.intro-credits { animation: intro-fade 1s ease-out 2.2s both; }
+.intro-title-bg { animation: intro-fade 1.2s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .intro-logo, .intro-press, .intro-credits, .intro-title-bg { animation: none; }
+}

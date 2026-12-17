@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CREDITS, copyrightLine } from '../game/credits';
+import { APP_BUILD } from '../version';
 
 /**
  * Game intro: a short sequence of shots with one caption each, skippable at any time.
  * Media slots: drop files into public/intro/ named shot1.mp4 … shot5.mp4 (or .jpg / .webp). A shot with
  * no file falls back to a drawn placeholder (a slow thermal sweep), so the intro works before the art exists.
+ * The last shot is the title card: the logo over a looping background (public/intro/title-loop.mp4) that
+ * waits for the player. After the first viewing, the game opens straight on the title card.
  * See public/intro/README.md.
  */
 export interface IntroShot {
@@ -20,7 +24,7 @@ export const INTRO_SHOTS: IntroShot[] = [
   { id: 'shot2', media: ['/intro/shot2.mp4', '/intro/shot2.webp', '/intro/shot2.jpg'], caption: 'ผู้รอดชีวิตยังติดอยู่ข้างใน', sub: 'สัญญาณขอความช่วยเหลือมาจากโรงพยาบาล ท่าเรือ และย่านที่พักอาศัย', seconds: 5 },
   { id: 'shot3', media: ['/intro/shot3.mp4', '/intro/shot3.webp', '/intro/shot3.jpg'], caption: 'ฝูงผู้ติดเชื้อมีรังอยู่กลางเมือง', sub: 'ยิ่งรังโต ฝูงยิ่งกลับมายึดพื้นที่ที่เราเอาคืนได้', seconds: 5 },
   { id: 'shot4', media: ['/intro/shot4.mp4', '/intro/shot4.webp', '/intro/shot4.jpg'], caption: 'MQ-9 ISR-04 ขึ้นบินเหนือเมือง', sub: 'คุณคุมกล้องโดรนและสั่งการหน่วยรบภาคพื้น', seconds: 5 },
-  { id: 'shot5', media: ['/intro/shot5.mp4', '/intro/shot5.webp', '/intro/shot5.jpg'], caption: 'Operation Reclaim', sub: 'ยึดเมืองคืนทีละเขต แล้วเผารังให้สิ้นซาก', seconds: 5 },
+  { id: 'shot5', media: ['/intro/title-loop.mp4', '/intro/shot5.mp4', '/intro/shot5.webp', '/intro/shot5.jpg'], caption: 'Operation Reclaim', sub: 'ยึดเมืองคืนทีละเขต แล้วเผารังให้สิ้นซาก', seconds: 0 },
 ];
 
 const SEEN_KEY = 'thermal9.introSeen.v1';
@@ -39,79 +43,131 @@ function markIntroSeen() {
   }
 }
 
-export function IntroSequence({ onDone }: { onDone: () => void }) {
-  const [i, setI] = useState(0);
+export function IntroSequence({ onDone, titleOnly = false }: { onDone: () => void; titleOnly?: boolean }) {
+  const last = INTRO_SHOTS.length - 1;
+  const [i, setI] = useState(titleOnly ? last : 0);
   const [mediaIdx, setMediaIdx] = useState(0);
   const shot = INTRO_SHOTS[i];
+  const isTitle = i === last;
   const timer = useRef<number | null>(null);
   const finish = useCallback(() => {
     markIntroSeen();
     onDone();
   }, [onDone]);
+  // story shots advance on their own; the title card waits for the player
   const next = useCallback(() => {
-    if (i + 1 >= INTRO_SHOTS.length) finish();
+    if (i >= last) finish();
     else {
       setI(i + 1);
       setMediaIdx(0);
     }
-  }, [i, finish]);
+  }, [i, last, finish]);
+  const toTitle = useCallback(() => {
+    if (i < last) {
+      setI(last);
+      setMediaIdx(0);
+    } else finish();
+  }, [i, last, finish]);
 
   useEffect(() => {
+    if (isTitle) return;
     timer.current = window.setTimeout(next, shot.seconds * 1000);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
     };
-  }, [shot, next]);
+  }, [shot, next, isTitle]);
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') finish();
+      if (e.repeat) return;
+      if (e.key === 'Escape') toTitle();
+      else if (isTitle) finish(); // any key starts
       else if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') next();
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [finish, next]);
+  }, [finish, next, toTitle, isTitle]);
 
   const src = shot.media[mediaIdx];
   const fail = () => setMediaIdx((m) => m + 1);
   return (
-    <div className="fixed inset-0 z-[95] bg-black select-none" style={{ fontFamily: 'var(--font-ui)' }} onClick={next}>
+    <div className="fixed inset-0 z-[95] bg-black select-none overflow-hidden" style={{ fontFamily: 'var(--font-ui)' }} onClick={isTitle ? finish : next}>
       {src ? (
         src.endsWith('.mp4') ? (
-          <video key={src} src={src} className="absolute inset-0 w-full h-full object-cover intro-media" autoPlay muted playsInline onError={fail} />
+          <video
+            key={src}
+            src={src}
+            className={`absolute inset-0 w-full h-full object-cover intro-media ${isTitle ? 'intro-title-bg' : ''}`}
+            autoPlay
+            muted
+            playsInline
+            loop={isTitle}
+            onError={fail}
+          />
         ) : (
           <img key={src} src={src} alt="" className="absolute inset-0 w-full h-full object-cover intro-media intro-kenburns" onError={fail} />
         )
       ) : (
         <div key={shot.id} className="absolute inset-0 intro-placeholder" aria-hidden />
       )}
-      <div className="absolute inset-0" style={{ background: 'linear-gradient(0deg, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.1) 45%, rgba(0,0,0,0.35) 100%)' }} />
-      <div key={`cap-${shot.id}`} className="absolute left-0 right-0 bottom-[12%] px-6 sm:px-16 max-w-[900px] intro-caption">
-        <div className={i === INTRO_SHOTS.length - 1 ? 'tp-display text-[48px] sm:text-[72px] leading-none' : 'text-[26px] sm:text-[36px] leading-tight'} style={{ fontWeight: 500 }}>
-          {shot.caption}
-        </div>
-        {shot.sub && (
-          <div className="mt-3 text-[15px] sm:text-[18px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-            {shot.sub}
+
+      {isTitle ? (
+        <>
+          <div className="absolute inset-0" style={{ background: 'linear-gradient(0deg, rgba(0,0,0,0.85) 0%, transparent 28%), radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0.25) 0%, rgba(0,0,0,0.55) 60%, rgba(0,0,0,0.9) 100%)' }} />
+          <div className="absolute inset-0 flex flex-col items-center justify-center px-6 pb-[10vh]">
+            <img src="/brand/thermal9-logo-white.svg" alt={CREDITS.title} className="w-[min(760px,82vw)] h-auto intro-logo" draggable={false} />
+            <div className="mt-5 text-[15px] sm:text-[18px] tracking-[0.04em] text-center intro-caption" style={{ color: 'var(--text-muted)' }}>
+              {shot.sub}
+            </div>
+            <div className="mt-12 text-[14px] sm:text-[16px] tracking-[0.06em] intro-press">กดปุ่มใดก็ได้เพื่อเริ่ม</div>
           </div>
-        )}
-      </div>
-      <div className="absolute left-6 sm:left-16 bottom-[6%] flex gap-1.5" aria-hidden>
-        {INTRO_SHOTS.map((s, k) => (
-          <span key={s.id} className="h-[2px] w-8" style={{ background: k <= i ? 'var(--text-main)' : 'var(--border-strong)' }} />
-        ))}
-      </div>
-      <button
-        className="absolute right-4 top-4 sm:right-8 sm:top-6 px-4 py-2 border text-[14px] hover:bg-white hover:text-black"
-        style={{ borderColor: 'var(--border-strong)', background: 'rgba(0,0,0,0.5)' }}
-        onClick={(e) => {
-          e.stopPropagation();
-          finish();
-        }}
-        autoFocus
-      >
-        ข้ามอินโทร (Esc)
-      </button>
+          <div className="absolute left-0 right-0 bottom-0 px-6 sm:px-10 pb-4 sm:pb-6 flex flex-col sm:flex-row sm:items-end gap-3 sm:gap-8 intro-credits" style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}>
+            <div className="text-[12px] leading-snug shrink-0" style={{ color: 'var(--text-muted)' }}>
+              <div style={{ color: 'var(--text-main)' }}>{CREDITS.createdBy}</div>
+              <div>{CREDITS.studio}</div>
+            </div>
+            <div className="flex-1 text-[10.5px] sm:text-[11px] leading-snug" style={{ color: 'var(--text-dim)' }}>
+              {CREDITS.claims.map((c) => (
+                <div key={c}>{c}</div>
+              ))}
+            </div>
+            <div className="text-[11px] leading-snug sm:text-right shrink-0" style={{ color: 'var(--text-dim)' }}>
+              <div>{copyrightLine()}</div>
+              <div>v{APP_BUILD.version}</div>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="absolute inset-0" style={{ background: 'linear-gradient(0deg, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.1) 45%, rgba(0,0,0,0.35) 100%)' }} />
+          <div key={`cap-${shot.id}`} className="absolute left-0 right-0 bottom-[12%] px-6 sm:px-16 max-w-[900px] intro-caption">
+            <div className="text-[26px] sm:text-[36px] leading-tight" style={{ fontWeight: 500 }}>
+              {shot.caption}
+            </div>
+            {shot.sub && (
+              <div className="mt-3 text-[15px] sm:text-[18px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                {shot.sub}
+              </div>
+            )}
+          </div>
+          <div className="absolute left-6 sm:left-16 bottom-[6%] flex gap-1.5" aria-hidden>
+            {INTRO_SHOTS.slice(0, last).map((s, k) => (
+              <span key={s.id} className="h-[2px] w-8" style={{ background: k <= i ? 'var(--text-main)' : 'var(--border-strong)' }} />
+            ))}
+          </div>
+          <button
+            className="absolute right-4 top-4 sm:right-8 sm:top-6 px-4 py-2 border text-[14px] hover:bg-white hover:text-black"
+            style={{ borderColor: 'var(--border-strong)', background: 'rgba(0,0,0,0.5)' }}
+            onClick={(e) => {
+              e.stopPropagation();
+              toTitle();
+            }}
+            autoFocus
+          >
+            ข้ามอินโทร (Esc)
+          </button>
+        </>
+      )}
     </div>
   );
 }

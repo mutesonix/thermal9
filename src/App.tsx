@@ -82,7 +82,8 @@ function GameApp() {
   const [drawer, setDrawer] = useState<'squad' | 'unit' | null>(null);
   const [dismissRotate, setDismissRotate] = useState(false);
   const [booted, setBooted] = useState(false);
-  const [showIntro, setShowIntro] = useState(() => !introSeen());
+  // first launch plays the whole intro; later launches open on the title card
+  const [intro, setIntro] = useState<'full' | 'title' | null>(() => (introSeen() ? 'title' : 'full'));
   const [load, setLoad] = useState<LoadState>({ world: { done: 0, total: 0, label: '' }, sound: { done: 0, total: 0 }, fonts: false });
   useEffect(() => {
     const mq = window.matchMedia(compactQuery);
@@ -1038,7 +1039,7 @@ function GameApp() {
       />
       <TargetDesignator engine={engine} rendererRef={rendererRef} hidden={!!menuMode || showArmory || showBriefing} />
       {!booted && <LoadingScreen state={load} />}
-      {booted && showIntro && <IntroSequence onDone={() => setShowIntro(false)} />}
+      {booted && intro && <IntroSequence key={intro} titleOnly={intro === 'title'} onDone={() => setIntro(null)} />}
       {booted && !menuMode && snap.campaign && <CampaignCoach snap={snap} engine={engine} paused={showArmory || showSideOps || showBriefing} />}
       {booted && menuMode === 'campaign' && (
         <CampaignScreen
@@ -1053,7 +1054,7 @@ function GameApp() {
       {booted && (menuMode === 'title' || menuMode === 'pause') && (
         <MainMenu
           onCampaign={() => setMenuMode('campaign')}
-          onIntro={() => setShowIntro(true)}
+          onIntro={() => setIntro('full')}
           mode={menuMode}
           snap={snap}
           engine={engine}
