@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { CityMap3D } from './CityMap3D';
 import type { GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import {
@@ -15,38 +16,55 @@ import {
   newCampaign,
   rankIndex,
   zoneBlock,
+  type City,
+  type CampaignState,
   type Zone,
-  type ZoneState,
 } from '../game/campaign';
 
 /**
- * OPERATION RECLAIM — the city map between ops.
- * One bold element: the district map, drawn like a thermal plot of the city (held districts burn white,
- * infected ones are cold and hatched, the Hive is the hot core). Everything around it stays quiet.
+ * OPERATION RECLAIM — the tactical map (tacmap).
+ * Full-screen city plot in military-map vernacular: friendly units are rectangles, hostile ones diamonds
+ * (APP-6 frames, so shape carries the side as well as colour), the front line is drawn where our districts
+ * meet theirs, and districts you can't reach yet sit in fog. Details appear only for the selected district.
  */
-const CELL = 150;
-const GAP = 26;
+const D = 300; // district size in map units
+const W = D * 3;
+const FRIEND = '#7fb6d9';
+const HOSTILE = 'var(--accent-crimson)';
 const pad = (n: number) => String(n).padStart(2, '0');
+
+function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 export function CampaignScreen({ engine, onBack, onLaunched }: { snap: UISnapshot; engine: GameEngine; onBack: () => void; onLaunched: () => void }) {
   const [, setTick] = useState(0);
   const refresh = () => setTick((t) => t + 1);
   const camp = getCampaign();
   const city = getCity();
-  // focus on open (game-ui-ux): the first district you can act on is selected, so Enter launches it
-  const [sel, setSel] = useState<number | null>(() => {
-    const c = getCity();
-    if (!c) return null;
-    const camp0 = getCampaign();
-    const contested = c.zones.find((z) => camp0?.zones[z.id].status === 'contested' && !zoneBlock(z.id));
-    return (contested ?? c.zones.find((z) => !zoneBlock(z.id)))?.id ?? null;
-  });
+  const [sel, setSel] = useState<number | null>(() => firstActionable());
+  const [showLog, setShowLog] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
+  const [flat, setFlat] = useState(false); // no WebGL: fall back to the flat tacmap
+
+  const launch = (id: number) => {
+    if (zoneBlock(id)) return;
+    if (engine.startCampaignOp(buildOp(id))) onLaunched();
+  };
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onBack();
-      else if (e.key === 'Enter' && sel !== null && !zoneBlock(sel) && (e.target as HTMLElement)?.tagName !== 'BUTTON') launch(sel);
+      if (e.key === 'Escape') {
+        if (showLog) setShowLog(false);
+        else onBack();
+      } else if (e.key === 'Enter' && sel !== null && !zoneBlock(sel) && (e.target as HTMLElement)?.tagName !== 'BUTTON') launch(sel);
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
@@ -54,374 +72,389 @@ export function CampaignScreen({ engine, onBack, onLaunched }: { snap: UISnapsho
 
   if (!camp || !city) {
     return (
-      <Frame onBack={onBack}>
-        <div className="flex-1 flex flex-col items-start justify-center gap-4 px-6 max-w-[620px]">
-          <div className="tp-head">ยึดเมืองคืนทีละเขต</div>
-          <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-            เมืองถูกสุ่มขึ้นใหม่ทุกแคมเปญ 9 เขต ยึดเขตที่ติดกับฐานของเราทีละเขต ป้องกันเขตที่ถูกตีกลับ ทำภารกิจย่อยหาทหารและข่าวกรอง เลื่อนยศให้ถึง{' '}
-            {COMMANDER_RANKS[HIVE_RANK].th} แล้วบุกรังใหญ่กลางเมืองเพื่อปิดแคมเปญ ทีม ปืน และของแต่งติดตัวไปทุกเขต
-          </p>
-          <Primary
-            onClick={() => {
-              newCampaign();
-              refresh();
-            }}
-          >
-            เริ่มแคมเปญใหม่
-          </Primary>
+      <Shell>
+        <div className="absolute inset-0 flex items-center justify-center p-6">
+          <div className="max-w-[520px]">
+            <div className="tp-display text-[56px] leading-none">Reclaim</div>
+            <p className="text-[15px] leading-relaxed mt-4" style={{ color: 'var(--text-muted)' }}>
+              เมือง 9 เขตถูกฝูงผู้ติดเชื้อยึด ยึดคืนทีละเขตจากฐานส่งกำลัง ป้องกันเขตที่ถูกตีกลับ แล้วบุกรังใหญ่กลางเมือง
+            </p>
+            <div className="flex gap-3 items-center">
+              <BigButton
+                onClick={() => {
+                  newCampaign();
+                  setSel(firstActionable());
+                  refresh();
+                }}
+              >
+                เริ่มแคมเปญ
+              </BigButton>
+              <button onClick={onBack} className="mt-6 px-4 py-4 text-[14px]" style={{ color: 'var(--text-muted)' }}>
+                กลับเมนู
+              </button>
+            </div>
+          </div>
         </div>
-      </Frame>
+      </Shell>
     );
   }
 
   const r = rankIndex(camp.xp);
   const rank = COMMANDER_RANKS[r];
   const next = COMMANDER_RANKS[r + 1];
-  const zone = sel !== null ? city.zones[sel] : null;
-  const zs = sel !== null ? camp.zones[sel] : null;
-  const block = sel !== null ? zoneBlock(sel) : null;
-  const held = camp.zones.filter((z) => z.status !== 'enemy').length;
   const contested = city.zones.filter((z) => camp.zones[z.id].status === 'contested');
-  const W = 3 * CELL + 2 * GAP;
-
-  const launch = (id: number) => {
-    if (zoneBlock(id)) return;
-    if (engine.startCampaignOp(buildOp(id))) onLaunched();
-  };
 
   return (
-    <Frame onBack={onBack}>
-      {/* rank + turn strip */}
-      <div className="px-5 py-3 flex flex-wrap items-center gap-x-8 gap-y-2 border-b" style={{ borderColor: 'var(--border-hair)' }}>
-        <div>
-          <div className="tp-display text-[34px] leading-none">{rank.code}</div>
-          <div className="text-[12px] mt-1" style={{ color: 'var(--text-muted)' }}>
+    <Shell>
+      {flat ? <TacMap city={city} camp={camp} sel={sel} onSelect={setSel} /> : <CityMap3D city={city} camp={camp} sel={sel} onSelect={setSel} onFail={() => setFlat(true)} />}
+
+      {/* top-left: who you are */}
+      <div className="absolute left-4 top-4 sm:left-6 sm:top-5 pointer-events-none" style={{ paddingLeft: 'env(safe-area-inset-left)' }}>
+        <div className="flex items-baseline gap-3">
+          <span className="tp-display text-[34px] leading-none">{rank.code}</span>
+          <span className="text-[14px]" style={{ color: 'var(--text-muted)' }}>
             {rank.th}
-          </div>
+          </span>
         </div>
-        <div className="min-w-[200px] flex-1 max-w-[340px]">
-          <div className="flex justify-between text-[11px]" style={{ color: 'var(--text-muted)' }}>
-            <span>{camp.xp} XP</span>
-            <span>{next ? `${next.th} ที่ ${next.xp}` : 'ยศสูงสุด'}</span>
-          </div>
-          <div className="h-[3px] mt-1.5" style={{ background: 'var(--border-hair)' }}>
-            <div
-              className="h-full"
-              style={{ width: `${next ? Math.min(100, ((camp.xp - rank.xp) / (next.xp - rank.xp)) * 100) : 100}%`, background: 'var(--accent-amber)' }}
-            />
-          </div>
-          {next && (
-            <div className="text-[11px] mt-1.5" style={{ color: 'var(--text-dim)' }}>
-              ยศถัดไปปลดล็อก: {next.unlockText}
-            </div>
-          )}
+        <div className="mt-2 h-[2px] w-[180px]" style={{ background: 'var(--border-strong)' }}>
+          <div className="h-full" style={{ width: `${next ? Math.min(100, ((camp.xp - rank.xp) / (next.xp - rank.xp)) * 100) : 100}%`, background: 'var(--text-main)' }} />
         </div>
-        <Num v={pad(camp.turn)} l="ตา" />
-        <Num v={`${held}/9`} l="เขตที่ถือ" />
-        <Num v={`+${(held - 1) * CAMPAIGN_RULES.SUPPLY_PER_ZONE}`} l="เสบียงต่อตา" />
+        {next && (
+          <div className="mt-1.5 text-[12px]" style={{ color: 'var(--text-dim)' }}>
+            อีก {next.xp - camp.xp} XP ถึง{next.th}
+          </div>
+        )}
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]">
-        {/* ── the map ───────────────────────────────────────────────── */}
-        <div className="relative flex items-center justify-center p-4 lg:p-6 min-h-[360px]">
-          <svg viewBox={`-20 -20 ${W + 40} ${W + 40}`} className="w-full max-w-[620px] h-auto" role="img" aria-label="แผนที่เขตในเมือง">
-            <defs>
-              <pattern id="rc-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                <line x1="0" y1="0" x2="0" y2="7" stroke="var(--accent-crimson)" strokeOpacity="0.35" strokeWidth="1.4" />
-              </pattern>
-              <radialGradient id="rc-core">
-                <stop offset="0%" stopColor="var(--accent-crimson)" stopOpacity="0.85" />
-                <stop offset="100%" stopColor="var(--accent-crimson)" stopOpacity="0.05" />
-              </radialGradient>
-            </defs>
-            {/* roads */}
-            {city.zones.flatMap((z) =>
-              z.neighbors
-                .filter((n) => n > z.id)
-                .map((n) => {
-                  const o = city.zones[n];
-                  const a = centre(z);
-                  const b = centre(o);
-                  const ours = camp.zones[z.id].status !== 'enemy' && camp.zones[n].status !== 'enemy';
-                  return (
-                    <line
-                      key={`${z.id}-${n}`}
-                      x1={a.x}
-                      y1={a.y}
-                      x2={b.x}
-                      y2={b.y}
-                      stroke={ours ? 'var(--text-main)' : 'var(--border-strong)'}
-                      strokeWidth={ours ? 3 : 2}
-                      strokeDasharray={ours ? undefined : '6 6'}
-                    />
-                  );
-                })
-            )}
-            {city.zones.map((z) => (
-              <District key={z.id} z={z} s={camp.zones[z.id]} on={sel === z.id} open={!zoneBlock(z.id)} onClick={() => setSel(z.id)} />
-            ))}
-          </svg>
-          {camp.won && (
-            <div className="absolute inset-x-0 top-6 text-center">
-              <div className="tp-display text-[40px]">เมืองถูกยึดคืนแล้ว</div>
-              <div className="text-[12px] mt-1" style={{ color: 'var(--text-muted)' }}>
-                จบแคมเปญใน {camp.turn} ตา
-              </div>
-            </div>
-          )}
-        </div>
+      {/* top-centre: what needs you now */}
+      <div className="absolute left-1/2 -translate-x-1/2 top-4 sm:top-5 flex flex-col items-center gap-2 w-[min(520px,60vw)]">
+        {camp.active && (
+          <button
+            className="px-5 py-2.5 border text-[14px] hover:bg-white hover:text-black"
+            style={{ borderColor: 'var(--text-main)', background: 'rgba(5,5,5,0.8)' }}
+            onClick={() => engine.resumeCampaignOp() && onLaunched()}
+          >
+            เล่นต่อ: {camp.active.op.name}
+          </button>
+        )}
+        {contested.map((z) => (
+          <button
+            key={z.id}
+            className="px-4 py-1.5 text-[13px] border"
+            style={{ borderColor: HOSTILE, color: HOSTILE, background: 'rgba(5,5,5,0.8)' }}
+            onClick={() => setSel(z.id)}
+          >
+            {z.name} ถูกตีกลับ เหลือ {camp.zones[z.id].deadline} ตา
+          </button>
+        ))}
+        {camp.won && <div className="tp-display text-[40px] text-center">เมืองถูกยึดคืนแล้ว</div>}
+      </div>
 
-        {/* ── side sheet ────────────────────────────────────────────── */}
-        <aside className="border-t lg:border-t-0 lg:border-l flex flex-col min-h-0" style={{ borderColor: 'var(--border-hair)' }}>
-          <div className="flex-1 min-h-0 overflow-y-auto p-5 flex flex-col gap-4">
-            {camp.active && (
-              <div className="border p-3" style={{ borderColor: 'var(--accent-amber)' }}>
-                <div className="text-[13px]">ภารกิจค้างอยู่: {camp.active.op.name}</div>
-                <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
-                  {camp.active.op.kind === 'defend' ? 'ป้องกันเขต' : 'ยึดเขต'} · เล่นต่อจาก wave ที่เคลียร์ล่าสุด
-                </div>
-                <Primary
-                  onClick={() => {
-                    if (engine.resumeCampaignOp()) onLaunched();
-                  }}
-                >
-                  เล่นภารกิจต่อ
-                </Primary>
-              </div>
-            )}
-            {contested.length > 0 && (
-              <div className="text-[12px] leading-relaxed" style={{ color: 'var(--accent-crimson)' }}>
-                {contested.map((z) => `${z.name} ถูกตีกลับ เหลือ ${camp.zones[z.id].deadline} ตา`).join(' / ')}
-              </div>
-            )}
-
-            {zone && zs ? (
-              <ZoneSheet zone={zone} s={zs} block={block} onLaunch={() => launch(zone.id)} />
-            ) : (
-              <p className="text-[12.5px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                แตะเขตบนแผนที่เพื่อดูรายละเอียด เขตที่มีกรอบสว่างคือเขตที่ออกรบได้ตอนนี้
-              </p>
-            )}
-
-            <div>
-              <div className="text-[12px] mb-2" style={{ color: 'var(--text-muted)' }}>
-                บันทึกการรบ
-              </div>
-              <ul className="flex flex-col gap-1.5">
-                {camp.log.slice(0, 8).map((l, i) => (
-                  <li key={i} className="text-[11.5px] leading-snug" style={{ color: i === 0 ? 'var(--text-main)' : 'var(--text-dim)' }}>
-                    {l}
-                  </li>
-                ))}
-              </ul>
-            </div>
+      {/* top-right: turn + exit */}
+      <div className="absolute right-4 top-4 sm:right-6 sm:top-5 flex items-center gap-5" style={{ paddingRight: 'env(safe-area-inset-right)' }}>
+        <div className="text-right">
+          <div className="tp-num text-[26px] leading-none">{pad(camp.turn)}</div>
+          <div className="text-[12px] mt-1" style={{ color: 'var(--text-dim)' }}>
+            ตา
           </div>
-          <div className="px-5 py-3 border-t flex items-center justify-between gap-2" style={{ borderColor: 'var(--border-hair)' }}>
+        </div>
+        <button onClick={onBack} className="px-3 py-2 border text-[13px] hover:bg-white hover:text-black" style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.7)' }}>
+          เมนู
+        </button>
+      </div>
+
+      {/* bottom-left: log drawer toggle */}
+      <button
+        className="absolute left-4 bottom-4 sm:left-6 sm:bottom-5 px-3 py-2 border text-[13px] hover:bg-white hover:text-black"
+        style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.7)' }}
+        onClick={() => setShowLog((v) => !v)}
+        aria-expanded={showLog}
+      >
+        บันทึกการรบ
+      </button>
+      {showLog && (
+        <div className="absolute left-4 bottom-16 sm:left-6 w-[min(380px,88vw)] border p-4" style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.94)' }}>
+          <ul className="flex flex-col gap-1.5 max-h-[40vh] overflow-y-auto">
+            {camp.log.slice(0, 20).map((l, i) => (
+              <li key={i} className="text-[13px] leading-snug" style={{ color: i === 0 ? 'var(--text-main)' : 'var(--text-muted)' }}>
+                {l}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 pt-3 border-t flex justify-between items-center" style={{ borderColor: 'var(--border-hair)' }}>
+            <span className="text-[12px]" style={{ color: 'var(--text-dim)' }}>
+              เมือง #{camp.seed.toString(36)}
+            </span>
             <button
-              className="text-[11px]"
-              style={{ color: confirmNew ? 'var(--accent-crimson)' : 'var(--text-dim)' }}
+              className="text-[12px]"
+              style={{ color: confirmNew ? HOSTILE : 'var(--text-muted)' }}
               onClick={() => {
                 if (!confirmNew) return setConfirmNew(true);
                 abandonCampaign();
                 newCampaign();
                 setConfirmNew(false);
-                setSel(null);
+                setShowLog(false);
+                setSel(firstActionable());
                 refresh();
               }}
             >
-              {confirmNew ? 'กดอีกครั้งเพื่อทิ้งแคมเปญนี้และเริ่มเมืองใหม่' : 'เริ่มเมืองใหม่'}
+              {confirmNew ? 'กดอีกครั้งเพื่อทิ้งแคมเปญนี้' : 'เริ่มเมืองใหม่'}
             </button>
-            <span className="text-[11px]" style={{ color: 'var(--text-dim)' }}>
-              เมือง #{camp.seed.toString(36)}
-            </span>
           </div>
-        </aside>
-      </div>
-    </Frame>
+        </div>
+      )}
+
+      {/* bottom-centre: the selected district, and the one decision it offers */}
+      {sel !== null && !showLog && <DistrictCard zone={city.zones[sel]} camp={camp} onLaunch={() => launch(sel)} onClose={() => setSel(null)} />}
+    </Shell>
   );
 }
 
-function centre(z: Zone) {
-  return { x: z.gx * (CELL + GAP) + CELL / 2, y: z.gy * (CELL + GAP) + CELL / 2 };
+function firstActionable(): number | null {
+  const c = getCity();
+  const camp = getCampaign();
+  if (!c || !camp) return null;
+  const contested = c.zones.find((z) => camp.zones[z.id].status === 'contested' && !zoneBlock(z.id));
+  return (contested ?? c.zones.find((z) => !zoneBlock(z.id)))?.id ?? null;
 }
 
-function District({ z, s, on, open, onClick }: { z: Zone; s: ZoneState; on: boolean; open: boolean; onClick: () => void }) {
-  const x = z.gx * (CELL + GAP);
-  const y = z.gy * (CELL + GAP);
-  const ours = s.status === 'player';
+// ------------------------------------------------------------------------------------------------ the map
+function TacMap({ city, camp, sel, onSelect }: { city: City; camp: CampaignState; sel: number | null; onSelect: (id: number) => void }) {
+  // street grid per district, from the district's own seed (same city, same streets)
+  const streets = useMemo(
+    () =>
+      city.zones.map((z) => {
+        const R = rng(z.mapSeed);
+        const x0 = z.gx * D;
+        const y0 = z.gy * D;
+        const lines: [number, number, number, number][] = [];
+        const nv = 3 + Math.floor(R() * 3);
+        const nh = 3 + Math.floor(R() * 3);
+        for (let i = 1; i <= nv; i++) {
+          const x = x0 + (i / (nv + 1)) * D + (R() - 0.5) * 18;
+          lines.push([x, y0 + 8, x + (R() - 0.5) * 14, y0 + D - 8]);
+        }
+        for (let i = 1; i <= nh; i++) {
+          const y = y0 + (i / (nh + 1)) * D + (R() - 0.5) * 18;
+          lines.push([x0 + 8, y, x0 + D - 8, y + (R() - 0.5) * 14]);
+        }
+        return lines;
+      }),
+    [city]
+  );
+  const st = (id: number) => camp.zones[id].status;
+  const friendly = (id: number) => st(id) !== 'enemy';
+  // forward line: shared edges between a district we hold and one they hold
+  const front: [number, number, number, number][] = [];
+  for (const z of city.zones)
+    for (const o of city.zones) {
+      if (o.id <= z.id || Math.abs(o.gx - z.gx) + Math.abs(o.gy - z.gy) !== 1) continue;
+      if (friendly(z.id) === friendly(o.id)) continue;
+      if (o.gx !== z.gx) {
+        const x = Math.max(o.gx, z.gx) * D;
+        front.push([x, z.gy * D + 10, x, z.gy * D + D - 10]);
+      } else {
+        const y = Math.max(o.gy, z.gy) * D;
+        front.push([z.gx * D + 10, y, z.gx * D + D - 10, y]);
+      }
+    }
+
+  return (
+    <svg viewBox={`-60 -60 ${W + 120} ${W + 120}`} preserveAspectRatio="xMidYMid meet" className="absolute inset-0 w-full h-full" role="img" aria-label="แผนที่ยุทธวิธีของเมือง">
+      <defs>
+        <pattern id="tm-grid" width="30" height="30" patternUnits="userSpaceOnUse">
+          <path d="M30 0H0V30" fill="none" stroke="var(--border-hair)" strokeWidth="0.6" />
+        </pattern>
+      </defs>
+      <rect x={-2000} y={-2000} width={W + 4000} height={W + 4000} fill="url(#tm-grid)" />
+      {city.zones.map((z) => {
+        const fog = st(z.id) === 'enemy' && !!zoneBlock(z.id);
+        return (
+          <g key={`g${z.id}`} opacity={fog ? 0.45 : 1}>
+            <rect x={z.gx * D + 4} y={z.gy * D + 4} width={D - 8} height={D - 8} fill={friendly(z.id) ? 'rgba(127,182,217,0.06)' : 'rgba(196,85,79,0.05)'} />
+            {streets[z.id].map(([a, b, c, d], i) => (
+              <line key={i} x1={a} y1={b} x2={c} y2={d} stroke="var(--border-strong)" strokeWidth="1.4" strokeOpacity="0.55" />
+            ))}
+          </g>
+        );
+      })}
+      {/* main routes between districts (cut roads are simply absent) */}
+      {city.zones.flatMap((z) =>
+        z.neighbors
+          .filter((n) => n > z.id)
+          .map((n) => {
+            const o = city.zones[n];
+            return (
+              <line
+                key={`r${z.id}-${n}`}
+                x1={z.gx * D + D / 2}
+                y1={z.gy * D + D / 2}
+                x2={o.gx * D + D / 2}
+                y2={o.gy * D + D / 2}
+                stroke="var(--text-dim)"
+                strokeWidth="3"
+                strokeOpacity="0.6"
+              />
+            );
+          })
+      )}
+      {front.map(([a, b, c, d], i) => (
+        <line key={`f${i}`} x1={a} y1={b} x2={c} y2={d} stroke={FRIEND} strokeWidth="3" strokeDasharray="14 6" />
+      ))}
+      {city.zones.map((z) => (
+        <Marker key={z.id} z={z} camp={camp} on={sel === z.id} onClick={() => onSelect(z.id)} />
+      ))}
+    </svg>
+  );
+}
+
+function Marker({ z, camp, on, onClick }: { z: Zone; camp: CampaignState; on: boolean; onClick: () => void }) {
+  const s = camp.zones[z.id];
+  const cx = z.gx * D + D / 2;
+  const cy = z.gy * D + D / 2;
+  const ours = s.status !== 'enemy';
+  const open = !zoneBlock(z.id);
+  const fog = !ours && !open;
   const hive = z.archetype === 'hive';
-  const fill = ours ? 'var(--text-main)' : 'var(--bg-card)';
-  const ink = ours ? 'var(--accent-ink)' : 'var(--text-main)';
+  const col = ours ? FRIEND : HOSTILE;
   return (
     <g
       onClick={onClick}
-      style={{ cursor: 'pointer' }}
+      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onClick()}
       role="button"
       tabIndex={0}
-      aria-label={`${z.name}, ${ours ? 'ยึดแล้ว' : s.status === 'contested' ? 'ถูกตีกลับ' : 'ศัตรู'}`}
-      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onClick()}
-      className="rc-district"
+      aria-label={`${z.name}, ${ours ? (s.status === 'contested' ? 'ถูกตีกลับ' : 'ฝ่ายเรา') : 'ศัตรู'}`}
+      className="tm-marker"
+      opacity={fog ? 0.5 : 1}
+      style={{ cursor: 'pointer' }}
     >
-      <rect x={x} y={y} width={CELL} height={CELL} fill={fill} />
-      {!ours && <rect x={x} y={y} width={CELL} height={CELL} fill="url(#rc-hatch)" />}
-      {hive && !ours && <circle cx={x + CELL / 2} cy={y + CELL / 2} r={CELL * 0.48} fill="url(#rc-core)" />}
-      {s.status === 'contested' && (
-        <rect x={x + 3} y={y + 3} width={CELL - 6} height={CELL - 6} fill="none" stroke="var(--accent-crimson)" strokeWidth="4" className="rc-pulse" />
+      <rect x={cx - 80} y={cy - 70} width={160} height={160} fill="transparent" />
+      {ours ? (
+        <>
+          <rect x={cx - 34} y={cy - 22} width={68} height={44} fill="rgba(5,5,5,0.85)" stroke={col} strokeWidth="3" />
+          {z.archetype === 'lz' ? (
+            <text x={cx} y={cy + 7} textAnchor="middle" fill={col} fontSize="18" style={{ fontFamily: 'var(--font-ui)', fontWeight: 600 }}>
+              HQ
+            </text>
+          ) : (
+            <path d={`M${cx - 34} ${cy - 22}L${cx + 34} ${cy + 22}M${cx + 34} ${cy - 22}L${cx - 34} ${cy + 22}`} stroke={col} strokeWidth="2" />
+          )}
+          {s.status === 'contested' && <rect x={cx - 42} y={cy - 30} width={84} height={60} fill="none" stroke={HOSTILE} strokeWidth="3" className="rc-pulse" />}
+        </>
+      ) : (
+        <>
+          <path d={`M${cx} ${cy - 36}L${cx + 36} ${cy}L${cx} ${cy + 36}L${cx - 36} ${cy}Z`} fill={hive ? 'rgba(196,85,79,0.35)' : 'rgba(5,5,5,0.85)'} stroke={col} strokeWidth="3" />
+          {hive ? (
+            <circle cx={cx} cy={cy} r={9} fill={col} />
+          ) : (
+            <path d={`M${cx - 18} ${cy - 18}L${cx + 18} ${cy + 18}M${cx + 18} ${cy - 18}L${cx - 18} ${cy + 18}`} stroke={col} strokeWidth="2" />
+          )}
+          {/* echelon marks above the frame = district difficulty */}
+          {z.tier >= 1 && z.tier <= 4 &&
+            Array.from({ length: z.tier }, (_, k) => <circle key={k} cx={cx - (z.tier - 1) * 7 + k * 14} cy={cy - 48} r={4} fill={col} />)}
+        </>
       )}
-      <rect
-        x={x - 5}
-        y={y - 5}
-        width={CELL + 10}
-        height={CELL + 10}
-        fill="none"
-        stroke={on ? 'var(--text-main)' : open ? 'var(--text-muted)' : 'transparent'}
-        strokeWidth={on ? 2.5 : 1.2}
-        strokeDasharray={on ? undefined : '3 4'}
-      />
-      <text x={x + 12} y={y + 26} fill={ink} fontSize="15" style={{ fontFamily: 'var(--font-ui)', fontWeight: 500 }}>
+      <text x={cx} y={cy + 64} textAnchor="middle" fill="var(--text-main)" fontSize="17" style={{ fontFamily: 'var(--font-ui)', fontWeight: 450 }}>
         {z.name}
       </text>
-      <text x={x + 12} y={y + 44} fill={ink} fillOpacity={0.65} fontSize="11" style={{ fontFamily: 'var(--font-ui)' }}>
-        {ARCHETYPES[z.archetype].th}
-      </text>
-      {z.tier >= 1 && z.tier <= 4 && (
-        <text x={x + CELL - 12} y={y + CELL - 14} textAnchor="end" fill={ink} fontSize="30" className="tp-num" style={{ fontFamily: 'var(--font-ui)' }}>
-          {z.tier}
-        </text>
-      )}
-      {!ours &&
-        z.missions.map((m, k) => {
-          const done = s.missionsDone.includes(m);
-          const bx = x + 12 + k * 34;
-          return (
-            <g key={m} opacity={done ? 0.35 : 1}>
-              <rect x={bx} y={y + 58} width={30} height={18} fill="none" stroke="var(--text-main)" strokeWidth={1} />
-              <text x={bx + 15} y={y + 71} textAnchor="middle" fill="var(--text-main)" fontSize="10" style={{ fontFamily: 'var(--font-ui)', letterSpacing: '0.08em' }}>
-                {MISSIONS[m].code}
-              </text>
-            </g>
-          );
-        })}
-      {z.hazard && (
-        <text x={x + 12} y={y + CELL - 16} fill={ours ? ink : 'var(--accent-crimson)'} fontSize="11" style={{ fontFamily: 'var(--font-ui)' }}>
+      {z.hazard && !ours && (
+        <text x={cx} y={cy + 84} textAnchor="middle" fill={HOSTILE} fontSize="13" style={{ fontFamily: 'var(--font-ui)' }}>
           {HAZARDS[z.hazard].th}
         </text>
+      )}
+      {on && (
+        <path
+          d={`M${cx - 58} ${cy - 40}v-14h14M${cx + 58} ${cy - 40}v-14h-14M${cx - 58} ${cy + 40}v14h14M${cx + 58} ${cy + 40}v14h-14`}
+          fill="none"
+          stroke="var(--text-main)"
+          strokeWidth="2.5"
+        />
       )}
     </g>
   );
 }
 
-function ZoneSheet({ zone, s, block, onLaunch }: { zone: Zone; s: ZoneState; block: string | null; onLaunch: () => void }) {
-  const a = ARCHETYPES[zone.archetype];
+// ------------------------------------------------------------------------------------------------ district card
+function DistrictCard({ zone, camp, onLaunch, onClose }: { zone: Zone; camp: CampaignState; onLaunch: () => void; onClose: () => void }) {
+  const s = camp.zones[zone.id];
+  const block = zoneBlock(zone.id);
   const defend = s.status === 'contested';
+  const ours = s.status === 'player';
   const waves = defend ? CAMPAIGN_RULES.DEFEND_WAVES : CAMPAIGN_RULES.TIER_WAVES[zone.tier];
+  const facts: string[] = [];
+  if (zone.archetype === 'lz') facts.push('ฐานส่งกำลังของเรา');
+  else if (ours) facts.push(`ภัยคุกคาม ${s.threat}/${CAMPAIGN_RULES.THREAT_COUNTER}`);
+  else {
+    facts.push(`${waves} wave`);
+    if (!defend) facts.push(zone.tier >= 4 ? 'บอส Omega Tyrant' : 'บอส Juggernaut');
+    if (zone.hazard) facts.push(HAZARDS[zone.hazard].th);
+  }
+  const missions = !ours ? zone.missions : [];
   return (
-    <div className="flex flex-col gap-3">
-      <div>
-        <div className="tp-head">{zone.name}</div>
-        <div className="text-[12px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-          {a.th}
-          {zone.tier >= 1 && zone.tier <= 4 ? ` · ระดับ ${zone.tier}` : ''}
-          {zone.hazard ? ` · ${HAZARDS[zone.hazard].th}` : ''}
-        </div>
-      </div>
-      {zone.archetype !== 'lz' && (
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[12px]">
-          <dt style={{ color: 'var(--text-dim)' }}>สถานะ</dt>
-          <dd>{s.status === 'player' ? 'ยึดแล้ว' : defend ? `ถูกตีกลับ เหลือ ${s.deadline} ตา` : 'ฝูงผู้ติดเชื้อยึดอยู่'}</dd>
-          {s.status !== 'player' && (
-            <>
-              <dt style={{ color: 'var(--text-dim)' }}>จำนวน wave</dt>
-              <dd>
-                {waves} wave {defend ? '' : `· บอสรัง${zone.tier >= 4 ? ' Omega Tyrant' : ' Juggernaut'}`}
-              </dd>
-            </>
-          )}
-          {s.status === 'player' && (
-            <>
-              <dt style={{ color: 'var(--text-dim)' }}>ภัยคุกคาม</dt>
-              <dd>
-                {s.threat}/{CAMPAIGN_RULES.THREAT_COUNTER}
-              </dd>
-            </>
-          )}
-        </dl>
-      )}
-      {zone.missions.length > 0 && s.status !== 'player' && (
-        <div>
-          <div className="text-[12px] mb-1.5" style={{ color: 'var(--text-muted)' }}>
-            ภารกิจย่อย (เล่นได้ช่วงพักระหว่าง wave)
-          </div>
-          <ul className="flex flex-col gap-2">
-            {zone.missions.map((m) => (
-              <li key={m} className="text-[12px] leading-snug" style={{ opacity: s.missionsDone.includes(m) ? 0.4 : 1 }}>
-                <span>{MISSIONS[m].th}</span>
-                {s.missionsDone.includes(m) && <span style={{ color: 'var(--text-dim)' }}> (ทำแล้ว)</span>}
-                <div className="text-[11px]" style={{ color: 'var(--text-dim)' }}>
-                  {MISSIONS[m].reward}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {zone.archetype === 'lz' ? (
-        <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
-          ฐานส่งกำลังของเรา ไม่ถูกโจมตี
-        </p>
-      ) : s.status === 'player' ? null : block ? (
-        <p className="text-[12px]" style={{ color: 'var(--text-dim)' }}>
-          {block}
-        </p>
-      ) : (
-        <Primary onClick={onLaunch}>{defend ? `ป้องกัน ${zone.name}` : zone.archetype === 'hive' ? 'บุกรังใหญ่' : `บุกยึด ${zone.name}`}</Primary>
-      )}
-    </div>
-  );
-}
-
-function Frame({ children, onBack }: { children: ReactNode; onBack: () => void }) {
-  return (
-    <div className="fixed inset-0 z-[85] flex items-center justify-center p-2 sm:p-4 select-none tp-fade" style={{ fontFamily: 'var(--font-ui)', background: 'rgba(4,4,4,0.9)' }}>
-      <div
-        className="relative w-full max-w-[1180px] h-[96dvh] lg:h-[min(800px,92vh)] flex flex-col overflow-hidden border"
-        style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.92)', paddingLeft: 'env(safe-area-inset-left)' }}
-      >
-        <div className="px-5 pt-4 pb-3 flex items-end justify-between gap-4 border-b" style={{ borderColor: 'var(--border-hair)' }}>
-          <div>
-            <div className="tp-display text-[44px] leading-none">Reclaim</div>
-            <div className="text-[12px] mt-1" style={{ color: 'var(--text-muted)' }}>
-              แคมเปญยึดเมืองคืน
-            </div>
-          </div>
-          <button onClick={onBack} className="tp-chip mb-1">
-            กลับเมนู (Esc)
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function Num({ v, l }: { v: string; l: string }) {
-  return (
-    <div>
-      <div className="tp-num text-[24px] leading-none">{v}</div>
-      <div className="text-[11px] mt-1" style={{ color: 'var(--text-dim)' }}>
-        {l}
-      </div>
-    </div>
-  );
-}
-
-function Primary({ children, onClick }: { children: ReactNode; onClick?: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      className="mt-2 self-start px-6 py-3 text-[13px] tracking-[0.06em] border transition-colors hover:bg-white hover:text-black focus-visible:outline focus-visible:outline-2"
-      style={{ borderColor: 'var(--border-strong)' }}
+    <div
+      className="absolute left-1/2 -translate-x-1/2 bottom-4 sm:bottom-6 w-[min(560px,94vw)] border coach-in"
+      style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.92)', marginBottom: 'env(safe-area-inset-bottom)' }}
     >
+      <div className="px-5 pt-4 pb-4 flex gap-5 items-end">
+        <div className="flex-1 min-w-0">
+          <div className="text-[13px]" style={{ color: 'var(--text-dim)' }}>
+            {ARCHETYPES[zone.archetype].th}
+          </div>
+          <div className="text-[24px] leading-tight mt-0.5" style={{ fontWeight: 500 }}>
+            {zone.name}
+          </div>
+          <div className="text-[14px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
+            {facts.join('  ·  ')}
+          </div>
+          {missions.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {missions.map((m) => {
+                const done = s.missionsDone.includes(m);
+                return (
+                  <span key={m} className="px-2 py-1 border text-[12px]" style={{ borderColor: 'var(--border-strong)', opacity: done ? 0.4 : 1 }} title={MISSIONS[m].reward}>
+                    {MISSIONS[m].th}
+                    {done ? ' ✓' : ''}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+          {block && !ours && zone.archetype !== 'lz' && (
+            <div className="text-[13px] mt-3" style={{ color: 'var(--text-dim)' }}>
+              {block}
+              {zone.archetype === 'hive' && !block.includes('ยศ') ? ` · ต้องได้ยศ${COMMANDER_RANKS[HIVE_RANK].th}ด้วย` : ''}
+            </div>
+          )}
+        </div>
+        {!block && !ours && (
+          <button
+            onClick={onLaunch}
+            className="shrink-0 px-6 py-3.5 text-[15px] border transition-colors hover:bg-white hover:text-black focus-visible:outline focus-visible:outline-2"
+            style={{ borderColor: defend ? HOSTILE : 'var(--text-main)', color: defend ? HOSTILE : undefined }}
+            autoFocus
+          >
+            {defend ? 'ป้องกัน' : zone.archetype === 'hive' ? 'บุกรัง' : 'บุกยึด'}
+          </button>
+        )}
+      </div>
+      <button className="absolute right-2 top-2 w-8 h-8 text-[18px]" style={{ color: 'var(--text-dim)' }} onClick={onClose} aria-label="ปิด">
+        ×
+      </button>
+    </div>
+  );
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  return (
+    <div className="fixed inset-0 z-[85] select-none tp-fade overflow-hidden" style={{ fontFamily: 'var(--font-ui)', background: '#050606' }}>
+      {children}
+    </div>
+  );
+}
+
+function BigButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="mt-6 px-8 py-4 text-[16px] border hover:bg-white hover:text-black focus-visible:outline focus-visible:outline-2" style={{ borderColor: 'var(--text-main)' }} autoFocus>
       {children}
     </button>
   );

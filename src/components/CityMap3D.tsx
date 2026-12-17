@@ -1,0 +1,651 @@
+import { useEffect, useMemo, useRef } from 'react';
+import * as THREE from 'three';
+import { HAZARDS, zoneBlock, type CampaignState, type City } from '../game/campaign';
+import { GH, GW, MAP_H, MAP_W, buildCityPlan, type CityPlan } from '../game/citymap';
+
+/**
+ * The campaign tacmap as a real city: a tilted 3D plan generated from the campaign seed (src/game/citymap.ts).
+ * Ground texture = streets, blocks, river, parks; overlay texture = district control, borders, front line and
+ * the attack route; extruded buildings tinted by who holds the district; HTML pins float above each district.
+ * Drag to pan, wheel / pinch to zoom, click a district or its pin to select it.
+ */
+const FRIEND = '#7fb6d9';
+const HOSTILE = '#c4554f';
+const ROUTE = '#ff7a2f';
+const TEX_W = 2048;
+const TEX_H = Math.round((TEX_W * MAP_H) / MAP_W);
+const K = TEX_W / MAP_W;
+const PITCH = (54 * Math.PI) / 180;
+
+type Side = 'friend' | 'contested' | 'enemy' | 'fog';
+
+export function CityMap3D({
+  city,
+  camp,
+  sel,
+  onSelect,
+  onFail,
+}: {
+  city: City;
+  camp: CampaignState;
+  sel: number | null;
+  onSelect: (id: number) => void;
+  onFail: () => void;
+}) {
+  const plan = useMemo(() => buildCityPlan(city), [city.seed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mount = useRef<HTMLDivElement>(null);
+  const pinRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const stemRefs = useRef<(SVGLineElement | null)[]>([]);
+  const live = useRef({ sel, onSelect });
+  live.current = { sel, onSelect };
+  const api = useRef<{ paint: (sides: Side[], sel: number | null) => void } | null>(null);
+
+  const sides: Side[] = city.zones.map((z) => {
+    const s = camp.zones[z.id].status;
+    if (s === 'contested') return 'contested';
+    if (s === 'player') return 'friend';
+    return zoneBlock(z.id) ? 'fog' : 'enemy';
+  });
+  const sig = sides.join(',') + '|' + sel;
+
+  // ------------------------------------------------------------------ scene (once per city)
+  useEffect(() => {
+    const el = mount.current;
+    if (!el) return;
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    } catch {
+      onFail();
+      return;
+    }
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.setClearColor('#050606');
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    el.appendChild(renderer.domElement);
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.touchAction = 'none';
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog('#050606', 1800, 4200);
+    const camera = new THREE.PerspectiveCamera(30, 1, 10, 9000);
+    scene.add(new THREE.AmbientLight('#ffffff', 0.62));
+    const sun = new THREE.DirectionalLight('#dfe8ef', 1.05);
+    sun.position.set(-0.55, 1, 0.35);
+    scene.add(sun);
+
+    const disposables: { dispose: () => void }[] = [];
+    const track = <T extends { dispose: () => void }>(o: T) => (disposables.push(o), o);
+
+    // outskirts: dark ground with a faint tactical grid, so the city doesn't end at a hard edge
+    const gridTex = track(new THREE.CanvasTexture(drawGridTile()));
+    gridTex.wrapS = gridTex.wrapT = THREE.RepeatWrapping;
+    gridTex.repeat.set(60, 60);
+    gridTex.colorSpace = THREE.SRGBColorSpace;
+    const outskirts = new THREE.Mesh(track(new THREE.PlaneGeometry(12000, 12000)), track(new THREE.MeshBasicMaterial({ map: gridTex })));
+    outskirts.rotation.x = -Math.PI / 2;
+    outskirts.position.y = -0.6;
+    scene.add(outskirts);
+
+    // city ground
+    const baseTex = track(new THREE.CanvasTexture(drawBase(plan, city)));
+    baseTex.colorSpace = THREE.SRGBColorSpace;
+    baseTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const ground = new THREE.Mesh(track(new THREE.PlaneGeometry(MAP_W, MAP_H)), track(new THREE.MeshBasicMaterial({ map: baseTex })));
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+
+    // control overlay (repainted when the campaign changes)
+    const overCanvas = document.createElement('canvas');
+    overCanvas.width = TEX_W;
+    overCanvas.height = TEX_H;
+    const overTex = track(new THREE.CanvasTexture(overCanvas));
+    overTex.colorSpace = THREE.SRGBColorSpace;
+    overTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const over = new THREE.Mesh(track(new THREE.PlaneGeometry(MAP_W, MAP_H)), track(new THREE.MeshBasicMaterial({ map: overTex, transparent: true, depthWrite: false })));
+    over.rotation.x = -Math.PI / 2;
+    over.position.y = 0.4;
+    scene.add(over);
+
+    // buildings: one instanced box, base at y=0, darker at the foot
+    const box = track(new THREE.BoxGeometry(1, 1, 1));
+    box.translate(0, 0.5, 0);
+    const pos = box.getAttribute('position');
+    const cols = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const t = pos.getY(i) > 0.5 ? 1 : 0.16;
+      cols[i * 3] = cols[i * 3 + 1] = cols[i * 3 + 2] = t;
+    }
+    box.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    const bMat = track(new THREE.MeshLambertMaterial({ vertexColors: true }));
+    const blds = new THREE.InstancedMesh(box, bMat, plan.buildings.length);
+    const m4 = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    plan.buildings.forEach((b, i) => {
+      q.setFromAxisAngle(up, -b.rot);
+      m4.compose(new THREE.Vector3(b.x - MAP_W / 2, 0, b.y - MAP_H / 2), q, new THREE.Vector3(b.w, b.h, b.d));
+      blds.setMatrixAt(i, m4);
+      blds.setColorAt(i, new THREE.Color('#555'));
+    });
+    scene.add(blds);
+
+    // light beams on the FOB and the Hive (the two places the story turns on)
+    const beam = (zone: number, color: string, h: number) => {
+      const [x, y] = plan.seeds[zone];
+      const mat = track(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const m = new THREE.Mesh(track(new THREE.CylinderGeometry(2.2, 2.2, h, 12, 1, true)), mat);
+      m.position.set(x - MAP_W / 2, h / 2, y - MAP_H / 2);
+      scene.add(m);
+      const ring = new THREE.Mesh(track(new THREE.RingGeometry(26, 30, 48)), track(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false })));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(x - MAP_W / 2, 0.8, y - MAP_H / 2);
+      scene.add(ring);
+      return { mat, ring };
+    };
+    const hiveFx = beam(city.hiveId, HOSTILE, 220);
+    beam(city.lzId, FRIEND, 140);
+
+    const tint: Record<Side, THREE.Color> = {
+      friend: new THREE.Color('#9cc6de'),
+      contested: new THREE.Color('#d9906c'),
+      enemy: new THREE.Color('#6d6462'),
+      fog: new THREE.Color('#2b2c2d'),
+    };
+    const hiveTint = new THREE.Color('#b54a44');
+    const tmp = new THREE.Color();
+    api.current = {
+      paint(s, selected) {
+        drawOverlay(overCanvas, plan, city, s, selected);
+        overTex.needsUpdate = true;
+        plan.buildings.forEach((b, i) => {
+          tmp.copy(b.zone === city.hiveId && s[b.zone] !== 'friend' ? hiveTint : tint[s[b.zone]]);
+          if (b.zone === selected) tmp.multiplyScalar(1.3);
+          blds.setColorAt(i, tmp);
+        });
+        if (blds.instanceColor) blds.instanceColor.needsUpdate = true;
+      },
+    };
+
+    // ---- camera rig
+    const rig = { zoom: 1, pan: new THREE.Vector2(0, 0), target: new THREE.Vector3(), w: 1, h: 1, fit: 2000 };
+    const resize = () => {
+      rig.w = el.clientWidth || 1;
+      rig.h = el.clientHeight || 1;
+      renderer.setSize(rig.w, rig.h, false);
+      renderer.domElement.style.width = '100%';
+      renderer.domElement.style.height = '100%';
+      camera.aspect = rig.w / rig.h;
+      const vf = THREE.MathUtils.degToRad(camera.fov) / 2;
+      const hf = Math.atan(Math.tan(vf) * camera.aspect);
+      rig.fit = Math.max((MAP_W * (camera.aspect < 1 ? 0.34 : 0.56)) / Math.tan(hf), (MAP_H * Math.sin(PITCH) * 0.62) / Math.tan(vf));
+      camera.updateProjectionMatrix();
+    };
+    resize();
+    const ro = new ResizeObserver(resize);
+    ro.observe(el);
+
+    // ---- input
+    const ray = new THREE.Raycaster();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const hit = new THREE.Vector3();
+    const groundAt = (cx: number, cy: number) => {
+      const r = renderer.domElement.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), camera);
+      return ray.ray.intersectPlane(plane, hit) ? hit.clone() : null;
+    };
+    const pointers = new Map<number, { x: number; y: number }>();
+    let downAt: { x: number; y: number } | null = null;
+    let moved = 0;
+    let pinch = 0;
+    const onDown = (e: PointerEvent) => {
+      renderer.domElement.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 1) {
+        downAt = { x: e.clientX, y: e.clientY };
+        moved = 0;
+      } else downAt = null;
+    };
+    const onMove = (e: PointerEvent) => {
+      const p = pointers.get(e.pointerId);
+      if (!p) return;
+      const dx = e.clientX - p.x;
+      const dy = e.clientY - p.y;
+      if (pointers.size === 2) {
+        const pts = [...pointers.values()];
+        const before = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        p.x = e.clientX;
+        p.y = e.clientY;
+        const after = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (pinch && before > 0) rig.zoom = THREE.MathUtils.clamp(rig.zoom * (before / after), 0.45, 1.35);
+        pinch = 1;
+        return;
+      }
+      p.x = e.clientX;
+      p.y = e.clientY;
+      moved += Math.abs(dx) + Math.abs(dy);
+      const s = ((rig.fit * rig.zoom) / rig.h) * 0.9;
+      rig.pan.x = THREE.MathUtils.clamp(rig.pan.x - dx * s, -MAP_W * 0.55, MAP_W * 0.55);
+      rig.pan.y = THREE.MathUtils.clamp(rig.pan.y - dy * s * 1.3, -MAP_H * 0.55, MAP_H * 0.55);
+    };
+    const onUp = (e: PointerEvent) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) pinch = 0;
+      if (downAt && moved < 6) {
+        const g = groundAt(e.clientX, e.clientY);
+        if (g) {
+          const i = Math.floor((g.x + MAP_W / 2) / (MAP_W / GW));
+          const j = Math.floor((g.z + MAP_H / 2) / (MAP_H / GH));
+          if (i >= 0 && j >= 0 && i < GW && j < GH) live.current.onSelect(plan.owner[j * GW + i]);
+        }
+      }
+      downAt = null;
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      rig.zoom = THREE.MathUtils.clamp(rig.zoom * Math.exp(e.deltaY * 0.0012), 0.45, 1.35);
+    };
+    const cvs = renderer.domElement;
+    cvs.addEventListener('pointerdown', onDown);
+    cvs.addEventListener('pointermove', onMove);
+    cvs.addEventListener('pointerup', onUp);
+    cvs.addEventListener('pointercancel', onUp);
+    cvs.addEventListener('wheel', onWheel, { passive: false });
+
+    // ---- loop
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const v = new THREE.Vector3();
+    const want = new THREE.Vector3();
+    let raf = 0;
+    let first = true;
+    const t0 = performance.now();
+    const frame = () => {
+      raf = requestAnimationFrame(frame);
+      const t = (performance.now() - t0) / 1000;
+      const s = live.current.sel;
+      want.set(rig.pan.x, 0, rig.pan.y + 110);
+      if (s !== null) {
+        const [x, y] = plan.seeds[s];
+        want.x += (x - MAP_W / 2) * 0.22;
+        want.z += (y - MAP_H / 2) * 0.22;
+      }
+      if (first) rig.target.copy(want);
+      else rig.target.lerp(want, 0.08);
+      first = false;
+      const dist = rig.fit * rig.zoom;
+      const yaw = reduce ? 0 : Math.sin(t * 0.07) * 0.06;
+      camera.position.set(rig.target.x + Math.sin(yaw) * Math.cos(PITCH) * dist, Math.sin(PITCH) * dist, rig.target.z + Math.cos(yaw) * Math.cos(PITCH) * dist);
+      camera.lookAt(rig.target);
+      // keep the fog range relative to the view distance
+      (scene.fog as THREE.Fog).near = dist * 0.85;
+      (scene.fog as THREE.Fog).far = dist * 2.1;
+      if (!reduce) {
+        const p = 0.5 + 0.5 * Math.sin(t * 2.2);
+        hiveFx.mat.opacity = 0.22 + p * 0.3;
+        hiveFx.ring.scale.setScalar(1 + p * 0.25);
+      }
+      renderer.render(scene, camera);
+      // pins
+      for (let i = 0; i < plan.seeds.length; i++) {
+        const pin = pinRefs.current[i];
+        const stem = stemRefs.current[i];
+        if (!pin || !stem) continue;
+        const [x, y] = plan.seeds[i];
+        v.set(x - MAP_W / 2, 0, y - MAP_H / 2).project(camera);
+        const gx = (v.x * 0.5 + 0.5) * rig.w;
+        const gy = (-v.y * 0.5 + 0.5) * rig.h;
+        v.set(x - MAP_W / 2, i === s ? 110 : 84, y - MAP_H / 2).project(camera);
+        const px = (v.x * 0.5 + 0.5) * rig.w;
+        const py = (-v.y * 0.5 + 0.5) * rig.h;
+        const behind = v.z > 1;
+        pin.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`;
+        pin.style.visibility = behind ? 'hidden' : 'visible';
+        stem.setAttribute('x1', gx.toFixed(1));
+        stem.setAttribute('y1', gy.toFixed(1));
+        stem.setAttribute('x2', px.toFixed(1));
+        stem.setAttribute('y2', py.toFixed(1));
+      }
+    };
+    frame();
+
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      cvs.removeEventListener('pointerdown', onDown);
+      cvs.removeEventListener('pointermove', onMove);
+      cvs.removeEventListener('pointerup', onUp);
+      cvs.removeEventListener('pointercancel', onUp);
+      cvs.removeEventListener('wheel', onWheel);
+      blds.dispose();
+      disposables.forEach((d) => d.dispose());
+      renderer.dispose();
+      cvs.remove();
+      api.current = null;
+    };
+  }, [plan]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    api.current?.paint(sides, sel);
+  }, [sig, plan]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div className="absolute inset-0">
+      <div ref={mount} className="absolute inset-0" role="img" aria-label="แผนที่เมือง" />
+      {/* soft vignette so the HUD corners stay readable */}
+      <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(5,6,6,0.85) 100%)' }} />
+      <svg className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden>
+        {city.zones.map((z) => (
+          <line
+            key={z.id}
+            ref={(n) => {
+              stemRefs.current[z.id] = n;
+            }}
+            stroke={sides[z.id] === 'friend' ? FRIEND : sides[z.id] === 'fog' ? 'rgba(196,85,79,0.35)' : HOSTILE}
+            strokeOpacity={sel === z.id ? 0.95 : 0.6}
+            strokeWidth={sel === z.id ? 1.5 : 1}
+          />
+        ))}
+      </svg>
+      {city.zones.map((z) => (
+        <Pin
+          key={z.id}
+          ref={(n) => {
+            pinRefs.current[z.id] = n;
+          }}
+          name={z.name}
+          side={sides[z.id]}
+          lz={z.id === city.lzId}
+          hive={z.id === city.hiveId}
+          tier={z.tier}
+          note={sides[z.id] === 'contested' ? `ถูกตีกลับ · เหลือ ${camp.zones[z.id].deadline} ตา` : z.hazard && sides[z.id] !== 'friend' ? HAZARDS[z.hazard].th : ''}
+          on={sel === z.id}
+          onClick={() => onSelect(z.id)}
+        />
+      ))}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ pins
+function Pin({
+  ref,
+  name,
+  side,
+  lz,
+  hive,
+  tier,
+  note,
+  on,
+  onClick,
+}: {
+  ref: (n: HTMLDivElement | null) => void;
+  name: string;
+  side: Side;
+  lz: boolean;
+  hive: boolean;
+  tier: number;
+  note: string;
+  on: boolean;
+  onClick: () => void;
+}) {
+  const ours = side === 'friend' || side === 'contested';
+  const col = side === 'friend' ? FRIEND : HOSTILE;
+  return (
+    <div ref={ref} className="absolute left-0 top-0 will-change-transform" style={{ visibility: 'hidden' }}>
+      <button
+        onClick={onClick}
+        className="absolute flex flex-col items-center -translate-x-1/2 -translate-y-full pb-1 focus-visible:outline focus-visible:outline-2"
+        style={{ opacity: side === 'fog' ? 0.55 : 1, fontFamily: 'var(--font-ui)' }}
+        aria-label={`${name}, ${side === 'friend' ? 'ฝ่ายเรา' : side === 'contested' ? 'ถูกตีกลับ' : 'ศัตรู'}`}
+        aria-pressed={on}
+      >
+        <span className="text-[14px] leading-tight whitespace-nowrap px-1.5" style={{ color: on ? '#fff' : 'var(--text-main)', fontWeight: on ? 600 : 450, textShadow: '0 1px 3px #000, 0 0 8px #000' }}>
+          {name}
+        </span>
+        {note && (
+          <span className="text-[12px] leading-tight whitespace-nowrap" style={{ color: side === 'contested' ? HOSTILE : '#e08a63', textShadow: '0 1px 3px #000' }}>
+            {note}
+          </span>
+        )}
+        <svg width="44" height="40" viewBox="-22 -22 44 40" className="mt-1 overflow-visible">
+          {!ours && tier >= 1 && tier <= 4 && Array.from({ length: tier }, (_, k) => <circle key={k} cx={-(tier - 1) * 4 + k * 8} cy={-19} r={2.4} fill={col} />)}
+          {ours ? (
+            <>
+              <rect x={-17} y={-11} width={34} height={22} fill="rgba(5,6,6,0.85)" stroke={col} strokeWidth="2" />
+              {lz ? (
+                <text x={0} y={4.5} textAnchor="middle" fill={col} fontSize="11" fontWeight="600">
+                  HQ
+                </text>
+              ) : (
+                <path d="M-17 -11L17 11M17 -11L-17 11" stroke={col} strokeWidth="1.5" />
+              )}
+              {side === 'contested' && <rect x={-21} y={-15} width={42} height={30} fill="none" stroke={HOSTILE} strokeWidth="2" className="rc-pulse" />}
+            </>
+          ) : (
+            <>
+              <path d="M0 -15L15 0L0 15L-15 0Z" fill={hive ? 'rgba(196,85,79,0.45)' : 'rgba(5,6,6,0.85)'} stroke={col} strokeWidth="2" />
+              {hive ? <circle r={4} fill={col} /> : <path d="M-7 -7L7 7M7 -7L-7 7" stroke={col} strokeWidth="1.5" />}
+            </>
+          )}
+          {on && <path d="M-22 -14v-6h6M22 -14v-6h-6M-22 14v6h6M22 14v6h-6" fill="none" stroke="#fff" strokeWidth="1.5" />}
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ textures
+function drawGridTile() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#060707';
+  g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = 'rgba(255,255,255,0.05)';
+  g.lineWidth = 1;
+  g.strokeRect(0.5, 0.5, 128, 128);
+  return c;
+}
+
+function rotRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, d: number, rot: number) {
+  const c = Math.cos(rot);
+  const s = Math.sin(rot);
+  const pts = [
+    [-w / 2, -d / 2],
+    [w / 2, -d / 2],
+    [w / 2, d / 2],
+    [-w / 2, d / 2],
+  ];
+  g.moveTo((x + pts[0][0] * c - pts[0][1] * s) * K, (y + pts[0][0] * s + pts[0][1] * c) * K);
+  for (let i = 1; i < 4; i++) g.lineTo((x + pts[i][0] * c - pts[i][1] * s) * K, (y + pts[i][0] * s + pts[i][1] * c) * K);
+  g.closePath();
+}
+
+function polyline(g: CanvasRenderingContext2D, pts: [number, number][]) {
+  g.beginPath();
+  g.moveTo(pts[0][0] * K, pts[0][1] * K);
+  for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0] * K, pts[i][1] * K);
+}
+
+function drawBase(plan: CityPlan, city: City) {
+  const c = document.createElement('canvas');
+  c.width = TEX_W;
+  c.height = TEX_H;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#0c0d0e';
+  g.fillRect(0, 0, TEX_W, TEX_H);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+
+  // parks: drawn at mask resolution and smoothed up, so edges are soft
+  const pk = document.createElement('canvas');
+  pk.width = GW;
+  pk.height = GH;
+  const pg = pk.getContext('2d')!;
+  const img = pg.createImageData(GW, GH);
+  for (let k = 0; k < GW * GH; k++)
+    if (plan.park[k]) {
+      img.data[k * 4] = 58;
+      img.data[k * 4 + 1] = 62;
+      img.data[k * 4 + 2] = 38;
+      img.data[k * 4 + 3] = 200;
+    }
+  pg.putImageData(img, 0, 0);
+  g.imageSmoothingEnabled = true;
+  g.drawImage(pk, 0, 0, TEX_W, TEX_H);
+
+  // city blocks (the gaps between them read as streets)
+  g.fillStyle = '#1a1d1f';
+  g.beginPath();
+  for (const b of plan.blocks) rotRect(g, b.x, b.y, b.w, b.d, b.rot);
+  g.fill();
+  // building footprints, slightly lighter (the 3D boxes sit on them)
+  g.fillStyle = '#24282a';
+  g.beginPath();
+  for (const b of plan.buildings) rotRect(g, b.x, b.y, b.w, b.d, b.rot);
+  g.fill();
+
+  // river: cyan banks, black water
+  polyline(g, plan.river);
+  g.strokeStyle = 'rgba(111,214,198,0.85)';
+  g.lineWidth = (plan.riverWidth + 4) * K;
+  g.stroke();
+  g.strokeStyle = '#040607';
+  g.lineWidth = plan.riverWidth * K;
+  g.stroke();
+  g.strokeStyle = 'rgba(111,214,198,0.08)';
+  g.lineWidth = 2;
+  g.setLineDash([18, 26]);
+  g.stroke();
+  g.setLineDash([]);
+
+  // arterials (bridges where they cross the river)
+  for (const pts of plan.arterials.values()) {
+    polyline(g, pts);
+    g.strokeStyle = '#0c0d0e';
+    g.lineWidth = 11 * K;
+    g.stroke();
+    g.strokeStyle = '#33393c';
+    g.lineWidth = 6 * K;
+    g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,0.12)';
+    g.lineWidth = 1;
+    g.stroke();
+  }
+
+  // FOB yard (helipad) and the Hive crater
+  for (const y of plan.yards) {
+    if (y.zone === city.lzId) {
+      g.fillStyle = '#15191b';
+      g.beginPath();
+      g.arc(y.x * K, y.y * K, y.r * K, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = 'rgba(127,182,217,0.5)';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(y.x * K, y.y * K, 22 * K, 0, Math.PI * 2);
+      g.stroke();
+      g.font = `600 ${Math.round(22 * K)}px sans-serif`;
+      g.fillStyle = 'rgba(127,182,217,0.6)';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText('H', y.x * K, y.y * K + 1);
+    } else {
+      const rg = g.createRadialGradient(y.x * K, y.y * K, 0, y.x * K, y.y * K, y.r * 2.2 * K);
+      rg.addColorStop(0, 'rgba(120,30,28,0.9)');
+      rg.addColorStop(0.45, 'rgba(70,20,20,0.6)');
+      rg.addColorStop(1, 'rgba(40,10,10,0)');
+      g.fillStyle = rg;
+      g.beginPath();
+      g.arc(y.x * K, y.y * K, y.r * 2.2 * K, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  return c;
+}
+
+const RGBA: Record<Side, [number, number, number, number]> = {
+  friend: [127, 182, 217, 40],
+  contested: [217, 120, 90, 46],
+  enemy: [196, 85, 79, 20],
+  fog: [0, 0, 0, 130],
+};
+
+function drawOverlay(c: HTMLCanvasElement, plan: CityPlan, city: City, sides: Side[], sel: number | null) {
+  const g = c.getContext('2d')!;
+  g.clearRect(0, 0, c.width, c.height);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  // control tint
+  const t = document.createElement('canvas');
+  t.width = GW;
+  t.height = GH;
+  const tg = t.getContext('2d')!;
+  const img = tg.createImageData(GW, GH);
+  for (let k = 0; k < GW * GH; k++) {
+    const z = plan.owner[k];
+    const [r, gr, b, a] = RGBA[sides[z]];
+    const boost = z === sel ? 22 : 0;
+    img.data[k * 4] = r;
+    img.data[k * 4 + 1] = gr;
+    img.data[k * 4 + 2] = b;
+    img.data[k * 4 + 3] = sides[z] === 'fog' ? a : a + boost;
+  }
+  tg.putImageData(img, 0, 0);
+  g.imageSmoothingEnabled = true;
+  g.drawImage(t, 0, 0, c.width, c.height);
+
+  const isOurs = (z: number) => sides[z] === 'friend' || sides[z] === 'contested';
+  const stroke = (segs: typeof plan.borders, style: string, width: number, glow = 0) => {
+    if (!segs.length) return;
+    g.beginPath();
+    for (const s of segs) {
+      g.moveTo(s.a[0] * K, s.a[1] * K);
+      g.lineTo(s.b[0] * K, s.b[1] * K);
+    }
+    g.strokeStyle = style;
+    g.lineWidth = width;
+    g.shadowColor = style;
+    g.shadowBlur = glow;
+    g.stroke();
+    g.shadowBlur = 0;
+  };
+  const front = plan.borders.filter((s) => isOurs(s.z0) !== isOurs(s.z1));
+  const friendly = plan.borders.filter((s) => isOurs(s.z0) && isOurs(s.z1));
+  const hostile = plan.borders.filter((s) => !isOurs(s.z0) && !isOurs(s.z1));
+  stroke(hostile, 'rgba(196,85,79,0.32)', 1.6);
+  stroke(friendly, 'rgba(127,182,217,0.4)', 1.6);
+  stroke(front, FRIEND, 4, 14);
+  if (sel !== null) stroke(plan.borders.filter((s) => s.z0 === sel || s.z1 === sel), 'rgba(255,255,255,0.9)', 2.6, 8);
+
+  // attack route: from the held district next to the target, along the arterial
+  if (sel !== null && sides[sel] !== 'friend') {
+    const z = city.zones[sel];
+    const from = sides[sel] === 'contested' ? z.neighbors.filter((n) => !isOurs(n)) : z.neighbors.filter((n) => isOurs(n));
+    for (const n of from) {
+      const pts = plan.arterials.get(`${Math.min(n, sel)}-${Math.max(n, sel)}`);
+      if (!pts) continue;
+      const col = sides[sel] === 'contested' ? HOSTILE : ROUTE;
+      polyline(g, pts);
+      g.strokeStyle = col;
+      g.lineWidth = 5;
+      g.shadowColor = col;
+      g.shadowBlur = 18;
+      g.stroke();
+      g.shadowBlur = 0;
+      // arrowhead at the target end
+      const a = pts[pts.length - 8] ?? pts[0];
+      const b = pts[pts.length - 3] ?? pts[pts.length - 1];
+      const n0 = n === Math.min(n, sel) ? [a, b] : [pts[7] ?? pts[0], pts[2] ?? pts[0]];
+      const [p, q] = n0 as [[number, number], [number, number]];
+      const ang = Math.atan2(q[1] - p[1], q[0] - p[0]);
+      g.fillStyle = col;
+      g.beginPath();
+      g.moveTo(q[0] * K + Math.cos(ang) * 16, q[1] * K + Math.sin(ang) * 16);
+      g.lineTo(q[0] * K + Math.cos(ang + 2.5) * 14, q[1] * K + Math.sin(ang + 2.5) * 14);
+      g.lineTo(q[0] * K + Math.cos(ang - 2.5) * 14, q[1] * K + Math.sin(ang - 2.5) * 14);
+      g.closePath();
+      g.fill();
+    }
+  }
+}
