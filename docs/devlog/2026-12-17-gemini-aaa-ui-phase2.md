@@ -1,7 +1,7 @@
 # AAA UI/UX Overhaul (Phase 2) — 3-Pillar Armory, Unified Modals & Campaign HUD Sync
 - Date: 2026-12-17
 - Agent: gemini
-- Branch / PR: gemini/aaa-hud-ux · —
+- Branch / PR: gemini/aaa-hud-ux · #5
 - สรุป (Thai, 1–2 lines for Tawan): รวมโค้ดจาก PR #1 และ #2 เข้า branch พร้อมปรับคลังแสง Armory เป็น 3 หมวดหลัก (มีแถบ Quick-Equip หลังซื้อปืนทันที), ปรับหน้าต่าง Airdrop / Promotion / CampaignCoach ให้เข้าชุด AAA เดียวกันทั้งเกม
 
 ## What changed

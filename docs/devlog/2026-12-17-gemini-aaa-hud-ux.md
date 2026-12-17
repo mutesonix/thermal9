@@ -1,7 +1,7 @@
 # AAA UI/UX Overhaul — Full-Bleed FLIR HUD & Floating C2 Docks
 - Date: 2026-12-17
 - Agent: gemini
-- Branch / PR: gemini/aaa-hud-ux · —
+- Branch / PR: gemini/aaa-hud-ux · #5
 - สรุป (Thai, 1–2 lines for Tawan): ยกระดับ UI/UX ในเกมเป็น Full-Bleed 3D HUD พร้อม Floating Docks, แถบคำสั่งแบบปรับตามเฟส (PREP/COMBAT), Drawer ข้อมูลทหารพับเก็บอัตโนมัติตอนสู้ และปรับโฉม Gunsmith Bench โดยยังคงสไตล์ FLIR Monochrome + Tactical Amber เฉพาะจุดสำคัญ
 
 ## What changed
