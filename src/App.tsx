@@ -29,6 +29,8 @@ import { ArmoryModal } from './components/ArmoryModal';
 import { FlirHud } from './components/FlirHud';
 import { MainMenu } from './components/MainMenu';
 import { CampaignScreen } from './components/CampaignScreen';
+import { IntroSequence, introSeen } from './components/IntroSequence';
+import { CampaignCoach } from './components/CampaignCoach';
 import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
 import { AirdropModal, BriefingModal, DebugOverlay, GameOverModal, PromotionModal } from './components/Modals';
@@ -80,6 +82,7 @@ function GameApp() {
   const [drawer, setDrawer] = useState<'squad' | 'unit' | null>(null);
   const [dismissRotate, setDismissRotate] = useState(false);
   const [booted, setBooted] = useState(false);
+  const [showIntro, setShowIntro] = useState(() => !introSeen());
   const [load, setLoad] = useState<LoadState>({ world: { done: 0, total: 0, label: '' }, sound: { done: 0, total: 0 }, fonts: false });
   useEffect(() => {
     const mq = window.matchMedia(compactQuery);
@@ -1035,6 +1038,8 @@ function GameApp() {
       />
       <TargetDesignator engine={engine} rendererRef={rendererRef} hidden={!!menuMode || showArmory || showBriefing} />
       {!booted && <LoadingScreen state={load} />}
+      {booted && showIntro && <IntroSequence onDone={() => setShowIntro(false)} />}
+      {booted && !menuMode && snap.campaign && <CampaignCoach snap={snap} engine={engine} paused={showArmory || showSideOps || showBriefing} />}
       {booted && menuMode === 'campaign' && (
         <CampaignScreen
           snap={snap}
@@ -1048,6 +1053,7 @@ function GameApp() {
       {booted && (menuMode === 'title' || menuMode === 'pause') && (
         <MainMenu
           onCampaign={() => setMenuMode('campaign')}
+          onIntro={() => setShowIntro(true)}
           mode={menuMode}
           snap={snap}
           engine={engine}

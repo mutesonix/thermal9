@@ -18,7 +18,7 @@ import { ZombieIndex } from './ZombieIndex';
  * The live FLIR feed keeps running behind the translucent frame.
  */
 type Mode = 'title' | 'pause';
-type Sec = 'continue' | 'resume' | 'save' | 'campaign' | 'new' | 'load' | 'upgrades' | 'tutorial' | 'intel' | 'settings' | 'mainmenu';
+type Sec = 'continue' | 'resume' | 'save' | 'campaign' | 'intro' | 'new' | 'load' | 'upgrades' | 'tutorial' | 'intel' | 'settings' | 'mainmenu';
 
 function fmtAgo(ts: number) {
   const s = Math.max(0, (Date.now() - ts) / 1000);
@@ -38,9 +38,11 @@ export function MainMenu({
   onLoaded,
   onMainMenu,
   onCampaign,
+  onIntro,
   openUpgrades,
 }: {
   onCampaign: () => void;
+  onIntro: () => void;
   openUpgrades?: boolean;
   mode: Mode;
   snap: UISnapshot;
@@ -89,6 +91,7 @@ export function MainMenu({
     { id: 'load', label: 'Load', th: 'โหลดเซฟ', count: pad(slots.length), disabled: !slots.length },
     { id: 'upgrades', label: 'Command upgrades', th: 'อัปเกรดถาวร · เหรียญบัญชาการ', count: pad(meta.medals), act: () => setShowUpgrades(true) },
     { id: 'tutorial', label: 'How to play', th: 'วิธีเล่น · 10 บท', count: '?', act: () => setShowTutorial(true) },
+    ...(paused ? [] : [{ id: 'intro' as Sec, label: 'Intro', th: 'ดูอินโทรเกมอีกครั้ง', count: '▶', act: onIntro }]),
     { id: 'intel', label: 'Infected index', th: 'ข้อมูลซอมบี้ · จุดอ่อน', count: '08', act: () => setShowIntel(true) },
     { id: 'settings', label: 'Settings', th: 'เซ็นเซอร์ · ภาพ · เสียง', count: snap.optic.toUpperCase() },
     ...(paused ? [{ id: 'mainmenu' as Sec, label: 'Main menu', th: 'ออกสู่หน้าหลัก', count: '←', act: onMainMenu }] : []),
