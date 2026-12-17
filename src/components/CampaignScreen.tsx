@@ -33,14 +33,24 @@ export function CampaignScreen({ engine, onBack, onLaunched }: { snap: UISnapsho
   const refresh = () => setTick((t) => t + 1);
   const camp = getCampaign();
   const city = getCity();
-  const [sel, setSel] = useState<number | null>(null);
+  // focus on open (game-ui-ux): the first district you can act on is selected, so Enter launches it
+  const [sel, setSel] = useState<number | null>(() => {
+    const c = getCity();
+    if (!c) return null;
+    const camp0 = getCampaign();
+    const contested = c.zones.find((z) => camp0?.zones[z.id].status === 'contested' && !zoneBlock(z.id));
+    return (contested ?? c.zones.find((z) => !zoneBlock(z.id)))?.id ?? null;
+  });
   const [confirmNew, setConfirmNew] = useState(false);
 
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onBack();
+    const k = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onBack();
+      else if (e.key === 'Enter' && sel !== null && !zoneBlock(sel) && (e.target as HTMLElement)?.tagName !== 'BUTTON') launch(sel);
+    };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [onBack]);
+  });
 
   if (!camp || !city) {
     return (
@@ -279,6 +289,19 @@ function District({ z, s, on, open, onClick }: { z: Zone; s: ZoneState; on: bool
           {z.tier}
         </text>
       )}
+      {!ours &&
+        z.missions.map((m, k) => {
+          const done = s.missionsDone.includes(m);
+          const bx = x + 12 + k * 34;
+          return (
+            <g key={m} opacity={done ? 0.35 : 1}>
+              <rect x={bx} y={y + 58} width={30} height={18} fill="none" stroke="var(--text-main)" strokeWidth={1} />
+              <text x={bx + 15} y={y + 71} textAnchor="middle" fill="var(--text-main)" fontSize="10" style={{ fontFamily: 'var(--font-ui)', letterSpacing: '0.08em' }}>
+                {MISSIONS[m].code}
+              </text>
+            </g>
+          );
+        })}
       {z.hazard && (
         <text x={x + 12} y={y + CELL - 16} fill={ours ? ink : 'var(--accent-crimson)'} fontSize="11" style={{ fontFamily: 'var(--font-ui)' }}>
           {HAZARDS[z.hazard].th}
