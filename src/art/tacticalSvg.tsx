@@ -1,6 +1,7 @@
 import React from 'react';
 import type { DoctrineId, EnemyTypeId, OpticMode, SoldierClassId } from '../config/balance';
 import { GunSvg } from './weaponSvg';
+import { ATTACHMENT_PHOTOS, MountedGunPhoto } from './mountedGun';
 
 function tintClass(optic: OpticMode): string {
   return optic === 'nvg' ? 'optic-tint-nvg' : optic === 'bhot' ? 'optic-tint-bhot' : 'optic-tint-whot';
@@ -178,6 +179,17 @@ export const WeaponCardSvg: React.FC<{
 }> = ({ weaponId, optic, attachments = [], className = 'w-full h-16' }) => {
   const [failed, setFailed] = React.useState(false);
   if (failed || !WEAPON_PHOTOS.has(weaponId)) return <GunSvg weaponId={weaponId} optic={optic} attachments={attachments} className={className} />;
+  // parts with cut-out art are fitted onto the photo at the gun's measured mount points (art/mountedGun.tsx)
+  if (attachments.some((a) => ATTACHMENT_PHOTOS.has(a)))
+    return (
+      <MountedGunPhoto
+        weaponId={weaponId}
+        attachments={attachments}
+        className={className}
+        imgClassName={optic === 'whot' ? '' : tintClass(optic)}
+        onError={() => setFailed(true)}
+      />
+    );
   return (
     <img
       src={`/assets/weapons/${weaponId}.webp`}
