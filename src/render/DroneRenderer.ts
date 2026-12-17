@@ -37,6 +37,7 @@ import { createImpactFlashMaterial, jitterMuzzleFlash, TracerSystem } from './fx
 import { FireballSystem, type BallOpts } from './fireball';
 import { SmokeTrailSystem } from './fx/smokeTrails';
 import { buildArenaMeshes, buildCivilianRig, type ArenaMeshes } from './procedural/arenaMesh';
+import { getCityKit, loadCityKit } from './procedural/cityKit';
 import { Cell } from './siteMask';
 import {
   buildWeaponMeshV2,
@@ -894,6 +895,8 @@ export class DroneRenderer {
           this.emitLoad();
         });
     };
+    // round 30: city kit for the procedural side-op maps, loaded in the background (not on the loading screen)
+    void loadCityKit().catch((err) => console.warn('[GLB] city kit skipped', err));
     // Ground layout is order-dependent (site mask): city roads -> buildings -> vegetation
     const groundChain = (async () => {
       const city = await soft(loadCityLayout(this.scene, this.reg), 'city');
@@ -2542,13 +2545,15 @@ export class DroneRenderer {
   }
 
   // ---- round 17: side ops are fought on their own procedural map, far off the FOB map ----------------
-  private arenaView: { seed: number; meshes: ArenaMeshes; civ: ReturnType<typeof buildCivilianRig> | null } | null = null;
+  private arenaView: { seed: number; meshes: ArenaMeshes; civ: ReturnType<typeof buildCivilianRig> | null; kit: boolean } | null = null;
   private extractionSmoke = 0;
 
   private syncArena(dt: number) {
     const s = this.engine.sideOp;
     const seed = s ? s.arena.seed : -1;
-    if (this.arenaView && this.arenaView.seed !== seed) {
+    // the city kit finished loading after the op started: rebuild the map with it
+    const kitLate = !!this.arenaView && !this.arenaView.kit && !!getCityKit();
+    if (this.arenaView && (this.arenaView.seed !== seed || kitLate)) {
       this.arenaView.meshes.dispose();
       this.arenaView.civ?.dispose();
       this.arenaView = null;
@@ -2556,11 +2561,11 @@ export class DroneRenderer {
     }
     if (!s) return;
     if (!this.arenaView) {
-      const meshes = buildArenaMeshes(s.arena, this.reg);
+      const meshes = buildArenaMeshes(s.arena, this.reg, getCityKit());
       this.scene.add(meshes.group);
       const civ = s.civ ? buildCivilianRig(this.reg) : null;
       if (civ) this.scene.add(civ.root);
-      this.arenaView = { seed, meshes, civ };
+      this.arenaView = { seed, meshes, civ, kit: !!getCityKit() };
       this.cameraSnap = true;
     }
     const civRig = this.arenaView.civ;

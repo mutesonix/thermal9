@@ -32,6 +32,7 @@ import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
 import { AirdropModal, BriefingModal, DebugOverlay, GameOverModal, PromotionModal } from './components/Modals';
 import { ModelLab } from './lab/ModelLab';
+import { CityLab } from './lab/CityLab';
 import { opticUnlocked } from './game/meta';
 import { currentUser } from './account';
 import { DevPanel } from './components/DevPanel';
@@ -41,6 +42,9 @@ export default function App() {
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('lab') === '1';
   if (isModelLab) {
     return <ModelLab />;
+  }
+  if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('citylab') === '1') {
+    return <CityLab />;
   }
   return <GameApp />;
 }
