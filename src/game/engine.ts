@@ -110,6 +110,7 @@ import {
   checkpointOp,
   finishOp,
   getCampaign,
+  markFallen,
   recordMission,
   takePendingRewards,
   type CampaignOp,
@@ -3325,7 +3326,10 @@ export class GameEngine {
     // KIA — permanent. The weapon (and everything mounted on it) is lost with them.
     this.operators = this.operators.filter((o) => o !== op);
     this.sideOp.kia.push(op.callsign);
-    if (this.campaign) (this.campaign.kia ??= []).push(op.id);
+    if (this.campaign) {
+      (this.campaign.kia ??= []).push(op.id);
+      markFallen(op.id);
+    }
     this.thermalEvents.push({ type: 'explosion', x: op.x, y: 0.3, z: op.z, radius: 1.2, heavy: false });
     this.showRadio(`MAN DOWN — ${op.callsign} KIA. ${this.operators.length} REMAINING.`);
     if (this.operators.length && !this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
@@ -3690,7 +3694,11 @@ export class GameEngine {
     const c = getCampaign();
     if (!c) return false;
     this.resetGame();
-    if (c.roster) this.applySaveData(c.roster as SaveData);
+    if (c.roster) {
+      const r = c.roster as SaveData;
+      const kia = op.kia ?? [];
+      this.applySaveData(kia.length ? { ...r, operators: r.operators.filter((o) => !kia.includes(o.id)) } : r);
+    }
     this.campaign = op;
     if (!this.operators.length) this.addCampaignRecruit(); // the whole squad fell: one green replacement
     if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
@@ -3718,8 +3726,13 @@ export class GameEngine {
     if (!a) return false;
     if (!a.checkpoint) return this.startCampaignOp(a.op);
     this.resetGame();
-    this.applySaveData(a.checkpoint as SaveData);
-    this.campaign = { ...a.op, missions: [...a.op.missions], missionsDone: [...a.op.missionsDone] };
+    const kia = a.op.kia ?? [];
+    const data = a.checkpoint as SaveData;
+    // the fallen stay fallen, even if they died after this checkpoint was taken
+    this.applySaveData({ ...data, operators: data.operators.filter((o) => !kia.includes(o.id)) });
+    this.campaign = { ...a.op, missions: [...a.op.missions], missionsDone: [...a.op.missionsDone], kia: [...kia] };
+    if (!this.operators.length) this.addCampaignRecruit();
+    if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
     this.showRadio(`OPERATION RECLAIM // ${a.op.name.toUpperCase()} RESUMED — WAVE ${String(this.wave).padStart(2, '0')} READY`);
     this.notifyUI(true);
     return true;

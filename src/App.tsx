@@ -220,8 +220,10 @@ function GameApp() {
     snap.baseHp < snap.baseMaxHp &&
     snap.scrap >= repairCost;
 
-  const isMajorBossNext = snap.wave % 10 === 0;
-  const isMiniBossNext = snap.wave % 10 === 5;
+  // campaign: the district's last wave is its nest boss, telegraphed like the regular boss waves
+  const nestNext = snap.campaign && snap.campaign.kind === 'capture' && snap.wave === snap.campaign.finalWave ? snap.campaign.boss : null;
+  const isMajorBossNext = snap.wave % 10 === 0 || nestNext === 'major';
+  const isMiniBossNext = !isMajorBossNext && (snap.wave % 10 === 5 || nestNext === 'mini');
 
   return (
     <div className={`c2-shell ${compact ? 'c2-compact' : ''} ${IS_TOUCH ? 'c2-touch' : ''}`}>

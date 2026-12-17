@@ -375,14 +375,28 @@ const KEY = 'thermal9.campaign.v1';
 let cache: CampaignState | null = null;
 let cityCache: City | null = null;
 
+function readKey(k: string): CampaignState | null {
+  try {
+    const raw = localStorage.getItem(k);
+    const c = raw ? (JSON.parse(raw) as CampaignState) : null;
+    return c && c.v === 1 && Array.isArray(c.zones) ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+/** the campaign, or its last good copy if the main one is unreadable (save-systems: keep a .bak) */
 export function getCampaign(): CampaignState | null {
   if (cache) return cache;
-  try {
-    const raw = localStorage.getItem(KEY);
-    cache = raw ? (JSON.parse(raw) as CampaignState) : null;
-    if (cache && cache.v !== 1) cache = null;
-  } catch {
-    cache = null;
+  cache = readKey(KEY);
+  if (!cache) {
+    let hasMain = false;
+    try {
+      hasMain = localStorage.getItem(KEY) !== null;
+    } catch {
+      /* storage unavailable */
+    }
+    if (hasMain) cache = readKey(KEY + '.bak');
   }
   return cache;
 }
@@ -397,6 +411,8 @@ export function getCity(): City | null {
 export function saveCampaign() {
   if (!cache) return;
   try {
+    const prev = localStorage.getItem(KEY);
+    if (prev && readKey(KEY)) localStorage.setItem(KEY + '.bak', prev);
     localStorage.setItem(KEY, JSON.stringify(cache));
   } catch {
     /* storage unavailable */
@@ -428,6 +444,7 @@ export function abandonCampaign() {
   cache = null;
   try {
     localStorage.removeItem(KEY);
+    localStorage.removeItem(KEY + '.bak');
   } catch {
     /* storage unavailable */
   }
@@ -494,6 +511,18 @@ export function checkpointOp(op: CampaignOp, data: unknown) {
   const c = getCampaign();
   if (!c?.active) return;
   c.active = { op: { ...op, missions: [...op.missions], missionsDone: [...op.missionsDone] }, checkpoint: data };
+  saveCampaign();
+}
+
+/**
+ * Permadeath without save-scumming: a death is written to the campaign the moment it happens, so quitting
+ * and resuming from the last wave checkpoint does not bring the soldier back.
+ */
+export function markFallen(opId: number) {
+  const c = getCampaign();
+  if (!c?.active) return;
+  const kia = (c.active.op.kia ??= []);
+  if (!kia.includes(opId)) kia.push(opId);
   saveCampaign();
 }
 
