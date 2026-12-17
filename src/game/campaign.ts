@@ -1,4 +1,5 @@
 import type { AttachmentTier } from '../config/balance';
+import { advanceBase, baseEffects, newBase, type BaseState } from './fobBase';
 import type { SideOpId } from './sideops';
 
 // ============================================================================
@@ -152,6 +153,8 @@ export interface CampaignState {
   won: boolean;
   /** turns before the next counterattack may start (keeps the front from locking the player in defence) */
   calm?: number;
+  /** FOB Anchor rooms (fobBase.ts); created on first look */
+  base?: BaseState;
 }
 
 // ---------------------------------------------------------------- ranks
@@ -472,7 +475,35 @@ export function abandonCampaign() {
 
 export const currentRank = () => rankIndex(getCampaign()?.xp ?? 0);
 export const campaignWeaponWave = () => COMMANDER_RANKS[currentRank()].weaponWave;
-export const campaignSquadBonus = () => COMMANDER_RANKS[currentRank()].squadBonus;
+export const campaignSquadBonus = () => COMMANDER_RANKS[currentRank()].squadBonus + baseEffects(getCampaign()?.base).squad;
+
+// ---------------------------------------------------------------- FOB base (rooms in fobBase.ts)
+/** the campaign's base, created on first look */
+export function campaignBase(): BaseState | null {
+  const c = getCampaign();
+  if (!c) return null;
+  if (!c.base) {
+    c.base = newBase();
+    saveCampaign();
+  }
+  return c.base;
+}
+/** the squad's salvage between ops (null before the first op: no roster yet) */
+export function campaignSalvage(): number | null {
+  const r = getCampaign()?.roster as { scrap?: number } | null | undefined;
+  return r && typeof r.scrap === 'number' ? r.scrap : null;
+}
+/** pay for a base job from the squad's salvage (or take a refund with a negative cost) */
+export function spendCampaignSalvage(cost: number) {
+  const r = getCampaign()?.roster as { scrap?: number } | null | undefined;
+  if (!r || typeof r.scrap !== 'number') return false;
+  if (cost > r.scrap) return false;
+  r.scrap -= cost;
+  saveCampaign();
+  return true;
+}
+/** effects of the base for the engine at op start */
+export const campaignBaseEffects = () => baseEffects(getCampaign()?.base);
 
 /** why a zone can't be launched right now (null = it can) */
 export function zoneBlock(zoneId: number): string | null {
@@ -623,6 +654,7 @@ export function finishOp(won: boolean, roster: unknown | null, live?: CampaignOp
       if (dead.length) lines.push(`KIA: ${dead.map((o) => o.callsign ?? `#${o.id}`).join(', ')}`);
     }
   }
+  xp = Math.round(xp * baseEffects(c.base).xpMult);
   c.xp += xp;
   lines.push(...settleRanks(c));
 
@@ -630,7 +662,7 @@ export function finishOp(won: boolean, roster: unknown | null, live?: CampaignOp
   let supply = 0;
   if (!c.won) {
     const held = city.zones.filter((o) => c.zones[o.id].status === 'player' && o.archetype !== 'lz').length;
-    supply = held * CAMPAIGN_RULES.SUPPLY_PER_ZONE;
+    supply = held * CAMPAIGN_RULES.SUPPLY_PER_ZONE + baseEffects(c.base).supply;
     const r = c.roster as { scrap?: number } | null;
     if (r && typeof r.scrap === 'number') r.scrap += supply;
     else if (supply) c.pending.push({ kind: 'salvage', amount: supply });
@@ -664,6 +696,7 @@ export function finishOp(won: boolean, roster: unknown | null, live?: CampaignOp
       st.deadline = CAMPAIGN_RULES.COUNTER_DEADLINE;
       lines.push(`${city.zones[worst].name} — ถูกตีกลับ! ต้องป้องกันภายใน ${CAMPAIGN_RULES.COUNTER_DEADLINE} ตา`);
     }
+    if (c.base) lines.push(...advanceBase(c.base));
     c.turn++;
   } else {
     lines.push('THE HIVE IS DOWN — เมืองถูกยึดคืนแล้ว');

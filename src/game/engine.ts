@@ -107,6 +107,7 @@ import {
   HAZARDS,
   beginOp,
   campaignSquadBonus,
+  campaignBaseEffects,
   campaignWeaponWave,
   checkpointOp,
   finishOp,
@@ -3775,6 +3776,13 @@ export class GameEngine {
     this.sideOpUsedThisBreak = false;
     this.salvageRunsLeft = SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
     const granted = this.issueCampaignRewards();
+    // FOB Anchor rooms (fobBase.ts): workshop parts, engineering bay wall
+    const base = campaignBaseEffects();
+    if (base.parts) {
+      this.parts += base.parts;
+      granted.push(`WORKSHOP +${base.parts} PARTS`);
+    }
+    if (base.wall) this.wallLevel = Math.max(this.wallLevel, 1 + base.wall);
     beginOp(op);
     this.saveGame('auto');
     this.repositionOperators();
