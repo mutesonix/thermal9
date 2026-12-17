@@ -1,0 +1,72 @@
+name: Release PC Build (Windows)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag / version (e.g. v0.33.0)'
+        required: true
+        default: 'v0.32.1'
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install JS dependencies
+        run: bun install
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Sync version & optional public key for build
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          PUBKEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY }}
+        run: |
+          $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG } else { $env:GITHUB_REF_NAME }
+          $ver = $tag -replace '^v', ''
+          if ($ver -match '^\d+\.\d+\.\d+') {
+            $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+            $pkg.version = $ver
+            $pkg | ConvertTo-Json -Depth 10 | Set-Content package.json
+
+            $conf = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+            $conf.version = $ver
+            if ($env:PUBKEY) { $conf.plugins.updater.pubkey = $env:PUBKEY }
+            $conf | ConvertTo-Json -Depth 10 | Set-Content src-tauri/tauri.conf.json
+
+            (Get-Content src-tauri/Cargo.toml -Raw) -replace '(?m)^version = "[^"]+"', "version = `"$ver`"" | Set-Content src-tauri/Cargo.toml
+          }
+
+      - name: Build Tauri NSIS installer & updater artifacts
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.event.inputs.tag || github.ref_name }}
+          releaseName: 'THERMAL-9 ${{ github.event.inputs.tag || github.ref_name }} (Windows Tester Build)'
+          releaseBody: 'Windows PC Tester Build. Install once via the NSIS `.exe` — future updates can be installed directly inside the game via the Update button.'
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true
+          args: --bundles nsis

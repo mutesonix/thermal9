@@ -8,3 +8,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | campaign-reclaim | claude | #2 | OPERATION RECLAIM campaign (reclaim districts, missions, ranks) | open |
 | claude-gamedev-skills | claude | #3 | Gamedev agent skills for Claude Code | open |
 | agent-rules | claude | #4 | AGENTS.md rules, devlog, docs for multi-agent work | open |
+| gemini/pc-desktop-updater | gemini | — | Tauri v2 Windows desktop build, auto-updater & release workflow | in progress |

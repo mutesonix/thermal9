@@ -1,0 +1,59 @@
+# THERMAL-9 — PC Desktop Build & Auto-Updater Guide
+
+คู่มือสำหรับสร้างไฟล์ติดตั้งเกมบน **Windows PC (`.exe`)** พร้อมระบบ **ปุ่ม Update ในเกม** สำหรับส่งให้ Tester เล่น (ไม่ต้องลง Rust ในเครื่องตัวเอง — ให้ GitHub Actions สร้างให้อัตโนมัติ)
+
+---
+
+## 1. ตั้งค่าครั้งแรกครั้งเดียว (Signing Key สำหรับ Auto-Update)
+
+ระบบ Auto-Updater ของ Tauri v2 บังคับให้ไฟล์อัปเดตต้องมีลายเซ็น Ed25519 เพื่อป้องกันไฟล์ปลอม (ฟรี ไม่มีค่าใช้จ่าย):
+
+1. รันคำสั่งสร้างคู่กุญแจ 1 ครั้ง:
+   ```powershell
+   bunx @tauri-apps/cli signer generate -w thermal9-updater.key
+   ```
+   > **ห้าม commit ไฟล์ `*.key` ลง Git** (ถูกใส่ไว้ใน `.gitignore` แล้ว)
+2. นำ **Private Key** (เนื้อหาในไฟล์ `thermal9-updater.key`) ไปใส่ใน GitHub Repository:
+   * `GitHub → Settings → Secrets and variables → Actions → New repository secret`
+   * Name: `TAURI_SIGNING_PRIVATE_KEY`
+   * (ถ้าตั้งรหัสผ่านให้กุญแจ ให้เพิ่ม `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` ด้วย; ถ้าไม่ตั้ง ให้ปล่อยว่างหรือใส่ `""`)
+3. นำ **Public Key** (ที่พิมพ์ออกมาตอนสร้าง) ไปใส่ได้ 2 วิธี:
+   * **วิธีที่ 1 (แนะนำ):** ใส่ใน `GitHub → Settings → Secrets and variables → Actions → Variables → New repository variable` ชื่อ `TAURI_SIGNING_PUBLIC_KEY` (Workflow จะยัดเข้าตอน build ให้อัตโนมัติ)
+   * **วิธีที่ 2:** วางลงใน `src-tauri/tauri.conf.json` ที่ช่อง `plugins.updater.pubkey`
+
+---
+
+## 2. วิธี Compile ตัวใหม่ส่งให้ Tester
+
+ทำได้ 2 วิธี (เลือกวิธีไหนก็ได้):
+
+### วิธี A: กดผ่านหน้าเว็บ GitHub
+1. เข้าแท็บ **Actions** บน GitHub → เลือก **Release PC Build (Windows)**
+2. กด **Run workflow** → พิมพ์เลขเวอร์ชันใหม่ (เช่น `v0.33.0`)
+3. รอ ~4–6 นาที → เข้าหน้า **Releases** จะเห็น Draft Release พร้อมไฟล์:
+   * `THERMAL-9_0.33.0_x64-setup.exe` (ตัวติดตั้งสำหรับ Tester ใหม่)
+   * `latest.json` + `.sig` (ไฟล์สำหรับระบบ Auto-Update ของ Tester เดิม)
+4. ตรวจรายละเอียดแล้วกด **Publish release**
+
+### วิธี B: ติด Tag จากเครื่อง
+```powershell
+git tag v0.33.0
+git push origin v0.33.0
+```
+
+---
+
+## 3. ฝั่ง Tester ใช้งานยังไง
+
+1. **ครั้งแรก:** Tester ดาวน์โหลด `THERMAL-9_x.x.x_x64-setup.exe` จาก GitHub Releases ไปติดตั้ง
+   *(ครั้งแรก Windows SmartScreen อาจขึ้นเตือน เพราะยังไม่ได้ซื้อใบรับรอง EV Code Signing — กด `More info → Run anyway`)*
+2. **การเล่นและเซฟ:** ตัวเกม PC เปิดเล่นได้ทันทีแบบ Offline/Local Save ไม่บังคับล็อกอิน (เซฟเก็บแยกใน AppData ไม่หายเวลาอัปเดต)
+3. **เมื่อมีแพตช์ใหม่:**
+   * ตัวเกมจะเช็กอัปเดตอัตโนมัติหลังเปิดเกม 6 วินาที (หรือกดปุ่ม `PC v... · ↻ UPDATE` มุมล่างซ้ายได้ตลอดเวลา)
+   * เมื่อเจอเวอร์ชันใหม่ จะขึ้นการ์ด **`UPDATE v... ▶`** → กดปุ่มเดียว เกมจะดาวน์โหลด ติดตั้งทับ และรีสตาร์ทเข้าเวอร์ชันใหม่ให้อัตโนมัติ
+
+---
+
+## 4. สำหรับสลับเสียบปุ่ม Update เข้าหน้าเมนูหลัก (หลัง Claude ทำ UI เสร็จ)
+
+สามารถ import `<UpdateButton />` จาก `src/components/UpdateButton.tsx` ไปวางใน `MainMenu.tsx` หรือหน้า `Settings` ได้ทันที (รองรับทั้งโหมด PC และ Web/PWA)

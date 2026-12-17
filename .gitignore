@@ -18,3 +18,7 @@ screenshot_*.png
 # local Worker secrets / state
 .dev.vars
 .wrangler/
+
+# Tauri desktop build artifacts & signing private keys (never commit!)
+src-tauri/target/
+*.key
