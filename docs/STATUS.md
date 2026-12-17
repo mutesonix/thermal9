@@ -14,3 +14,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/wave-debrief | claude | #8 | Post-wave debrief, promotions after the wave (on top of #7) | open |
 | claude/campaign-upgrades-endless-lock | claude | #9 | Command upgrades in campaign, Endless locked until campaign won (on top of #8) | open |
 | claude/save-slots | claude | #10 | 3 profile save slots + manual save in campaign (on top of #9) | open |
+| claude/menu-base-hub | claude | #11 | Front end screens + FOB base hub before fights | open |

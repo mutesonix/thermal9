@@ -13,6 +13,7 @@ import { EnemyIntelSvg } from './art/tacticalSvg';
 import { ArmoryModal } from './components/ArmoryModal';
 import { FlirHud } from './components/FlirHud';
 import { MainMenu } from './components/MainMenu';
+import { FrontEnd, type FrontView } from './components/FrontEnd';
 import { CampaignScreen } from './components/CampaignScreen';
 import { IntroSequence, introSeen } from './components/IntroSequence';
 import { CampaignCoach } from './components/CampaignCoach';
@@ -65,7 +66,9 @@ function GameApp() {
   const menuModeRef = useRef(menuMode);
   menuModeRef.current = menuMode;
   const overlaysRef = useRef({ armory: false, briefing: false, debug: false, sideOps: false });
-  const [openUpgrades, setOpenUpgrades] = useState(false);
+  // front end (its own screens, never over the battlefield): slot picker → hub → FOB base → fight
+  const [frontView, setFrontView] = useState<FrontView>('slots');
+  const [worldReady, setWorldReady] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
   const [radioVisible, setRadioVisible] = useState(false);
   // Phone / iPad-portrait layout: map full screen, roster + unit panels become slide-in drawers
@@ -126,8 +129,10 @@ function GameApp() {
       rendererRef.current = r;
       unsubLoad = r.onLoadProgress((world) => setLoad((l) => ({ ...l, world })));
       // Hold the menu until the whole world, every sound file and the fonts are in
+      // The menus open as soon as sound + fonts are in; the battlefield keeps loading behind them
+      // (Operations in the base waits for it)
+      void r.worldReady.then(() => alive && setWorldReady(true));
       void Promise.all([
-        r.worldReady,
         soundsDownloaded((done, total) => setLoad((l) => ({ ...l, sound: { done, total } }))),
         (document.fonts?.ready ?? Promise.resolve()).then(() => setLoad((l) => ({ ...l, fonts: true }))),
       ]).then(() => {
@@ -144,6 +149,12 @@ function GameApp() {
       }
     };
   }, [engine]);
+
+  // Nothing of the battlefield shows behind the front end / city map: stop drawing it there
+  // (only once the world has finished loading, so loading never stalls)
+  useEffect(() => {
+    if (rendererRef.current) rendererRef.current.suspended = worldReady && (menuMode === 'title' || menuMode === 'campaign');
+  }, [menuMode, worldReady]);
 
   // Music bed: menu theme on the title screen, battlefield ambience in game.
   // Browsers only allow audio after a user gesture, so the first click/key unlocks it.
@@ -393,7 +404,7 @@ function GameApp() {
         }}
         onUpgrades={() => {
           engine.resetGame();
-          setOpenUpgrades(true);
+          setFrontView('base-endless');
           setMenuMode('title');
         }}
       />
@@ -411,13 +422,36 @@ function GameApp() {
         <CampaignScreen
           snap={snap}
           engine={engine}
-          onBack={() => setMenuMode(snap.campaign ? 'pause' : 'title')}
+          onBack={() => {
+            if (snap.campaign) setMenuMode('pause');
+            else {
+              setFrontView('base-campaign');
+              setMenuMode('title');
+            }
+          }}
           onLaunched={() => {
             setMenuMode(null);
           }}
         />
       )}
-      {booted && (menuMode === 'title' || menuMode === 'pause') && (
+      {booted && menuMode === 'title' && (
+        <FrontEnd
+          view={frontView}
+          setView={setFrontView}
+          snap={snap}
+          engine={engine}
+          worldReady={worldReady}
+          onCampaignMap={() => setMenuMode('campaign')}
+          onContinueEndless={(slot) => engine.loadGame(slot) && setMenuMode(null)}
+          onNewEndless={() => {
+            engine.resetGame();
+            setMenuMode(null);
+            setShowBriefing(true);
+          }}
+          onIntro={() => setIntro('full')}
+        />
+      )}
+      {booted && menuMode === 'pause' && (
         <MainMenu
           onCampaign={() => setMenuMode('campaign')}
           onIntro={() => setIntro('full')}
@@ -431,9 +465,10 @@ function GameApp() {
             setShowBriefing(true);
           }}
           onLoaded={() => setMenuMode(null)}
-          onMainMenu={() => setMenuMode('title')}
-          openUpgrades={openUpgrades}
-          key={openUpgrades ? 'menu-upg' : 'menu'}
+          onMainMenu={() => {
+            setFrontView(snap.campaign ? 'base-campaign' : 'base-endless');
+            setMenuMode('title');
+          }}
         />
       )}
     </div>
