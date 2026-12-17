@@ -29,6 +29,7 @@ draws the engine state each frame with thermal (WHOT/BHOT) and NVG shaders and p
 | `src/components/` | React UI: main menu, HUD (`FlirHud`, `hud/TopTelemetryBar`, `hud/SquadDock`, `hud/UnitInspectorDrawer`, `hud/CommandDeck`), armory, gunsmith, loadout, side ops, FOB, dev panel, accounts |
 | `src/styles/aaa-hud.css` | Full-bleed viewport shell, semantic signal tokens, floating C2 docks, cooldown curtains, drawer transitions |
 | `src/account.ts` | Client for the Worker API (sign-in, cloud save) |
+| `src/game/slots.ts` | 3 profile save slots per player: live `thermal9.*` keys = active slot, others parked as `thermal9.slot.<n>` JSON; switching parks/unparks and reloads; synced to cloud with the other keys |
 | `src/pwa.ts`, `scripts/sw-template.js` | Service worker / offline cache |
 | `src/version.ts` | Version label (package.json version + build stamp + commit), injected by `vite.config.ts` |
 | `worker/index.ts` | `/api/login`, `/api/logout`, `/api/me`, `/api/save`, `/api/admin/*`, `/api/health`; D1 `thermal9-db` |

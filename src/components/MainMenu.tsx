@@ -9,6 +9,8 @@ import { AccountBar } from './AccountScreens';
 import { VERSION_LABEL } from '../version';
 import { TutorialModal } from './Tutorial';
 import { ZombieIndex } from './ZombieIndex';
+import { SaveSlots } from './SaveSlots';
+import { activeSlot, slotSummary } from '../game/slots';
 
 /**
  * Main menu / pause menu — same technical-poster frame as the armory:
@@ -18,7 +20,7 @@ import { ZombieIndex } from './ZombieIndex';
  * The live FLIR feed keeps running behind the translucent frame.
  */
 type Mode = 'title' | 'pause';
-type Sec = 'continue' | 'resume' | 'save' | 'campaign' | 'intro' | 'new' | 'load' | 'tutorial' | 'intel' | 'settings' | 'mainmenu';
+type Sec = 'slots' | 'continue' | 'resume' | 'save' | 'campaign' | 'intro' | 'new' | 'load' | 'tutorial' | 'intel' | 'settings' | 'mainmenu';
 
 function fmtAgo(ts: number) {
   const s = Math.max(0, (Date.now() - ts) / 1000);
@@ -71,8 +73,10 @@ export function MainMenu({
   const camp = getCampaign();
   const campHeld = camp ? camp.zones.filter((z) => z.status !== 'enemy').length : 0;
   const endlessOpen = campaignCompleted() || import.meta.env.DEV;
+  const slotNow = slotSummary(activeSlot());
 
   const sections: { id: Sec; label: string; th: string; count: string; disabled?: boolean; act?: () => void }[] = [
+    ...(paused ? [] : [{ id: 'slots' as Sec, label: 'Save slots', th: slotNow.name, count: `S${slotNow.n}` }]),
     paused
       ? { id: 'resume', label: 'Resume', th: 'กลับสู่ภารกิจ', count: pad(snap.wave), act: onResume }
       : {
@@ -99,7 +103,7 @@ export function MainMenu({
     { id: 'settings', label: 'Settings', th: 'เซ็นเซอร์ · ภาพ · เสียง', count: snap.optic.toUpperCase() },
     ...(paused ? [{ id: 'mainmenu' as Sec, label: 'Main menu', th: 'ออกสู่หน้าหลัก', count: '←', act: onMainMenu }] : []),
   ];
-  const firstOk = sections.find((s) => !s.disabled)?.id ?? 'new';
+  const firstOk = sections.find((s) => !s.disabled && s.id !== 'slots')?.id ?? 'new';
   const [sel, setSel] = useState<Sec>(firstOk);
   const cur = sections.find((s) => s.id === sel) ?? sections[0];
 
@@ -320,6 +324,12 @@ export function MainMenu({
                     </div>
                   ))}
                 </div>
+              </Sheet>
+            )}
+
+            {cur.id === 'slots' && (
+              <Sheet>
+                <SaveSlots />
               </Sheet>
             )}
 

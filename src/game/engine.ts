@@ -1,3 +1,4 @@
+import { touchActiveSlot } from './slots';
 import {
   AIRDROP_WEIGHTS,
   attachmentSellValue,
@@ -3627,15 +3628,18 @@ export class GameEngine {
   /** Manual saves are only allowed between waves */
   public canSave() {
     // campaign ops checkpoint themselves after every wave; the manual slot belongs to endless mode
-    return this.phase === 'PREP' && !this.pendingAirdrop && !this.pendingPromotionModal && !this.pendingDebrief && !this.campaign;
+    return this.phase === 'PREP' && !this.pendingAirdrop && !this.pendingPromotionModal && !this.pendingDebrief && !this.sideOp;
   }
 
   public saveGame(slot: 'auto' | 'manual' = 'manual'): boolean {
     if (this.phase !== 'PREP') return false;
+    touchActiveSlot();
     const data = this.buildSaveData();
     if (this.campaign) {
-      if (slot === 'auto') checkpointOp(this.campaign, data);
-      return slot === 'auto';
+      // campaign: auto and manual both write the op checkpoint ("เล่นต่อ" on the city map resumes from it)
+      checkpointOp(this.campaign, data);
+      if (slot === 'manual') this.showRadio(`OPERATION SAVED — ${this.campaign.name.toUpperCase()} WAVE ${String(this.wave).padStart(2, '0')}`);
+      return true;
     }
     try {
       localStorage.setItem(GameEngine.SAVE_PREFIX + slot, JSON.stringify(data));
