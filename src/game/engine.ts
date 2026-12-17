@@ -1,3 +1,4 @@
+import { touchActiveSlot } from './slots';
 import {
   AIRDROP_WEIGHTS,
   attachmentSellValue,
@@ -128,6 +129,7 @@ import type {
   TurretEntity,
   ProjectileEntity,
   PromotionModalState,
+  WaveDebrief,
   ThermalEvent,
   UISnapshot,
   WeaponInstance,
@@ -321,6 +323,10 @@ export class GameEngine {
   public pendingAirdrop: { isMajorBoss: boolean; choices: AirdropChoice[] } | null = null;
   public pendingPromotionModal: PromotionModalState | null = null;
   private promotionQueue: PromotionModalState[] = [];
+  /** shown when a wave is cleared; level-ups found during combat wait behind it */
+  public pendingDebrief: WaveDebrief | null = null;
+  private waveClearing = false;
+  private waveStartStats = new Map<number, { kills: number; xp: number; level: number }>();
 
   public thermalEvents: ThermalEvent[] = [];
   public agcWhiteoutPulse = 0;
@@ -448,6 +454,8 @@ export class GameEngine {
     this.pendingAirdrop = null;
     this.pendingPromotionModal = null;
     this.promotionQueue = [];
+    this.pendingDebrief = null;
+    this.waveStartStats.clear();
     this.thermalEvents = [];
     this.agcWhiteoutPulse = 0;
 
@@ -1227,6 +1235,8 @@ export class GameEngine {
 
     this.phase = 'COMBAT';
     this.waveTotalXp = 0;
+    this.waveStartStats.clear();
+    for (const op of this.operators) this.waveStartStats.set(op.id, { kills: op.kills, xp: op.xp, level: op.level });
     this.repairsThisWave = 0;
     this.a10SortiesThisWave = 0;
 
@@ -1656,8 +1666,12 @@ export class GameEngine {
   // ============================================================================
   public advanceFrame(realDt: number) {
     // campaign: the district falls once the last boss airdrop / promotions have been dealt with
-    if (this.campaignWonPending && !this.pendingAirdrop && !this.pendingPromotionModal && this.phase === 'PREP') this.endCampaignOp(true);
-    if (this.phase === 'GAMEOVER' || this.pausedByModal || this.pendingAirdrop || this.pendingPromotionModal) {
+    if (this.campaignWonPending && !this.pendingAirdrop && !this.pendingPromotionModal && !this.pendingDebrief && this.phase === 'PREP') this.endCampaignOp(true);
+    // promotions held back during combat open once the field is quiet (after the debrief / a side op)
+    if (this.phase === 'PREP' && !this.sideOp && !this.pendingDebrief && !this.pendingAirdrop && !this.pendingPromotionModal && this.promotionQueue.length) {
+      this.advancePromotionQueue();
+    }
+    if (this.phase === 'GAMEOVER' || this.pausedByModal || this.pendingAirdrop || this.pendingPromotionModal || this.pendingDebrief) {
       return;
     }
 
@@ -3171,6 +3185,7 @@ export class GameEngine {
   }
 
   private onWaveCompleted() {
+    this.waveClearing = true; // shared-XP level-ups below must wait for the debrief
     this.phase = 'PREP';
     this.night = 'CLEAR';
     this.thermalBattery = 100;
@@ -3206,6 +3221,7 @@ export class GameEngine {
     }
 
     const sharedXp = Math.round(this.waveTotalXp * RANK_RULES.SHARED_WAVE_XP_RATIO);
+    const woundedThisWave = new Set(this.operators.filter((o) => o.wounded).map((o) => o.id));
     for (const op of this.operators) {
       if (sharedXp > 0) this.grantOperatorXp(op, sharedXp);
       if (op.weapon) {
@@ -3220,6 +3236,31 @@ export class GameEngine {
     this.sideOpUsedThisBreak = false;
 
     const drop = this.lastTierDrop;
+    this.pendingDebrief = {
+      wave: this.wave,
+      salvage: clearSalvage,
+      parts: 1,
+      sharedXp,
+      grenades: dropped,
+      tierDrop: drop,
+      fobHpPct: Math.round((this.baseHp / Math.max(1, this.baseMaxHp)) * 100),
+      districtSecured: !!(this.campaign && this.wave >= this.campaign.finalWave),
+      rows: this.operators.map((op) => {
+        const s = this.waveStartStats.get(op.id) ?? { kills: op.kills, xp: op.xp, level: op.level };
+        return {
+          operatorId: op.id,
+          callsign: op.callsign,
+          unitClass: op.unitClass,
+          portraitSeed: op.portraitSeed,
+          kills: Math.max(0, op.kills - s.kills),
+          xp: Math.max(0, op.xp - s.xp),
+          levelBefore: s.level,
+          levelAfter: op.level,
+          wounded: woundedThisWave.has(op.id),
+        };
+      }),
+    };
+    this.waveClearing = false;
     this.showRadio(
       drop
         ? `WAVE ${String(this.wave).padStart(2, '0')} CLEARED! RECOVERED ${WEAPON_TIERS[drop.tier].code} ${WEAPON_TIERS[drop.tier].name} ${WEAPON_BY_ID[drop.baseId]?.name} — PERMANENT (VAULT)`
@@ -3244,7 +3285,7 @@ export class GameEngine {
   public sideOpBlock(id: SideOpId): string | null {
     const def = SIDE_OPS[id];
     if (this.phase !== 'PREP' || this.sideOp) return 'ช่วงพักระหว่าง wave เท่านั้น';
-    if (this.pendingAirdrop || this.pendingPromotionModal) return 'ปิดหน้าต่างที่ค้างอยู่ก่อน';
+    if (this.pendingAirdrop || this.pendingPromotionModal || this.pendingDebrief) return 'ปิดหน้าต่างที่ค้างอยู่ก่อน';
     if (this.campaignWonPending) return 'เขตนี้ยึดได้แล้ว';
     if (this.campaign) {
       // campaign: only this district's own missions, each once
@@ -3587,15 +3628,18 @@ export class GameEngine {
   /** Manual saves are only allowed between waves */
   public canSave() {
     // campaign ops checkpoint themselves after every wave; the manual slot belongs to endless mode
-    return this.phase === 'PREP' && !this.pendingAirdrop && !this.pendingPromotionModal && !this.campaign;
+    return this.phase === 'PREP' && !this.pendingAirdrop && !this.pendingPromotionModal && !this.pendingDebrief && !this.sideOp;
   }
 
   public saveGame(slot: 'auto' | 'manual' = 'manual'): boolean {
     if (this.phase !== 'PREP') return false;
+    touchActiveSlot();
     const data = this.buildSaveData();
     if (this.campaign) {
-      if (slot === 'auto') checkpointOp(this.campaign, data);
-      return slot === 'auto';
+      // campaign: auto and manual both write the op checkpoint ("เล่นต่อ" on the city map resumes from it)
+      checkpointOp(this.campaign, data);
+      if (slot === 'manual') this.showRadio(`OPERATION SAVED — ${this.campaign.name.toUpperCase()} WAVE ${String(this.wave).padStart(2, '0')}`);
+      return true;
     }
     try {
       localStorage.setItem(GameEngine.SAVE_PREFIX + slot, JSON.stringify(data));
@@ -3856,13 +3900,29 @@ export class GameEngine {
     }
   }
 
+  /**
+   * Level-ups never interrupt a fight: during combat (or a side op) they wait in the queue with a ▲ on the
+   * soldier, and open after the post-wave debrief. In PREP (field promotion) they open straight away.
+   */
   private enqueuePromotion(promo: PromotionModalState) {
-    if (!this.pendingPromotionModal && !this.pendingAirdrop) {
-      this.pendingPromotionModal = promo;
-    } else {
-      this.promotionQueue.push(promo);
-    }
+    const op = this.operators.find((o) => o.id === promo.operatorId);
+    if (op) op.pendingPromotion = true;
+    this.promotionQueue.push(promo);
+    if (this.phase === 'PREP' && !this.waveClearing && !this.sideOp && !this.pendingDebrief && !this.pendingPromotionModal && !this.pendingAirdrop) this.advancePromotionQueue();
     this.notifyUI(true);
+  }
+
+  /** close the post-wave debrief; held promotions open next */
+  public closeDebrief() {
+    if (!this.pendingDebrief) return;
+    this.pendingDebrief = null;
+    if (!this.pendingPromotionModal && !this.pendingAirdrop) this.advancePromotionQueue();
+    else this.notifyUI(true);
+  }
+
+  /** soldiers with a promotion still waiting (for the debrief and the ▲ marker) */
+  public promotionsWaiting(): number {
+    return this.promotionQueue.length + (this.pendingPromotionModal ? 1 : 0);
   }
 
   public selectOperatorClass(opId: number, cls: SoldierClassId) {
@@ -3891,6 +3951,11 @@ export class GameEngine {
   }
 
   private advancePromotionQueue() {
+    const done = this.pendingPromotionModal;
+    if (done && !this.promotionQueue.some((p) => p.operatorId === done.operatorId)) {
+      const op = this.operators.find((o) => o.id === done.operatorId);
+      if (op) op.pendingPromotion = false;
+    }
     this.pendingPromotionModal = this.promotionQueue.shift() ?? null;
     this.notifyUI(true);
   }
@@ -4352,8 +4417,8 @@ export class GameEngine {
     SoundEngine.playClick(1000);
     this.showRadio(`AIRDROP CLAIMED: ${choice.title}`);
     this.pendingAirdrop = null;
-    if (!this.pendingPromotionModal && this.promotionQueue.length > 0) {
-      this.pendingPromotionModal = this.promotionQueue.shift() ?? null;
+    if (!this.pendingPromotionModal && !this.pendingDebrief && !this.sideOp && this.phase === 'PREP' && this.promotionQueue.length > 0) {
+      this.advancePromotionQueue();
     }
     this.notifyUI(true);
   }
@@ -4463,6 +4528,7 @@ export class GameEngine {
         : null,
       pendingAirdrop: this.pendingAirdrop,
       pendingPromotionModal: this.pendingPromotionModal,
+      pendingDebrief: this.pendingDebrief,
       activeStrikesCount: this.delayedStrikes.length,
       wavePressureRatio: pressure.pressureRatio,
       squadDpsVsSham: pressure.squadDps,
