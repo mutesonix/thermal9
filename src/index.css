@@ -718,3 +718,45 @@ body,
 }
 @media (max-height: 560px) { html.is-touch .menu-big { font-size: 40px !important; } }
 .c2-compact .flir-hud .hud-blk { font-size: 8.5px; }
+
+/* OPERATION RECLAIM — a district under counterattack breathes; nothing else on the map moves */
+@keyframes rc-pulse {
+  0%, 100% { stroke-opacity: 1; }
+  50% { stroke-opacity: 0.25; }
+}
+.rc-pulse { animation: rc-pulse 1.6s ease-in-out infinite; }
+.rc-district:focus-visible { outline: 2px solid var(--text-main); }
+@media (prefers-reduced-motion: reduce) { .rc-pulse { animation: none; } }
+
+/* Game intro: one orchestrated motion per shot (slow push-in + caption rise); placeholder = thermal sweep */
+@keyframes intro-kb { from { transform: scale(1.02); } to { transform: scale(1.12); } }
+@keyframes intro-cap { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes intro-sweep { from { background-position: 0% 0%, 0 0; } to { background-position: 100% 100%, 0 0; } }
+.intro-kenburns { animation: intro-kb 6s ease-out forwards; }
+.intro-caption { animation: intro-cap 0.9s ease-out 0.3s both; }
+.intro-placeholder {
+  background:
+    radial-gradient(60% 50% at 30% 60%, rgba(233, 233, 231, 0.22), transparent 70%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.025) 0 2px, transparent 2px 4px),
+    #060606;
+  background-size: 200% 200%, auto, auto;
+  animation: intro-sweep 6s linear forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .intro-kenburns, .intro-caption, .intro-placeholder { animation: none; }
+}
+@keyframes coach-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.coach-in { animation: coach-in 0.35s ease-out; }
+@media (prefers-reduced-motion: reduce) { .coach-in { animation: none; } }
+
+/* Title card: logo settles in, prompt breathes, credits arrive last */
+@keyframes intro-logo { from { opacity: 0; transform: scale(1.04); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes intro-press { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+@keyframes intro-fade { from { opacity: 0; } to { opacity: 1; } }
+.intro-logo { animation: intro-logo 1.6s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s both; }
+.intro-press { animation: intro-fade 0.8s ease-out 1.8s both, intro-press 2.4s ease-in-out 2.6s infinite; }
+.intro-credits { animation: intro-fade 1s ease-out 2.2s both; }
+.intro-title-bg { animation: intro-fade 1.2s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .intro-logo, .intro-press, .intro-credits, .intro-title-bg { animation: none; }
+}

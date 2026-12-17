@@ -35,8 +35,12 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
   const damaged = snap.baseHp < snap.baseMaxHp;
   const unarmedCount = snap.operators.filter((o) => !o.weapon).length;
 
-  const isMajorBossNext = snap.wave % 10 === 0;
-  const isMiniBossNext = snap.wave % 10 === 5;
+  const nestNext =
+    snap.campaign && snap.campaign.kind === 'capture' && snap.wave === snap.campaign.finalWave
+      ? snap.campaign.boss
+      : null;
+  const isMajorBossNext = snap.wave % 10 === 0 || nestNext === 'major';
+  const isMiniBossNext = !isMajorBossNext && (snap.wave % 10 === 5 || nestNext === 'mini');
 
   const ownedGrenades = GRENADE_KEYS.filter(([t]) => snap.grenades[t] > 0);
   const hasOrdnance = ownedGrenades.length > 0 || snap.mineCap > 0;
@@ -251,7 +255,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           </button>
         )}
 
-        {snap.phase === 'PREP' && snap.wave >= 2 && (
+        {snap.phase === 'PREP' && (snap.wave >= 2 || !!snap.campaign) && (
           <button
             onClick={onOpenSideOps}
             disabled={snap.sideOpUsedThisBreak}
@@ -264,7 +268,11 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           >
             <span className="font-semibold block text-[10.5px] tracking-[0.06em]">◆ SIDE OPS</span>
             <span className="text-[9.5px] block opacity-80">
-              {snap.sideOpUsedThisBreak ? 'USED' : 'LOOT RUN'}
+              {snap.sideOpUsedThisBreak
+                ? 'USED'
+                : snap.campaign
+                ? `เขต ${snap.campaign.missions.length}`
+                : 'LOOT RUN'}
             </span>
           </button>
         )}

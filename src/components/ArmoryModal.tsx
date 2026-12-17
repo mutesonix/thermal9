@@ -90,7 +90,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
   const sections: { id: Section; no: string; label: string; th: string; count: string; alert?: boolean }[] = [
     { id: 'SQUAD', no: '01', label: 'Squad loadout', th: 'ทหารและปืนที่ถือ', count: `${snap.operators.length}/${snap.squadCap}`, alert: unarmed > 0 },
     { id: 'STORAGE', no: '02', label: 'Storage', th: 'ปืน/ชุดแต่งในคลัง', count: pad(storageCount) },
-    { id: 'GUNS', no: '03', label: 'Requisition', th: 'ซื้อปืน (Salvage)', count: pad(WEAPONS.filter((w) => snap.wave >= w.unlockWave).length) },
+    { id: 'GUNS', no: '03', label: 'Requisition', th: 'ซื้อปืน (Salvage)', count: pad(WEAPONS.filter((w) => engine.weaponUnlocked(w.unlockWave)).length) },
     { id: 'MODS', no: '04', label: 'Attachments', th: 'ซื้อชุดแต่ง (Parts)', count: pad(ATTACHMENTS.filter((a) => !a.prototypeOnly).length) },
     { id: 'FOB', no: '05', label: 'FOB & ordnance', th: 'กำแพง ซ่อม ระเบิด', count: pad(nadeCount) },
   ];
@@ -285,7 +285,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                 <CatFilter cat={cat} setCat={setCat} />
                 <div className="grid grid-cols-2 xl:grid-cols-3 gap-2">
                   {WEAPONS.filter((w) => cat === 'ALL' || w.category === cat).map((w, i) => {
-                    const locked = snap.wave < w.unlockWave;
+                    const locked = !engine.weaponUnlocked(w.unlockWave);
                     const m2Owned =
                       w.isEmplacement &&
                       (snap.inventoryWeapons.some((x) => x.baseId === 'M2') || snap.operators.some((o) => o.weapon?.baseId === 'M2'));

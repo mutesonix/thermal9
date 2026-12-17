@@ -94,11 +94,29 @@ import {
   blackSiteReady,
   buildSideOpQueue,
   markBlackSiteUsed,
+  SIDE_OP_ORDER,
   type SideOpId,
   type SideOpResult,
   type SideOpView,
 } from './sideops';
-import { buildArena, clampToWalk, pointAlong, type ArenaKind, type ArenaLayout } from './arena';
+import { buildArena, clampToWalk, navPath, pointAlong, segmentClear, type ArenaKind, type ArenaLayout } from './arena';
+import {
+  CAMPAIGN_RULES,
+  MISSIONS,
+  HAZARDS,
+  beginOp,
+  campaignSquadBonus,
+  campaignWeaponWave,
+  checkpointOp,
+  finishOp,
+  getCampaign,
+  markFallen,
+  recordMission,
+  takePendingRewards,
+  type CampaignOp,
+  type OpReport,
+  type ZoneMission,
+} from './campaign';
 import type {
   AcidGlobEntity,
   AirdropChoice,
@@ -322,9 +340,17 @@ export class GameEngine {
     /** escort bounding overwatch: which half of the team is moving, and for how long */
     boundGroup: number;
     boundTimer: number;
+    /** campaign: the district mission this op is played for, and its flood / fire clock (s) */
+    mission: ZoneMission | null;
+    hazardLeft: number | null;
   } | null = null;
   public salvageRunsLeft: number = SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
   public sideOpUsedThisBreak = false;
+  /** OPERATION RECLAIM: the campaign op being fought (null = endless mode). Map generators read mapSeed/archetype. */
+  public campaign: CampaignOp | null = null;
+  /** set when a campaign op ends (won or lost); the result screen reads it */
+  public campaignReport: OpReport | null = null;
+  private campaignWonPending = false;
   public lastSideOpResult: SideOpResult | null = null;
   private reserveOps: OperatorEntity[] = [];
   private hpWaveBonus = 0;
@@ -383,6 +409,9 @@ export class GameEngine {
   }
 
   public resetGame() {
+    this.campaign = null;
+    this.campaignReport = null;
+    this.campaignWonPending = false;
     this.wave = 1;
     this.phase = 'PREP';
     this.pausedByModal = false;
@@ -1206,7 +1235,7 @@ export class GameEngine {
     // Special nights: from wave 3, not on boss waves
     this.thermalBattery = 100;
     this.night = 'CLEAR';
-    if (w >= 3 && w % 5 !== 0 && Math.random() < 0.45) {
+    if (w >= 3 && w % 5 !== 0 && !(this.campaign && w === this.campaign.finalWave) && Math.random() < 0.45) {
       const pool: NightCondition[] = ['FOG', 'RAIN', 'BLACKOUT'];
       this.night = pool[Math.floor(Math.random() * pool.length)];
     }
@@ -1218,7 +1247,7 @@ export class GameEngine {
     let theme = '';
     let hpScale = 1;
     const forced = this.devTheme && this.devTheme !== 'AUTO' ? this.devTheme : null;
-    if (forced || (w >= 4 && w % 5 !== 0 && Math.random() < 0.38)) {
+    if (forced || (w >= 4 && w % 5 !== 0 && !(this.campaign && w === this.campaign.finalWave) && Math.random() < 0.38)) {
       const pool = ['RUNNERS', 'ARMOR', 'TIDE', ...(w >= 7 ? ['BROOD'] : []), ...(w >= 8 ? ['SWARM'] : [])];
       theme = forced ?? pool[Math.floor(Math.random() * pool.length)];
       if (theme === 'SWARM') {
@@ -1240,6 +1269,7 @@ export class GameEngine {
         count = Math.round(baseCount * 0.8);
       }
     }
+    if (this.campaign) count = Math.max(4, Math.round(count * this.campaign.countMult));
     const mix = (Object.entries(weights) as [EnemyTypeId, number][]).filter(([, v]) => v > 0);
     const weightSum = mix.reduce((s, [, v]) => s + v, 0);
 
@@ -1272,8 +1302,10 @@ export class GameEngine {
       }
     }
 
-    const isMajorBoss = w % 10 === 0;
-    const isMiniBoss = w % 10 === 5;
+    // campaign: the last wave of a district is its nest boss
+    const nest = this.campaign && this.campaign.kind === 'capture' && w === this.campaign.finalWave ? this.campaign.boss : null;
+    const isMajorBoss = w % 10 === 0 || nest === 'major';
+    const isMiniBoss = !isMajorBoss && (w % 10 === 5 || nest === 'mini');
     if (isMiniBoss) {
       const jugCount = WAVE_CONFIG.juggernautCount(w);
       for (let j = 0; j < jugCount; j++) {
@@ -1402,7 +1434,9 @@ export class GameEngine {
     const sp = pool[Math.floor(Math.random() * pool.length)];
     this.spawnEnemy(type, sp.x + (Math.random() - 0.5) * 1.6, sp.z + (Math.random() - 0.5) * 1.6);
     const e = this.enemies[this.enemies.length - 1];
-    e.route = [{ x: sp.mouth.x + (Math.random() - 0.5) * 1.2, z: sp.mouth.z + (Math.random() - 0.5) * 1.2 }];
+    const mouth = { x: sp.mouth.x + (Math.random() - 0.5) * 1.2, z: sp.mouth.z + (Math.random() - 0.5) * 1.2 };
+    // grid maps: walk the streets round the blocks to the mouth
+    e.route = L.nav ? [...navPath(L.nav, L.walk, sp, mouth), mouth] : [mouth];
     e.vx = 0;
     e.vz = 0;
     e.focusCiv = !!s.civ && !big && Math.random() < SIDE_OP_RULES.CIV_FOCUS_PCT;
@@ -1542,6 +1576,24 @@ export class GameEngine {
       const ang = (e.id * 2.399) % (Math.PI * 2);
       gx += Math.sin(ang) * 0.7;
       gz += Math.cos(ang) * 0.7;
+      // grid maps: when a block is in the way, re-route over the street graph (checked a few times a second)
+      const L = s.arena;
+      if (L.nav && dist > 4) {
+        e.navT = (e.navT ?? Math.random() * 0.5) - dt;
+        if (e.navT <= 0) {
+          e.navT = 0.5;
+          const here = { x: e.x, z: e.z };
+          const goal = { x: tx, z: tz };
+          if (!segmentClear(L.walk, here, goal, e.radius * 0.8)) {
+            const path = navPath(L.nav, L.walk, here, goal);
+            if (path.length) {
+              e.route = path;
+              gx = path[0].x;
+              gz = path[0].z;
+            }
+          }
+        }
+      }
     }
 
     if (dist > reach + spitStand || (e.route && e.route.length)) {
@@ -1603,6 +1655,8 @@ export class GameEngine {
   // FIXED-TIMESTEP SIMULATION (30 Hz)
   // ============================================================================
   public advanceFrame(realDt: number) {
+    // campaign: the district falls once the last boss airdrop / promotions have been dealt with
+    if (this.campaignWonPending && !this.pendingAirdrop && !this.pendingPromotionModal && this.phase === 'PREP') this.endCampaignOp(true);
     if (this.phase === 'GAMEOVER' || this.pausedByModal || this.pendingAirdrop || this.pendingPromotionModal) {
       return;
     }
@@ -2840,7 +2894,10 @@ export class GameEngine {
   // ROUND 16 — FOB LOGISTICS, ENGINEER TURRETS, DEMO MINES
   // ============================================================================
   public squadCap() {
-    return Math.min(CAPS.MAX_SQUAD_SIZE, fobValue('barracks', this.fobLevels.barracks) + (metaExtraOperator() ? 1 : 0));
+    return Math.min(
+      CAPS.MAX_SQUAD_SIZE,
+      fobValue('barracks', this.fobLevels.barracks) + (metaExtraOperator() ? 1 : 0) + (this.campaign ? campaignSquadBonus() : 0)
+    );
   }
   public ammoCap() {
     return fobValue('bunker', this.fobLevels.bunker);
@@ -3168,6 +3225,13 @@ export class GameEngine {
         ? `WAVE ${String(this.wave).padStart(2, '0')} CLEARED! RECOVERED ${WEAPON_TIERS[drop.tier].code} ${WEAPON_TIERS[drop.tier].name} ${WEAPON_BY_ID[drop.baseId]?.name} — PERMANENT (VAULT)`
         : `WAVE ${String(this.wave).padStart(2, '0')} CLEARED! +${clearSalvage} SALVAGE, +1 PARTS, +${sharedXp} XP, +${dropped.join(' / ')}`
     );
+    if (this.campaign && this.wave >= this.campaign.finalWave) {
+      // last wave of the district: it is ours (settled in advanceFrame once any airdrop is claimed)
+      this.campaignWonPending = true;
+      this.showRadio(`${this.campaign.name.toUpperCase()} — ${this.campaign.kind === 'defend' ? 'COUNTERATTACK REPELLED' : 'DISTRICT SECURED'}`);
+      this.notifyUI(true);
+      return;
+    }
     this.wave++;
     this.saveGame('auto'); // checkpoint at every wave clear (PREP state is always consistent)
     this.notifyUI(true);
@@ -3181,13 +3245,25 @@ export class GameEngine {
     const def = SIDE_OPS[id];
     if (this.phase !== 'PREP' || this.sideOp) return 'ช่วงพักระหว่าง wave เท่านั้น';
     if (this.pendingAirdrop || this.pendingPromotionModal) return 'ปิดหน้าต่างที่ค้างอยู่ก่อน';
-    if (this.wave < def.unlockWave) return `ปลดล็อกหลังเคลียร์ wave ${def.unlockWave - 1}`;
-    if (this.sideOpUsedThisBreak) return 'ช่วงพักนี้ออกภารกิจไปแล้ว (1 ครั้งต่อช่วงพัก)';
-    if (id === 'salvage' && this.salvageRunsLeft <= 0) return `ใช้ครบ ${SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN} ครั้งในเกมนี้แล้ว`;
-    if (id === 'blacksite' && !blackSiteReady()) return 'วันนี้บุกไปแล้ว กลับมาใหม่พรุ่งนี้';
+    if (this.campaignWonPending) return 'เขตนี้ยึดได้แล้ว';
+    if (this.campaign) {
+      // campaign: only this district's own missions, each once
+      if (!this.campaignMissionFor(id)) return this.campaign.kind === 'defend' ? 'ช่วงป้องกันเขตไม่มีภารกิจย่อย' : 'ไม่มีภารกิจนี้ในเขตนี้ (หรือทำไปแล้ว)';
+      if (this.sideOpUsedThisBreak) return 'ช่วงพักนี้ออกภารกิจไปแล้ว (1 ครั้งต่อช่วงพัก)';
+    } else {
+      if (this.wave < def.unlockWave) return `ปลดล็อกหลังเคลียร์ wave ${def.unlockWave - 1}`;
+      if (this.sideOpUsedThisBreak) return 'ช่วงพักนี้ออกภารกิจไปแล้ว (1 ครั้งต่อช่วงพัก)';
+      if (id === 'salvage' && this.salvageRunsLeft <= 0) return `ใช้ครบ ${SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN} ครั้งในเกมนี้แล้ว`;
+      if (id === 'blacksite' && !blackSiteReady()) return 'วันนี้บุกไปแล้ว กลับมาใหม่พรุ่งนี้';
+    }
     if (!this.operators.some((o) => o.weapon && !o.wounded)) return 'ไม่มีทหารที่พร้อมรบ';
     if (!this.operators.some((o) => o.weapon && !o.wounded && !heavyLauncherOnly(o.weapon.baseId))) return 'launcher เข้า spec ops ได้แค่ M79: เปลี่ยนปืนก่อน';
     return null;
+  }
+
+  /** campaign: the district mission played on this side-op ruleset, if it is still open */
+  public campaignMissionFor(id: SideOpId): ZoneMission | null {
+    return this.campaign?.missions.find((m) => MISSIONS[m].base === id) ?? null;
   }
 
   public startSideOp(id: SideOpId, teamIds: number[]) {
@@ -3207,13 +3283,18 @@ export class GameEngine {
     }
     if (!team.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = team[0].id;
 
-    if (id === 'salvage') this.salvageRunsLeft--;
-    if (id === 'blacksite') markBlackSiteUsed();
+    const mission = this.campaignMissionFor(id);
+    if (!this.campaign) {
+      if (id === 'salvage') this.salvageRunsLeft--;
+      if (id === 'blacksite') markBlackSiteUsed();
+    }
     this.sideOpUsedThisBreak = true;
     this.lastSideOpResult = null;
     this.hpWaveBonus = def.hpWaveBonus;
     const kind: ArenaKind = id === 'salvage' ? 'alley' : id === 'convoy' ? 'street' : id === 'hunt' ? 'plaza' : 'compound';
-    const arena = buildArena(kind, (Math.random() * 1e9) >>> 0);
+    // campaign: the district's own seed, so a mission map belongs to its district
+    const arenaSeed = this.campaign ? (this.campaign.mapSeed ^ (SIDE_OP_ORDER.indexOf(id) + 1) * 0x9e3779b1) >>> 0 : (Math.random() * 1e9) >>> 0;
+    const arena = buildArena(kind, arenaSeed);
     const start = arena.route[0];
     this.fires = [];
     this.flares = [];
@@ -3229,6 +3310,8 @@ export class GameEngine {
       civ: id === 'convoy' ? { x: start.x, z: start.z, yaw: Math.PI, speed: 0, stride: 0 } : null,
       boundGroup: 0,
       boundTimer: SIDE_OP_RULES.BOUND_TIME,
+      mission,
+      hazardLeft: this.campaign?.hazard ? CAMPAIGN_RULES.HAZARD_SECONDS[id] ?? null : null,
     };
     this.repositionOperators();
     this.phase = 'COMBAT';
@@ -3238,7 +3321,10 @@ export class GameEngine {
     this.acidGlobs = [];
     this.spawnQueue = buildSideOpQueue(id, this.wave);
     this.spawnElapsed = 0;
-    this.showRadio(`SIDE OP // ${def.name.toUpperCase()} — ${def.objective}`);
+    const hz = this.sideOp.hazardLeft !== null && this.campaign?.hazard ? ` · ${HAZARDS[this.campaign.hazard].name}: EXFIL IN ${this.sideOp.hazardLeft}s` : '';
+    this.showRadio(
+      mission ? `${MISSIONS[mission].name.toUpperCase()} // ${this.campaign!.name.toUpperCase()} — ${MISSIONS[mission].th}${hz}` : `SIDE OP // ${def.name.toUpperCase()} — ${def.objective}`
+    );
     this.notifyUI(true);
     return true;
   }
@@ -3260,6 +3346,10 @@ export class GameEngine {
     // KIA — permanent. The weapon (and everything mounted on it) is lost with them.
     this.operators = this.operators.filter((o) => o !== op);
     this.sideOp.kia.push(op.callsign);
+    if (this.campaign) {
+      (this.campaign.kia ??= []).push(op.id);
+      markFallen(op.id);
+    }
     this.thermalEvents.push({ type: 'explosion', x: op.x, y: 0.3, z: op.z, radius: 1.2, heavy: false });
     this.showRadio(`MAN DOWN — ${op.callsign} KIA. ${this.operators.length} REMAINING.`);
     if (this.operators.length && !this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
@@ -3270,6 +3360,11 @@ export class GameEngine {
     s.elapsed += dt;
     if (this.operators.length === 0) return this.finishSideOp('wiped');
     if (s.convoyHp !== null && s.convoyHp <= 0) return this.finishSideOp('failed');
+    if (s.hazardLeft !== null) {
+      // flood / fire: out by the time it closes in, or the team is forced out and the haul is lost
+      s.hazardLeft = Math.max(0, s.hazardLeft - dt);
+      if (s.hazardLeft <= 0) return this.finishSideOp('failed');
+    }
     this.moveSideOpTeam(dt);
     if (s.civ) {
       // escort ends at the pickup point, whatever is still chasing
@@ -3329,6 +3424,26 @@ export class GameEngine {
     for (const g of gained) this.inventoryAttachments.push(this.createAttachment(g.attachmentId));
     this.scrap += salvage;
 
+    // campaign district mission: its own reward + commander XP
+    let campaignNote = '';
+    const hazardOut = outcome === 'failed' && s.hazardLeft !== null && s.hazardLeft <= 0 && this.campaign?.hazard;
+    if (this.campaign && s.mission && outcome === 'success') {
+      const op = this.campaign;
+      op.missions = op.missions.filter((m) => m !== s.mission);
+      op.missionsDone.push(s.mission);
+      if (s.mission === 'rescue') campaignNote = this.addCampaignRecruit();
+      else if (s.mission === 'intel') {
+        // this.wave is the next wave to deploy: always leave at least that one
+        op.finalWave = Math.max(this.wave, op.finalWave - 1);
+        campaignNote = `NEST LOCATED: ${op.finalWave - this.wave + 1} WAVE(S) LEFT`;
+      } else if (s.mission === 'demo') {
+        op.countMult *= 0.8;
+        campaignNote = 'AMMO DUMP DESTROYED: -20% CONTACTS';
+      }
+      const promo = recordMission(op.zoneId, s.mission);
+      if (promo.length) campaignNote += ` · ${promo[0]}`;
+    }
+
     // survivors: badly hurt ones sit out the next main wave
     const wounded: string[] = [];
     for (const op of this.operators) {
@@ -3374,10 +3489,13 @@ export class GameEngine {
         ? `${def.name.toUpperCase()} COMPLETE — ${gained.length} ITEMS RECOVERED`
         : outcome === 'withdraw'
         ? `TEAM WITHDRAWN — ${gained.length} ITEMS KEPT`
+        : hazardOut
+        ? `${HAZARDS[this.campaign!.hazard!].name} CLOSED IN — TEAM FORCED OUT, HAUL LOST`
         : outcome === 'failed'
         ? `${def.name.toUpperCase()} FAILED — VIP LOST`
         : `${def.name.toUpperCase()} — TEAM LOST`
     );
+    if (campaignNote) this.showRadio(`${this.radioMessage} · ${campaignNote}`);
     this.saveGame('auto'); // KIA and loot are final
     this.notifyUI(true);
   }
@@ -3400,10 +3518,21 @@ export class GameEngine {
       kia: [...s.kia],
       hostiles: this.enemies.length + this.spawnQueue.length,
       progress: s.arena.routeLen > 0 ? Math.min(1, s.progress / s.arena.routeLen) : null,
+      hazard: s.hazardLeft !== null ? this.campaign?.hazard ?? null : null,
+      hazardLeft: s.hazardLeft,
+      mission: s.mission,
     };
   }
 
   private triggerGameOver() {
+    if (this.campaign) {
+      SoundEngine.playGameOver();
+      // FOB overrun: one soldier covering the withdrawal does not make it out (permadeath)
+      const pool = [...this.operators, ...this.reserveOps].filter((o) => !(this.campaign!.kia ?? []).includes(o.id));
+      if (pool.length > 1) (this.campaign.kia ??= []).push(pool[Math.floor(Math.random() * pool.length)].id);
+      this.endCampaignOp(false);
+      return;
+    }
     this.phase = 'GAMEOVER';
     SoundEngine.playGameOver();
     // Run is over: convert performance into permanent INTEL for COMMAND UPGRADES
@@ -3457,12 +3586,30 @@ export class GameEngine {
 
   /** Manual saves are only allowed between waves */
   public canSave() {
-    return this.phase === 'PREP' && !this.pendingAirdrop && !this.pendingPromotionModal;
+    // campaign ops checkpoint themselves after every wave; the manual slot belongs to endless mode
+    return this.phase === 'PREP' && !this.pendingAirdrop && !this.pendingPromotionModal && !this.campaign;
   }
 
   public saveGame(slot: 'auto' | 'manual' = 'manual'): boolean {
     if (this.phase !== 'PREP') return false;
-    const data: SaveData = {
+    const data = this.buildSaveData();
+    if (this.campaign) {
+      if (slot === 'auto') checkpointOp(this.campaign, data);
+      return slot === 'auto';
+    }
+    try {
+      localStorage.setItem(GameEngine.SAVE_PREFIX + slot, JSON.stringify(data));
+      if (slot === 'manual') this.showRadio(`OPERATION SAVED — WAVE ${String(this.wave).padStart(2, '0')}`);
+      return true;
+    } catch {
+      this.showRadio('SAVE FAILED — BROWSER STORAGE UNAVAILABLE');
+      return false;
+    }
+  }
+
+  /** the whole run between waves, as stored in a save slot (also the campaign's roster snapshot) */
+  private buildSaveData(): SaveData {
+    return {
       v: 1,
       savedAt: Date.now(),
       wave: this.wave,
@@ -3499,14 +3646,6 @@ export class GameEngine {
       turrets: this.turrets.map((t) => ({ ...t })),
       mines: this.mines.map((m) => ({ ...m })),
     };
-    try {
-      localStorage.setItem(GameEngine.SAVE_PREFIX + slot, JSON.stringify(data));
-      if (slot === 'manual') this.showRadio(`OPERATION SAVED — WAVE ${String(this.wave).padStart(2, '0')}`);
-      return true;
-    } catch {
-      this.showRadio('SAVE FAILED — BROWSER STORAGE UNAVAILABLE');
-      return false;
-    }
   }
 
   public loadGame(slot: 'auto' | 'manual'): boolean {
@@ -3520,6 +3659,14 @@ export class GameEngine {
       return false;
     }
     this.resetGame();
+    this.applySaveData(data);
+    this.showRadio(`OPERATION RESUMED — WAVE ${String(this.wave).padStart(2, '0')} READY`);
+    this.notifyUI(true);
+    return true;
+  }
+
+  /** restore a run from save data on top of a fresh resetGame() */
+  private applySaveData(data: SaveData) {
     this.wave = data.wave;
     this.scrap = data.scrap;
     this.parts = data.parts;
@@ -3557,9 +3704,112 @@ export class GameEngine {
       op.burstRemaining = st.burst;
     }
     this.repositionOperators();
-    this.showRadio(`OPERATION RESUMED — WAVE ${String(this.wave).padStart(2, '0')} READY`);
+  }
+
+  // ============================================================================
+  // OPERATION RECLAIM — campaign ops (rules in campaign.ts)
+  // ============================================================================
+  /** launch a district op: the campaign squad (or a fresh one) on a new FOB at the district's threat level */
+  public startCampaignOp(op: CampaignOp) {
+    const c = getCampaign();
+    if (!c) return false;
+    this.resetGame();
+    if (c.roster) {
+      const r = c.roster as SaveData;
+      const kia = op.kia ?? [];
+      this.applySaveData(kia.length ? { ...r, operators: r.operators.filter((o) => !kia.includes(o.id)) } : r);
+    }
+    this.campaign = op;
+    if (!this.operators.length) this.addCampaignRecruit(); // the whole squad fell: one green replacement
+    if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
+    this.wave = op.firstWave;
+    this.phase = 'PREP';
+    this.baseHp = this.baseMaxHp;
+    this.repairsThisWave = 0;
+    this.turrets = []; // a new FOB: emplacements and mines stay behind
+    this.mines = [];
+    this.sideOpUsedThisBreak = false;
+    this.salvageRunsLeft = SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
+    const granted = this.issueCampaignRewards();
+    beginOp(op);
+    this.saveGame('auto');
+    this.repositionOperators();
+    const what = op.kind === 'defend' ? 'HOLD THE DISTRICT' : `CLEAR ${op.finalWave - op.firstWave + 1} WAVES, KILL THE NEST BOSS`;
+    this.showRadio(`OPERATION RECLAIM // ${op.name.toUpperCase()} — ${what}${granted.length ? ` · ${granted.join(' / ')}` : ''}`);
     this.notifyUI(true);
     return true;
+  }
+
+  /** pick an interrupted op back up from its last wave-clear checkpoint */
+  public resumeCampaignOp() {
+    const a = getCampaign()?.active;
+    if (!a) return false;
+    if (!a.checkpoint) return this.startCampaignOp(a.op);
+    this.resetGame();
+    const kia = a.op.kia ?? [];
+    const data = a.checkpoint as SaveData;
+    // the fallen stay fallen, even if they died after this checkpoint was taken
+    this.applySaveData({ ...data, operators: data.operators.filter((o) => !kia.includes(o.id)) });
+    this.campaign = { ...a.op, missions: [...a.op.missions], missionsDone: [...a.op.missionsDone], kia: [...kia] };
+    if (!this.operators.length) this.addCampaignRecruit();
+    if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
+    this.showRadio(`OPERATION RECLAIM // ${a.op.name.toUpperCase()} RESUMED — WAVE ${String(this.wave).padStart(2, '0')} READY`);
+    this.notifyUI(true);
+    return true;
+  }
+
+  /** rank-up rewards waiting since the last op: attachment crates, recruits, supply */
+  private issueCampaignRewards(): string[] {
+    const out: string[] = [];
+    for (const r of takePendingRewards()) {
+      if (r.kind === 'salvage') {
+        this.scrap += r.amount ?? 0;
+        out.push(`+${r.amount} SALVAGE`);
+      } else if (r.kind === 'attachment') {
+        const pool = ATTACHMENTS.filter((a) => a.tier === r.tier);
+        const att = pool[Math.floor(Math.random() * pool.length)];
+        if (att) {
+          this.inventoryAttachments.push(this.createAttachment(att.id));
+          out.push(att.name.toUpperCase());
+        }
+      } else out.push(this.addCampaignRecruit());
+    }
+    return out;
+  }
+
+  private addCampaignRecruit(): string {
+    if (this.operators.length + this.reserveOps.length >= this.squadCap()) {
+      this.scrap += 200;
+      return 'SQUAD FULL: +200 SALVAGE';
+    }
+    const used = new Set([...this.operators, ...this.reserveOps].map((o) => o.id));
+    let id = 0;
+    while (used.has(id)) id++;
+    const callsign = OPERATOR_CALLSIGNS[id % OPERATOR_CALLSIGNS.length] ?? `UNIT-${id + 1}`;
+    this.operators.push(this.createOperator(id, callsign, 'G19', 101 + id * 137));
+    this.repositionOperators();
+    return `${callsign.split(' ')[0]} JOINED THE SQUAD`;
+  }
+
+  /** settle the op in the campaign and show the result screen */
+  private endCampaignOp(won: boolean) {
+    if (!this.campaign) return;
+    this.campaignWonPending = false;
+    this.awardRunMedals();
+    this.campaignReport = finishOp(won, won ? this.buildSaveData() : null, this.campaign);
+    this.phase = 'GAMEOVER';
+    if (won) SoundEngine.playUpgrade(true);
+    this.notifyUI(true);
+  }
+
+  /** medals for the op, same rules as an endless run */
+  private awardRunMedals() {
+    this.lastRunIntel = awardRun(this.wave, this.kills, this.bossesKilled);
+  }
+
+  /** leave the result screen: back to an empty endless-mode state (the campaign screen takes over) */
+  public closeCampaignOp() {
+    this.resetGame();
   }
 
   // ============================================================================
@@ -3668,11 +3918,16 @@ export class GameEngine {
     this.notifyUI(true);
   }
 
+  /** a gun is on sale once its wave is reached, or earlier in the campaign through commander rank */
+  public weaponUnlocked(unlockWave: number) {
+    return this.wave >= unlockWave || (!!this.campaign && campaignWeaponWave() >= unlockWave);
+  }
+
   public buyWeapon(weaponId: string) {
     if (this.shopLockedBySideOp()) return;
     const def = WEAPON_BY_ID[weaponId];
     if (!def || def.lootOnly) return;
-    if (this.wave < def.unlockWave) return;
+    if (!this.weaponUnlocked(def.unlockWave)) return;
     if (this.scrap < def.cost) return;
 
     if (def.isEmplacement) {
@@ -4174,6 +4429,16 @@ export class GameEngine {
       radioSeq: this.radioSeq,
       lootFeed: this.lootFeed.map((l) => ({ ...l })),
       sideOp: this.sideOpView(),
+      campaign: this.campaign
+        ? {
+            ...this.campaign,
+            missions: [...this.campaign.missions],
+            missionsDone: [...this.campaign.missionsDone],
+            waveIndex: Math.min(this.campaign.finalWave, this.wave) - this.campaign.firstWave + 1,
+            waveCount: this.campaign.finalWave - this.campaign.firstWave + 1,
+          }
+        : null,
+      campaignReport: this.campaignReport,
       salvageRunsLeft: this.salvageRunsLeft,
       sideOpUsedThisBreak: this.sideOpUsedThisBreak,
       lastSideOpResult: this.lastSideOpResult,

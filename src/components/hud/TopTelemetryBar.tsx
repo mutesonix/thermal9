@@ -78,11 +78,13 @@ export function TopTelemetryBar({
       {/* ── Left Cluster: Wave & Mission State ──────────────────────────── */}
       <div className="pointer-events-auto aaa-dock px-2.5 py-1.5 flex items-center gap-2.5 shrink-0">
         <div className="flex items-baseline gap-2 font-mono-tech">
-          <span className="text-[9px] tracking-[0.16em]" style={{ color: 'var(--text-muted)' }}>
-            WAVE
+          <span className="text-[9px] tracking-[0.14em] truncate max-w-[140px]" style={{ color: 'var(--text-muted)' }}>
+            {snap.campaign
+              ? `${snap.campaign.name.toUpperCase()} · ${snap.campaign.kind === 'defend' ? 'DEFEND' : 'RECLAIM'}`
+              : 'WAVE'}
           </span>
           <span className="text-[18px] leading-none font-semibold" style={{ color: 'var(--text-main)' }}>
-            {String(snap.wave).padStart(2, '0')}
+            {snap.campaign ? `${snap.campaign.waveIndex}/${snap.campaign.waveCount}` : String(snap.wave).padStart(2, '0')}
           </span>
         </div>
 

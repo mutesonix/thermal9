@@ -13,10 +13,14 @@ import { EnemyIntelSvg } from './art/tacticalSvg';
 import { ArmoryModal } from './components/ArmoryModal';
 import { FlirHud } from './components/FlirHud';
 import { MainMenu } from './components/MainMenu';
+import { CampaignScreen } from './components/CampaignScreen';
+import { IntroSequence, introSeen } from './components/IntroSequence';
+import { CampaignCoach } from './components/CampaignCoach';
 import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
 import { AirdropModal, BriefingModal, DebugOverlay, GameOverModal, PromotionModal } from './components/Modals';
 import { ModelLab } from './lab/ModelLab';
+import { CityLab } from './lab/CityLab';
 import { currentUser } from './account';
 import { DevPanel } from './components/DevPanel';
 import { TopTelemetryBar } from './components/hud/TopTelemetryBar';
@@ -30,6 +34,9 @@ export default function App() {
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('lab') === '1';
   if (isModelLab) {
     return <ModelLab />;
+  }
+  if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('citylab') === '1') {
+    return <CityLab />;
   }
   return <GameApp />;
 }
@@ -54,7 +61,7 @@ function GameApp() {
   // admin accounts (and the local dev server) get the DEV test console
   const devAllowed = import.meta.env.DEV || currentUser()?.role === 'admin';
   // Title menu on launch; pause menu (ESC / MENU button) in game
-  const [menuMode, setMenuMode] = useState<'title' | 'pause' | null>('title');
+  const [menuMode, setMenuMode] = useState<'title' | 'pause' | 'campaign' | null>('title');
   const menuModeRef = useRef(menuMode);
   menuModeRef.current = menuMode;
   const overlaysRef = useRef({ armory: false, briefing: false, debug: false, sideOps: false });
@@ -72,6 +79,8 @@ function GameApp() {
   const prevPhaseRef = useRef(snap.phase);
   const [dismissRotate, setDismissRotate] = useState(false);
   const [booted, setBooted] = useState(false);
+  // first launch plays the whole intro; later launches open on the title card
+  const [intro, setIntro] = useState<'full' | 'title' | null>(() => (introSeen() ? 'title' : 'full'));
   const [load, setLoad] = useState<LoadState>({ world: { done: 0, total: 0, label: '' }, sound: { done: 0, total: 0 }, fonts: false });
   useEffect(() => {
     const mq = window.matchMedia(compactQuery);
@@ -139,7 +148,7 @@ function GameApp() {
   // Music bed: menu theme on the title screen, battlefield ambience in game.
   // Browsers only allow audio after a user gesture, so the first click/key unlocks it.
   useEffect(() => {
-    const apply = () => SoundEngine.playLoop(menuMode === 'title' ? 'menuMusic' : 'ambient', menuMode === 'title' ? 0.3 : 0.16);
+    const apply = () => SoundEngine.playLoop(menuMode === 'title' || menuMode === 'campaign' ? 'menuMusic' : 'ambient', menuMode === 'title' || menuMode === 'campaign' ? 0.3 : 0.16);
     apply();
     const unlock = () => {
       SoundEngine.init();
@@ -376,6 +385,10 @@ function GameApp() {
       <GameOverModal
         snap={snap}
         engine={engine}
+        onCampaign={() => {
+          engine.closeCampaignOp();
+          setMenuMode('campaign');
+        }}
         onUpgrades={() => {
           engine.resetGame();
           setOpenUpgrades(true);
@@ -390,8 +403,22 @@ function GameApp() {
       />
       <TargetDesignator engine={engine} rendererRef={rendererRef} hidden={!!menuMode || showArmory || showBriefing} />
       {!booted && <LoadingScreen state={load} />}
-      {booted && menuMode && (
+      {booted && intro && <IntroSequence key={intro} titleOnly={intro === 'title'} onDone={() => setIntro(null)} />}
+      {booted && !menuMode && snap.campaign && <CampaignCoach snap={snap} engine={engine} paused={showArmory || showSideOps || showBriefing} />}
+      {booted && menuMode === 'campaign' && (
+        <CampaignScreen
+          snap={snap}
+          engine={engine}
+          onBack={() => setMenuMode(snap.campaign ? 'pause' : 'title')}
+          onLaunched={() => {
+            setMenuMode(null);
+          }}
+        />
+      )}
+      {booted && (menuMode === 'title' || menuMode === 'pause') && (
         <MainMenu
+          onCampaign={() => setMenuMode('campaign')}
+          onIntro={() => setIntro('full')}
           mode={menuMode}
           snap={snap}
           engine={engine}

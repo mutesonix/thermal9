@@ -352,8 +352,58 @@ export const BriefingModal: React.FC<{ onClose: (autoStart: boolean) => void }> 
 // ============================================================================
 // 4. GAME OVER MODAL
 // ============================================================================
-export const GameOverModal: React.FC<{ snap: UISnapshot; engine: GameEngine; onUpgrades?: () => void }> = ({ snap, engine, onUpgrades }) => {
+export const GameOverModal: React.FC<{ snap: UISnapshot; engine: GameEngine; onUpgrades?: () => void; onCampaign?: () => void }> = ({
+  snap,
+  engine,
+  onUpgrades,
+  onCampaign,
+}) => {
   if (snap.phase !== 'GAMEOVER') return null;
+  const rep = snap.campaignReport;
+  if (rep) {
+    // OPERATION RECLAIM after-action: what the op changed on the city map
+    const tone = rep.won ? 'var(--text-main)' : 'var(--accent-crimson)';
+    return (
+      <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4" style={{ fontFamily: 'var(--font-ui)' }}>
+        <div className="border w-full max-w-md p-6" style={{ borderColor: tone, background: 'rgba(5,5,5,0.95)' }}>
+          <div className="tp-display text-[38px] leading-none" style={{ color: tone }}>
+            {rep.campaignWon ? 'เมืองถูกยึดคืน' : rep.won ? (rep.kind === 'defend' ? 'ป้องกันสำเร็จ' : 'ยึดเขตได้') : 'ถอยกลับ'}
+          </div>
+          <div className="text-[13px] mt-2">{rep.zone}</div>
+          <ul className="mt-4 flex flex-col gap-1.5 text-[12px] leading-snug">
+            {rep.lines.map((l, i) => (
+              <li key={i} style={{ color: l.startsWith('PROMOTED') ? 'var(--text-main)' : 'var(--text-muted)' }}>
+                {l}
+              </li>
+            ))}
+          </ul>
+          <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
+            <div>
+              <dd className="tp-num text-[22px]">+{rep.xp}</dd>
+              <dt className="text-[11px]" style={{ color: 'var(--text-dim)' }}>
+                XP ยศ
+              </dt>
+            </div>
+            <div>
+              <dd className="tp-num text-[22px]">+{rep.supply}</dd>
+              <dt className="text-[11px]" style={{ color: 'var(--text-dim)' }}>
+                เสบียง
+              </dt>
+            </div>
+            <div>
+              <dd className="tp-num text-[22px]">+{snap.lastRunIntel}</dd>
+              <dt className="text-[11px]" style={{ color: 'var(--text-dim)' }}>
+                เหรียญ
+              </dt>
+            </div>
+          </dl>
+          <button onClick={onCampaign} className="w-full mt-5 py-3 border text-[13px] hover:bg-white hover:text-black" style={{ borderColor: 'var(--border-strong)' }}>
+            กลับแผนที่เมือง
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4">
       <div className="c2-surface border w-full max-w-md p-5 text-center" style={{ borderColor: 'var(--accent-crimson)' }}>

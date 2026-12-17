@@ -122,6 +122,8 @@ export interface EnemyEntity {
   faceYaw?: number;
   vz?: number;
   route?: { x: number; z: number }[];
+  /** side ops on grid maps: countdown to the next street-graph re-route check */
+  navT?: number;
   focusCiv?: boolean;
   /** Lateral velocity (m/s), eased toward the lane target so heading changes stay smooth */
   vx?: number;
@@ -324,6 +326,9 @@ export interface UISnapshot {
   lootFeed: { id: number; attachmentId: string; tier: 'basic' | 'tactical' | 'spec' | 'elite' | 'proto'; source: string; at: number }[];
   /** Side op in progress (loot farming between waves) */
   sideOp: import('./sideops').SideOpView | null;
+  /** OPERATION RECLAIM: the district op in progress (null = endless mode) */
+  campaign: (import('./campaign').CampaignOp & { waveIndex: number; waveCount: number }) | null;
+  campaignReport: import('./campaign').OpReport | null;
   salvageRunsLeft: number;
   sideOpUsedThisBreak: boolean;
   lastSideOpResult: import('./sideops').SideOpResult | null;

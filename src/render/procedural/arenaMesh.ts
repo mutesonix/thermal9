@@ -4,6 +4,7 @@ import type { ArenaLayout, Block } from '../../game/arena';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { buildSedanV3 } from '../assets/sedan';
 import { arenaTextures, boxProjectUVs, detailedPair } from './arenaTextures';
+import { buildKitMeshes, kitHandles, type CityKit } from './cityKit';
 
 // Meshes for the side-op maps (round 17). Everything static is merged per material, so a whole alley is
 // a dozen draw calls; it is built when the op starts and thrown away when the team comes home.
@@ -30,7 +31,7 @@ const _e = new THREE.Euler();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 
-export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry): ArenaMeshes {
+export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: CityKit | null = null): ArenaMeshes {
   const group = new THREE.Group();
   group.name = 'side-op-arena';
   const pairs: DualMaterialPair[] = [];
@@ -78,11 +79,15 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry): ArenaMe
   const BOX = new THREE.BoxGeometry(1, 1, 1);
   const CYL = new THREE.CylinderGeometry(0.5, 0.5, 1, 10);
   const SPH = new THREE.IcosahedronGeometry(0.5, 1);
+  const CONE = new THREE.ConeGeometry(0.2, 0.6, 8);
 
   // ---- ground and painted strips
   const b = L.bounds;
-  put(mat.ground, new THREE.PlaneGeometry(b.x1 - b.x0, b.z1 - b.z0).rotateX(-Math.PI / 2), (b.x0 + b.x1) / 2, 0.0, (b.z0 + b.z1) / 2);
+  // round 30: with the city kit the street tiles carry the asphalt / sidewalks; the plain ground drops under them
+  const kitRoads = !!kit && !!L.roads;
+  put(mat.ground, new THREE.PlaneGeometry(b.x1 - b.x0, b.z1 - b.z0).rotateX(-Math.PI / 2), (b.x0 + b.x1) / 2, kitRoads ? -0.03 : 0.0, (b.z0 + b.z1) / 2);
   for (const s of L.strips) {
+    if (kitRoads) continue;
     const pair = s.kind === 'sidewalk' ? mat.walk : s.kind === 'gravel' ? mat.gravel : mat.stripe;
     const y = s.kind === 'stripe' ? 0.02 : s.kind === 'sidewalk' ? 0.08 : 0.012;
     if (s.kind === 'sidewalk') put(pair, BOX, (s.x0 + s.x1) / 2, 0.075, (s.z0 + s.z1) / 2, 0, s.x1 - s.x0, 0.15, s.z1 - s.z0);
@@ -114,6 +119,7 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry): ArenaMe
 
   const cars: Block[] = [];
   for (const k of L.blocks) {
+    if (kit && kitHandles(k, kit)) continue;
     const ry = k.rot ?? 0;
     const r = rng(k.seed ?? Math.floor(k.x * 131 + k.z * 977));
     switch (k.kind) {
@@ -244,6 +250,23 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry): ArenaMe
       case 'car':
         cars.push(k);
         break;
+      // roadblock kinds without the kit: plain shapes
+      case 'cone':
+        put(mat.warmUnit, CONE, k.x, k.tipped ? 0.2 : 0.3, k.z, ry);
+        break;
+      case 'jersey':
+        put(mat.concrete[1], BOX, k.x, 0.55, k.z, ry, 2.4, 1.1, 0.6);
+        break;
+      case 'barrier':
+        put(mat.wood, BOX, k.x, 1.1, k.z, ry, k.w, 0.25, 0.08);
+        put(mat.wood, BOX, k.x, 0.7, k.z, ry, k.w, 0.25, 0.08);
+        break;
+      case 'bollard':
+        put(mat.metal, CYL, k.x, 0.6, k.z, 0, 0.25, 1.2, 0.25);
+        break;
+      case 'planter':
+        put(mat.concrete[2], BOX, k.x, 0.3, k.z, ry, k.w, 0.5, k.d);
+        break;
     }
   }
 
@@ -279,6 +302,7 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry): ArenaMe
   BOX.dispose();
   CYL.dispose();
   SPH.dispose();
+  CONE.dispose();
 
   // wrecked sedans (the detailed procedural asset), turned so their long side follows the block
   for (const c of cars) {
@@ -301,9 +325,13 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry): ArenaMe
     group.add(holder);
   }
 
+  const kitMeshes = kit ? buildKitMeshes(L, reg, kit) : null;
+  if (kitMeshes) group.add(kitMeshes.group);
+
   return {
     group,
     dispose() {
+      kitMeshes?.dispose();
       for (const m of meshes) reg.unbind(m);
       group.traverse((o) => {
         const m = o as THREE.Mesh;
