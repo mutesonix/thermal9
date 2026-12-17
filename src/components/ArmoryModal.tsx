@@ -24,8 +24,9 @@ import { computeEffectiveWeaponStats, getRankDef, isWeaponProficient } from '../
 import { GRENADES, type GameEngine } from '../game/engine';
 import { WEAPON_TIERS } from '../game/meta';
 import type { UISnapshot, WeaponInstance } from '../game/types';
-import { WeaponCardSvg } from '../art/tacticalSvg';
+import { OperatorPortraitSvg, WeaponCardSvg } from '../art/tacticalSvg';
 import { ClassIcon } from '../art/classIcon';
+import { Icon, type IconName } from '../art/uiIcons';
 import { GunsmithBench } from './GunsmithBench';
 import { LoadoutBoard } from './LoadoutBoard';
 import { FobLogistics, SpecialistPanel } from './FobPanels';
@@ -65,6 +66,8 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
   const [selectedKind, setSelectedKind] = useState<'WEAPON' | 'MOD' | null>(null);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [quickEquipUid, setQuickEquipUid] = useState<string | null>(null);
+  /** Quartermaster: the soldier the next purchase is for (null = into storage, then the Quick-Equip banner) */
+  const [buyForId, setBuyForId] = useState<number | null>(null);
 
   const inspectorRef = useRef<HTMLElement | null>(null);
   const select = (kind: 'WEAPON' | 'MOD', uid: string) => {
@@ -97,14 +100,15 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
     snap.scrap >= repairCost;
 
   const unarmed = snap.operators.filter((o) => !o.weapon).length;
+  const buyForOp = buyForId != null ? snap.operators.find((o) => o.id === buyForId) ?? null : null;
   const nadeCount = snap.grenades.frag + snap.grenades.flash + snap.grenades.stun + snap.grenades.flare + snap.grenades.molotov;
   const unlockedWeaponsCount = WEAPONS.filter((w) => engine.weaponUnlocked(w.unlockWave)).length;
   const specialistsLocked = snap.wave < SPECIALIST_RULES.UNLOCK_WAVE;
 
-  const sections: { id: Section; no: string; label: string; th: string; count: string; alert?: boolean }[] = [
-    { id: 'SQUAD', no: '01', label: 'Squad & gear', th: 'กำลังพล · คลังปืน/ชุดแต่ง', count: `${snap.operators.length}/${snap.squadCap}`, alert: unarmed > 0 },
-    { id: 'SHOP', no: '02', label: 'Quartermaster', th: 'เบิกปืน · ซื้อชุดแต่ง', count: pad(unlockedWeaponsCount) },
-    { id: 'FOB', no: '03', label: 'FOB command', th: 'ฐาน · กระสุน · หน่วยพิเศษ', count: pad(nadeCount) },
+  const sections: { id: Section; no: string; icon: IconName; label: string; th: string; count: string; alert?: boolean }[] = [
+    { id: 'SQUAD', no: '01', icon: 'squad', label: 'Squad & gear', th: 'กำลังพล · คลังปืน/ชุดแต่ง', count: `${snap.operators.length}/${snap.squadCap}`, alert: unarmed > 0 },
+    { id: 'SHOP', no: '02', icon: 'shop', label: 'Quartermaster', th: 'เบิกปืน · ซื้อชุดแต่ง', count: pad(unlockedWeaponsCount) },
+    { id: 'FOB', no: '03', icon: 'fob', label: 'FOB command', th: 'ฐาน · กระสุน · หน่วยพิเศษ', count: pad(nadeCount) },
   ];
 
   const filteredMods = useMemo(
@@ -118,7 +122,11 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
     if (engine.inventoryWeapons.length > prevCount) {
       const bought = engine.inventoryWeapons[engine.inventoryWeapons.length - 1];
       if (bought) {
-        setQuickEquipUid(bought.uid);
+        const forOp = buyForId != null ? snap.operators.find((o) => o.id === buyForId) : null;
+        if (forOp && engine.canEquipWeapon(forOp.id, bought.uid).ok) {
+          engine.equipWeapon(forOp.id, bought.uid);
+          setQuickEquipUid(null);
+        } else setQuickEquipUid(bought.uid);
         select('WEAPON', bought.uid);
       }
     }
@@ -140,11 +148,11 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
             </div>
           </div>
           <div className="flex items-end gap-6">
-            <Stat label="Salvage" value={snap.scrap} accent="var(--signal-amber)" />
-            <Stat label="Parts" value={snap.parts} />
-            <Stat label="Wave" value={pad(snap.wave)} />
-            <button onClick={onClose} className="tp-chip mb-1">
-              ESC · Close
+            <Stat icon="salvage" label="Salvage" value={snap.scrap} accent="var(--signal-amber)" />
+            <Stat icon="parts" label="Parts" value={snap.parts} />
+            <Stat icon="wave" label="Wave" value={pad(snap.wave)} />
+            <button onClick={onClose} className="tp-chip mb-1 inline-flex items-center gap-1.5">
+              <Icon name="close" size={11} /> ESC · Close
             </button>
           </div>
         </div>
@@ -166,6 +174,8 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                   borderLeftColor: section === s.id ? 'var(--signal-amber)' : undefined,
                 }}
               >
+                <span className="flex items-start gap-2.5">
+                  <Icon name={s.icon} size={22} color={section === s.id ? 'var(--signal-amber)' : 'var(--text-muted)'} className="mt-0.5" />
                 <span className="flex flex-col">
                   <span className="text-[10px] tracking-[0.2em]" style={{ color: section === s.id ? 'var(--signal-amber)' : 'var(--text-dim)' }}>
                     {s.no}
@@ -176,6 +186,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                   <span className="text-[10px]" style={{ color: 'var(--text-dim)' }}>
                     {s.th}
                   </span>
+                </span>
                 </span>
                 <span className="tp-num text-[20px]" style={{ color: s.alert ? 'var(--signal-danger)' : undefined }}>
                   {s.count}
@@ -194,12 +205,12 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
           <main className="min-w-0 lg:overflow-y-auto aaa-scroll px-3 sm:px-5 py-4" key={section}>
             {section === 'SQUAD' && (
               <>
-                <SectionHead no="01" title="Squad & gear" sub="จัดปืนให้ทหาร · ลากสลับ หรือจัดการชุดแต่งในคลัง">
+                <SectionHead no="01" icon="squad" title="Squad & gear" sub="จัดปืนให้ทหาร · ลากสลับ หรือจัดการชุดแต่งในคลัง">
                   <div className="flex items-center gap-1.5">
-                    <SubTab on={squadSub === 'LOADOUT'} onClick={() => setSquadSub('LOADOUT')}>
+                    <SubTab icon="soldier" on={squadSub === 'LOADOUT'} onClick={() => setSquadSub('LOADOUT')}>
                       LOADOUT ({snap.inventoryWeapons.length})
                     </SubTab>
-                    <SubTab on={squadSub === 'MODS'} onClick={() => setSquadSub('MODS')}>
+                    <SubTab icon="mods" on={squadSub === 'MODS'} onClick={() => setSquadSub('MODS')}>
                       MOD STORAGE ({snap.inventoryAttachments.length})
                     </SubTab>
                   </div>
@@ -211,10 +222,11 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                       <button
                         onClick={() => engine.recruitOperator()}
                         disabled={snap.operators.length >= snap.squadCap || snap.scrap < recruitCost}
-                        className={`px-3 py-1.5 text-[11px] font-mono-tech ${
+                        className={`px-3 py-1.5 text-[11px] font-mono-tech inline-flex items-center gap-1.5 ${
                           snap.operators.length < snap.squadCap && snap.scrap >= recruitCost ? 'aaa-btn-amber' : 'aaa-btn'
                         }`}
                       >
+                        <Icon name="recruit" size={13} />
                         {snap.operators.length >= snap.squadCap ? `BARRACKS FULL (${snap.squadCap})` : `+ RECRUIT PVT · ${recruitCost} SALV`}
                       </button>
                     </div>
@@ -222,8 +234,8 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
 
                     {snap.doctrines.length > 0 && (
                       <div className="mt-4">
-                        <div className="tp-label mb-1.5">
-                          Active doctrines {snap.doctrines.length}/{CAPS.MAX_DOCTRINES}
+                        <div className="tp-label mb-1.5 flex items-center gap-1.5">
+                          <Icon name="doctrine" size={12} /> Active doctrines {snap.doctrines.length}/{CAPS.MAX_DOCTRINES}
                         </div>
                         <div className="tp-grid grid-cols-2">
                           {snap.doctrines.map((did) => (
@@ -268,7 +280,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                               style={{ ['--i' as string]: i, borderLeft: `2px solid ${ATTACHMENT_TIERS[def.tier].color}` }}
                             >
                               <span className="tp-label flex justify-between gap-2">
-                                <span>{SLOT_LABELS[def.slot].en}</span>
+                                <span className="inline-flex items-center gap-1"><Icon name={`slot-${def.slot}`} size={12} /> {SLOT_LABELS[def.slot].en}</span>
                                 <span style={{ color: ATTACHMENT_TIERS[def.tier].color }}>{ATTACHMENT_TIERS[def.tier].label}</span>
                               </span>
                               <span className="text-[12px]" style={{ fontWeight: 500, color: def.tier === 'basic' ? undefined : ATTACHMENT_TIERS[def.tier].color }}>
@@ -305,12 +317,12 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
 
             {section === 'SHOP' && (
               <>
-                <SectionHead no="02" title="Quartermaster" sub="เบิกปืน Mk.I ด้วย Salvage · หรือผลิตชุดแต่ง Basic ด้วย Parts">
+                <SectionHead no="02" icon="shop" title="Quartermaster" sub="เบิกปืน Mk.I ด้วย Salvage · หรือผลิตชุดแต่ง Basic ด้วย Parts">
                   <div className="flex items-center gap-1.5">
-                    <SubTab on={shopSub === 'WEAPONS'} onClick={() => setShopSub('WEAPONS')}>
+                    <SubTab icon="gun" on={shopSub === 'WEAPONS'} onClick={() => setShopSub('WEAPONS')}>
                       WEAPONS
                     </SubTab>
-                    <SubTab on={shopSub === 'ATTACHMENTS'} onClick={() => setShopSub('ATTACHMENTS')}>
+                    <SubTab icon="mods" on={shopSub === 'ATTACHMENTS'} onClick={() => setShopSub('ATTACHMENTS')}>
                       ATTACHMENTS
                     </SubTab>
                   </div>
@@ -371,6 +383,44 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                       </div>
                     )}
 
+                    {/* Buy for whom: pick the soldier first, the cards then show fit for that soldier */}
+                    <div className="mb-3">
+                      <div className="tp-label mb-1.5 flex items-center gap-1.5">
+                        <Icon name="soldier" size={12} /> ซื้อให้ใคร · BUY FOR
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          data-on={buyForId == null}
+                          onClick={() => setBuyForId(null)}
+                          className="tp-chip inline-flex items-center gap-1.5"
+                        >
+                          <Icon name="storage" size={13} /> STORAGE
+                        </button>
+                        {snap.operators.map((op) => {
+                          const held = op.weapon ? WEAPON_BY_ID[op.weapon.baseId] : null;
+                          return (
+                            <button
+                              key={op.id}
+                              data-on={buyForId === op.id}
+                              onClick={() => setBuyForId(op.id)}
+                              className="tp-chip inline-flex items-center gap-2 !py-1"
+                              style={buyForId === op.id ? { borderColor: CLASS_STYLE[op.unitClass].accent } : undefined}
+                            >
+                              <OperatorPortraitSvg seed={op.portraitSeed} level={op.level} unitClass={op.unitClass} optic={snap.optic} className="w-6 h-7" />
+                              <span className="flex flex-col items-start leading-tight">
+                                <span className="inline-flex items-center gap-1">
+                                  <ClassIcon cls={op.unitClass} size={11} /> {op.callsign.split(' ')[0]}
+                                </span>
+                                <span className="text-[9px]" style={{ color: held ? 'var(--text-dim)' : 'var(--accent-crimson)' }}>
+                                  {held ? held.name.split(' ').slice(0, 2).join(' ') : 'UNARMED'}
+                                </span>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <CatFilter cat={cat} setCat={setCat} />
                     <div className="grid grid-cols-2 xl:grid-cols-3 gap-2">
                       {WEAPONS.filter((w) => cat === 'ALL' || w.category === cat).map((w, i) => {
@@ -392,8 +442,16 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                               <span>
                                 <span style={{ color: categoryColor(w.category) }}>{CLASSES[CATEGORY_CLASS[w.category]].name.toUpperCase()}</span> · {w.category}
                               </span>
-                              <span style={{ color: owned > 0 ? 'var(--signal-ok)' : undefined }}>
-                                {owned > 0 ? `OWNED ${owned}` : ''}
+                              <span className="flex items-center gap-2">
+                                {buyForOp && (() => {
+                                  const prof = isWeaponProficient(buyForOp.unitClass, w.id);
+                                  return (
+                                    <span style={{ color: prof === 'OPTIMAL' ? 'var(--signal-ok)' : prof === 'PENALTY' ? 'var(--signal-danger)' : 'var(--text-muted)' }}>
+                                      {prof === 'OPTIMAL' ? 'ตรงสาย' : prof === 'PENALTY' ? 'ผิดสาย −15' : 'ใช้ได้'}
+                                    </span>
+                                  );
+                                })()}
+                                <span style={{ color: owned > 0 ? 'var(--signal-ok)' : undefined }}>{owned > 0 ? `OWNED ${owned}` : ''}</span>
                               </span>
                             </div>
                             <WeaponCardSvg weaponId={w.id} optic={snap.optic} className="w-full h-16" />
@@ -401,16 +459,24 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                               {w.name}
                             </div>
                             <div className="grid grid-cols-3 gap-2">
-                              <Mini label="Dmg" v={w.pellets > 1 ? `${w.dmg}×${w.pellets}` : w.dmg} />
-                              <Mini label="Pen" v={w.pen} warn={w.pen >= 55} />
-                              <Mini label="Rng" v={`${w.range}m`} />
+                              <Mini icon="dmg" label="Dmg" v={w.pellets > 1 ? `${w.dmg}×${w.pellets}` : w.dmg} />
+                              <Mini icon="pen" label="Pen" v={w.pen} warn={w.pen >= 55} />
+                              <Mini icon="range" label="Rng" v={`${w.range}m`} />
                             </div>
                             <button
                               onClick={() => handleBuyWeapon(w.id)}
                               disabled={!canAfford || !!engine.sideOp}
                               className={`mt-1 py-1.5 text-[11px] tracking-[0.12em] ${canAfford && !engine.sideOp ? 'aaa-btn-amber' : 'aaa-btn'}`}
                             >
-                              {w.lootOnly ? 'LOOT ONLY · BOSS / SIDE OPS' : locked ? `LOCKED · WAVE ${w.unlockWave}` : m2Owned ? 'EMPLACEMENT OWNED' : `BUY · ${w.cost}`}
+                              {w.lootOnly
+                                ? 'LOOT ONLY · BOSS / SIDE OPS'
+                                : locked
+                                ? `LOCKED · WAVE ${w.unlockWave}`
+                                : m2Owned
+                                ? 'EMPLACEMENT OWNED'
+                                : buyForOp
+                                ? `BUY + EQUIP ${buyForOp.callsign.split(' ')[0]} · ${w.cost}`
+                                : `BUY · ${w.cost}`}
                             </button>
                           </div>
                         );
@@ -421,10 +487,10 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                   <>
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                       <div className="flex gap-1">
-                        <SubTab on={!showLootCodex} onClick={() => setShowLootCodex(false)}>
+                        <SubTab icon="shop" on={!showLootCodex} onClick={() => setShowLootCodex(false)}>
                           BUYABLE (BASIC)
                         </SubTab>
-                        <SubTab on={showLootCodex} onClick={() => setShowLootCodex(true)}>
+                        <SubTab icon="codex" on={showLootCodex} onClick={() => setShowLootCodex(true)}>
                           ALL / LOOT CODEX
                         </SubTab>
                       </div>
@@ -505,12 +571,12 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
 
             {section === 'FOB' && (
               <>
-                <SectionHead no="03" title="FOB command" sub="อัปเกรดฐาน กระสุน กำแพง ระเบิด และหน่วยพิเศษ">
+                <SectionHead no="03" icon="fob" title="FOB command" sub="อัปเกรดฐาน กระสุน กำแพง ระเบิด และหน่วยพิเศษ">
                   <div className="flex items-center gap-1.5">
-                    <SubTab on={fobSub === 'LOGISTICS'} onClick={() => setFobSub('LOGISTICS')}>
+                    <SubTab icon="logistics" on={fobSub === 'LOGISTICS'} onClick={() => setFobSub('LOGISTICS')}>
                       LOGISTICS &amp; ORDNANCE
                     </SubTab>
-                    <SubTab on={fobSub === 'SPECIALISTS'} onClick={() => setFobSub('SPECIALISTS')}>
+                    <SubTab icon="specialist" on={fobSub === 'SPECIALISTS'} onClick={() => setFobSub('SPECIALISTS')}>
                       SPECIALISTS {specialistsLocked ? `(W${SPECIALIST_RULES.UNLOCK_WAVE})` : ''}
                     </SubTab>
                   </div>
@@ -519,7 +585,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                 {fobSub === 'LOGISTICS' ? (
                   <>
                     <FobLogistics snap={snap} engine={engine} />
-                    <div className="mt-4 tp-label mb-1.5">Wall &amp; repairs</div>
+                    <div className="mt-4 tp-label mb-1.5 flex items-center gap-1.5"><Icon name="fob" size={12} /> Wall &amp; repairs</div>
                     <div className="grid grid-cols-2 gap-2">
                       <button onClick={() => engine.upgradeWall()} disabled={snap.scrap < wallCost} className="tp-item tp-reveal p-4 flex flex-col gap-2">
                         <span className="tp-label">Hesco wall</span>
@@ -544,7 +610,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                         </span>
                       </button>
                     </div>
-                    <div className="mt-4 tp-label mb-1.5">Ordnance · เก็บได้ {snap.grenadeCap} ลูกต่อชนิด</div>
+                    <div className="mt-4 tp-label mb-1.5 flex items-center gap-1.5"><Icon name="grenade" size={12} /> Ordnance · เก็บได้ {snap.grenadeCap} ลูกต่อชนิด</div>
                     <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                       {(['frag', 'flash', 'stun', 'flare', 'molotov'] as const).map((t, i) => (
                         <button
@@ -582,7 +648,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
             style={{ borderColor: 'var(--border-hair)', background: 'var(--bg-panel)' }}
           >
             <div className="flex items-baseline justify-between">
-              <div className="tp-head" style={{ color: 'var(--signal-amber)' }}>Gunsmith</div>
+              <div className="tp-head flex items-center gap-2" style={{ color: 'var(--signal-amber)' }}><Icon name="mod" size={15} /> Gunsmith</div>
               <div className="tp-label">Inspector</div>
             </div>
             <div className="tp-rule my-2" />
@@ -829,42 +895,50 @@ function WeaponInspector({
   );
 }
 
-function SubTab({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+function SubTab({ on, onClick, icon, children }: { on: boolean; onClick: () => void; icon?: IconName; children: React.ReactNode }) {
   return (
     <button
       onClick={onClick}
-      className={`px-2.5 py-1 text-[10.5px] font-mono-tech tracking-[0.08em] ${on ? 'aaa-btn-amber' : 'aaa-btn'}`}
+      className={`px-2.5 py-1 text-[10.5px] font-mono-tech tracking-[0.08em] inline-flex items-center gap-1.5 ${on ? 'aaa-btn-amber' : 'aaa-btn'}`}
     >
+      {icon && <Icon name={icon} size={13} />}
       {children}
     </button>
   );
 }
 
-function Stat({ label, value, accent }: { label: string; value: number | string; accent?: string }) {
+function Stat({ label, value, accent, icon }: { label: string; value: number | string; accent?: string; icon?: IconName }) {
   return (
     <div className="text-right">
       <div className="tp-num text-[30px]" style={accent ? { color: accent } : undefined}>{value}</div>
-      <div className="tp-label mt-0.5">{label}</div>
+      <div className="tp-label mt-0.5 inline-flex items-center gap-1">
+        {icon && <Icon name={icon} size={11} color={accent} />}
+        {label}
+      </div>
     </div>
   );
 }
 
-function Mini({ label, v, warn }: { label: string; v: React.ReactNode; warn?: boolean }) {
+function Mini({ label, v, warn, icon }: { label: string; v: React.ReactNode; warn?: boolean; icon?: IconName }) {
   return (
     <div>
       <div className="text-[12.5px] tabular-nums" style={{ fontWeight: 400, color: warn ? 'var(--text-main)' : undefined }}>
         {v}
       </div>
-      <div className="tp-label !text-[8.5px]">{label}</div>
+      <div className="tp-label !text-[8.5px] inline-flex items-center gap-1">
+        {icon && <Icon name={icon} size={9} />}
+        {label}
+      </div>
     </div>
   );
 }
 
-function SectionHead({ no, title, sub, children }: { no: string; title: string; sub: string; children?: React.ReactNode }) {
+function SectionHead({ no, title, sub, icon, children }: { no: string; title: string; sub: string; icon?: IconName; children?: React.ReactNode }) {
   return (
     <div className="mb-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex items-end gap-3">
+          {icon && <Icon name={icon} size={30} color="var(--signal-amber)" className="mb-1" />}
           <span className="tp-display text-[34px]" style={{ color: 'var(--signal-amber)' }}>{no}</span>
           <div className="pb-0.5">
             <div className="tp-head">{title}</div>
@@ -882,7 +956,8 @@ function CatFilter({ cat, setCat }: { cat: WeaponCategory | 'ALL'; setCat: (c: W
   return (
     <div className="flex flex-wrap gap-1 mb-3">
       {CATS.map((c) => (
-        <button key={c} data-on={cat === c} onClick={() => setCat(c)} className="tp-chip">
+        <button key={c} data-on={cat === c} onClick={() => setCat(c)} className="tp-chip inline-flex items-center gap-1.5">
+          <Icon name={c === 'ALL' ? 'all' : `cat-${c}`} size={14} />
           {c}
         </button>
       ))}
@@ -894,7 +969,8 @@ function SlotFilter({ slot, setSlot }: { slot: AttachmentSlot | 'ALL'; setSlot: 
   return (
     <div className="flex flex-wrap gap-1 mb-3">
       {SLOTS.map((s) => (
-        <button key={s} data-on={slot === s} onClick={() => setSlot(s)} className="tp-chip">
+        <button key={s} data-on={slot === s} onClick={() => setSlot(s)} className="tp-chip inline-flex items-center gap-1.5">
+          <Icon name={s === 'ALL' ? 'all' : `slot-${s}`} size={13} />
           {s === 'ALL' ? 'ALL' : SLOT_LABELS[s].en}
         </button>
       ))}

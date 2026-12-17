@@ -254,6 +254,31 @@ export interface AirdropChoice {
   bonusSalvage?: number;
 }
 
+/** Post-wave debrief: what each soldier did this wave; promotions wait until it is closed */
+export interface WaveDebriefRow {
+  operatorId: number;
+  callsign: string;
+  unitClass: import('../config/balance').SoldierClassId;
+  portraitSeed: number;
+  kills: number;
+  xp: number;
+  levelBefore: number;
+  levelAfter: number;
+  wounded: boolean;
+}
+export interface WaveDebrief {
+  wave: number;
+  salvage: number;
+  parts: number;
+  sharedXp: number;
+  grenades: string[];
+  tierDrop: { baseId: string; tier: 1 | 2 | 3 } | null;
+  fobHpPct: number;
+  rows: WaveDebriefRow[];
+  /** a district was just won by this wave */
+  districtSecured: boolean;
+}
+
 export interface PromotionModalState {
   operatorId: number;
   mode: 'CLASS' | 'PERK';
@@ -340,6 +365,7 @@ export interface UISnapshot {
   activeBoss: { name: string; thaiName: string; hp: number; maxHp: number; type: EnemyTypeId; armor: number } | null;
   pendingAirdrop: { isMajorBoss: boolean; choices: AirdropChoice[] } | null;
   pendingPromotionModal: PromotionModalState | null;
+  pendingDebrief: WaveDebrief | null;
   activeStrikesCount: number;
   wavePressureRatio: number;
   squadDpsVsSham: number;
