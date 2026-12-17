@@ -77,7 +77,7 @@ export function SaveSlots({ onPicked }: { onPicked?: (n: number) => void }) {
               <Num label="Districts" v={s.campaign ? `${s.campaign.held}/${s.campaign.total}` : '—'} />
               <Num label="Rank" v={s.campaign?.rank || '—'} />
               <Num label="Medals" v={pad(s.medals)} />
-              <Num label="Endless" v={s.endlessUnlocked ? (s.endless ? `W${pad(s.endless.wave)}` : 'OPEN') : '🔒'} />
+              <Num label="Endless" v={s.endlessUnlocked ? (s.endless ? `W${pad(s.endless.wave)}` : 'OPEN') : <Icon name="lock" size={16} color="var(--text-dim)" />} />
             </div>
           </div>
 
@@ -180,7 +180,7 @@ export function SaveSlots({ onPicked }: { onPicked?: (n: number) => void }) {
   );
 }
 
-function Num({ label, v }: { label: string; v: string }) {
+function Num({ label, v }: { label: string; v: React.ReactNode }) {
   return (
     <div>
       <div className="tp-num text-[18px] leading-none">{v}</div>

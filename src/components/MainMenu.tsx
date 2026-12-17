@@ -11,6 +11,7 @@ import { TutorialModal } from './Tutorial';
 import { ZombieIndex } from './ZombieIndex';
 import { SaveSlots } from './SaveSlots';
 import { activeSlot, slotSummary } from '../game/slots';
+import { Icon } from '../art/uiIcons';
 
 /**
  * Main menu / pause menu — same technical-poster frame as the armory:
@@ -75,7 +76,7 @@ export function MainMenu({
   const endlessOpen = campaignCompleted() || import.meta.env.DEV;
   const slotNow = slotSummary(activeSlot());
 
-  const sections: { id: Sec; label: string; th: string; count: string; disabled?: boolean; act?: () => void }[] = [
+  const sections: { id: Sec; label: string; th: string; count: ReactNode; disabled?: boolean; act?: () => void }[] = [
     ...(paused ? [] : [{ id: 'slots' as Sec, label: 'Save slots', th: slotNow.name, count: `S${slotNow.n}` }]),
     paused
       ? { id: 'resume', label: 'Resume', th: 'กลับสู่ภารกิจ', count: pad(snap.wave), act: onResume }
@@ -95,7 +96,7 @@ export function MainMenu({
     // Endless unlocks after the story campaign is won (dev builds keep it open for testing)
     endlessOpen
       ? { id: 'new', label: 'Endless operation', th: import.meta.env.DEV && !campaignCompleted() ? 'โหมดตั้งรับไม่สิ้นสุด · DEV UNLOCK' : 'โหมดตั้งรับไม่สิ้นสุด', count: '+' }
-      : { id: 'new', label: 'Endless operation', th: 'ปลดล็อกเมื่อจบแคมเปญ', count: '🔒', disabled: true },
+      : { id: 'new', label: 'Endless operation', th: 'ปลดล็อกเมื่อจบแคมเปญ', count: <Icon name="lock" size={18} color="var(--text-dim)" />, disabled: true },
     { id: 'load', label: 'Load', th: 'โหลดเซฟ', count: pad(slots.length), disabled: !slots.length },
     { id: 'tutorial', label: 'How to play', th: 'วิธีเล่น · 10 บท', count: '?', act: () => setShowTutorial(true) },
     ...(paused ? [] : [{ id: 'intro' as Sec, label: 'Intro', th: 'ดูอินโทรเกมอีกครั้ง', count: '▶', act: onIntro }]),
