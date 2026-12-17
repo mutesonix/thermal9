@@ -40,3 +40,22 @@ Same seed → same map; change the seed for a fresh variation of the same plan.
 Drop-in models live in `public/models/src/` (zombies, city, vehicles, forest, street_props, a10, buildings/).
 New source models go in `addmodel/` first; see `src/render/glbWorld.ts` for how each is placed.
 `tools/specgloss-to-metalrough.mjs` fixes packs that use the old spec/gloss material extension.
+
+## Procedural downtown (side ops, round 30)
+
+`src/game/cityGen.ts` rolls a new street grid every time an Escort (`street`) or Hunt (`plaza`) op starts.
+From the seed it picks avenue / cross-street widths (2 or 4 lanes), block sizes, lots (two rows per block,
+8–18 m frontages), building heights (taller towards the middle), facade style per building, car parks / ruins,
+barricaded street ends, a checkpoint on the escort route, wrecks, planters, bollards and loose cones.
+Everything sits on a 6 m lattice so the kit's street tiles and 2 m × 3 m facade modules line up.
+
+- Escort: down the 4-lane main avenue, sometimes a jog one block over, to a pickup pad past the last cross street.
+- Hunt: hold the middle junction of a 3 × 3 grid; contacts come from every barricaded street end.
+- `ArenaLayout.nav` is a junction graph: contacts take `navPath()` round the blocks instead of sticking on corners.
+- Same seed → same map. Preview any seed with `?citylab=1&seed=123` (orbit camera, WHOT/NVG toggle).
+
+Models: `public/models/src/citykit.glb` (Quaternius Downtown City MegaKit, CC0) and `roadblocks.glb`
+(Cones & Barriers pack), built by `node tools/build-citykit.mjs <MegaKit "glTF (Godot)" folder> <"Cones & Barriers" folder>`.
+Textures are kept at full 2048 resolution. Rendering is in `src/render/procedural/cityKit.ts` (instanced; if the
+files are missing the old box renderer draws the same layout). To add a facade style, add an entry to `STYLES`
+and its pieces to `CITY_PIECES` in the build script.
