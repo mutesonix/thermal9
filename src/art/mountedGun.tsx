@@ -17,6 +17,8 @@ export type MountSlot = AttachmentSlot | 'stock';
 export type MountEdge = 'bottom' | 'top' | 'left' | 'center';
 export interface GunMount {
   mmPerPx: number;
+  /** photo shot at a tilt: parts rotate with it (degrees, + = clockwise) */
+  angle?: number;
   slots: Partial<Record<MountSlot, { x: number; y: number; edge: MountEdge }>>;
 }
 export const GUN_MOUNTS = MOUNTS as Record<string, GunMount>;
@@ -49,6 +51,8 @@ export const attachmentArtUrl = (id: string) => `/assets/attachments/${id}.webp`
 
 /** muzzle devices slip over the existing crown: overlap by this much (mm) */
 const MUZZLE_OVERLAP_MM = 12;
+/** a magazine's top sits this far up inside the magwell (mm), so it covers the photo's own mag */
+const MAG_INSERT_MM = 45;
 
 function useContainSize(ratio: number) {
   const ref = useRef<HTMLDivElement>(null);
@@ -105,8 +109,12 @@ export function MountedGunPhoto({
               if (art.axis === 'w') style.width = `${lenFrac * 100}%`;
               else style.height = `${lenFrac * 100}%`;
               const overlap = slot === 'muzzle' ? ((MUZZLE_OVERLAP_MM / art.mm) * 100).toFixed(1) : '0';
+              const insert = slot === 'magazine' ? ((MAG_INSERT_MM / art.mm) * 100).toFixed(1) : '0';
               style.transform =
-                p.edge === 'bottom' ? 'translate(-50%, -100%)' : p.edge === 'top' ? 'translate(-50%, 0)' : `translate(-${overlap}%, -50%)`;
+                p.edge === 'bottom' ? 'translate(-50%, -100%)' : p.edge === 'top' ? `translate(-50%, -${insert}%)` : `translate(-${overlap}%, -50%)`;
+              // rotate about the point that touches the gun
+              style.transformOrigin = p.edge === 'bottom' ? '50% 100%' : p.edge === 'top' ? `50% ${insert}%` : `${overlap}% 50%`;
+              if (mount.angle) style.transform += ` rotate(${mount.angle}deg)`;
               // handgun lights hang under the frame: same art, flipped so its rail base meets the dust cover
               if (p.edge === 'top' && slot === 'rail') style.transform += ' scaleY(-1)';
               return <img key={id} src={attachmentArtUrl(id)} alt="" draggable={false} className={imgClassName} style={style} />;
