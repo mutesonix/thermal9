@@ -167,7 +167,7 @@ export const OperatorPortraitVector: React.FC<{
 // 2. WEAPON SIDE-PROFILE TECHNICAL SILHOUETTE SVG (All 15 Firearms)
 // ============================================================================
 /** Thermal product shots (cut out by scripts/cutout-guns.py → public/assets/weapons/<ID>.webp, 3:1 transparent) */
-export const WEAPON_PHOTOS = new Set(['G19', 'M2', 'M9A4', 'MP5', 'VEC', 'M4', 'AK74', 'H416', 'M870', 'BEN', 'SR25', 'M82', 'M249', 'RPK', 'PKM', 'M79', 'M32', 'CG84']);
+export const WEAPON_PHOTOS = new Set(['G19', 'M2', 'M9A4', 'MP5', 'VEC', 'M4', 'AK74', 'H416', 'M870', 'BEN', 'SR25', 'M82', 'M249', 'RPK', 'PKM', 'M79', 'M32', 'CG84', 'SPEAR']);
 
 /** Weapon art: the photo when one exists, else the part-based technical illustrator (art/weaponSvg.tsx) */
 export const WeaponCardSvg: React.FC<{
