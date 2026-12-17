@@ -17,8 +17,6 @@ export type MountSlot = AttachmentSlot | 'stock';
 export type MountEdge = 'bottom' | 'top' | 'left' | 'center';
 export interface GunMount {
   mmPerPx: number;
-  /** photo shot at a tilt: parts rotate with it (degrees, + = clockwise) */
-  angle?: number;
   slots: Partial<Record<MountSlot, { x: number; y: number; edge: MountEdge }>>;
 }
 export const GUN_MOUNTS = MOUNTS as Record<string, GunMount>;
@@ -112,9 +110,6 @@ export function MountedGunPhoto({
               const insert = slot === 'magazine' ? ((MAG_INSERT_MM / art.mm) * 100).toFixed(1) : '0';
               style.transform =
                 p.edge === 'bottom' ? 'translate(-50%, -100%)' : p.edge === 'top' ? `translate(-50%, -${insert}%)` : `translate(-${overlap}%, -50%)`;
-              // rotate about the point that touches the gun
-              style.transformOrigin = p.edge === 'bottom' ? '50% 100%' : p.edge === 'top' ? `50% ${insert}%` : `${overlap}% 50%`;
-              if (mount.angle) style.transform += ` rotate(${mount.angle}deg)`;
               // handgun lights hang under the frame: same art, flipped so its rail base meets the dust cover
               if (p.edge === 'top' && slot === 'rail') style.transform += ' scaleY(-1)';
               return <img key={id} src={attachmentArtUrl(id)} alt="" draggable={false} className={imgClassName} style={style} />;

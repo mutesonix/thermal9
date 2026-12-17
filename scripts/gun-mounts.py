@@ -38,16 +38,16 @@ CAL = {
     'G19': dict(muzzle=(643, 57), optic=(380, 22), rail=(578, 100), trigger=(430, 138), ammo=(450, 45)),
     'H416': dict(muzzle=(782, 86), optic=(420, 55), rail=(640, 55), underbarrel=(610, 110), magazine=(465, 162), trigger=(395, 150), ammo=(440, 90), stock=(190, 120)),
     'M2': dict(muzzle=(880, 87), optic=(230, 45), rail=(420, 62), ammo=(340, 150)),
-    'M249': dict(muzzle=(836, 56), optic=(380, 78), rail=(600, 92), ammo=(400, 150), stock=(120, 170)),
+    'M249': dict(muzzle=(848, 101), optic=(385, 54), rail=(605, 101), ammo=(395, 130), stock=(110, 108)),
     'M32': dict(optic=(560, 52), rail=(700, 48)),
     'M4': dict(muzzle=(867, 89), optic=(360, 52), rail=(600, 60), underbarrel=(575, 115), magazine=(420, 160), trigger=(345, 160), ammo=(400, 90), stock=(100, 105)),
-    'M79': dict(optic=(520, 68), rail=(720, 48)),
-    'M82': dict(muzzle=(880, 65), optic=(420, 56), rail=(600, 55), trigger=(285, 145), ammo=(350, 100), stock=(80, 120)),
+    'M79': dict(optic=(534, 63), rail=(767, 52)),
+    'M82': dict(muzzle=(887, 85), optic=(421, 52), rail=(604, 60), trigger=(279, 135), ammo=(348, 92), stock=(73, 98)),
     'M870': dict(optic=(250, 24), rail=(650, 25), trigger=(195, 130), ammo=(300, 60)),
     'M9A4': dict(muzzle=(650, 47), optic=(430, 35), rail=(560, 100), trigger=(420, 140), ammo=(470, 55)),
     'MP5': dict(muzzle=(770, 76), optic=(430, 45), rail=(620, 52), underbarrel=(580, 98), magazine=(535, 135), trigger=(450, 160), ammo=(480, 75), stock=(200, 95)),
-    'PKM': dict(muzzle=(858, 57), optic=(330, 80), rail=(620, 95), ammo=(440, 215), stock=(100, 140)),
-    'RPK': dict(muzzle=(845, 50), optic=(300, 85), rail=(580, 58), ammo=(330, 110), stock=(100, 175)),
+    'PKM': dict(muzzle=(881, 67), optic=(326, 41), rail=(628, 84), ammo=(428, 193), stock=(79, 82)),
+    'RPK': dict(muzzle=(865, 52), optic=(299, 29), rail=(591, 32), ammo=(327, 58), stock=(83, 101)),
     'SPEAR': dict(muzzle=(880, 100), optic=(380, 57), rail=(650, 62), underbarrel=(600, 103), magazine=(418, 170), trigger=(340, 165), ammo=(400, 90), stock=(100, 100)),
     'SR25': dict(muzzle=(880, 80), optic=(390, 42), rail=(630, 46), underbarrel=(600, 108), magazine=(402, 152), trigger=(335, 145), ammo=(380, 80), stock=(80, 110)),
     'VEC': dict(muzzle=(765, 75), optic=(480, 25), rail=(590, 24), underbarrel=(580, 100), magazine=(455, 182), trigger=(385, 95), ammo=(470, 60), stock=(165, 95)),
@@ -141,10 +141,5 @@ for f in sorted((ROOT / 'public/assets/weapons').glob('*.webp')):
     print(gid, f'{mm_per_px:.3f} mm/px', ' '.join(f"{k}@{int(v['x'])},{int(v['y'])}" for k, v in slots.items()))
 
 p = ROOT / 'src/config/gunMounts.json'
-# photos shot at a tilt: parts are rotated to match (degrees, + = clockwise)
-ANGLE = {'M249': -8.5}
-for gid, a in ANGLE.items():
-    if gid in out:
-        out[gid]['angle'] = a
 p.write_text(json.dumps(out, indent=1) + '\n', encoding='utf-8')
 print('wrote', p, len(out), 'guns')
