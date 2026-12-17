@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { GameEngine, type SaveSummary } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { getMeta, opticUnlocked } from '../game/meta';
-import { COMMANDER_RANKS, getCampaign, rankIndex } from '../game/campaign';
+import { COMMANDER_RANKS, campaignCompleted, getCampaign, rankIndex } from '../game/campaign';
 import { IS_TOUCH } from '../game/device';
 import { CommandUpgrades } from './CommandUpgrades';
 import { AccountBar } from './AccountScreens';
@@ -18,7 +18,7 @@ import { ZombieIndex } from './ZombieIndex';
  * The live FLIR feed keeps running behind the translucent frame.
  */
 type Mode = 'title' | 'pause';
-type Sec = 'continue' | 'resume' | 'save' | 'campaign' | 'intro' | 'new' | 'load' | 'upgrades' | 'tutorial' | 'intel' | 'settings' | 'mainmenu';
+type Sec = 'continue' | 'resume' | 'save' | 'campaign' | 'intro' | 'new' | 'load' | 'tutorial' | 'intel' | 'settings' | 'mainmenu';
 
 function fmtAgo(ts: number) {
   const s = Math.max(0, (Date.now() - ts) / 1000);
@@ -70,6 +70,7 @@ export function MainMenu({
   const slots = [auto, manual].filter(Boolean) as SaveSummary[];
   const camp = getCampaign();
   const campHeld = camp ? camp.zones.filter((z) => z.status !== 'enemy').length : 0;
+  const endlessOpen = campaignCompleted() || import.meta.env.DEV;
 
   const sections: { id: Sec; label: string; th: string; count: string; disabled?: boolean; act?: () => void }[] = [
     paused
@@ -87,9 +88,11 @@ export function MainMenu({
     ...(paused && snap.campaign
       ? []
       : [{ id: 'campaign' as Sec, label: 'Campaign · Reclaim', th: 'แคมเปญยึดเมืองคืน', count: camp ? `${campHeld}/9` : '+', act: onCampaign }]),
-    { id: 'new', label: 'Endless operation', th: 'โหมดตั้งรับไม่สิ้นสุด', count: '+' },
+    // Endless unlocks after the story campaign is won (dev builds keep it open for testing)
+    endlessOpen
+      ? { id: 'new', label: 'Endless operation', th: import.meta.env.DEV && !campaignCompleted() ? 'โหมดตั้งรับไม่สิ้นสุด · DEV UNLOCK' : 'โหมดตั้งรับไม่สิ้นสุด', count: '+' }
+      : { id: 'new', label: 'Endless operation', th: 'ปลดล็อกเมื่อจบแคมเปญ', count: '🔒', disabled: true },
     { id: 'load', label: 'Load', th: 'โหลดเซฟ', count: pad(slots.length), disabled: !slots.length },
-    { id: 'upgrades', label: 'Command upgrades', th: 'อัปเกรดถาวร · เหรียญบัญชาการ', count: pad(meta.medals), act: () => setShowUpgrades(true) },
     { id: 'tutorial', label: 'How to play', th: 'วิธีเล่น · 10 บท', count: '?', act: () => setShowTutorial(true) },
     ...(paused ? [] : [{ id: 'intro' as Sec, label: 'Intro', th: 'ดูอินโทรเกมอีกครั้ง', count: '▶', act: onIntro }]),
     { id: 'intel', label: 'Infected index', th: 'ข้อมูลซอมบี้ · จุดอ่อน', count: '08', act: () => setShowIntel(true) },
@@ -317,23 +320,6 @@ export function MainMenu({
                     </div>
                   ))}
                 </div>
-              </Sheet>
-            )}
-
-            {cur.id === 'upgrades' && (
-              <Sheet>
-                <SpecGrid
-                  rows={[
-                    ['Medals', pad(meta.medals)],
-                    ['Lifetime', pad(meta.lifetimeMedals)],
-                    ['Vault', pad(meta.vault.length)],
-                    ['Runs', pad(meta.runs)],
-                  ]}
-                />
-                <p className="text-[12px] leading-relaxed mt-3" style={{ color: 'var(--text-muted)' }}>
-                  ใช้ Intel ที่ได้จากแต่ละรอบปลดล็อกอัปเกรดถาวร · ปืนใน Vault ติดตัวไปทุกภารกิจ
-                </p>
-                <Primary onClick={() => setShowUpgrades(true)}>OPEN COMMAND UPGRADES ▶</Primary>
               </Sheet>
             )}
 
