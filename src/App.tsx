@@ -18,7 +18,7 @@ import { IntroSequence, introSeen } from './components/IntroSequence';
 import { CampaignCoach } from './components/CampaignCoach';
 import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
-import { AirdropModal, BriefingModal, DebugOverlay, GameOverModal, PromotionModal } from './components/Modals';
+import { AirdropModal, BriefingModal, DebugOverlay, DebriefModal, GameOverModal, PromotionModal } from './components/Modals';
 import { ModelLab } from './lab/ModelLab';
 import { CityLab } from './lab/CityLab';
 import { currentUser } from './account';
@@ -207,14 +207,15 @@ function GameApp() {
       } else if (e.key === 'Escape') {
         // First ESC closes overlays or cancels an armed strike; otherwise opens pause menu
         const o = overlaysRef.current;
-        const anyOpen = o.armory || o.briefing || o.debug || o.sideOps || !!engine.pendingPromotionModal;
+        const anyOpen = o.armory || o.briefing || o.debug || o.sideOps || !!engine.pendingPromotionModal || !!engine.pendingDebrief;
         setShowArmory(false);
         setShowBriefing(false);
         setShowDebug(false);
         setShowSideOps(false);
         setShowTutorial(false);
         setShowIntel(false);
-        if (engine.pendingPromotionModal) engine.dismissPromotionModal();
+        if (engine.pendingDebrief) engine.closeDebrief();
+        else if (engine.pendingPromotionModal) engine.dismissPromotionModal();
         if (!anyOpen) {
           if (engine.armedSupport) {
             cancelArmedSupport(engine, engine.armedSupport);
@@ -370,6 +371,7 @@ function GameApp() {
       {showTutorial && <TutorialModal onClose={() => setShowTutorial(false)} />}
       {showIntel && <ZombieIndex optic={snap.optic} onClose={() => setShowIntel(false)} />}
       {showDev && devAllowed && <DevPanel engine={engine} snap={snap} onClose={() => setShowDev(false)} />}
+      <DebriefModal snap={snap} engine={engine} />
       <PromotionModal snap={snap} engine={engine} />
       <AirdropModal snap={snap} engine={engine} />
       {showBriefing && (

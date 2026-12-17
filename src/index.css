@@ -760,3 +760,6 @@ body,
 @media (prefers-reduced-motion: reduce) {
   .intro-logo, .intro-press, .intro-credits, .intro-title-bg { animation: none; }
 }
+
+/* ▲ promotion waiting (shown on the squad dock until the post-wave debrief) */
+.tp-pulse { animation: rec-blink 1.1s steps(2, end) infinite; }
