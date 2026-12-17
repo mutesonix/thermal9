@@ -27,9 +27,9 @@ export const PromotionModal: React.FC<{ snap: UISnapshot; engine: GameEngine }> 
   const rank = getRankDef(op.level);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 sm:p-6">
-      <div className="c2-surface border w-full max-w-5xl p-4 sm:p-5 tp-fade" style={{ borderColor: 'var(--border-strong)' }}>
-        <div className="flex items-center justify-between border-b pb-3 mb-3 gap-3" style={{ borderColor: 'var(--border-hair)' }}>
+    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 sm:p-6 tp-fade" style={{ fontFamily: 'var(--font-ui)' }}>
+      <div className="aaa-dock-strong border w-full max-w-5xl p-4 sm:p-6" style={{ borderColor: 'var(--border-strong)' }}>
+        <div className="flex items-center justify-between border-b pb-3 mb-4 gap-3" style={{ borderColor: 'var(--border-hair)' }}>
           <div className="flex items-center gap-3">
             <OperatorPortraitSvg
               seed={op.portraitSeed}
@@ -39,15 +39,15 @@ export const PromotionModal: React.FC<{ snap: UISnapshot; engine: GameEngine }> 
               className="w-[96px] h-14"
             />
             <div>
-              <div className="text-[10px] font-mono-tech tracking-widest" style={{ color: 'var(--accent-amber)' }}>
+              <div className="tp-label" style={{ color: 'var(--signal-amber)' }}>
                 FIELD PROMOTION // เลื่อนยศทหาร
               </div>
-              <h2 className="text-base sm:text-lg font-bold">
-                {op.callsign} — {rank.code} ({rank.title})
+              <h2 className="text-[18px] sm:text-[20px] mt-0.5" style={{ fontWeight: 500 }}>
+                {op.callsign} — {rank.code} <span style={{ color: 'var(--text-muted)' }}>({rank.title})</span>
               </h2>
             </div>
           </div>
-          <button onClick={() => engine.dismissPromotionModal()} className="c2-btn px-2.5 py-1 text-xs font-mono-tech">
+          <button onClick={() => engine.dismissPromotionModal()} className="tp-chip">
             SKIP
           </button>
         </div>
@@ -55,7 +55,8 @@ export const PromotionModal: React.FC<{ snap: UISnapshot; engine: GameEngine }> 
         {modal.mode === 'CLASS' ? (
           <>
             <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
-              เลือกสายอาชีพทหาร (XCOM Class Specialization) อย่างถาวร — การถือปืนนอกสายหลังแยกสายจะติดโทษ -15 HIT และ Reload +25%:
+              เลือกสายอาชีพทหาร (XCOM Class Specialization) อย่างถาวร — การถือปืนนอกสายหลังแยกสายจะติดโทษ{' '}
+              <span style={{ color: 'var(--signal-danger)' }}>−15 HIT และ Reload +25%</span>:
             </p>
             <ClassAccordion onPick={(c) => engine.selectOperatorClass(op.id, c)} />
           </>
@@ -64,29 +65,35 @@ export const PromotionModal: React.FC<{ snap: UISnapshot; engine: GameEngine }> 
             <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
               เลือกความสามารถพิเศษประจำตัว (Soldier Tactical Perk) 1 จาก 3 รายการ (ปลดล็อกที่ยศ CPL / SSG / CPT):
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {(modal.perkChoices ?? []).map((pid) => {
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {(modal.perkChoices ?? []).map((pid, idx) => {
                 const perk = SOLDIER_PERKS.find((p) => p.id === pid);
                 if (!perk) return null;
                 return (
                   <button
                     key={pid}
                     onClick={() => engine.selectOperatorPerk(op.id, pid)}
-                    className="c2-btn p-3 text-left flex flex-col justify-between"
+                    className="tp-item tp-frame tp-reveal p-3.5 text-left flex flex-col justify-between gap-3"
+                    style={{ ['--i' as string]: idx, borderTop: '2px solid var(--signal-amber)' }}
                   >
                     <div>
-                      <div className="text-[10px] font-mono-tech" style={{ color: 'var(--accent-amber)' }}>
-                        RANK {rank.code} PERK
+                      <div className="flex justify-between items-baseline">
+                        <span className="tp-label" style={{ color: 'var(--signal-amber)' }}>
+                          RANK {rank.code} PERK
+                        </span>
+                        <span className="tp-display text-[22px]" style={{ color: 'var(--text-dim)' }}>
+                          0{idx + 1}
+                        </span>
                       </div>
-                      <div className="text-sm font-bold mt-0.5">{perk.name}</div>
-                      <div className="text-[11px]" style={{ color: 'var(--text-main)' }}>
+                      <div className="text-[15px] mt-1" style={{ fontWeight: 500 }}>{perk.name}</div>
+                      <div className="text-[11.5px] mt-0.5" style={{ color: 'var(--text-main)' }}>
                         {perk.thaiName}
                       </div>
-                      <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
+                      <p className="text-[11px] mt-2 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
                         {perk.desc}
                       </p>
                     </div>
-                    <div className="mt-3 text-[10px] font-mono-tech font-bold" style={{ color: 'var(--accent-amber)' }}>
+                    <div className="w-full py-1.5 text-center aaa-btn-amber font-mono-tech text-[11px] tracking-[0.12em]">
                       UNLOCK PERK ▶
                     </div>
                   </button>
@@ -183,13 +190,16 @@ export const AirdropModal: React.FC<{ snap: UISnapshot; engine: GameEngine }> = 
   if (!drop) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 sm:p-6">
-      <div className="c2-surface border w-full max-w-4xl p-4 sm:p-6" style={{ borderColor: 'var(--accent-amber)' }}>
-        <div className="text-center mb-4">
-          <div className="inline-block px-3 py-0.5 c2-btn-amber font-mono-tech text-xs tracking-widest mb-1">
+    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 sm:p-6 tp-fade" style={{ fontFamily: 'var(--font-ui)' }}>
+      <div className="aaa-dock-strong border w-full max-w-4xl p-5 sm:p-6" style={{ borderColor: 'var(--signal-amber-border)' }}>
+        <div className="text-center mb-5">
+          <div
+            className="inline-block px-3 py-0.5 border font-mono-tech text-[10.5px] tracking-[0.18em] mb-2"
+            style={{ borderColor: 'var(--signal-amber-border)', background: 'var(--signal-amber-bg)', color: 'var(--signal-amber)' }}
+          >
             HVT ELIMINATED // JSOC SUPPLY AIRDROP
           </div>
-          <h2 className="text-lg sm:text-xl font-bold tracking-wide">
+          <h2 className="text-[20px] sm:text-[22px] tracking-[0.06em]" style={{ fontWeight: 500 }}>
             {drop.isMajorBoss ? 'APEX BOSS CACHE // TIER-1 AIRDROP' : 'MINI-BOSS CACHE // TACTICAL AIRDROP'}
           </h2>
           <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
@@ -198,34 +208,48 @@ export const AirdropModal: React.FC<{ snap: UISnapshot; engine: GameEngine }> = 
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {drop.choices.map((c) => (
-            <button
-              key={c.id}
-              onClick={() => engine.claimAirdrop(c.id)}
-              className="p-4 c2-btn text-left flex flex-col justify-between gap-3"
-            >
-              <div className="space-y-2">
-                <div className="text-[10px] font-mono-tech uppercase" style={{ color: 'var(--text-muted)' }}>
-                  {c.tag}
+          {drop.choices.map((c, idx) => {
+            const topColor =
+              c.category === 'PROTOTYPE_GEAR'
+                ? 'var(--signal-amber)'
+                : c.category === 'DOCTRINE'
+                ? 'var(--signal-ok)'
+                : 'var(--text-main)';
+            return (
+              <button
+                key={c.id}
+                onClick={() => engine.claimAirdrop(c.id)}
+                className="tp-item tp-frame tp-reveal p-4 text-left flex flex-col justify-between gap-3"
+                style={{ ['--i' as string]: idx, borderTop: `2px solid ${topColor}` }}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="tp-label" style={{ color: topColor }}>
+                      {c.tag}
+                    </span>
+                    <span className="tp-display text-[22px]" style={{ color: 'var(--text-dim)' }}>
+                      0{idx + 1}
+                    </span>
+                  </div>
+                  {c.weaponId ? (
+                    <WeaponCardSvg weaponId={c.weaponId} optic={snap.optic} className="w-full h-16" />
+                  ) : (
+                    <DoctrineBadgeSvg kind={c.doctrineId ?? c.attachmentId ?? 'default'} optic={snap.optic} className="w-full h-16" />
+                  )}
+                  <h3 className="text-[14.5px]" style={{ fontWeight: 500 }}>{c.title}</h3>
+                  <div className="text-[11px] font-mono-tech" style={{ color: topColor }}>
+                    {c.subtitle}
+                  </div>
+                  <p className="text-[11.5px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                    {c.desc}
+                  </p>
                 </div>
-                {c.weaponId ? (
-                  <WeaponCardSvg weaponId={c.weaponId} optic={snap.optic} className="w-full h-16" />
-                ) : (
-                  <DoctrineBadgeSvg kind={c.doctrineId ?? c.attachmentId ?? 'default'} optic={snap.optic} className="w-full h-16" />
-                )}
-                <h3 className="text-sm font-bold">{c.title}</h3>
-                <div className="text-xs font-mono-tech" style={{ color: 'var(--accent-amber)' }}>
-                  {c.subtitle}
+                <div className="w-full py-2 text-center aaa-btn-amber font-mono-tech text-[11px] tracking-[0.14em]">
+                  CLAIM REWARD ▶
                 </div>
-                <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  {c.desc}
-                </p>
-              </div>
-              <div className="w-full py-2 text-center c2-btn-amber font-mono-tech font-bold text-xs tracking-wider">
-                CLAIM REWARD ▶
-              </div>
-            </button>
-          ))}
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>
