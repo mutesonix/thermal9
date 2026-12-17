@@ -1,7 +1,7 @@
 # Shared rules for multiple AI agents
 - Date: 2026-12-17
 - Agent: claude
-- Branch / PR: agent-rules
+- Branch / PR: agent-rules · #4
 - สรุป: ตั้งกฎกลางให้ AI ทุกตัว (Claude, ChatGPT/Codex, Google neon, astra) ทำงานบน branch ของตัวเอง เปิด PR และบันทึก md ทุกครั้งที่แก้
 
 ## What changed
