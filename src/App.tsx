@@ -28,6 +28,7 @@ import { EnemyIntelSvg, OperatorPortraitSvg, WeaponCardSvg } from './art/tactica
 import { ArmoryModal } from './components/ArmoryModal';
 import { FlirHud } from './components/FlirHud';
 import { MainMenu } from './components/MainMenu';
+import { CampaignScreen } from './components/CampaignScreen';
 import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
 import { AirdropModal, BriefingModal, DebugOverlay, GameOverModal, PromotionModal } from './components/Modals';
@@ -65,7 +66,7 @@ function GameApp() {
   // admin accounts (and the local dev server) get the DEV test console
   const devAllowed = import.meta.env.DEV || currentUser()?.role === 'admin';
   // Title menu on launch; pause menu (ESC / MENU button) in game
-  const [menuMode, setMenuMode] = useState<'title' | 'pause' | null>('title');
+  const [menuMode, setMenuMode] = useState<'title' | 'pause' | 'campaign' | null>('title');
   const menuModeRef = useRef(menuMode);
   menuModeRef.current = menuMode;
   const overlaysRef = useRef({ armory: false, briefing: false, debug: false, sideOps: false });
@@ -138,7 +139,7 @@ function GameApp() {
   // Music bed: menu theme on the title screen, battlefield ambience in game.
   // Browsers only allow audio after a user gesture, so the first click/key unlocks it.
   useEffect(() => {
-    const apply = () => SoundEngine.playLoop(menuMode === 'title' ? 'menuMusic' : 'ambient', menuMode === 'title' ? 0.3 : 0.16);
+    const apply = () => SoundEngine.playLoop(menuMode === 'title' || menuMode === 'campaign' ? 'menuMusic' : 'ambient', menuMode === 'title' || menuMode === 'campaign' ? 0.3 : 0.16);
     apply();
     const unlock = () => {
       SoundEngine.init();
@@ -245,10 +246,10 @@ function GameApp() {
         <div className="flex items-center gap-2.5 sm:gap-4 text-xs">
           <div className="px-2 py-0.5 c2-card whitespace-nowrap">
             <span className="text-[9px] uppercase font-mono-tech block" style={{ color: 'var(--text-muted)' }}>
-              WAVE · ระลอก
+              {snap.campaign ? `${snap.campaign.name.toUpperCase()} · ${snap.campaign.kind === 'defend' ? 'DEFEND' : 'RECLAIM'}` : 'WAVE · ระลอก'}
             </span>
             <span className="font-bold font-mono-tech">
-              {String(snap.wave).padStart(2, '0')}{' '}
+              {snap.campaign ? `${snap.campaign.waveIndex}/${snap.campaign.waveCount}` : String(snap.wave).padStart(2, '0')}{' '}
               <span style={{ color: snap.phase === 'COMBAT' ? 'var(--accent-crimson)' : 'var(--text-muted)' }}>
                 ({snap.phase === 'COMBAT' ? 'ACTIVE' : 'PREP'})
               </span>
@@ -947,18 +948,18 @@ function GameApp() {
           {snap.phase === 'PREP' && (
             <button
               onClick={() => setShowSideOps(true)}
-              disabled={snap.wave < 2}
+              disabled={snap.wave < 2 && !snap.campaign}
               className="px-3 py-1 text-left whitespace-nowrap font-mono-tech"
               style={{
                 border: '1px solid #e0533d',
-                background: snap.wave < 2 || snap.sideOpUsedThisBreak ? 'rgba(224,83,61,0.06)' : 'rgba(224,83,61,0.18)',
+                background: (snap.wave < 2 && !snap.campaign) || snap.sideOpUsedThisBreak ? 'rgba(224,83,61,0.06)' : 'rgba(224,83,61,0.18)',
                 color: '#ff8a6e',
-                opacity: snap.wave < 2 || snap.sideOpUsedThisBreak ? 0.55 : 1,
+                opacity: (snap.wave < 2 && !snap.campaign) || snap.sideOpUsedThisBreak ? 0.55 : 1,
               }}
             >
               <span className="font-bold block text-xs tracking-wider">◆ SIDE OPS</span>
               <span className="text-[10px] block" style={{ color: 'var(--text-muted)' }}>
-                {snap.wave < 2 ? 'ปลดหลัง WAVE 1' : snap.sideOpUsedThisBreak ? 'ใช้แล้วรอบนี้' : 'ภารกิจหาของ'}
+                {snap.wave < 2 && !snap.campaign ? 'ปลดหลัง WAVE 1' : snap.sideOpUsedThisBreak ? 'ใช้แล้วรอบนี้' : snap.campaign ? `ภารกิจเขต ${snap.campaign.missions.length}` : 'ภารกิจหาของ'}
               </span>
             </button>
           )}
@@ -1014,6 +1015,10 @@ function GameApp() {
       <GameOverModal
         snap={snap}
         engine={engine}
+        onCampaign={() => {
+          engine.closeCampaignOp();
+          setMenuMode('campaign');
+        }}
         onUpgrades={() => {
           engine.resetGame();
           setOpenUpgrades(true);
@@ -1028,8 +1033,19 @@ function GameApp() {
       />
       <TargetDesignator engine={engine} rendererRef={rendererRef} hidden={!!menuMode || showArmory || showBriefing} />
       {!booted && <LoadingScreen state={load} />}
-      {booted && menuMode && (
+      {booted && menuMode === 'campaign' && (
+        <CampaignScreen
+          snap={snap}
+          engine={engine}
+          onBack={() => setMenuMode(snap.campaign ? 'pause' : 'title')}
+          onLaunched={() => {
+            setMenuMode(null);
+          }}
+        />
+      )}
+      {booted && (menuMode === 'title' || menuMode === 'pause') && (
         <MainMenu
+          onCampaign={() => setMenuMode('campaign')}
           mode={menuMode}
           snap={snap}
           engine={engine}
