@@ -1,7 +1,7 @@
 # All sensor modes free from the start
 - Date: 2026-12-18
 - Agent: claude
-- Branch / PR: claude/project-thread-lzpm3o
+- Branch / PR: claude/project-thread-lzpm3o · #30
 - สรุป (Thai, 1–2 lines for Tawan): กล้องทุกโหมด (WHOT, BHOT, NVG, CCTV) ใช้ได้ตั้งแต่เริ่มเกม ไม่ต้องซื้อแล้ว และเอาหมวด "กล้อง / เซ็นเซอร์" ออกจาก Command Upgrades
 
 ## What changed
