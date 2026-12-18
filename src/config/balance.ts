@@ -928,8 +928,8 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     id: 'JUG',
     name: 'Juggernaut Breacher',
     thaiName: 'จั๊กเกอร์นอตทลายแนว',
-    hp: 18000,
-    armor: 70,
+    hp: 10000,
+    armor: 60,
     speed: 0.8,
     fobDps: 60,
     salvage: 300,
@@ -941,7 +941,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     chargeSpeedMult: 2.0,
     chargeDuration: 4.0,
     isMiniBoss: true,
-    desc: 'มินิบอสเกราะหนา 70 · เลือดต่ำกว่า 50% พุ่งชาร์จความเร็ว ×2 นาน 4 วิ',
+    desc: 'มินิบอสเกราะหนา 60 · เลือดต่ำกว่า 50% พุ่งชาร์จความเร็ว ×2 นาน 4 วิ',
   },
   TYR: {
     id: 'TYR',
@@ -1020,7 +1020,7 @@ export const WAVE_CONFIG = {
     return 1 + 0.1 * w + 0.0065 * w * w;
   },
   juggernautHpMult(wave: number): number {
-    return 1 + 0.6 * Math.max(0, Math.floor((wave - 5) / 10));
+    return 1 + 0.4 * Math.max(0, Math.floor((wave - 5) / 10));
   },
   juggernautCount(wave: number): number {
     return 1 + Math.max(0, Math.floor((wave - 5) / 20));
