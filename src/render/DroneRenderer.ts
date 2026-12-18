@@ -2398,6 +2398,8 @@ export class DroneRenderer {
           lowered: !!op.noFire,
           throwing: (op.throwing ?? 0) > 0,
         }, dt);
+        // the root now turns with the legs; keep an emplacement's tripod under the gun (aim)
+        rig.tripodGroup.rotation.y = rig.currentYaw - rig.root.rotation.y;
       } else {
       // Tactical breathing, recoil shoulder kick, crouch-reload & idle sector scan
       const breath = Math.sin(this.elapsed * 2.3 + op.id * 1.4) * 0.018;

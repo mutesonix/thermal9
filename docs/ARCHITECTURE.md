@@ -27,6 +27,7 @@ draws the engine state each frame with thermal (WHOT/BHOT) and NVG shaders and p
 | `src/game/device.ts` | Touch / phone / tablet detection |
 | `src/config/balance.ts`, `fob.ts` | All tuning numbers: weapons, enemies, classes, ranks, waves, economy, FOB |
 | `src/render/` | three.js renderer, thermal shaders, GLB loaders (`glbWorld`, `glbSoldier`, `models`) |
+| `src/render/glbSoldier.ts` | Skinned Mixamo soldier. Split body: every clip is masked into an upper layer (spine, arms, head: aim/fire/reload/throw/flinch) and a lower layer (hips + legs: idle/walk/run/back/strafe/turn). The rig root turns with the legs (travel direction); a spine twist turns the chest onto the aim (`op.yaw`). Standing, the feet stay planted until the aim is ~60° off, then step round (turnL/turnR clips, hips yaw stripped) |
 | `src/render/procedural/` | Code-generated maps, fortifications, vegetation, textures (see `MAPS.md`) |
 | `src/render/fx/` | Flames, fire flipbook, gun FX, smoke trails |
 | `src/components/` | React UI: main menu, HUD (`FlirHud`, `hud/TopTelemetryBar`, `hud/SquadDock`, `hud/UnitInspectorDrawer`, `hud/CommandDeck`), armory, gunsmith, loadout, side ops, FOB, dev panel, accounts |
