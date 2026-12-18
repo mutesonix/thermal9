@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ENEMIES, WEAKNESS, WEAK_LABEL, type EnemyTypeId, type WeakKey } from '../config/balance';
 import type { OpticMode } from '../config/balance';
-import { EnemyIntelSvg } from '../art/tacticalSvg';
+import { EnemyIntelSvg, tintClass } from '../art/tacticalSvg';
 
 /** Infected index (bestiary): stats, behaviour and weak points for every type — armory poster frame */
 const ORDER: EnemyTypeId[] = ['SHAM', 'RUN', 'RIOT', 'BOMB', 'SPIT', 'ARMR', 'BROOD', 'SPAWN', 'RRUN', 'JUG', 'TYR'];
@@ -19,10 +19,25 @@ const TIP: Record<EnemyTypeId, string> = {
   JUG: 'มินิบอส เลือดต่ำกว่าครึ่งจะชาร์จ เตรียม A-10 / ครก / เครื่องยิงระเบิดไว้ช่วงนั้น',
   TYR: 'บอสใหญ่ เรียกลูกน้องทุก 20 วิ เลือดต่ำกว่า 40% เกราะแตก ทุ่มระเบิดและ AP ตอนนั้น',
 };
+/** white-hot bust portraits (public/assets/infected/*.webp, prompts in docs/BASE_INFECTED_ART_PROMPTS.md) */
+const PORTRAIT: Record<EnemyTypeId, string> = {
+  SHAM: 'z1_shambler',
+  RUN: 'z2_feral_runner',
+  RIOT: 'z3_swat_riot',
+  BOMB: 'z4_bloater_bomber',
+  SPIT: 'z5_acid_spitter',
+  ARMR: 'z6_plated',
+  BROOD: 'z7_brood_mother',
+  SPAWN: 'z7s_brood_spawn',
+  RRUN: 'z8_riot_runner',
+  JUG: 'mb_juggernaut_breacher',
+  TYR: 'bx_omega_siege_tyrant',
+};
 const pad = (n: number) => String(n).padStart(2, '0');
 
 export function ZombieIndex({ optic, onClose }: { optic: OpticMode; onClose: () => void }) {
   const [sel, setSel] = useState<EnemyTypeId>('SHAM');
+  const [noArt, setNoArt] = useState<Partial<Record<EnemyTypeId, true>>>({});
   const d = ENEMIES[sel];
   const weak = (Object.entries(WEAKNESS[sel]) as [WeakKey, number][]).sort((a, b) => b[1] - a[1]);
   useEffect(() => {
@@ -80,7 +95,18 @@ export function ZombieIndex({ optic, onClose }: { optic: OpticMode; onClose: () 
 
           <main key={sel} className="lg:overflow-y-auto px-4 sm:px-6 py-4 flex flex-col gap-4 tp-reveal">
             <div className="flex items-start gap-4">
-              <EnemyIntelSvg type={sel} optic={optic} className="w-28 h-28" />
+              {noArt[sel] ? (
+                <EnemyIntelSvg type={sel} optic={optic} className="w-28 h-28" />
+              ) : (
+                <img
+                  src={`/assets/infected/${PORTRAIT[sel]}.webp`}
+                  alt={d.name}
+                  draggable={false}
+                  onError={() => setNoArt((m) => ({ ...m, [sel]: true }))}
+                  className={`w-36 h-36 sm:w-48 sm:h-48 shrink-0 object-cover border ${optic === 'whot' ? '' : tintClass(optic)}`}
+                  style={{ borderColor: 'var(--border-hair)' }}
+                />
+              )}
               <div className="flex-1 min-w-0">
                 <div className="tp-label">
                   {CODE[sel]} · {d.isBoss ? 'BOSS' : d.isMiniBoss ? 'MINI-BOSS' : 'INFECTED'} · พบตั้งแต่ WAVE {pad(d.unlockWave)}

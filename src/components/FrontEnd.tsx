@@ -1,10 +1,11 @@
 import { BaseBuilder } from './BaseBuilder';
+import { FobSkyline } from './FobSkyline';
 import { VolumeSliders } from './VolumeSliders';
 import { useEffect, useState, type ReactNode } from 'react';
 import { GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { getMeta, opticUnlocked } from '../game/meta';
-import { COMMANDER_RANKS, campaignCompleted, getCampaign, rankIndex } from '../game/campaign';
+import { COMMANDER_RANKS, campaignBase, campaignCompleted, getCampaign, rankIndex } from '../game/campaign';
 import { activeSlot, slotSummary } from '../game/slots';
 import { Icon, type IconName } from '../art/uiIcons';
 import { ClassIcon } from '../art/classIcon';
@@ -267,6 +268,8 @@ function BaseView({
   onNewEndless: () => void;
 }) {
   const [confirmNew, setConfirmNew] = useState(false);
+  // bumped by BaseBuilder so the skyline redraws when a room is dug, built or torn down
+  const [, setBaseTick] = useState(0);
   const camp = getCampaign();
   const meta = getMeta();
   const auto = GameEngine.readSave('auto');
@@ -324,17 +327,8 @@ function BaseView({
         )}
       </div>
 
-      {/* surface line with the FOB silhouette */}
-      <div className="relative h-14 mb-0" aria-hidden>
-        <svg viewBox="0 0 1200 56" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
-          <path d="M0 52 H1200" stroke="rgba(255,255,255,0.35)" strokeWidth="1" fill="none" />
-          <path d="M80 52 V30 H140 V52 M150 52 V38 H200 V52" stroke="rgba(255,255,255,0.25)" fill="none" />
-          <path d="M420 52 V22 L470 12 L520 22 V52 M470 12 V2 L490 6 L470 10" stroke="rgba(255,255,255,0.45)" fill="none" />
-          <path d="M700 52 Q740 36 780 52 M800 52 Q840 36 880 52 M900 52 Q940 36 980 52" stroke="rgba(255,255,255,0.22)" fill="none" />
-          <path d="M1040 52 V40 H1120 V52" stroke="rgba(255,255,255,0.25)" fill="none" />
-          <circle cx="1080" cy="34" r="3" fill="var(--signal-amber)" />
-        </svg>
-      </div>
+      {/* surface: FOB skyline that grows with the rooms built below (FobSkyline.tsx) */}
+      <FobSkyline base={mode === 'campaign' ? campaignBase() : null} rank={camp ? rankIndex(camp.xp) : 0} rankCount={COMMANDER_RANKS.length} />
 
       {/* cut-away: rooms below ground */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-px border" style={{ borderColor: 'rgba(255,255,255,0.12)', background: 'rgba(255,255,255,0.08)' }}>
@@ -404,7 +398,7 @@ function BaseView({
       </div>
 
       {/* campaign: rooms you dig and build below the command level (fobBase.ts) */}
-      {mode === 'campaign' && camp && <BaseBuilder />}
+      {mode === 'campaign' && camp && <BaseBuilder onChange={() => setBaseTick((t) => t + 1)} />}
     </div>
   );
 }
