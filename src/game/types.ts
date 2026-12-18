@@ -317,7 +317,9 @@ export interface SelfTestResultRow {
 
 export interface UISnapshot {
   optic: OpticMode;
-  night: 'CLEAR' | 'FOG' | 'RAIN' | 'BLACKOUT';
+  /** the WHOT/BHOT palette the player picked (optic can differ while a night forces NVG/CCTV) */
+  playerOptic: OpticMode;
+  night: 'CLEAR' | 'FOG' | 'RAIN' | 'BLACKOUT' | 'JAMMED';
   thermalBattery: number;
   fovMode: FovMode;
   quality: QualityMode;

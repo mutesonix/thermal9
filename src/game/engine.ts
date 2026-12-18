@@ -264,17 +264,23 @@ export interface SaveSummary {
   baseMaxHp: number;
 }
 
-export type NightCondition = 'CLEAR' | 'FOG' | 'RAIN' | 'BLACKOUT';
+export type NightCondition = 'CLEAR' | 'FOG' | 'RAIN' | 'BLACKOUT' | 'JAMMED';
 
 export const NIGHTS: Record<NightCondition, { code: string; name: string; th: string }> = {
   CLEAR: { code: 'CLR', name: 'CLEAR NIGHT', th: 'ฟ้าเปิด ทัศนวิสัยปกติ' },
   FOG: { code: 'FOG', name: 'GROUND FOG', th: 'หมอกลง ระยะตรวจจับความร้อนเหลือ ~40 ม. · HIT -6' },
   RAIN: { code: 'RAIN', name: 'HEAVY RAIN', th: 'ฝนตกหนัก คอนทราสต์ความร้อนต่ำ · HIT -8 · ระยะ ~70 ม.' },
   BLACKOUT: { code: 'BATT', name: 'THERMAL CORE FAILING', th: 'แบตกล้องความร้อนใกล้หมด หมดแล้วถูกบังคับใช้ NVG' },
+  JAMMED: { code: 'JAM', name: 'SENSOR JAMMED', th: 'กล้องความร้อนถูกรบกวน เหลือแค่ CCTV ทั้ง wave · ยิงพลุส่องเป้า' },
 };
+
+/** Modes the player can pick (Tawan 2026-12-18). NVG and CCTV are only ever forced by a special night. */
+export const PLAYER_OPTICS: readonly OpticMode[] = ['whot', 'bhot'];
 
 export class GameEngine {
   public optic: OpticMode = 'whot';
+  /** the thermal palette the player chose; restored when a forced sensor night ends */
+  public playerOptic: OpticMode = 'whot';
   public fovMode: FovMode = 'WFOV';
   public quality: QualityMode = LITE_RENDER ? 'LOW' : 'HIGH';
   public gameSpeed: 1 | 2 = 1;
@@ -806,12 +812,35 @@ export class GameEngine {
     this.notifyUI(true);
   }
 
+  /** Sensor a special night forces on the drone right now, or null when the player's choice stands */
+  public forcedOptic(): OpticMode | null {
+    if (this.phase !== 'COMBAT') return null;
+    if (this.night === 'JAMMED') return 'cctv';
+    if (this.night === 'BLACKOUT' && this.thermalBattery <= 0) return 'nvg';
+    return null;
+  }
+
+  /** Tools only (FX editor, labs): show any sensor, bypassing the WHOT/BHOT player rule */
+  public previewOptic(mode: OpticMode) {
+    this.playerOptic = mode;
+    this.optic = mode;
+    this.notifyUI(true);
+  }
+
+  /** Player can only switch WHOT / BHOT. NVG and CCTV come from forced sensor nights (forcedOptic). */
   public setOptic(mode: OpticMode) {
-    if (mode !== 'nvg' && mode !== 'cctv' && this.night === 'BLACKOUT' && this.thermalBattery <= 0) {
-      this.showRadio('THERMAL CORE DEPLETED — FLIR UNAVAILABLE UNTIL THE WAVE IS CLEARED. NVG ONLY.');
+    if (!PLAYER_OPTICS.includes(mode)) return;
+    const forced = this.forcedOptic();
+    if (forced) {
+      this.showRadio(
+        forced === 'cctv'
+          ? 'SENSOR JAMMED — CCTV ONLY UNTIL THE WAVE IS CLEARED. FIRE FLARES TO LIGHT TARGETS.'
+          : 'THERMAL CORE DEPLETED — NVG ONLY UNTIL THE WAVE IS CLEARED.'
+      );
       SoundEngine.playClick(300);
       return;
     }
+    this.playerOptic = mode;
     this.optic = mode;
     if (this.mission0 && !this.mission0.thermalToggled) this.mission0.thermalToggled = true;
     SoundEngine.playClick(900);
@@ -1326,8 +1355,14 @@ export class GameEngine {
     this.thermalBattery = 100;
     this.night = 'CLEAR';
     if (w >= 3 && w % 5 !== 0 && !(this.campaign && w === this.campaign.finalWave) && Math.random() < 0.45) {
-      const pool: NightCondition[] = ['FOG', 'RAIN', 'BLACKOUT'];
+      // Tawan 2026-12-18: NVG / CCTV are not player picks any more; these nights force them for the wave
+      const pool: NightCondition[] = ['FOG', 'RAIN', 'BLACKOUT', ...(w >= 4 ? (['JAMMED'] as const) : [])];
       this.night = pool[Math.floor(Math.random() * pool.length)];
+    }
+    if (this.night === 'JAMMED') {
+      // the camera goes blind: hand the squad flares so they can light their own targets
+      this.grenades.flare = Math.max(this.grenades.flare, 3);
+      this.cooldowns.flare = 0;
     }
     const windowSec = WAVE_CONFIG.spawnWindow(w);
     let weights: Partial<Record<EnemyTypeId, number>> = WAVE_CONFIG.waveMixWeights(w);
@@ -2061,17 +2096,24 @@ export class GameEngine {
       this.baseHp = this.baseMaxHp;
       for (const op of this.operators) if (op.hp !== undefined) op.hp = SIDE_OP_RULES.OP_HP;
     }
-    if (this.phase !== 'COMBAT' || this.night !== 'BLACKOUT' || this.optic === 'nvg' || this.optic === 'cctv') return;
-    if (this.thermalBattery <= 0) return;
+    this.syncForcedOptic();
+    if (this.phase !== 'COMBAT' || this.night !== 'BLACKOUT' || this.thermalBattery <= 0) return;
     const before = this.thermalBattery;
     this.thermalBattery = Math.max(0, this.thermalBattery - dt * (100 / 38));
-    if (before > 25 && this.thermalBattery <= 25) this.showRadio('THERMAL CORE 25% — SWAP TO NVG [3] TO SAVE WHAT IS LEFT.');
-    if (this.thermalBattery <= 0) {
-      this.optic = 'nvg';
-      SoundEngine.playClick(300);
-      this.showRadio('THERMAL CORE DEPLETED! SENSOR FORCED TO NVG.');
-      this.notifyUI(true);
-    }
+    if (before > 25 && this.thermalBattery <= 25) this.showRadio('THERMAL CORE 25% — NVG TAKES OVER WHEN IT RUNS DRY.');
+    if (this.thermalBattery <= 0) this.syncForcedOptic();
+  }
+
+  /** Put the drone on the forced sensor, or back on the player's WHOT/BHOT once the night ends */
+  private syncForcedOptic() {
+    const want = this.forcedOptic() ?? this.playerOptic;
+    if (this.optic === want) return;
+    this.optic = want;
+    SoundEngine.playClick(want === 'nvg' || want === 'cctv' ? 300 : 900);
+    if (want === 'nvg') this.showRadio('THERMAL CORE DEPLETED! SENSOR FORCED TO NVG.');
+    else if (want === 'cctv') this.showRadio('THERMAL JAMMED! SENSOR FORCED TO CCTV — FIRE FLARES TO LIGHT TARGETS.');
+    else this.showRadio(`OPTIC SENSOR RESTORED: ${want.toUpperCase()}`);
+    this.notifyUI(true);
   }
 
   private updateOperators(dt: number) {
@@ -4253,7 +4295,7 @@ export class GameEngine {
       inventoryWeapons: this.inventoryWeapons.map((w) => ({ ...w, attachments: [...w.attachments] })),
       inventoryAttachments: this.inventoryAttachments.map((a) => ({ ...a })),
       uidCounter: this.uidCounter,
-      optic: this.optic,
+      optic: this.playerOptic,
       quality: this.quality,
       salvageRunsLeft: this.salvageRunsLeft,
       sideOpUsedThisBreak: this.sideOpUsedThisBreak,
@@ -4298,7 +4340,8 @@ export class GameEngine {
     this.inventoryWeapons = data.inventoryWeapons;
     this.inventoryAttachments = data.inventoryAttachments;
     this.uidCounter = Math.max(this.uidCounter, data.uidCounter);
-    this.optic = data.optic ?? 'whot';
+    this.playerOptic = data.optic && PLAYER_OPTICS.includes(data.optic) ? data.optic : 'whot';
+    this.optic = this.playerOptic;
     this.quality = data.quality;
     this.salvageRunsLeft = data.salvageRunsLeft ?? SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
     this.sideOpUsedThisBreak = !!data.sideOpUsedThisBreak;
@@ -5038,6 +5081,7 @@ export class GameEngine {
 
     return {
       optic: this.optic,
+      playerOptic: this.playerOptic,
       night: this.night,
       thermalBattery: this.thermalBattery,
       fovMode: this.fovMode,

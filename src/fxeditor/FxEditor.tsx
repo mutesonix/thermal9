@@ -74,7 +74,7 @@ export function FxEditor() {
       .then((ok) => alive && setCanWriteFile(!!ok))
       .catch(() => {});
     const engine = new GameEngine();
-    engine.setOptic('nvg');
+    engine.previewOptic('nvg');
     engineRef.current = engine;
     const r = new DroneRenderer(host.current!, engine);
     rendererRef.current = r;
@@ -93,7 +93,7 @@ export function FxEditor() {
   useEffect(() => previewFx(p), [p]);
 
   useEffect(() => {
-    engineRef.current?.setOptic(optic);
+    engineRef.current?.previewOptic(optic);
   }, [optic]);
 
   const detonate = useCallback(

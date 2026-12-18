@@ -22,7 +22,7 @@ interface TopTelemetryBarProps {
  * Floating Top C2 Telemetry Bar:
  *  Left   : Wave numeral + phase chip + night/weather hazard indicator
  *  Center : FOB Perimeter integrity bar + Salvage / Parts / Ammo Mags
- *  Right  : Optic selector (1-4) + Zoom (Z) + Speed (1x/2x) + Utility Popover + Menu
+ *  Right  : Optic selector WHOT/BHOT (1-2) + Zoom (Z) + Speed (1x/2x) + Utility Popover + Menu
  */
 export function TopTelemetryBar({
   snap,
@@ -108,7 +108,7 @@ export function TopTelemetryBar({
             style={{ borderColor: 'var(--border-hair)', color: 'var(--signal-amber)' }}
           >
             <span className="font-semibold">
-              {snap.night === 'FOG' ? 'FOG' : snap.night === 'RAIN' ? 'RAIN' : 'BATT'}
+              {snap.night === 'FOG' ? 'FOG' : snap.night === 'RAIN' ? 'RAIN' : snap.night === 'JAMMED' ? 'JAM' : 'BATT'}
             </span>
             {snap.night === 'BLACKOUT' && (
               <div className="flex items-center gap-1">
@@ -181,7 +181,7 @@ export function TopTelemetryBar({
       {/* ── Right Cluster: Sensor Optics, Speed, Utility Popover & Menu ─── */}
       <div ref={utilRef} className="pointer-events-auto relative flex items-center gap-1.5 shrink-0">
         <div className="aaa-dock p-1 flex items-center gap-0.5 text-[10.5px] font-mono-tech">
-          {(['whot', 'bhot', 'nvg', 'cctv'] as const).map((m, idx) => {
+          {(['whot', 'bhot'] as const).map((m, idx) => {
             const active = snap.optic === m;
             return (
               <button
@@ -196,6 +196,14 @@ export function TopTelemetryBar({
               </button>
             );
           })}
+          {(snap.optic === 'nvg' || snap.optic === 'cctv') && (
+            <span
+              className="px-1.5 lg:px-2 py-1 whitespace-nowrap aaa-btn-armed flex items-center"
+              title={snap.optic === 'cctv' ? 'Sensor jammed: CCTV forced this wave' : 'Thermal core depleted: NVG forced this wave'}
+            >
+              {snap.optic.toUpperCase()} · FORCED
+            </span>
+          )}
 
           <div className="w-px h-4 mx-0.5" style={{ background: 'var(--border-hair)' }} />
 
