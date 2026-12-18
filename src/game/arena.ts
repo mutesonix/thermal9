@@ -69,6 +69,8 @@ export interface Spawn extends Pt {
   mouth: Pt;
   /** distance along the team route nearest to the mouth */
   along: number;
+  /** Mission 0: which wave uses this spawn (1, 2, 3) */
+  wave?: number;
 }
 export interface ArenaLayout {
   kind: ArenaKind;
@@ -83,7 +85,7 @@ export interface ArenaLayout {
   strips: (Rect & { kind: 'sidewalk' | 'gravel' | 'stripe' })[];
   extraction: Pt | null;
   /** procedural city maps: road network for the street kit (sidewalks are also in `strips` for the fallback) */
-  roads?: { streets: Street[]; junctions: Junction[] };
+  roads?: { streets: Street[]; junctions: Junction[]; /** open asphalt areas (car parks), tiled with the kit's asphalt */ lots?: Rect[] };
   nav?: NavGraph;
 }
 

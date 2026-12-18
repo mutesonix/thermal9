@@ -11,7 +11,7 @@
   cooldown cleared. Out of combat the drone returns to `playerOptic`. Saves store `playerOptic`.
 - `UISnapshot.playerOptic` added; Settings chips (`MainMenu.tsx`, `FrontEnd.tsx`) show only WHOT/BHOT.
 - HUD (`TopTelemetryBar.tsx`): only WHOT/BHOT buttons, plus a "NVG · FORCED" / "CCTV · FORCED" tag while forced; JAM night badge.
-- `App.tsx`: keys 3/4 removed. `Tutorial.tsx` text updated. Renderer/types accept the `JAMMED` night (no visual fog change).
+- `App.tsx`: keys 3/4 removed. New `engine.previewOptic()` lets tools (FX Editor, #38) show NVG/CCTV regardless of the player rule. `Tutorial.tsx` text updated. Renderer/types accept the `JAMMED` night (no visual fog change).
 ## Why
 - Tawan (2026-12-18): player can only switch WHOT/BHOT; the other modes are forced randomly on some waves, like
   the old Blackout night, possibly forcing flare use. Builds on #30 (all modes free).

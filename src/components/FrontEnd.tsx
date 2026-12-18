@@ -110,7 +110,7 @@ export function FrontEnd({
         <TopBar view={view} setView={setView} />
         <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll px-5 sm:px-10 pb-6">
           {view === 'slots' && <SlotsView onPicked={() => setView('hub')} />}
-          {view === 'hub' && <HubView setView={setView} openOverlay={setOverlay} onIntro={onIntro} />}
+          {view === 'hub' && <HubView setView={setView} openOverlay={setOverlay} onIntro={onIntro} onStartMission0={worldReady ? onStartMission0 : null} />}
           {(view === 'base-campaign' || view === 'base-endless') && (
             <BaseView
               key={storyTick}
@@ -190,10 +190,13 @@ function HubView({
   setView,
   openOverlay,
   onIntro,
+  onStartMission0,
 }: {
   setView: (v: FrontView) => void;
   openOverlay: (o: 'upgrades' | 'tutorial' | 'intel' | 'settings') => void;
   onIntro: () => void;
+  /** a campaign that has not played Mission 0 yet starts straight into it (null while the world loads) */
+  onStartMission0: (() => void) | null;
 }) {
   const camp = getCampaign();
   const endlessOpen = campaignCompleted() || import.meta.env.DEV;
@@ -206,7 +209,7 @@ function HubView({
       th: camp ? (camp.won ? 'ยึดเมืองคืนแล้ว · กลับเข้าฐาน' : camp.active ? `กำลังรบที่ ${camp.active.op.name}` : 'กลับเข้าฐาน FOB') : 'เริ่มยึดเมืองคืน',
       meta: camp ? `${held}/${camp.zones.length}` : 'NEW',
       big: true,
-      act: () => setView('base-campaign'),
+      act: () => (onStartMission0 && (!camp || !camp.mission0Done) ? onStartMission0() : setView('base-campaign')),
     },
     {
       id: 'endless',

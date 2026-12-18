@@ -18,6 +18,18 @@ const store: Record<string, string> = {};
   },
 };
 
+// play on the Blender layout the game ships (public/models/mission0/layout.glb), like the browser does
+{
+  const fs = await import('node:fs');
+  const LY = await import('../src/game/mission0Layout');
+  const file = process.env.M0_LAYOUT ?? 'public/models/mission0/layout.glb';
+  if (fs.existsSync(file)) {
+    const raw = fs.readFileSync(file);
+    const { layout, warnings } = LY.parseMission0Layout(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+    LY.setMission0Layout(layout, warnings);
+    console.log(`layout: ${file}${warnings.length ? ` (${warnings.length} warnings)` : ''}`);
+  }
+}
 const C = await import('../src/game/campaign');
 const S = await import('../src/game/story');
 const { GameEngine } = await import('../src/game/engine');

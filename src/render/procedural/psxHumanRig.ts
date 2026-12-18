@@ -1,0 +1,511 @@
+import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
+import { glbLoader, pairWithOriginal } from '../glbWorld';
+
+// ============================================================================
+// PSX HUMANS (Mission 0) — "Characters_PSX" FBX models (Mixamo rig) driven by the
+// Quaternius "Universal Animation Library" clips (UE-mannequin rig, UAL1_Standard.glb).
+// The two rigs have different bone axes and the FBX models face +X while UAL faces +Z, so the
+// clips are baked onto each model once at load: every frame the source bone's WORLD rotation change
+// from its T-pose is applied to the matching target bone's world rest rotation, then converted back
+// to the target's local space. Hips height follows the source pelvis, scaled to the model's legs.
+// ============================================================================
+
+export type PsxClipName = 'sprint' | 'jog' | 'walk' | 'idle' | 'death';
+
+export interface PsxHumanHandle {
+  root: THREE.Group;
+  setAnim: (anim: PsxClipName, speedScale?: number) => void;
+  /** 0..1: hunched forward with both hands over the head (layered on top of the clip, eased) */
+  setCower: (amount: number) => void;
+  /** 0..1: both arms out in front at shoulder height, a two-handed pistol grip (layered on the clip) */
+  setAim: (amount: number) => void;
+  /** world position of the right hand after the last update (for a held pistol); false until loaded */
+  getHand: (out: THREE.Vector3) => boolean;
+  update: (dt: number) => void;
+  dispose: () => void;
+}
+
+interface UalLibrary {
+  scene: THREE.Object3D;
+  mixer: THREE.AnimationMixer;
+  tPose: THREE.AnimationClip | null;
+  clips: Partial<Record<PsxClipName, THREE.AnimationClip>>;
+}
+
+interface CharacterTemplate {
+  template: THREE.Group;
+  clips: Partial<Record<PsxClipName, THREE.AnimationClip>>;
+  stdMat: THREE.MeshStandardMaterial;
+}
+
+const TARGET_HEIGHT = 1.72;
+const BAKE_FPS = 30;
+const USE_TPOSE_CLIP = false;
+
+const MIXAMO_TO_UAL: Record<string, string> = {
+  hips: 'pelvis',
+  spine: 'spine_01',
+  spine1: 'spine_02',
+  spine2: 'spine_03',
+  neck: 'neck_01',
+  head: 'Head',
+  leftshoulder: 'clavicle_l',
+  leftarm: 'upperarm_l',
+  leftforearm: 'lowerarm_l',
+  lefthand: 'hand_l',
+  rightshoulder: 'clavicle_r',
+  rightarm: 'upperarm_r',
+  rightforearm: 'lowerarm_r',
+  righthand: 'hand_r',
+  leftupleg: 'thigh_l',
+  leftleg: 'calf_l',
+  leftfoot: 'foot_l',
+  lefttoebase: 'ball_l',
+  rightupleg: 'thigh_r',
+  rightleg: 'calf_r',
+  rightfoot: 'foot_r',
+  righttoebase: 'ball_r',
+};
+
+/** the child each bone points at (its "direction" for rest-pose alignment) */
+const CHAIN_CHILD: Record<string, string> = {
+  hips: 'spine',
+  spine: 'spine1',
+  spine1: 'spine2',
+  spine2: 'neck',
+  neck: 'head',
+  leftshoulder: 'leftarm',
+  leftarm: 'leftforearm',
+  leftforearm: 'lefthand',
+  rightshoulder: 'rightarm',
+  rightarm: 'rightforearm',
+  rightforearm: 'righthand',
+  leftupleg: 'leftleg',
+  leftleg: 'leftfoot',
+  leftfoot: 'lefttoebase',
+  rightupleg: 'rightleg',
+  rightleg: 'rightfoot',
+  rightfoot: 'righttoebase',
+};
+
+const UAL_CLIPS: Record<PsxClipName, RegExp[]> = {
+  sprint: [/^Sprint_Loop$/i, /Sprint/i],
+  jog: [/^Jog_Fwd_Loop$/i, /Jog/i],
+  walk: [/^Walk_Loop$/i, /Walk/i],
+  idle: [/^Idle_Loop$/i, /Idle/i],
+  death: [/^Death01$/i, /Death/i],
+};
+
+const mixamoKey = (name: string) => name.replace(/^mixamorig\d*[:_]?/i, '').toLowerCase();
+
+function findSkinned(root: THREE.Object3D): THREE.SkinnedMesh | null {
+  let found: THREE.SkinnedMesh | null = null;
+  root.traverse((o) => {
+    if (!found && (o as THREE.SkinnedMesh).isSkinnedMesh) found = o as THREE.SkinnedMesh;
+  });
+  return found;
+}
+
+function findBone(root: THREE.Object3D, test: (name: string) => boolean): THREE.Bone | null {
+  let found: THREE.Bone | null = null;
+  root.traverse((o) => {
+    if (!found && (o as THREE.Bone).isBone && test(o.name)) found = o as THREE.Bone;
+  });
+  return found;
+}
+
+let ualPromise: Promise<UalLibrary | null> | null = null;
+const templatePromises = new Map<string, Promise<CharacterTemplate | null>>();
+
+function loadUalLibrary(): Promise<UalLibrary | null> {
+  ualPromise ??= new Promise((resolve) => {
+    glbLoader.load(
+      '/models/mission0/chars/UAL1_Standard.glb',
+      (gltf) => {
+        const pick = (res: RegExp[]) => {
+          for (const re of res) {
+            const c = gltf.animations.find((a) => re.test(a.name));
+            if (c) return c;
+          }
+          return undefined;
+        };
+        const clips: Partial<Record<PsxClipName, THREE.AnimationClip>> = {};
+        for (const k of Object.keys(UAL_CLIPS) as PsxClipName[]) {
+          const c = pick(UAL_CLIPS[k]);
+          if (c) clips[k] = c;
+        }
+        resolve({ scene: gltf.scene, mixer: new THREE.AnimationMixer(gltf.scene), tPose: pick([/^A_TPose$/i, /TPose/i]) ?? null, clips });
+      },
+      undefined,
+      () => resolve(null),
+    );
+  });
+  return ualPromise;
+}
+
+/** pose the UAL source rig with `clip` at time `t` (null = T-pose) */
+function poseSource(ual: UalLibrary, clip: THREE.AnimationClip | null, t: number) {
+  ual.mixer.stopAllAction();
+  if (!clip) {
+    // bind pose of the mannequin = its T-pose
+    ual.scene.traverse((o) => {
+      const sk = o as THREE.SkinnedMesh;
+      if (sk.isSkinnedMesh) sk.skeleton.pose();
+    });
+  }
+  const c = clip ?? (USE_TPOSE_CLIP ? ual.tPose : null);
+  if (c) {
+    const a = ual.mixer.clipAction(c);
+    a.reset().play();
+    ual.mixer.setTime(t);
+  }
+  ual.scene.updateMatrixWorld(true);
+}
+
+/** yaw (about +Y) of the character's facing, measured from its shoulder line (left minus right) */
+function facingYaw(left: THREE.Object3D, right: THREE.Object3D) {
+  const l = left.getWorldPosition(new THREE.Vector3());
+  const r = right.getWorldPosition(new THREE.Vector3());
+  // a +Z-facing character has its left shoulder at +X; facing = shoulder line rotated -90° about Y
+  return Math.atan2(l.x - r.x, l.z - r.z) - Math.PI / 2;
+}
+
+/**
+ * Bake the UAL clips onto the Mixamo-rigged `wrapper` (its first child is the FBX root). Turns the
+ * wrapper so the model faces +Z like the source rig, and returns clips keyed on the target bone names.
+ */
+function bakeClips(wrapper: THREE.Group, ual: UalLibrary): Partial<Record<PsxClipName, THREE.AnimationClip>> {
+  const skinned = findSkinned(wrapper);
+  if (!skinned) return {};
+  skinned.skeleton.pose();
+
+  // --- match facing: the UAL mannequin looks down +Z
+  poseSource(ual, null, 0);
+  const sL = findBone(ual.scene, (n) => n === 'upperarm_l');
+  const sR = findBone(ual.scene, (n) => n === 'upperarm_r');
+  const tL = findBone(wrapper, (n) => mixamoKey(n) === 'leftarm');
+  const tR = findBone(wrapper, (n) => mixamoKey(n) === 'rightarm');
+  if (!sL || !sR || !tL || !tR) return {};
+  wrapper.updateMatrixWorld(true);
+  wrapper.rotation.y += facingYaw(sL, sR) - facingYaw(tL, tR);
+  wrapper.updateMatrixWorld(true);
+
+  // --- rest data
+  const bones = skinned.skeleton.bones;
+  const boneSet = new Set<THREE.Object3D>(bones);
+  const ordered: THREE.Bone[] = [];
+  // parents before children
+  const visit = (o: THREE.Object3D) => {
+    if (boneSet.has(o)) ordered.push(o as THREE.Bone);
+    for (const c of o.children) visit(c);
+  };
+  visit(wrapper);
+
+  const srcByName = new Map<string, THREE.Object3D>();
+  ual.scene.traverse((o) => {
+    if ((o as THREE.Bone).isBone) srcByName.set(o.name, o);
+  });
+  const srcRestInv = new Map<THREE.Bone, THREE.Quaternion>();
+  const tgtRestWorld = new Map<THREE.Bone, THREE.Quaternion>();
+  const restLocal = new Map<THREE.Bone, THREE.Quaternion>();
+  const src = new Map<THREE.Bone, THREE.Object3D>();
+  for (const b of ordered) {
+    restLocal.set(b, b.quaternion.clone());
+    tgtRestWorld.set(b, b.getWorldQuaternion(new THREE.Quaternion()));
+    const s = srcByName.get(MIXAMO_TO_UAL[mixamoKey(b.name)] ?? '');
+    if (s) {
+      src.set(b, s);
+      srcRestInv.set(b, s.getWorldQuaternion(new THREE.Quaternion()).invert());
+    }
+  }
+  // rest poses differ (Mixamo models stand in an A-pose, UAL in a T-pose): turn each target bone's rest so it
+  // points the same way as its source bone before applying the deltas, otherwise arms hang out sideways
+  for (const b of ordered) {
+    const s = src.get(b);
+    const want = CHAIN_CHILD[mixamoKey(b.name)];
+    const c = b.children.find((ch) => mixamoKey(ch.name) === want && src.has(ch as THREE.Bone)) as THREE.Bone | undefined;
+    if (!s || !c) continue;
+    const tDir = c.getWorldPosition(new THREE.Vector3()).sub(b.getWorldPosition(new THREE.Vector3()));
+    const sDir = src.get(c)!.getWorldPosition(new THREE.Vector3()).sub(s.getWorldPosition(new THREE.Vector3()));
+    if (tDir.lengthSq() < 1e-10 || sDir.lengthSq() < 1e-10) continue;
+    const align = new THREE.Quaternion().setFromUnitVectors(tDir.normalize(), sDir.normalize());
+    tgtRestWorld.set(b, align.multiply(tgtRestWorld.get(b)!));
+  }
+  const hips = ordered.find((b) => mixamoKey(b.name) === 'hips') ?? ordered[0];
+  const srcPelvis = src.get(hips) ?? null;
+  const box = new THREE.Box3().setFromObject(wrapper, true);
+  const tgtHipsRest = hips.getWorldPosition(new THREE.Vector3());
+  const srcPelvisRest = srcPelvis ? srcPelvis.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3();
+  const srcBox = new THREE.Box3().setFromObject(ual.scene, true);
+  const ratio = (tgtHipsRest.y - box.min.y) / Math.max(1e-4, srcPelvisRest.y - srcBox.min.y);
+  const hipsParentInv = new THREE.Matrix4().copy(hips.parent!.matrixWorld).invert();
+  const parentWorldStatic = new Map<THREE.Bone, THREE.Quaternion>();
+  for (const b of ordered) {
+    if (!boneSet.has(b.parent!)) parentWorldStatic.set(b, b.parent!.getWorldQuaternion(new THREE.Quaternion()));
+  }
+
+  const out: Partial<Record<PsxClipName, THREE.AnimationClip>> = {};
+  const world = new Map<THREE.Bone, THREE.Quaternion>();
+  const qa = new THREE.Quaternion();
+  const pa = new THREE.Vector3();
+  for (const key of Object.keys(ual.clips) as PsxClipName[]) {
+    const clip = ual.clips[key]!;
+    const frames = Math.max(2, Math.round(clip.duration * BAKE_FPS) + 1);
+    const times = new Float32Array(frames);
+    const qv = new Map<THREE.Bone, Float32Array>();
+    for (const b of ordered) qv.set(b, new Float32Array(frames * 4));
+    const hv = new Float32Array(frames * 3);
+    for (let f = 0; f < frames; f++) {
+      const t = Math.min(clip.duration, (f / (frames - 1)) * clip.duration);
+      times[f] = t;
+      poseSource(ual, clip, key === 'death' ? Math.min(t, clip.duration - 1e-3) : t % clip.duration);
+      for (const b of ordered) {
+        const parentW = parentWorldStatic.get(b) ?? world.get(b.parent as THREE.Bone)!;
+        let w: THREE.Quaternion;
+        const s = src.get(b);
+        if (s) {
+          // world delta of the source bone, applied to the target bone's world rest rotation
+          w = s.getWorldQuaternion(qa).clone().multiply(srcRestInv.get(b)!).multiply(tgtRestWorld.get(b)!);
+        } else {
+          w = parentW.clone().multiply(restLocal.get(b)!);
+        }
+        world.set(b, w);
+        const local = parentW.clone().invert().multiply(w);
+        local.toArray(qv.get(b)!, f * 4);
+      }
+      // hips: in-place bob / sway of the source pelvis, scaled to this model's leg length
+      const hp = tgtHipsRest.clone();
+      if (srcPelvis) hp.add(srcPelvis.getWorldPosition(pa).sub(srcPelvisRest).multiplyScalar(ratio));
+      hp.applyMatrix4(hipsParentInv).toArray(hv, f * 3);
+    }
+    const tracks: THREE.KeyframeTrack[] = [];
+    for (const b of ordered) tracks.push(new THREE.QuaternionKeyframeTrack(`${b.name}.quaternion`, times, qv.get(b)!));
+    tracks.push(new THREE.VectorKeyframeTrack(`${hips.name}.position`, times, hv));
+    out[key] = new THREE.AnimationClip(`psx_${key}`, clip.duration, tracks);
+  }
+  ual.mixer.stopAllAction();
+  skinned.skeleton.pose();
+  return out;
+}
+
+function loadCharacterTemplate(fbxFile: string, texFile: string): Promise<CharacterTemplate | null> {
+  const cacheKey = `${fbxFile}|${texFile}`;
+  const existing = templatePromises.get(cacheKey);
+  if (existing) return existing;
+
+  const p = Promise.all([
+    loadUalLibrary(),
+    new Promise<THREE.Group | null>((res) => {
+      new FBXLoader().load(`/models/mission0/chars/${fbxFile}`, (fbx) => res(fbx), undefined, () => res(null));
+    }),
+    new Promise<THREE.Texture | null>((res) => {
+      new THREE.TextureLoader().load(
+        `/models/mission0/chars/${texFile}`,
+        (t) => {
+          t.colorSpace = THREE.SRGBColorSpace;
+          t.magFilter = THREE.NearestFilter;
+          res(t);
+        },
+        undefined,
+        () => res(null),
+      );
+    }),
+  ]).then(([ual, fbx, tex]) => {
+    if (!fbx) return null;
+    // the FBX ships a 1-frame "mixamo.com" take; drop it so it never fights the baked clips
+    fbx.animations = [];
+    const wrapper = new THREE.Group();
+    wrapper.add(fbx);
+    const clips = ual ? bakeClips(wrapper, ual) : {};
+    const stdMat = new THREE.MeshStandardMaterial({ map: tex ?? undefined, color: tex ? 0xffffff : 0xc8c0b8, roughness: 0.72, metalness: 0.04 });
+
+    wrapper.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(wrapper, true);
+    const size = box.getSize(new THREE.Vector3());
+    const scale = TARGET_HEIGHT / Math.max(0.01, size.y);
+    const center = box.getCenter(new THREE.Vector3());
+    const template = new THREE.Group();
+    const scaler = new THREE.Group();
+    scaler.scale.setScalar(scale);
+    scaler.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+    scaler.add(wrapper);
+    template.add(scaler);
+    return { template, clips, stdMat };
+  });
+
+  templatePromises.set(cacheKey, p);
+  return p;
+}
+
+/**
+ * A rigged Characters_PSX model with its pixel texture, playing the baked UAL clips.
+ * `root` faces +Z (yaw = atan2(dx, dz) like every other unit in the game).
+ */
+export function spawnPsxHuman(
+  fbxFile: string,
+  texFile: string,
+  reg: MaterialRegistry,
+  dualPair: DualMaterialPair,
+  initialAnim: PsxClipName = 'sprint',
+  phaseOffset = 0,
+): PsxHumanHandle {
+  const root = new THREE.Group();
+  const boundMeshes: THREE.Mesh[] = [];
+  let disposed = false;
+  let mixer: THREE.AnimationMixer | null = null;
+  let actions: Partial<Record<PsxClipName, THREE.AnimationAction>> = {};
+  let currentAnim: PsxClipName = initialAnim;
+  let currentSpeed = 1;
+  let current: THREE.AnimationAction | null = null;
+
+  const applyClip = (anim: PsxClipName, speedScale = 1) => {
+    currentAnim = anim;
+    currentSpeed = speedScale;
+    if (!mixer) return;
+    const next = actions[anim] ?? actions.jog ?? actions.idle ?? null;
+    if (!next) return;
+    next.timeScale = speedScale;
+    if (next === current) return;
+    if (anim === 'death') {
+      next.setLoop(THREE.LoopOnce, 1);
+      next.clampWhenFinished = true;
+    }
+    next.reset().play();
+    if (current) next.crossFadeFrom(current, 0.2, false);
+    current = next;
+  };
+
+  // ---- cower overlay: spine bent forward, elbows out, hands on top of the head (world-space aims, so it
+  // works whatever the bone axes of the model are)
+  let cowerWant = 0;
+  let cower = 0;
+  let aimWant = 0;
+  let aimW = 0;
+  let rig: {
+    spine: THREE.Bone; head: THREE.Bone;
+    armL: THREE.Bone; foreL: THREE.Bone; handL: THREE.Bone;
+    armR: THREE.Bone; foreR: THREE.Bone; handR: THREE.Bone;
+  } | null = null;
+  const vA = new THREE.Vector3();
+  const vB = new THREE.Vector3();
+  const vC = new THREE.Vector3();
+  const qA = new THREE.Quaternion();
+  const qB = new THREE.Quaternion();
+  const qId = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const rotateWorld = (bone: THREE.Bone, dq: THREE.Quaternion) => {
+    const wq = bone.getWorldQuaternion(qB);
+    const nq = dq.clone().multiply(wq);
+    const pq = bone.parent ? bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert() : new THREE.Quaternion();
+    bone.quaternion.copy(pq.multiply(nq));
+    bone.updateMatrixWorld(true);
+  };
+  const aim = (bone: THREE.Bone, child: THREE.Object3D, target: THREE.Vector3, w: number) => {
+    const bp = bone.getWorldPosition(vA);
+    const cur = child.getWorldPosition(vB).sub(bp).normalize();
+    const want = vC.subVectors(target, bp).normalize();
+    qA.setFromUnitVectors(cur, want);
+    rotateWorld(bone, qId.identity().slerp(qA, w));
+  };
+  const applyAim = () => {
+    if (!rig || aimW < 0.01) return;
+    root.updateMatrixWorld(true);
+    const fwd = new THREE.Vector3(0, 0, 1).transformDirection(root.matrixWorld).setY(0).normalize();
+    const lat = rig.armL.getWorldPosition(new THREE.Vector3()).sub(rig.armR.getWorldPosition(new THREE.Vector3())).setY(0).normalize();
+    const shL = rig.armL.getWorldPosition(new THREE.Vector3());
+    const shR = rig.armR.getWorldPosition(new THREE.Vector3());
+    const grip = shL.clone().add(shR).multiplyScalar(0.5).addScaledVector(fwd, 0.5).addScaledVector(up, -0.04);
+    for (const side of [1, -1] as const) {
+      const arm = side > 0 ? rig.armL : rig.armR;
+      const fore = side > 0 ? rig.foreL : rig.foreR;
+      const hand = side > 0 ? rig.handL : rig.handR;
+      const sh = side > 0 ? shL : shR;
+      const elbow = sh.clone().addScaledVector(fwd, 0.26).addScaledVector(lat, side * 0.05).addScaledVector(up, -0.1);
+      aim(arm, fore, elbow, aimW);
+      aim(fore, hand, grip.clone().addScaledVector(lat, side * 0.03), aimW);
+    }
+  };
+  const applyCower = () => {
+    if (!rig || cower < 0.01) return;
+    const w = cower;
+    root.updateMatrixWorld(true);
+    const fwd = vA.set(0, 0, 1).transformDirection(root.matrixWorld).setY(0).normalize().clone();
+    // lean the upper body over
+    const lean = new THREE.Vector3().copy(up).addScaledVector(fwd, 0.62 * w).normalize();
+    qA.setFromUnitVectors(up, lean);
+    rotateWorld(rig.spine, qA.clone());
+    const headP = rig.head.getWorldPosition(new THREE.Vector3());
+    const lat = rig.armL.getWorldPosition(new THREE.Vector3()).sub(rig.armR.getWorldPosition(new THREE.Vector3())).setY(0).normalize();
+    const crown = headP.clone().addScaledVector(lean, 0.13).addScaledVector(fwd, 0.02);
+    for (const side of [1, -1] as const) {
+      const arm = side > 0 ? rig.armL : rig.armR;
+      const fore = side > 0 ? rig.foreL : rig.foreR;
+      const hand = side > 0 ? rig.handL : rig.handR;
+      const sh = arm.getWorldPosition(new THREE.Vector3());
+      const elbow = sh.clone().addScaledVector(lat, side * 0.2).addScaledVector(lean, 0.16).addScaledVector(fwd, 0.14);
+      aim(arm, fore, elbow, w);
+      aim(fore, hand, crown.clone().addScaledVector(lat, side * 0.06), w);
+    }
+  };
+
+  void loadCharacterTemplate(fbxFile, texFile).then((tpl) => {
+    if (disposed || !tpl) return;
+    const instance = SkeletonUtils.clone(tpl.template) as THREE.Group;
+    const b = (k: string) => findBone(instance, (n) => mixamoKey(n) === k);
+    const parts = {
+      spine: b('spine1') ?? b('spine'), head: b('head'),
+      armL: b('leftarm'), foreL: b('leftforearm'), handL: b('lefthand'),
+      armR: b('rightarm'), foreR: b('rightforearm'), handR: b('righthand'),
+    };
+    if (Object.values(parts).every(Boolean)) rig = parts as NonNullable<typeof rig>;
+    instance.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.frustumCulled = false;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      reg.bind(m, pairWithOriginal(dualPair, tpl.stdMat, 0.28));
+      boundMeshes.push(m);
+    });
+    root.add(instance);
+    mixer = new THREE.AnimationMixer(instance);
+    actions = {};
+    for (const [k, clip] of Object.entries(tpl.clips) as [PsxClipName, THREE.AnimationClip][]) actions[k] = mixer.clipAction(clip);
+    applyClip(currentAnim, currentSpeed);
+    if (phaseOffset > 0) mixer.update(phaseOffset);
+  });
+
+  return {
+    root,
+    setAnim: applyClip,
+    setCower(amount) {
+      cowerWant = THREE.MathUtils.clamp(amount, 0, 1);
+    },
+    setAim(amount) {
+      aimWant = THREE.MathUtils.clamp(amount, 0, 1);
+    },
+    getHand(out) {
+      if (!rig) return false;
+      rig.handR.getWorldPosition(out);
+      return true;
+    },
+    update(dt) {
+      if (disposed || !mixer) return;
+      mixer.update(dt);
+      cower = THREE.MathUtils.damp(cower, cowerWant, 6, dt);
+      aimW = THREE.MathUtils.damp(aimW, aimWant, 8, dt);
+      applyCower();
+      applyAim();
+    },
+    dispose() {
+      disposed = true;
+      mixer?.stopAllAction();
+      mixer = null;
+      for (const m of boundMeshes) reg.unbind(m);
+      root.removeFromParent();
+    },
+  };
+}

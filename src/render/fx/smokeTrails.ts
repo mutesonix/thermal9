@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FX } from './fxPresets';
 
 // Smoke-trailed fragments (round 17 feedback): a tiny glowing hot point that arcs out of the blast and
 // leaves a long, soft grey smoke ribbon that widens and fades where it was laid — like burning
@@ -103,8 +104,8 @@ export class SmokeTrailSystem {
     head.scale.setScalar(0.45);
     head.renderOrder = 6;
     this.scene.add(mesh, head);
-    this.smoke.set(opts.nvg ? 0x6c6862 : 0xc4c4c4);
-    this.trails.push({ head, mesh, geo, pos, col, pts: [], x, y, z, vx, vy, vz, burn, emit: 0, age: 0, smokeLife: opts.smokeLife ?? 2.6, width: opts.width ?? 0.4 });
+    this.smoke.set(opts.nvg ? FX.smoke.trailColor : FX.smoke.trailColorThermal);
+    this.trails.push({ head, mesh, geo, pos, col, pts: [], x, y, z, vx, vy, vz, burn, emit: 0, age: 0, smokeLife: opts.smokeLife ?? 2.6, width: (opts.width ?? 0.4) * FX.smoke.trailWidth });
   }
 
   private kill(i: number) {
@@ -115,7 +116,9 @@ export class SmokeTrailSystem {
   }
 
   update(dt: number, camera: THREE.Camera, nvg: boolean) {
-    this.smoke.set(nvg ? 0x6c6862 : 0xc4c4c4);
+    // FX presets (FX Editor): ribbon colour / opacity / head size
+    this.smoke.set(nvg ? FX.smoke.trailColor : FX.smoke.trailColorThermal);
+    const trailOpacity = FX.smoke.trailOpacity;
     for (let i = this.trails.length - 1; i >= 0; i--) {
       const t = this.trails[i];
       t.age += dt;
@@ -137,7 +140,7 @@ export class SmokeTrailSystem {
         t.head.visible = true;
         t.head.position.set(t.x, t.y, t.z);
         const flick = 0.8 + Math.random() * 0.4;
-        t.head.scale.setScalar(0.42 * flick * Math.min(1, t.burn * 3 + 0.3));
+        t.head.scale.setScalar(0.42 * FX.smoke.trailHead * flick * Math.min(1, t.burn * 3 + 0.3));
         if (t.y <= 0.06) t.burn = 0;
       } else t.head.visible = false;
 
@@ -161,7 +164,7 @@ export class SmokeTrailSystem {
         _b.set(q.x, q.y + rise, q.z);
         t.pos.set([_b.x + _side.x * w, _b.y + _side.y * w, _b.z + _side.z * w, _b.x - _side.x * w, _b.y - _side.y * w, _b.z - _side.z * w], k * 6);
         const fadeIn = Math.min(1, (n - 1 - k + 1) / 3);
-        const a = Math.max(0, 1 - life) ** 1.4 * 0.55 * fadeIn;
+        const a = Math.min(1, Math.max(0, 1 - life) ** 1.4 * 0.55 * fadeIn * trailOpacity);
         if (a > 0.01) alive = true;
         t.col.set([this.smoke.r, this.smoke.g, this.smoke.b, a, this.smoke.r, this.smoke.g, this.smoke.b, a], k * 8);
       }
