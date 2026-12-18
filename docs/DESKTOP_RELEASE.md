@@ -57,3 +57,9 @@ git push origin v0.33.0
 ## 4. สำหรับสลับเสียบปุ่ม Update เข้าหน้าเมนูหลัก (หลัง Claude ทำ UI เสร็จ)
 
 สามารถ import `<UpdateButton />` จาก `src/components/UpdateButton.tsx` ไปวางใน `MainMenu.tsx` หรือหน้า `Settings` ได้ทันที (รองรับทั้งโหมด PC และ Web/PWA)
+
+## 5. หน้าตา Installer (NSIS)
+- รูปและสีอยู่ใน `src-tauri/nsis/`: `sidebar.bmp` (164×314, หน้า Welcome/Finish), `header.bmp` (150×57, หัวทุกหน้า), `hooks.nsh` (สีพื้นมืด, ข้อความ note จาก dev, ลิงก์ feedback)
+- ต่อเข้าที่ `bundle.windows.nsis` ใน `src-tauri/tauri.conf.json`
+- แก้ข้อความ note / อีเมล feedback ได้ที่ `hooks.nsh` (ต้องเซฟเป็น UTF-8 มี BOM เพื่อให้ภาษาไทยแสดงถูก, ขึ้นบรรทัดใหม่ใช้ `$\r$\n`)
+- BMP ต้องเป็น 24-bit และขนาดตรงเป๊ะ ไม่งั้น NSIS จะยืด/บีบรูป

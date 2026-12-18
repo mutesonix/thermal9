@@ -26,3 +26,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-8wht5s | claude | #21 | Story implementation plan, Claude/Antigravity split (docs/STORY_PLAN.md) | open |
 | claude/project-thread-i0npwe | claude | #22 | Real gun sounds per calibre, audio balance, Master / SFX / Soundtrack volume | open |
 | gemini/pc-desktop-updater | gemini | #17 | Tauri v2 Windows desktop build, auto-updater & release workflow | open |
+| claude/project-thread-3tiii3 | claude | — | Styled Windows installer (thermal look, dev note + feedback email) | open |
