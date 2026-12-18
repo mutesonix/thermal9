@@ -254,6 +254,31 @@ export interface AirdropChoice {
   bonusSalvage?: number;
 }
 
+/** Post-wave debrief: what each soldier did this wave; promotions wait until it is closed */
+export interface WaveDebriefRow {
+  operatorId: number;
+  callsign: string;
+  unitClass: import('../config/balance').SoldierClassId;
+  portraitSeed: number;
+  kills: number;
+  xp: number;
+  levelBefore: number;
+  levelAfter: number;
+  wounded: boolean;
+}
+export interface WaveDebrief {
+  wave: number;
+  salvage: number;
+  parts: number;
+  sharedXp: number;
+  grenades: string[];
+  tierDrop: { baseId: string; tier: 1 | 2 | 3 } | null;
+  fobHpPct: number;
+  rows: WaveDebriefRow[];
+  /** a district was just won by this wave */
+  districtSecured: boolean;
+}
+
 export interface PromotionModalState {
   operatorId: number;
   mode: 'CLASS' | 'PERK';
@@ -327,7 +352,7 @@ export interface UISnapshot {
   /** Side op in progress (loot farming between waves) */
   sideOp: import('./sideops').SideOpView | null;
   /** OPERATION RECLAIM: the district op in progress (null = endless mode) */
-  campaign: (import('./campaign').CampaignOp & { waveIndex: number; waveCount: number }) | null;
+  campaign: (import('./campaign').CampaignOp & { waveIndex: number; waveCount: number; missionDue: boolean; nextMissionWave: number | null }) | null;
   campaignReport: import('./campaign').OpReport | null;
   salvageRunsLeft: number;
   sideOpUsedThisBreak: boolean;
@@ -337,9 +362,10 @@ export interface UISnapshot {
   selectedOperatorId: number;
   inventoryWeapons: WeaponInstance[];
   inventoryAttachments: { uid: string; baseId: string }[];
-  activeBoss: { name: string; thaiName: string; hp: number; maxHp: number; type: EnemyTypeId; armor: number } | null;
+  activeBoss: { name: string; thaiName: string; hp: number; maxHp: number; type: EnemyTypeId; armor: number; /** a full boss, not a mini-boss */ major: boolean } | null;
   pendingAirdrop: { isMajorBoss: boolean; choices: AirdropChoice[] } | null;
   pendingPromotionModal: PromotionModalState | null;
+  pendingDebrief: WaveDebrief | null;
   activeStrikesCount: number;
   wavePressureRatio: number;
   squadDpsVsSham: number;

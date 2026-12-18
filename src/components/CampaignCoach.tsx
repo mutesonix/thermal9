@@ -27,7 +27,7 @@ const STEPS: Step[] = [
   {
     id: 'armory',
     text: 'ทีมออกรบด้วยปืนพก ไปซื้อปืนที่ดีกว่าในคลังแสง',
-    hint: IS_TOUCH ? 'กด Armory & gear ด้านล่าง แล้วซื้อปืนในหมวด Requisition' : 'กด Tab เพื่อเปิดคลังแสง ซื้อปืนในหมวด Requisition แล้วติดให้ทหาร',
+    hint: IS_TOUCH ? 'กด ARMORY ด้านล่าง แล้วซื้อปืนในหมวด Quartermaster' : 'กด Tab เพื่อเปิดคลังแสง ซื้อปืนในหมวด Quartermaster แล้วติดให้ทหาร',
     done: (s) => s.operators.some((o) => o.weapon && WEAPON_BY_ID[o.weapon.baseId]?.category !== 'HANDGUN'),
   },
   {
@@ -94,36 +94,40 @@ export function CampaignCoach({ snap, engine, paused }: { snap: UISnapshot; engi
   if (off || !firstOp || paused || !step || snap.phase === 'GAMEOVER' || (snap.sideOp && step.id !== 'break')) return null;
   return (
     <div
-      className="absolute left-1/2 -translate-x-1/2 bottom-[132px] sm:bottom-[118px] z-40 w-[min(520px,92vw)] border coach-in"
-      style={{ borderColor: 'var(--text-main)', background: 'rgba(5,5,5,0.9)', fontFamily: 'var(--font-ui)' }}
+      className="aaa-dock-strong absolute left-1/2 -translate-x-1/2 bottom-[84px] sm:bottom-[92px] z-40 w-[min(460px,calc(100vw-24px))] border coach-in"
+      style={{
+        borderColor: 'var(--border-strong)',
+        borderLeft: '3px solid var(--signal-amber)',
+        fontFamily: 'var(--font-ui)',
+      }}
       role="status"
       aria-live="polite"
     >
       <div className="px-4 py-3 flex gap-4 items-start">
-        <div className="tp-num text-[22px] leading-none pt-0.5" aria-hidden>
+        <div className="tp-num text-[22px] leading-none pt-0.5" style={{ color: 'var(--signal-amber)' }} aria-hidden>
           {idx + 1}/{STEPS.length}
         </div>
         <div className="flex-1 min-w-0">
-          <div className="text-[15px] leading-snug" style={{ fontWeight: 500 }}>
+          <div className="text-[14.5px] leading-snug" style={{ fontWeight: 500 }}>
             {step.text}
           </div>
           {step.hint && (
-            <div className="text-[13px] mt-1 leading-snug" style={{ color: 'var(--text-muted)' }}>
+            <div className="text-[12px] mt-1 leading-snug" style={{ color: 'var(--text-muted)' }}>
               {step.hint}
             </div>
           )}
         </div>
       </div>
       <div className="px-4 pb-3 flex justify-between items-center">
-        <button className="text-[12px]" style={{ color: 'var(--text-dim)' }} onClick={finish}>
+        <button className="text-[11.5px] hover:underline" style={{ color: 'var(--text-dim)' }} onClick={finish}>
           ปิดคำแนะนำ
         </button>
         {!step.done || idx === STEPS.length - 1 ? (
-          <button className="px-4 py-1.5 border text-[13px] hover:bg-white hover:text-black" style={{ borderColor: 'var(--border-strong)' }} onClick={advance}>
+          <button className="px-4 py-1.5 text-[12px] aaa-btn-amber" onClick={advance}>
             {idx === STEPS.length - 1 ? 'เข้าใจแล้ว' : 'ต่อไป'}
           </button>
         ) : (
-          <button className="text-[12px]" style={{ color: 'var(--text-dim)' }} onClick={advance}>
+          <button className="text-[11.5px] hover:underline" style={{ color: 'var(--text-dim)' }} onClick={advance}>
             ข้ามขั้นนี้
           </button>
         )}

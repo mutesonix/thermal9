@@ -1,4 +1,5 @@
 import type { AttachmentTier } from '../config/balance';
+import { advanceBase, baseEffects, newBase, type BaseState } from './fobBase';
 import type { SideOpId } from './sideops';
 
 // ============================================================================
@@ -10,7 +11,9 @@ import type { SideOpId } from './sideops';
 //    last wave), or DEFEND a district under counterattack (2 waves).
 //  • After every turn, our districts that border infected ones build up THREAT; at 4 a counterattack starts and
 //    must be beaten back within 2 turns or the district falls.
-//  • Each district has 2 side missions (rescue / intel / demolition) played in the breaks between its waves;
+//  • Each district has 2 side missions (rescue / intel / demolition). They are COMPULSORY: one in the break after
+//    wave 1, one in the break before the boss wave (the Hive: recon after wave 2); deploy is locked until played.
+//    Losing one costs its reward plus a boss-side penalty (MISSION_FAIL). Endless keeps optional side ops.
 //    flood and fire districts put a hazard clock on them (exfil before it runs out or lose the haul).
 //  • Commander RANK (campaign XP) unlocks guns early, attachment crates and extra squad slots, and gates the Hive.
 //  • The squad, its guns, loot, salvage and FOB upgrades carry from district to district (roster snapshot).
@@ -58,7 +61,7 @@ export const MISSIONS: Record<ZoneMission, { code: string; name: string; th: str
     th: 'เก็บข่าวกรอง',
     base: 'salvage',
     brief: 'กวาดซอยหลังเมืองหาเอกสารและฮาร์ดไดรฟ์ที่บอกทางเข้ารัง อยู่รอดจนครบเวลา',
-    reward: 'รู้ทางเข้ารัง: เขตนี้ใช้ wave น้อยลง 1',
+    reward: 'รู้ทางเข้ารัง: เขตนี้ใช้ wave น้อยลง 1 + เห็นจุดอ่อนบอส (ดาเมจใส่บอส +25%)',
     risk: 2,
   },
   demo: {
@@ -129,6 +132,12 @@ export interface CampaignOp {
   missionsDone: ZoneMission[];
   /** enemy count multiplier for main waves (demolition success) */
   countMult: number;
+  /** forced missions that were attempted and lost (withdrawn / wiped / failed): no reward, see MISSION_FAIL */
+  missionsFailed?: ZoneMission[];
+  /** nest-boss wave contact multiplier (a failed demolition leaves the dump to the boss: 1.2) */
+  bossCountMult?: number;
+  /** intel located the nest boss's weak point: it takes WEAK_POINT_MULT damage */
+  weakPoint?: boolean;
   /** operator ids killed during this op: they stay dead even if the op is lost (permadeath) */
   kia?: number[];
 }
@@ -152,6 +161,8 @@ export interface CampaignState {
   won: boolean;
   /** turns before the next counterattack may start (keeps the front from locking the player in defence) */
   calm?: number;
+  /** FOB Anchor rooms (fobBase.ts); created on first look */
+  base?: BaseState;
 }
 
 // ---------------------------------------------------------------- ranks
@@ -203,7 +214,46 @@ export const CAMPAIGN_RULES = {
   TIER_FIRST_WAVE: { 1: 1, 2: 3, 3: 6, 4: 9, 5: 16 } as Record<number, number>,
   /** hazard clock for side missions without their own timer (s) */
   HAZARD_SECONDS: { convoy: 210, hunt: 110, blacksite: 150 } as Partial<Record<SideOpId, number>>,
+  /** forced missions: a 2-mission district plays one after wave 1 and one in the break before the boss wave;
+   *  the Hive's single recon comes after wave 2 */
+  HIVE_MISSION_AFTER: 2,
+  WEAK_POINT_MULT: 1.25,
+  FAILED_DEMO_BOSS_MULT: 1.2,
 };
+
+/** what losing a forced mission costs, on top of its reward (shown in the side-op panel) */
+export const MISSION_FAIL: Record<ZoneMission, string> = {
+  rescue: 'ไม่ได้ทหารใหม่',
+  intel: 'ไม่รู้ทางลัด และไม่เห็นจุดอ่อนบอส',
+  demo: 'wave บอสศัตรูเพิ่ม +20%',
+  recon: 'ไม่ได้ของระดับบอส',
+};
+
+/**
+ * Campaign side missions are compulsory: the next wave (engine wave number about to be deployed) at which
+ * mission slot i must have been played. null = no mission is due before `nextWave`.
+ */
+export function missionDueWave(op: CampaignOp, slot: number): number | null {
+  const resolved = op.missionsDone.length + (op.missionsFailed?.length ?? 0);
+  const total = resolved + op.missions.length;
+  if (op.kind !== 'capture' || slot >= total) return null;
+  if (total >= 2) return slot === 0 ? Math.min(op.firstWave + 1, op.finalWave) : op.finalWave;
+  return op.archetype === 'hive' ? Math.min(op.firstWave + CAMPAIGN_RULES.HIVE_MISSION_AFTER, op.finalWave) : op.finalWave;
+}
+
+/** true when a district mission must be played before `nextWave` can be deployed */
+export function missionDue(op: CampaignOp | null | undefined, nextWave: number) {
+  if (!op || !op.missions.length) return false;
+  const resolved = op.missionsDone.length + (op.missionsFailed?.length ?? 0);
+  const at = missionDueWave(op, resolved);
+  return at !== null && nextWave >= at;
+}
+
+/** the wave before which the next forced mission comes (for the HUD), or null when none is left */
+export function nextMissionWave(op: CampaignOp | null | undefined) {
+  if (!op || !op.missions.length) return null;
+  return missionDueWave(op, op.missionsDone.length + (op.missionsFailed?.length ?? 0));
+}
 
 export function rankIndex(xp: number) {
   let r = 0;
@@ -385,6 +435,26 @@ function readKey(k: string): CampaignState | null {
   }
 }
 
+const COMPLETED_KEY = 'thermal9.campaignCompleted';
+
+/** Endless mode unlocks once any campaign has been won (kept apart from the campaign so a new one doesn't relock it) */
+export function campaignCompleted(): boolean {
+  try {
+    if (localStorage.getItem(COMPLETED_KEY) === '1') return true;
+  } catch {
+    /* storage unavailable */
+  }
+  return !!getCampaign()?.won;
+}
+
+function markCampaignCompleted() {
+  try {
+    localStorage.setItem(COMPLETED_KEY, '1');
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 /** the campaign, or its last good copy if the main one is unreadable (save-systems: keep a .bak) */
 export function getCampaign(): CampaignState | null {
   if (cache) return cache;
@@ -452,7 +522,35 @@ export function abandonCampaign() {
 
 export const currentRank = () => rankIndex(getCampaign()?.xp ?? 0);
 export const campaignWeaponWave = () => COMMANDER_RANKS[currentRank()].weaponWave;
-export const campaignSquadBonus = () => COMMANDER_RANKS[currentRank()].squadBonus;
+export const campaignSquadBonus = () => COMMANDER_RANKS[currentRank()].squadBonus + baseEffects(getCampaign()?.base).squad;
+
+// ---------------------------------------------------------------- FOB base (rooms in fobBase.ts)
+/** the campaign's base, created on first look */
+export function campaignBase(): BaseState | null {
+  const c = getCampaign();
+  if (!c) return null;
+  if (!c.base) {
+    c.base = newBase();
+    saveCampaign();
+  }
+  return c.base;
+}
+/** the squad's salvage between ops (null before the first op: no roster yet) */
+export function campaignSalvage(): number | null {
+  const r = getCampaign()?.roster as { scrap?: number } | null | undefined;
+  return r && typeof r.scrap === 'number' ? r.scrap : null;
+}
+/** pay for a base job from the squad's salvage (or take a refund with a negative cost) */
+export function spendCampaignSalvage(cost: number) {
+  const r = getCampaign()?.roster as { scrap?: number } | null | undefined;
+  if (!r || typeof r.scrap !== 'number') return false;
+  if (cost > r.scrap) return false;
+  r.scrap -= cost;
+  saveCampaign();
+  return true;
+}
+/** effects of the base for the engine at op start */
+export const campaignBaseEffects = () => baseEffects(getCampaign()?.base);
 
 /** why a zone can't be launched right now (null = it can) */
 export function zoneBlock(zoneId: number): string | null {
@@ -510,7 +608,10 @@ export function beginOp(op: CampaignOp) {
 export function checkpointOp(op: CampaignOp, data: unknown) {
   const c = getCampaign();
   if (!c?.active) return;
-  c.active = { op: { ...op, missions: [...op.missions], missionsDone: [...op.missionsDone] }, checkpoint: data };
+  c.active = {
+    op: { ...op, missions: [...op.missions], missionsDone: [...op.missionsDone], missionsFailed: [...(op.missionsFailed ?? [])] },
+    checkpoint: data,
+  };
   saveCampaign();
 }
 
@@ -557,6 +658,14 @@ export function recordMission(zoneId: number, mission: ZoneMission) {
   return grantXp(MISSIONS[mission].risk * CAMPAIGN_RULES.XP_MISSION_PER_RISK);
 }
 
+/** a forced district mission was lost: no XP, logged; it stays open on the district for a later op */
+export function recordMissionFailed(zoneId: number, mission: ZoneMission) {
+  const c = getCampaign();
+  if (!c) return;
+  c.log.unshift(`T${c.turn} · ${getCity()!.zones[zoneId].name}: ${MISSIONS[mission].th} ล้มเหลว (${MISSION_FAIL[mission]})`);
+  saveCampaign();
+}
+
 export interface OpReport {
   won: boolean;
   zone: string;
@@ -588,7 +697,10 @@ export function finishOp(won: boolean, roster: unknown | null, live?: CampaignOp
     xp = z.archetype === 'hive' ? CAMPAIGN_RULES.XP_HIVE : op.kind === 'defend' ? CAMPAIGN_RULES.XP_DEFEND : z.tier * CAMPAIGN_RULES.XP_CAPTURE_PER_TIER;
     lines.push(op.kind === 'defend' ? `${z.name} — ตีโต้กลับสำเร็จ เขตยังเป็นของเรา` : `${z.name} — ยึดได้แล้ว ตั้ง FOB ใหม่`);
     if (roster) c.roster = roster;
-    if (z.archetype === 'hive') c.won = true;
+    if (z.archetype === 'hive') {
+      c.won = true;
+      markCampaignCompleted();
+    }
   } else {
     lines.push(`${z.name} — ถอยกลับ ทีมกลับสู่สภาพก่อนออกรบ เสีย Salvage ${Math.round(CAMPAIGN_RULES.DEFEAT_SALVAGE_LOSS * 100)}%`);
     const r = c.roster as { scrap?: number; operators?: { id: number; callsign?: string }[] } | null;
@@ -600,6 +712,7 @@ export function finishOp(won: boolean, roster: unknown | null, live?: CampaignOp
       if (dead.length) lines.push(`KIA: ${dead.map((o) => o.callsign ?? `#${o.id}`).join(', ')}`);
     }
   }
+  xp = Math.round(xp * baseEffects(c.base).xpMult);
   c.xp += xp;
   lines.push(...settleRanks(c));
 
@@ -607,7 +720,7 @@ export function finishOp(won: boolean, roster: unknown | null, live?: CampaignOp
   let supply = 0;
   if (!c.won) {
     const held = city.zones.filter((o) => c.zones[o.id].status === 'player' && o.archetype !== 'lz').length;
-    supply = held * CAMPAIGN_RULES.SUPPLY_PER_ZONE;
+    supply = held * CAMPAIGN_RULES.SUPPLY_PER_ZONE + baseEffects(c.base).supply;
     const r = c.roster as { scrap?: number } | null;
     if (r && typeof r.scrap === 'number') r.scrap += supply;
     else if (supply) c.pending.push({ kind: 'salvage', amount: supply });
@@ -641,6 +754,7 @@ export function finishOp(won: boolean, roster: unknown | null, live?: CampaignOp
       st.deadline = CAMPAIGN_RULES.COUNTER_DEADLINE;
       lines.push(`${city.zones[worst].name} — ถูกตีกลับ! ต้องป้องกันภายใน ${CAMPAIGN_RULES.COUNTER_DEADLINE} ตา`);
     }
+    if (c.base) lines.push(...advanceBase(c.base));
     c.turn++;
   } else {
     lines.push('THE HIVE IS DOWN — เมืองถูกยึดคืนแล้ว');

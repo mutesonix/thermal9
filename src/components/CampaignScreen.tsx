@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CityMap3D } from './CityMap3D';
+import { CommandUpgrades } from './CommandUpgrades';
+import { getMeta } from '../game/meta';
 import type { GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import {
@@ -44,7 +46,8 @@ function rng(seed: number) {
   };
 }
 
-export function CampaignScreen({ engine, onBack, onLaunched }: { snap: UISnapshot; engine: GameEngine; onBack: () => void; onLaunched: () => void }) {
+export function CampaignScreen({ snap, engine, onBack, onLaunched }: { snap: UISnapshot; engine: GameEngine; onBack: () => void; onLaunched: () => void }) {
+  const [showUpgrades, setShowUpgrades] = useState(false);
   const [, setTick] = useState(0);
   const refresh = () => setTick((t) => t + 1);
   const camp = getCampaign();
@@ -61,6 +64,10 @@ export function CampaignScreen({ engine, onBack, onLaunched }: { snap: UISnapsho
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if (showUpgrades) {
+        if (e.key === 'Escape') setShowUpgrades(false);
+        return;
+      }
       if (e.key === 'Escape') {
         if (showLog) setShowLog(false);
         else onBack();
@@ -69,6 +76,8 @@ export function CampaignScreen({ engine, onBack, onLaunched }: { snap: UISnapsho
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   });
+
+  if (showUpgrades) return <CommandUpgrades optic={snap.optic} onBack={() => setShowUpgrades(false)} />;
 
   if (!camp || !city) {
     return (
@@ -158,6 +167,14 @@ export function CampaignScreen({ engine, onBack, onLaunched }: { snap: UISnapsho
             ตา
           </div>
         </div>
+        <button
+          onClick={() => setShowUpgrades(true)}
+          className="px-3 py-2 border text-[13px] hover:bg-white hover:text-black"
+          style={{ borderColor: 'var(--signal-amber)', color: 'var(--signal-amber)', background: 'rgba(5,5,5,0.7)' }}
+          title="อัปเกรดถาวร · เหรียญบัญชาการ"
+        >
+          ★ {String(getMeta().medals).padStart(2, '0')} · Command upgrades
+        </button>
         <button onClick={onBack} className="px-3 py-2 border text-[13px] hover:bg-white hover:text-black" style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.7)' }}>
           เมนู
         </button>

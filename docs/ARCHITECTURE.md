@@ -18,16 +18,28 @@ draws the engine state each frame with thermal (WHOT/BHOT) and NVG shaders and p
 | `src/game/engine.ts` | Main game state and loop: waves, squad, enemies, grenades, fire zones, save data, night conditions |
 | `src/game/combat.ts` | Weapon stats, hit chance, armor, DPS/TTK, balance self-test |
 | `src/game/arena.ts`, `nav.ts` | Arena layouts (alley/street/plaza/compound) and walkable areas / pathing |
-| `src/game/sideops.ts` | Side operations (Escort, Hunt …) |
+| `src/game/sideops.ts` | Side operations (Escort, Hunt …). Endless: optional, one per break. Campaign: the district's missions are compulsory, scheduled by `missionDue` in campaign.ts (after wave 1 + before the boss wave, Hive recon after wave 2); `engine.startNextWave` refuses to deploy while one is due |
 | `src/game/meta.ts` | Meta progression: upgrade tree, weapon tiers, vault (saved locally) |
 | `src/game/audio.ts` | `SoundEngine` |
+| `public/assets/music/` | Soundtrack (6 tracks from Tawan). `SoundEngine.playMusic(key)` streams them through `<audio>` elements via blob URLs; `App.tsx` picks the track: intro story = Neon Elegy, title/slots/mode select = 9th Hope (main theme), FOB base = Quiet Tension, campaign map = Tactical Planning, in battle mini/nest boss = Ostinato of Dread, full boss = Wall of Noise (over the battlefield ambience) |
+| `public/assets/sounds/guns/` | Real gunfire + reloads cut from "Snake's Authentic Gun Sounds" (see `docs/AUDIO.md`). `audio.ts` `CATEGORY_VOICE` / `WEAPON_VOICE` pick the pool, pitch, level and echo per weapon id |
+| Audio mix | Buses: world SFX + UI + ambience → `sfxBus`, soundtrack → `musicBus`, both → `master` → compressor. Every one-shot is loudness-matched at decode (`REF_RMS`, `PEAK_CAP`), so call-site `vol` values are the mix. Master / SFX / Soundtrack sliders: `components/VolumeSliders.tsx`, saved in localStorage `thermal9.audio.v1` |
 | `src/game/device.ts` | Touch / phone / tablet detection |
 | `src/config/balance.ts`, `fob.ts` | All tuning numbers: weapons, enemies, classes, ranks, waves, economy, FOB |
 | `src/render/` | three.js renderer, thermal shaders, GLB loaders (`glbWorld`, `glbSoldier`, `models`) |
+| `src/render/glbSoldier.ts` | Skinned Mixamo soldier. Split body: every clip is masked into an upper layer (spine, arms, head: aim/fire/reload/throw/flinch) and a lower layer (hips + legs: idle/walk/run/back/strafe/turn). The rig root turns with the legs (travel direction); a spine twist turns the chest onto the aim (`op.yaw`). Standing, the feet stay planted until the aim is ~60° off, then step round (turnL/turnR clips, hips yaw stripped) |
 | `src/render/procedural/` | Code-generated maps, fortifications, vegetation, textures (see `MAPS.md`) |
 | `src/render/fx/` | Flames, fire flipbook, gun FX, smoke trails |
-| `src/components/` | React UI: main menu, HUD (`FlirHud`), armory, gunsmith, loadout, side ops, FOB, dev panel, accounts |
+| `src/components/` | React UI: main menu, HUD (`FlirHud`, `hud/TopTelemetryBar`, `hud/SquadDock`, `hud/UnitInspectorDrawer`, `hud/CommandDeck`), armory, gunsmith, loadout, side ops, FOB, dev panel, accounts |
+| `src/styles/aaa-hud.css` | Full-bleed viewport shell, semantic signal tokens, floating C2 docks, cooldown curtains, drawer transitions |
 | `src/account.ts` | Client for the Worker API (sign-in, cloud save) |
+| `src/game/slots.ts` | 3 profile save slots per player: live `thermal9.*` keys = active slot, others parked as `thermal9.slot.<n>` JSON; switching parks/unparks and reloads; synced to cloud with the other keys |
+| `src/game/fobBase.ts` + `src/components/BaseBuilder.tsx` | Campaign base building: dig a 4×3 grid, build rooms with squad salvage, power, jobs by turn, adjacency; effects read by campaign.ts and engine.startCampaignOp |
+| `src/components/FrontEnd.tsx` | Front end as its own screens (never over the battlefield): slot picker → hub → FOB base cut-away → city map / deploy. The renderer is suspended while it shows; menus open before the world finishes loading |
+| `src/art/mountedGun.tsx` + `src/config/gunMounts.json` | Procedural attachment fitting: per-gun mount anchors + mm/px (scripts/gun-mounts.py); parts' cut-outs (scripts/cutout-attachments.py → public/assets/attachments, listed in src/config/attachmentArt.json) are sized by real mm and placed on the photo |
+| `src/components/GunsmithScreen.tsx` | Full-screen Gunsmith: stats with hover deltas, gun with slot callouts, slot tabs + part cards (equip/unequip/sell/build) |
+| `src/components/GunsmithBench.tsx` | Compact gunsmith in the armory inspector (Squad & gear): the gun photo with fitted parts (`MountedGunPhoto`) and clickable mount points at the `gunMounts.json` anchors; `GunSvg` only as fallback when a gun has no photo |
+| `src/components/cityMapLife.ts` | Ambient life on the campaign tacmap: convoys/drone with trails, heat signatures, fire/smoke, flood ripples, FOB lights, LZ sonar; zoom-based LOD |
 | `src/pwa.ts`, `scripts/sw-template.js` | Service worker / offline cache (skipped in Tauri Desktop) |
 | `src/updater.ts`, `src/components/UpdateButton.tsx` | Unified auto-updater client & desktop floating update widget (Tauri GitHub Releases + Web `/version.json`) |
 | `src-tauri/`, `.github/workflows/release-pc.yml` | Tauri v2 Windows `.exe` wrapper + automated NSIS/updater release workflow (see `docs/DESKTOP_RELEASE.md`) |

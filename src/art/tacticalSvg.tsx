@@ -1,8 +1,9 @@
 import React from 'react';
 import type { DoctrineId, EnemyTypeId, OpticMode, SoldierClassId } from '../config/balance';
 import { GunSvg } from './weaponSvg';
+import { ATTACHMENT_PHOTOS, MountedGunPhoto } from './mountedGun';
 
-function tintClass(optic: OpticMode): string {
+export function tintClass(optic: OpticMode): string {
   return optic === 'nvg' ? 'optic-tint-nvg' : optic === 'bhot' ? 'optic-tint-bhot' : 'optic-tint-whot';
 }
 
@@ -167,7 +168,7 @@ export const OperatorPortraitVector: React.FC<{
 // 2. WEAPON SIDE-PROFILE TECHNICAL SILHOUETTE SVG (All 15 Firearms)
 // ============================================================================
 /** Thermal product shots (cut out by scripts/cutout-guns.py → public/assets/weapons/<ID>.webp, 3:1 transparent) */
-export const WEAPON_PHOTOS = new Set(['G19', 'M2', 'M9A4', 'MP5', 'VEC', 'M4', 'AK74', 'H416', 'M870', 'BEN', 'SR25', 'M82', 'M249', 'RPK', 'PKM', 'M79', 'M32', 'CG84']);
+export const WEAPON_PHOTOS = new Set(['G19', 'M2', 'M9A4', 'MP5', 'VEC', 'M4', 'AK74', 'H416', 'M870', 'BEN', 'SR25', 'M82', 'M249', 'RPK', 'PKM', 'M79', 'M32', 'CG84', 'SPEAR']);
 
 /** Weapon art: the photo when one exists, else the part-based technical illustrator (art/weaponSvg.tsx) */
 export const WeaponCardSvg: React.FC<{
@@ -178,6 +179,17 @@ export const WeaponCardSvg: React.FC<{
 }> = ({ weaponId, optic, attachments = [], className = 'w-full h-16' }) => {
   const [failed, setFailed] = React.useState(false);
   if (failed || !WEAPON_PHOTOS.has(weaponId)) return <GunSvg weaponId={weaponId} optic={optic} attachments={attachments} className={className} />;
+  // parts with cut-out art are fitted onto the photo at the gun's measured mount points (art/mountedGun.tsx)
+  if (attachments.some((a) => ATTACHMENT_PHOTOS.has(a)))
+    return (
+      <MountedGunPhoto
+        weaponId={weaponId}
+        attachments={attachments}
+        className={className}
+        imgClassName={optic === 'whot' ? '' : tintClass(optic)}
+        onError={() => setFailed(true)}
+      />
+    );
   return (
     <img
       src={`/assets/weapons/${weaponId}.webp`}

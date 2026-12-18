@@ -27,9 +27,9 @@ export const PromotionModal: React.FC<{ snap: UISnapshot; engine: GameEngine }> 
   const rank = getRankDef(op.level);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 sm:p-6">
-      <div className="c2-surface border w-full max-w-5xl p-4 sm:p-5 tp-fade" style={{ borderColor: 'var(--border-strong)' }}>
-        <div className="flex items-center justify-between border-b pb-3 mb-3 gap-3" style={{ borderColor: 'var(--border-hair)' }}>
+    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 sm:p-6 tp-fade" style={{ fontFamily: 'var(--font-ui)' }}>
+      <div className="aaa-dock-strong border w-full max-w-5xl p-4 sm:p-6" style={{ borderColor: 'var(--border-strong)' }}>
+        <div className="flex items-center justify-between border-b pb-3 mb-4 gap-3" style={{ borderColor: 'var(--border-hair)' }}>
           <div className="flex items-center gap-3">
             <OperatorPortraitSvg
               seed={op.portraitSeed}
@@ -39,15 +39,15 @@ export const PromotionModal: React.FC<{ snap: UISnapshot; engine: GameEngine }> 
               className="w-[96px] h-14"
             />
             <div>
-              <div className="text-[10px] font-mono-tech tracking-widest" style={{ color: 'var(--accent-amber)' }}>
+              <div className="tp-label" style={{ color: 'var(--signal-amber)' }}>
                 FIELD PROMOTION // เลื่อนยศทหาร
               </div>
-              <h2 className="text-base sm:text-lg font-bold">
-                {op.callsign} — {rank.code} ({rank.title})
+              <h2 className="text-[18px] sm:text-[20px] mt-0.5" style={{ fontWeight: 500 }}>
+                {op.callsign} — {rank.code} <span style={{ color: 'var(--text-muted)' }}>({rank.title})</span>
               </h2>
             </div>
           </div>
-          <button onClick={() => engine.dismissPromotionModal()} className="c2-btn px-2.5 py-1 text-xs font-mono-tech">
+          <button onClick={() => engine.dismissPromotionModal()} className="tp-chip">
             SKIP
           </button>
         </div>
@@ -55,7 +55,8 @@ export const PromotionModal: React.FC<{ snap: UISnapshot; engine: GameEngine }> 
         {modal.mode === 'CLASS' ? (
           <>
             <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
-              เลือกสายอาชีพทหาร (XCOM Class Specialization) อย่างถาวร — การถือปืนนอกสายหลังแยกสายจะติดโทษ -15 HIT และ Reload +25%:
+              เลือกสายอาชีพทหาร (XCOM Class Specialization) อย่างถาวร — การถือปืนนอกสายหลังแยกสายจะติดโทษ{' '}
+              <span style={{ color: 'var(--signal-danger)' }}>−15 HIT และ Reload +25%</span>:
             </p>
             <ClassAccordion onPick={(c) => engine.selectOperatorClass(op.id, c)} />
           </>
@@ -64,29 +65,35 @@ export const PromotionModal: React.FC<{ snap: UISnapshot; engine: GameEngine }> 
             <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
               เลือกความสามารถพิเศษประจำตัว (Soldier Tactical Perk) 1 จาก 3 รายการ (ปลดล็อกที่ยศ CPL / SSG / CPT):
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {(modal.perkChoices ?? []).map((pid) => {
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {(modal.perkChoices ?? []).map((pid, idx) => {
                 const perk = SOLDIER_PERKS.find((p) => p.id === pid);
                 if (!perk) return null;
                 return (
                   <button
                     key={pid}
                     onClick={() => engine.selectOperatorPerk(op.id, pid)}
-                    className="c2-btn p-3 text-left flex flex-col justify-between"
+                    className="tp-item tp-frame tp-reveal p-3.5 text-left flex flex-col justify-between gap-3"
+                    style={{ ['--i' as string]: idx, borderTop: '2px solid var(--signal-amber)' }}
                   >
                     <div>
-                      <div className="text-[10px] font-mono-tech" style={{ color: 'var(--accent-amber)' }}>
-                        RANK {rank.code} PERK
+                      <div className="flex justify-between items-baseline">
+                        <span className="tp-label" style={{ color: 'var(--signal-amber)' }}>
+                          RANK {rank.code} PERK
+                        </span>
+                        <span className="tp-display text-[22px]" style={{ color: 'var(--text-dim)' }}>
+                          0{idx + 1}
+                        </span>
                       </div>
-                      <div className="text-sm font-bold mt-0.5">{perk.name}</div>
-                      <div className="text-[11px]" style={{ color: 'var(--text-main)' }}>
+                      <div className="text-[15px] mt-1" style={{ fontWeight: 500 }}>{perk.name}</div>
+                      <div className="text-[11.5px] mt-0.5" style={{ color: 'var(--text-main)' }}>
                         {perk.thaiName}
                       </div>
-                      <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
+                      <p className="text-[11px] mt-2 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
                         {perk.desc}
                       </p>
                     </div>
-                    <div className="mt-3 text-[10px] font-mono-tech font-bold" style={{ color: 'var(--accent-amber)' }}>
+                    <div className="w-full py-1.5 text-center aaa-btn-amber font-mono-tech text-[11px] tracking-[0.12em]">
                       UNLOCK PERK ▶
                     </div>
                   </button>
@@ -183,13 +190,16 @@ export const AirdropModal: React.FC<{ snap: UISnapshot; engine: GameEngine }> = 
   if (!drop) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 sm:p-6">
-      <div className="c2-surface border w-full max-w-4xl p-4 sm:p-6" style={{ borderColor: 'var(--accent-amber)' }}>
-        <div className="text-center mb-4">
-          <div className="inline-block px-3 py-0.5 c2-btn-amber font-mono-tech text-xs tracking-widest mb-1">
+    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 sm:p-6 tp-fade" style={{ fontFamily: 'var(--font-ui)' }}>
+      <div className="aaa-dock-strong border w-full max-w-4xl p-5 sm:p-6" style={{ borderColor: 'var(--signal-amber-border)' }}>
+        <div className="text-center mb-5">
+          <div
+            className="inline-block px-3 py-0.5 border font-mono-tech text-[10.5px] tracking-[0.18em] mb-2"
+            style={{ borderColor: 'var(--signal-amber-border)', background: 'var(--signal-amber-bg)', color: 'var(--signal-amber)' }}
+          >
             HVT ELIMINATED // JSOC SUPPLY AIRDROP
           </div>
-          <h2 className="text-lg sm:text-xl font-bold tracking-wide">
+          <h2 className="text-[20px] sm:text-[22px] tracking-[0.06em]" style={{ fontWeight: 500 }}>
             {drop.isMajorBoss ? 'APEX BOSS CACHE // TIER-1 AIRDROP' : 'MINI-BOSS CACHE // TACTICAL AIRDROP'}
           </h2>
           <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
@@ -198,34 +208,48 @@ export const AirdropModal: React.FC<{ snap: UISnapshot; engine: GameEngine }> = 
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {drop.choices.map((c) => (
-            <button
-              key={c.id}
-              onClick={() => engine.claimAirdrop(c.id)}
-              className="p-4 c2-btn text-left flex flex-col justify-between gap-3"
-            >
-              <div className="space-y-2">
-                <div className="text-[10px] font-mono-tech uppercase" style={{ color: 'var(--text-muted)' }}>
-                  {c.tag}
+          {drop.choices.map((c, idx) => {
+            const topColor =
+              c.category === 'PROTOTYPE_GEAR'
+                ? 'var(--signal-amber)'
+                : c.category === 'DOCTRINE'
+                ? 'var(--signal-ok)'
+                : 'var(--text-main)';
+            return (
+              <button
+                key={c.id}
+                onClick={() => engine.claimAirdrop(c.id)}
+                className="tp-item tp-frame tp-reveal p-4 text-left flex flex-col justify-between gap-3"
+                style={{ ['--i' as string]: idx, borderTop: `2px solid ${topColor}` }}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="tp-label" style={{ color: topColor }}>
+                      {c.tag}
+                    </span>
+                    <span className="tp-display text-[22px]" style={{ color: 'var(--text-dim)' }}>
+                      0{idx + 1}
+                    </span>
+                  </div>
+                  {c.weaponId ? (
+                    <WeaponCardSvg weaponId={c.weaponId} optic={snap.optic} className="w-full h-16" />
+                  ) : (
+                    <DoctrineBadgeSvg kind={c.doctrineId ?? c.attachmentId ?? 'default'} optic={snap.optic} className="w-full h-16" />
+                  )}
+                  <h3 className="text-[14.5px]" style={{ fontWeight: 500 }}>{c.title}</h3>
+                  <div className="text-[11px] font-mono-tech" style={{ color: topColor }}>
+                    {c.subtitle}
+                  </div>
+                  <p className="text-[11.5px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                    {c.desc}
+                  </p>
                 </div>
-                {c.weaponId ? (
-                  <WeaponCardSvg weaponId={c.weaponId} optic={snap.optic} className="w-full h-16" />
-                ) : (
-                  <DoctrineBadgeSvg kind={c.doctrineId ?? c.attachmentId ?? 'default'} optic={snap.optic} className="w-full h-16" />
-                )}
-                <h3 className="text-sm font-bold">{c.title}</h3>
-                <div className="text-xs font-mono-tech" style={{ color: 'var(--accent-amber)' }}>
-                  {c.subtitle}
+                <div className="w-full py-2 text-center aaa-btn-amber font-mono-tech text-[11px] tracking-[0.14em]">
+                  CLAIM REWARD ▶
                 </div>
-                <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  {c.desc}
-                </p>
-              </div>
-              <div className="w-full py-2 text-center c2-btn-amber font-mono-tech font-bold text-xs tracking-wider">
-                CLAIM REWARD ▶
-              </div>
-            </button>
-          ))}
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>
@@ -581,3 +605,131 @@ export const DebugOverlay: React.FC<{ snap: UISnapshot; engine: GameEngine; onCl
     </div>
   );
 };
+
+// ============================================================================
+// POST-WAVE DEBRIEF — what each soldier did this wave; promotions are chosen after it, not mid-fight
+// ============================================================================
+export const DebriefModal: React.FC<{ snap: UISnapshot; engine: GameEngine }> = ({ snap, engine }) => {
+  const d = snap.pendingDebrief;
+  if (!d || snap.pendingAirdrop) return null;
+  const promoted = d.rows.filter((r) => r.levelAfter > r.levelBefore);
+  const waiting = engine.promotionsWaiting();
+  const mvp = [...d.rows].sort((a, b) => b.kills - a.kills || b.xp - a.xp)[0];
+  const totalKills = d.rows.reduce((s, r) => s + r.kills, 0);
+  return (
+    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 sm:p-6 tp-fade" style={{ fontFamily: 'var(--font-ui)' }}>
+      <div className="aaa-dock-strong border w-full max-w-5xl max-h-[94dvh] flex flex-col" style={{ borderColor: 'var(--border-strong)' }}>
+        {/* header */}
+        <div className="flex flex-wrap items-end justify-between gap-4 px-5 pt-4 pb-3 border-b" style={{ borderColor: 'var(--border-hair)' }}>
+          <div className="flex items-end gap-4">
+            <span className="tp-display text-[48px]" style={{ color: 'var(--signal-amber)' }}>
+              {String(d.wave).padStart(2, '0')}
+            </span>
+            <div className="pb-1">
+              <div className="tp-label" style={{ color: 'var(--signal-amber)' }}>
+                {d.districtSecured ? 'DISTRICT SECURED · ยึดเขตได้แล้ว' : 'WAVE CLEARED · สรุปผลหลังการรบ'}
+              </div>
+              <div className="tp-head mt-0.5">After-action debrief</div>
+            </div>
+          </div>
+          <div className="flex items-end gap-6 text-right">
+            <DebriefStat label="Salvage" v={`+${d.salvage}`} accent="var(--signal-amber)" />
+            <DebriefStat label="Parts" v={`+${d.parts}`} />
+            <DebriefStat label="Squad XP" v={`+${d.sharedXp}`} />
+            <DebriefStat label="Kills" v={totalKills} />
+            <DebriefStat label="FOB" v={`${d.fobHpPct}%`} accent={d.fobHpPct < 40 ? 'var(--signal-danger)' : undefined} />
+          </div>
+        </div>
+
+        {/* soldiers */}
+        <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll px-5 py-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {d.rows.map((r, i) => {
+              const up = r.levelAfter > r.levelBefore;
+              const live = snap.operators.find((o) => o.id === r.operatorId);
+              const accent = CLASS_STYLE[live?.unitClass ?? r.unitClass].accent;
+              const rankNow = getRankDef(r.levelAfter);
+              return (
+                <div
+                  key={r.operatorId}
+                  className="tp-item tp-reveal p-3 flex gap-3"
+                  style={{ ['--i' as string]: i, boxShadow: `inset 3px 0 0 ${up ? 'var(--signal-amber)' : accent}` }}
+                >
+                  <div className="relative shrink-0">
+                    <OperatorPortraitSvg seed={r.portraitSeed} level={r.levelAfter} unitClass={live?.unitClass ?? r.unitClass} optic={snap.optic} className="w-[64px] h-[80px]" />
+                    {mvp && mvp.operatorId === r.operatorId && totalKills > 0 && (
+                      <span className="absolute left-0 top-0 px-1 text-[9px] tracking-[0.12em]" style={{ background: 'var(--signal-amber)', color: '#000' }}>
+                        MVP
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 flex flex-col gap-1">
+                    <div className="text-[13px] truncate" style={{ fontWeight: 500 }}>
+                      <span style={{ color: 'var(--signal-amber)' }}>{rankNow.code}</span> {r.callsign}
+                    </div>
+                    <div className="flex items-center gap-1.5 tp-label" style={{ color: accent }}>
+                      <ClassIcon cls={live?.unitClass ?? r.unitClass} size={12} /> {CLASSES[live?.unitClass ?? r.unitClass].name}
+                      {r.wounded && <span style={{ color: 'var(--signal-danger)' }}>· WIA</span>}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 mt-0.5">
+                      <div>
+                        <div className="tp-num text-[22px]">{r.kills}</div>
+                        <div className="tp-label !text-[8.5px]">Kills</div>
+                      </div>
+                      <div>
+                        <div className="tp-num text-[22px]">+{r.xp}</div>
+                        <div className="tp-label !text-[8.5px]">XP</div>
+                      </div>
+                    </div>
+                    {up && (
+                      <div className="text-[11px] tracking-[0.08em] px-1.5 py-0.5 self-start" style={{ background: 'var(--signal-amber-bg)', color: 'var(--signal-amber)', border: '1px solid var(--signal-amber)' }}>
+                        ▲ PROMOTED · {getRankDef(r.levelBefore).code} → {rankNow.code}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {(d.tierDrop || d.grenades.length > 0) && (
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              {d.tierDrop && (
+                <div className="flex items-center gap-3 p-2.5 border" style={{ borderColor: 'var(--signal-amber)' }}>
+                  <WeaponCardSvg weaponId={d.tierDrop.baseId} optic={snap.optic} className="w-28 h-10" />
+                  <span className="text-[11.5px]" style={{ color: 'var(--signal-amber)' }}>
+                    RECOVERED · ปืนพิเศษเข้า Vault ถาวร
+                  </span>
+                </div>
+              )}
+              {d.grenades.length > 0 && (
+                <span className="tp-label">RESUPPLY · {d.grenades.join(' / ')}</span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* footer */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-t" style={{ borderColor: 'var(--border-hair)' }}>
+          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            {waiting > 0 ? `ทหาร ${promoted.length || waiting} นายเลื่อนขั้น · เลือกคลาส / perk ต่อจากหน้านี้` : 'ไม่มีการเลื่อนขั้นใน wave นี้'}
+          </span>
+          <button onClick={() => engine.closeDebrief()} className="aaa-btn-amber px-4 py-2 text-[12px] tracking-[0.12em]">
+            {waiting > 0 ? `PROMOTIONS (${waiting}) ▶` : 'CONTINUE ▶'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+function DebriefStat({ label, v, accent }: { label: string; v: React.ReactNode; accent?: string }) {
+  return (
+    <div>
+      <div className="tp-num text-[26px]" style={accent ? { color: accent } : undefined}>
+        {v}
+      </div>
+      <div className="tp-label mt-0.5">{label}</div>
+    </div>
+  );
+}

@@ -1335,8 +1335,16 @@ export class DroneRenderer {
     this.frameId = window.setTimeout(poll, 5);
   }
 
+  /** true while a full-screen front-end page (menus, base, city map) covers the battlefield: skip drawing */
+  public suspended = false;
+
   private tick() {
     if (this.disposed) return;
+    if (this.suspended) {
+      this.lastTime = performance.now();
+      this.frameId = window.setTimeout(() => this.tick(), 200) as unknown as number;
+      return;
+    }
     const now = performance.now();
     const realDt = Math.min(0.06, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
@@ -2390,6 +2398,8 @@ export class DroneRenderer {
           lowered: !!op.noFire,
           throwing: (op.throwing ?? 0) > 0,
         }, dt);
+        // the root now turns with the legs; keep an emplacement's tripod under the gun (aim)
+        rig.tripodGroup.rotation.y = rig.currentYaw - rig.root.rotation.y;
       } else {
       // Tactical breathing, recoil shoulder kick, crouch-reload & idle sector scan
       const breath = Math.sin(this.elapsed * 2.3 + op.id * 1.4) * 0.018;

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { HAZARDS, zoneBlock, type CampaignState, type City } from '../game/campaign';
 import { GH, GW, MAP_H, MAP_W, buildCityPlan, type CityPlan } from '../game/citymap';
+import { createCityLife, type Side } from './cityMapLife';
 
 /**
  * The campaign tacmap as a real city: a tilted 3D plan generated from the campaign seed (src/game/citymap.ts).
@@ -17,7 +18,6 @@ const TEX_H = Math.round((TEX_W * MAP_H) / MAP_W);
 const K = TEX_W / MAP_W;
 const PITCH = (54 * Math.PI) / 180;
 
-type Side = 'friend' | 'contested' | 'enemy' | 'fog';
 
 export function CityMap3D({
   city,
@@ -146,6 +146,9 @@ export function CityMap3D({
     const hiveFx = beam(city.hiveId, HOSTILE, 220);
     beam(city.lzId, FRIEND, 140);
 
+    // ambient life: convoys, overwatch drone, heat signatures, fire/smoke, flood ripples, FOB lights (cityMapLife.ts)
+    const life = createCityLife(scene, plan, city, track);
+
     const tint: Record<Side, THREE.Color> = {
       friend: new THREE.Color('#9cc6de'),
       contested: new THREE.Color('#d9906c'),
@@ -164,6 +167,7 @@ export function CityMap3D({
           blds.setColorAt(i, tmp);
         });
         if (blds.instanceColor) blds.instanceColor.needsUpdate = true;
+        life.setSides(s, selected);
       },
     };
 
@@ -259,9 +263,12 @@ export function CityMap3D({
     let raf = 0;
     let first = true;
     const t0 = performance.now();
+    let last = 0;
     const frame = () => {
       raf = requestAnimationFrame(frame);
       const t = (performance.now() - t0) / 1000;
+      const dt = t - last;
+      last = t;
       const s = live.current.sel;
       want.set(rig.pan.x, 0, rig.pan.y + 110);
       if (s !== null) {
@@ -284,6 +291,7 @@ export function CityMap3D({
         hiveFx.mat.opacity = 0.22 + p * 0.3;
         hiveFx.ring.scale.setScalar(1 + p * 0.25);
       }
+      life.update(t, dt, THREE.MathUtils.clamp((1.35 - rig.zoom) / 0.9, 0, 1), !reduce);
       renderer.render(scene, camera);
       // pins
       for (let i = 0; i < plan.seeds.length; i++) {
@@ -316,6 +324,7 @@ export function CityMap3D({
       cvs.removeEventListener('pointerup', onUp);
       cvs.removeEventListener('pointercancel', onUp);
       cvs.removeEventListener('wheel', onWheel);
+      life.dispose();
       blds.dispose();
       disposables.forEach((d) => d.dispose());
       renderer.dispose();
@@ -333,6 +342,11 @@ export function CityMap3D({
       <div ref={mount} className="absolute inset-0" role="img" aria-label="แผนที่เมือง" />
       {/* soft vignette so the HUD corners stay readable */}
       <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(5,6,6,0.85) 100%)' }} />
+      {/* faint tactical-display scanlines */}
+      <div
+        className="absolute inset-0 pointer-events-none mix-blend-overlay"
+        style={{ opacity: 0.22, background: 'repeating-linear-gradient(0deg, rgba(255,255,255,0.07) 0px, rgba(255,255,255,0.07) 1px, transparent 1px, transparent 3px)' }}
+      />
       <svg className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden>
         {city.zones.map((z) => (
           <line

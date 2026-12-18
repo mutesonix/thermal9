@@ -13,7 +13,7 @@ export function LootFeed({ feed }: { feed: UISnapshot['lootFeed'] }) {
   const live = (feed ?? []).filter((l) => now - l.at < 7000);
   if (!live.length) return null;
   return (
-    <div className="absolute right-3 bottom-[120px] z-20 pointer-events-none flex flex-col items-end gap-1">
+    <div className="absolute right-3 bottom-[84px] z-20 pointer-events-none flex flex-col items-end gap-1">
       {live.map((l) => {
         const tier = ATTACHMENT_TIERS[l.tier];
         const def = ATTACHMENT_BY_ID[l.attachmentId];
