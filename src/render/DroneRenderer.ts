@@ -37,6 +37,7 @@ import { buildGrass } from './procedural/vegetation';
 import { createImpactFlashMaterial, jitterMuzzleFlash, TracerSystem } from './fx/gunfx';
 import { FireballSystem, type BallOpts } from './fireball';
 import { SmokeTrailSystem } from './fx/smokeTrails';
+import { FX, hex } from './fx/fxPresets';
 import { buildArenaMeshes, buildCivilianRig, type ArenaMeshes } from './procedural/arenaMesh';
 import { createMission0Decor, type Mission0Decor } from './procedural/mission0Decor';
 import { spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
@@ -1643,6 +1644,7 @@ export class DroneRenderer {
         this.spawnCoolingDecal(f.x, f.z, f.r * 0.95, 0.95, 0.3, f.max + 25, this.craterTex, Math.random() * Math.PI * 2, 0x0f0c09);
       }
       const fade = Math.min(1, f.life / 2.5) * Math.min(1, (f.max - f.life) / 0.3 + 0.3);
+      const FP = FX.fire[f.kind]; // FX presets (FX Editor): 1 = shipped look
       // round 27: filmed fire loops (Tawan's clips) standing across the burning patch. Each billboard
       // gets a stable spot / phase / speed / mirror from the fire id so the pool doesn't shimmer around
       const hash = (k: number) => {
@@ -1656,26 +1658,29 @@ export class DroneRenderer {
         const a = hash(k) * Math.PI * 2;
         const d = k === 0 ? 0 : f.r * (0.35 + 0.35 * hash(k + 7));
         const s = (f.kind === 'napalm' ? 2.1 : f.kind === 'spread' ? 1.3 : 1.75) * f.r * (k === 0 ? 1 : 0.72) * (0.85 + 0.3 * hash(k + 3));
-        const w = s * (hash(k + 11) < 0.5 ? -1 : 1);
-        const h = s * (0.35 + 0.65 * grow) * (0.55 + 0.45 * Math.min(1, f.life / 3));
-        this.fireBookAdd(book, f.x + Math.cos(a) * d * (f.y ? 0.5 : 1), (f.y ?? 0) + 0.02, f.z + Math.sin(a) * d * (f.y ? 0.5 : 1), w, h, hash(k + 19), 9 + 3 * hash(k + 23), fade);
+        const w = s * FP.flameWidth * (hash(k + 11) < 0.5 ? -1 : 1);
+        const h = s * FP.flameHeight * (0.35 + 0.65 * grow) * (0.55 + 0.45 * Math.min(1, f.life / 3));
+        this.fireBookAdd(book, f.x + Math.cos(a) * d * (f.y ? 0.5 : 1), (f.y ?? 0) + 0.02, f.z + Math.sin(a) * d * (f.y ? 0.5 : 1), w, h, hash(k + 19), (9 + 3 * hash(k + 23)) * FP.speed, Math.min(2, fade * FP.brightness));
       }
       // glowing embers spread across the ground, strongest as the flames die back
       if (f.kind !== 'spread') {
         const embers = Math.max(0.25, 1 - f.life / 4) * Math.min(1, (f.max - f.life) / 1.2);
-        this.fireBookAdd(this.fireEmbers, f.x, (f.y ?? 0) + 0.02, f.z, f.r * 2.4, f.r * 1.2, hash(31), 8, embers * 0.9);
+        this.fireBookAdd(this.fireEmbers, f.x, (f.y ?? 0) + 0.02, f.z, f.r * 2.4, f.r * 1.2, hash(31), 8 * FP.speed, embers * 0.9 * FP.embers);
       }
       // oily black smoke rolling off the top
       fx.smoke -= dt;
-      if (fx.smoke <= 0) {
-        fx.smoke = f.kind === 'spread' ? 0.5 : 0.22;
+      if (fx.smoke <= 0 && FP.smokeRate > 0) {
+        fx.smoke = (f.kind === 'spread' ? 0.5 : 0.22) / FP.smokeRate;
         const a = Math.random() * Math.PI * 2;
         const d = f.r * Math.random() * 0.6;
+        const col = hex(isNvg ? FP.smokeColor : FP.smokeColorThermal);
+        const sz = FP.smokeSize;
+        const op = Math.min(1, fade * FP.smokeOpacity);
         // standing fires (burning wrecks / rooftops): a tall, thick column that rolls away on the wind
-        if (f.y !== undefined) this.spawnSmokePuff(f.x + Math.cos(a) * d, f.y + 1.4, f.z + Math.sin(a) * d, 0.55 + (Math.random() - 0.5) * 0.3, 2.3 + Math.random() * 0.8, -0.25 + (Math.random() - 0.5) * 0.3,
-          f.r * 0.6, f.r * 3.4, 6.5, isNvg ? 0x1a1816 : 0x8c8c8c, 0.55 * fade);
-        else this.spawnSmokePuff(f.x + Math.cos(a) * d, 1.6, f.z + Math.sin(a) * d, 0.35 + (Math.random() - 0.5) * 0.3, 1.6 + Math.random(), (Math.random() - 0.5) * 0.3,
-          f.r * 0.25, f.r * 0.9, 3.2, isNvg ? 0x221e1b : 0xb0b0b0, 0.5 * fade);
+        if (f.y !== undefined) this.spawnSmokePuff(f.x + Math.cos(a) * d, f.y + 1.4, f.z + Math.sin(a) * d, 0.55 + (Math.random() - 0.5) * 0.3, (2.3 + Math.random() * 0.8) * FP.smokeRise, -0.25 + (Math.random() - 0.5) * 0.3,
+          f.r * 0.6 * sz, f.r * 3.4 * sz, 6.5 * FP.smokeLife, new THREE.Color(col).multiplyScalar(isNvg ? 0.78 : 0.8).getHex(), 0.55 * op);
+        else this.spawnSmokePuff(f.x + Math.cos(a) * d, 1.6, f.z + Math.sin(a) * d, 0.35 + (Math.random() - 0.5) * 0.3, (1.6 + Math.random()) * FP.smokeRise, (Math.random() - 0.5) * 0.3,
+          f.r * 0.25 * sz, f.r * 0.9 * sz, 3.2 * FP.smokeLife, col, 0.5 * op);
       }
       // FLIR: the ground under the fire glows white-hot
       fx.heat -= dt;
@@ -1698,7 +1703,7 @@ export class DroneRenderer {
       const flick = 0.75 + Math.random() * 0.35 + Math.sin(this.elapsed * 17 + i * 3) * 0.08;
       l.position.set(f.x, 1.4, f.z);
       l.distance = f.r * 5 + 6;
-      l.intensity = (cctv ? 260 : 120) * (f.r / 4) * fade * flick;
+      l.intensity = (cctv ? 260 : 120) * (f.r / 4) * fade * flick * FX.fire[f.kind].light;
     });
 
     // infected on fire: a filmed flame clinging to the body, shrinking as the afterburn runs out
@@ -1780,24 +1785,30 @@ export class DroneRenderer {
   }
 
   private spawnExplosionFx(ev: ThermalEvent, isNvg: boolean) {
-    const radius = ev.radius ?? 5.0;
+    const baseRadius = ev.radius ?? 5.0;
     const heavy = !!ev.heavy;
-    const variant = ev.variant ?? (radius < 4.5 ? 'grenade' : heavy ? (Math.random() < 0.5 ? 'cluster' : 'he') : Math.random() < 0.3 ? 'cluster' : 'he');
+    const variant = ev.variant ?? (baseRadius < 4.5 ? 'grenade' : heavy ? (Math.random() < 0.5 ? 'cluster' : 'he') : Math.random() < 0.3 ? 'cluster' : 'he');
+    // FX presets (public/fx/presets.json, tuned in the FX Editor): multipliers, 1 = shipped look
+    const P = FX.explosion[variant];
+    const radius = baseRadius * P.size;
+    const n = (c: number, m: number) => Math.max(0, Math.round(c * m));
     const lite = this.currentQuality !== 'HIGH';
     const rnd = (a: number, b: number) => a + Math.random() * (b - a);
     const k = variant === 'thermo' ? 1.5 : variant === 'grenade' ? 0.7 : 1;
     const hot = isNvg ? 0xffc870 : 0xffffff;
     const warm = isNvg ? 0x8a5a38 : 0xd8d8d8;
     const smoke = isNvg ? 0x2e2b28 : 0x8e8e8e;
-    const dust = isNvg ? 0x4a4236 : 0x9a8c74;
+    const dust = isNvg ? new THREE.Color(hex(P.dustColor)).multiplyScalar(0.79).getHex() : 0x9a8c74;
 
     // 1. flash: shadow-casting NVG light + the old pooled light for the near-field pop
-    this.shakeMag = Math.max(this.shakeMag, heavy ? 1.45 : 0.65);
-    this.spawnBlastLight(ev.x, ev.z, (heavy ? 260 : 170) * k, variant === 'thermo' ? 0.9 : 0.45);
-    this.spawnMuzzlePointLight(ev.x, 2.8, ev.z, heavy ? 115 : 75, 0.2);
+    this.shakeMag = Math.max(this.shakeMag, (heavy ? 1.45 : 0.65) * P.shake);
+    if (P.flash > 0) {
+      this.spawnBlastLight(ev.x, ev.z, (heavy ? 260 : 170) * k * P.flash, variant === 'thermo' ? 0.9 : 0.45);
+      this.spawnMuzzlePointLight(ev.x, 2.8, ev.z, Math.max(60, (heavy ? 115 : 75) * P.flash), 0.2);
+    }
 
     // 2. volumetric fireball + smoke column + ground skirt (noise-displaced spheres that cool into smoke)
-    this.spawnBlastClouds(ev.x, ev.z, radius, variant, isNvg, lite);
+    this.spawnBlastClouds(ev.x, ev.z, radius, variant, isNvg, lite, P);
 
     // 3. a few soft sprite puffs on top for haze between the lumps
     const lobes = variant === 'grenade' ? 1 : lite ? 2 : 3;
@@ -1815,12 +1826,12 @@ export class DroneRenderer {
         radius * rnd(0.6, 0.9) * k,
         rnd(0.3, 0.55) * (variant === 'thermo' ? 2 : 1),
         i % 2 ? hot : warm,
-        0.85
+        Math.min(1, 0.85 * P.smokeOpacity)
       );
     }
 
     // 4. fine ground dust haze riding out under the solid skirt
-    const skirt = variant === 'grenade' ? 3 : lite ? 4 : 8;
+    const skirt = n(variant === 'grenade' ? 3 : lite ? 4 : 8, P.dust);
     for (let i = 0; i < skirt; i++) {
       const a = (i / skirt) * Math.PI * 2 + rnd(-0.2, 0.2);
       const spd = rnd(3.5, 7.5) * k;
@@ -1833,15 +1844,15 @@ export class DroneRenderer {
         Math.sin(a) * spd,
         radius * 0.3,
         radius * rnd(0.8, 1.2) * k,
-        rnd(3.0, 4.5),
+        rnd(3.0, 4.5) * P.smokeLife,
         dust,
-        0.5
+        Math.min(1, 0.5 * P.smokeOpacity)
       );
     }
     void smoke;
 
     // 5. debris: dark chunks and clods that tumble out and land
-    const chunks = variant === 'grenade' ? 6 : lite ? 8 : 16;
+    const chunks = n(variant === 'grenade' ? 6 : lite ? 8 : 16, P.debris);
     for (let i = 0; i < chunks && this.particles.length < 260; i++) {
       const m = new THREE.Mesh(this.blastDebrisGeo, isNvg ? this.debrisMatNvg : this.debrisMatThermal);
       const s = rnd(1.0, 3.4) * (variant === 'thermo' ? 1.3 : variant === 'grenade' ? 0.7 : 1);
@@ -1851,11 +1862,11 @@ export class DroneRenderer {
       m.castShadow = !lite;
       this.scene.add(m);
       const a = Math.random() * Math.PI * 2;
-      const spd = rnd(3, 11);
+      const spd = rnd(3, 11) * P.debrisSpeed;
       this.particles.push({
         mesh: m,
         vx: Math.cos(a) * spd,
-        vy: rnd(4, 13),
+        vy: rnd(4, 13) * P.debrisSpeed,
         vz: Math.sin(a) * spd,
         gravity: 16,
         drag: 0.985,
@@ -1869,7 +1880,7 @@ export class DroneRenderer {
     }
 
     // 5b. round 19: lots of small chunks (gravel, splinters, bits of casing) per blast type
-    const small = Math.round((variant === 'grenade' ? 16 : variant === 'cluster' ? 40 : variant === 'thermo' ? 28 : 32) * (lite ? 0.5 : 1));
+    const small = n(variant === 'grenade' ? 16 : variant === 'cluster' ? 40 : variant === 'thermo' ? 28 : 32, (lite ? 0.5 : 1) * P.debris);
     for (let i = 0; i < small && this.particles.length < 420; i++) {
       const m = new THREE.Mesh(this.blastDebrisGeo, isNvg ? this.debrisMatNvg : this.debrisMatThermal);
       const s = rnd(0.25, 0.8);
@@ -1880,11 +1891,11 @@ export class DroneRenderer {
       m.position.set(ev.x + Math.cos(oa) * off, 0.3, ev.z + Math.sin(oa) * off);
       this.scene.add(m);
       const a = Math.random() * Math.PI * 2;
-      const spd = rnd(4, 16) * (variant === 'grenade' ? 0.8 : 1);
+      const spd = rnd(4, 16) * (variant === 'grenade' ? 0.8 : 1) * P.debrisSpeed;
       this.particles.push({
         mesh: m,
         vx: Math.cos(a) * spd,
-        vy: rnd(3, variant === 'thermo' ? 9 : 15),
+        vy: rnd(3, variant === 'thermo' ? 9 : 15) * P.debrisSpeed,
         vz: Math.sin(a) * spd,
         gravity: 18,
         drag: 0.98,
@@ -1899,7 +1910,7 @@ export class DroneRenderer {
     // 6. sparks: a short hot spray for grenades / HE; long smoke-trailed bomblets for cluster & thermobaric
     // (round 17: small glowing hot points that arc out and lay long soft smoke ribbons, no white spikes)
     const crown = variant === 'cluster' || variant === 'thermo';
-    const frags = crown ? (lite ? 9 : 16) : variant === 'grenade' ? (lite ? 3 : 5) : lite ? 6 : 10;
+    const frags = n(crown ? (lite ? 9 : 16) : variant === 'grenade' ? (lite ? 3 : 5) : lite ? 6 : 10, P.sparks);
     // most fly out to one side in a fan (the blast vents along the easiest path), a few go anywhere
     const fan = Math.random() * Math.PI * 2;
     for (let i = 0; i < frags; i++) {
@@ -1910,7 +1921,7 @@ export class DroneRenderer {
         nvg: isNvg,
         cap: lite ? 24 : 48,
         width: crown ? 0.3 : 0.22,
-        smokeLife: crown ? rnd(2.6, 3.6) : rnd(1.8, 2.6),
+        smokeLife: (crown ? rnd(2.6, 3.6) : rnd(1.8, 2.6)) * P.sparkTrail,
       });
     }
 
@@ -1921,22 +1932,30 @@ export class DroneRenderer {
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(ev.x, 0.12, ev.z);
     this.scene.add(ring);
-    this.shockRings.push({ mesh: ring, mat, life: 0.18, maxLife: 0.18, startScale: radius * 0.3, endScale: radius * 1.6 * k });
-    this.spawnCoolingDecal(ev.x, ev.z, radius * (variant === 'grenade' ? 0.35 : 0.45), 0.7, 0.2, 30, this.craterTex, Math.random() * Math.PI * 2, 0x14130f);
-    if (variant === 'thermo') {
-      this.spawnCoolingDecal(ev.x, ev.z, radius * 0.55, 0.95, 0.3, 45, this.craterTex, Math.random() * Math.PI * 2, 0x24301f);
+    if (P.shockwave > 0) this.shockRings.push({ mesh: ring, mat, life: 0.18, maxLife: 0.18, startScale: radius * 0.3 * P.shockwave, endScale: radius * 1.6 * k * P.shockwave });
+    else this.scene.remove(ring);
+    if (P.scorch > 0) this.spawnCoolingDecal(ev.x, ev.z, radius * (variant === 'grenade' ? 0.35 : 0.45) * P.scorch, 0.7, 0.2, 30, this.craterTex, Math.random() * Math.PI * 2, 0x14130f);
+    if (variant === 'thermo' && P.scorch > 0) {
+      this.spawnCoolingDecal(ev.x, ev.z, radius * 0.55 * P.scorch, 0.95, 0.3, 45, this.craterTex, Math.random() * Math.PI * 2, 0x24301f);
     }
   }
 
-  private spawnBlastClouds(x: number, z: number, R: number, variant: 'grenade' | 'he' | 'cluster' | 'thermo', nvg: boolean, lite: boolean) {
+  private spawnBlastClouds(x: number, z: number, R: number, variant: 'grenade' | 'he' | 'cluster' | 'thermo', nvg: boolean, lite: boolean, P = FX.explosion[variant]) {
     const rnd = (a: number, b: number) => a + Math.random() * (b - a);
     // round 26: visible-light sensors get real flame colours (blackbody) and sooty smoke, not a green tint
-    const fire = nvg ? { hot: 0xfff2d0, warm: 0xff8a20, smoke: 0x3a3531, body: true } : { hot: 0xffffff, warm: 0xd2d2d2, smoke: 0xa4a4a4 };
-    const dust = nvg ? { hot: 0xfff2d0, warm: 0xff8a20, smoke: 0x5e5446, body: true } : { hot: 0xffffff, warm: 0xd2d2d2, smoke: 0x8a857c };
+    const fire = nvg ? { hot: 0xfff2d0, warm: 0xff8a20, smoke: hex(P.smokeColor), body: true } : { hot: 0xffffff, warm: 0xd2d2d2, smoke: hex(P.smokeColorThermal) };
+    const dust = nvg ? { hot: 0xfff2d0, warm: 0xff8a20, smoke: hex(P.dustColor), body: true } : { hot: 0xffffff, warm: 0xd2d2d2, smoke: 0x8a857c };
     const cap = lite ? 70 : 150;
     // round 19: smoke hangs around ~70% longer (the hot phase is set by heat, not life, so the flash stays snappy)
-    const add = (o: BallOpts, pal = fire) => this.fireballs.spawn({ ...o, life: o.life * 1.7 }, pal, cap);
-    const ring = (n: number, spd: [number, number], r1: number, heat: number, life: number, pal = dust, delay = 0) => {
+    // FX presets: ball size, core heat, smoke life and opacity; dust scales the ground ring counts
+    const add = (o: BallOpts, pal = fire) =>
+      this.fireballs.spawn(
+        { ...o, r0: o.r0 * P.fireballSize, r1: o.r1 * P.fireballSize, heat: o.heat * P.fireballHeat, life: o.life * 1.7 * P.smokeLife, opacity: Math.min(1, o.opacity * P.smokeOpacity) },
+        pal,
+        cap
+      );
+    const ring = (count: number, spd: [number, number], r1: number, heat: number, life: number, pal = dust, delay = 0) => {
+      const n = Math.max(0, Math.round(count * P.dust));
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + rnd(-0.3, 0.3);
         const v = rnd(spd[0], spd[1]);
@@ -2085,7 +2104,7 @@ export class DroneRenderer {
         puffScale * 1.9,
         ev.heavy ? 0.72 : 0.48,
         isNvg ? 0x5e5a54 : 0xd8d8d8,
-        ev.suppressed ? 0.22 : 0.36
+        (ev.suppressed ? 0.22 : 0.36) * FX.smoke.gunSmoke
       );
     } else if (ev.type === 'casing') {
       if (this.particles.length > 180) return;
