@@ -1,3 +1,5 @@
+import { isTauriDesktop } from './updater';
+
 /**
  * Accounts + cloud save (client side). Talks to worker/index.ts.
  *
@@ -73,6 +75,8 @@ function clearLocal() {
 
 /** Decide what to show before the game mounts */
 export async function bootAccount(): Promise<BootState> {
+  // Standalone PC tester builds run offline-first with persistent Local Save
+  if (isTauriDesktop()) return { mode: 'dev' };
   try {
     const me = await apiJson('/api/me');
     if (me.status === -1) return { mode: 'dev' };

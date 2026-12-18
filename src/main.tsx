@@ -6,6 +6,7 @@ import './styles/aaa-hud.css';
 import { registerServiceWorker } from './pwa';
 import { bootAccount, type BootState } from './account';
 import { LoginScreen } from './components/AccountScreens';
+import { DesktopUpdateWidget } from './components/UpdateButton';
 
 registerServiceWorker();
 
@@ -16,7 +17,12 @@ registerServiceWorker();
 function Root({ boot }: { boot: BootState }) {
   const [state, setState] = useState(boot);
   if (state.mode === 'login') return <LoginScreen onDone={(user) => setState({ mode: 'user', user })} />;
-  return <App />;
+  return (
+    <>
+      <App />
+      <DesktopUpdateWidget />
+    </>
+  );
 }
 
 const root = createRoot(document.getElementById('root')!);

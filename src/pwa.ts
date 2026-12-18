@@ -1,4 +1,5 @@
 import { APP_BUILD } from './version';
+import { isTauriDesktop } from './updater';
 
 /**
  * Offline support for the hosted build (Cloudflare). Only registered in production builds:
@@ -9,7 +10,7 @@ import { APP_BUILD } from './version';
  * and shows a tap-to-reload bar.
  */
 export function registerServiceWorker() {
-  if (!import.meta.env.PROD) return;
+  if (!import.meta.env.PROD || isTauriDesktop()) return;
   let reg: ServiceWorkerRegistration | undefined;
   const go = () => {
     if ('serviceWorker' in navigator) {

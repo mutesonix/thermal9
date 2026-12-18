@@ -40,7 +40,9 @@ draws the engine state each frame with thermal (WHOT/BHOT) and NVG shaders and p
 | `src/components/GunsmithScreen.tsx` | Full-screen Gunsmith: stats with hover deltas, gun with slot callouts, slot tabs + part cards (equip/unequip/sell/build) |
 | `src/components/GunsmithBench.tsx` | Compact gunsmith in the armory inspector (Squad & gear): the gun photo with fitted parts (`MountedGunPhoto`) and clickable mount points at the `gunMounts.json` anchors; `GunSvg` only as fallback when a gun has no photo |
 | `src/components/cityMapLife.ts` | Ambient life on the campaign tacmap: convoys/drone with trails, heat signatures, fire/smoke, flood ripples, FOB lights, LZ sonar; zoom-based LOD |
-| `src/pwa.ts`, `scripts/sw-template.js` | Service worker / offline cache |
+| `src/pwa.ts`, `scripts/sw-template.js` | Service worker / offline cache (skipped in Tauri Desktop) |
+| `src/updater.ts`, `src/components/UpdateButton.tsx` | Unified auto-updater client & desktop floating update widget (Tauri GitHub Releases + Web `/version.json`) |
+| `src-tauri/`, `.github/workflows/release-pc.yml` | Tauri v2 Windows `.exe` wrapper + automated NSIS/updater release workflow (see `docs/DESKTOP_RELEASE.md`) |
 | `src/version.ts` | Version label (package.json version + build stamp + commit), injected by `vite.config.ts` |
 | `worker/index.ts` | `/api/login`, `/api/logout`, `/api/me`, `/api/save`, `/api/admin/*`, `/api/health`; D1 `thermal9-db` |
 | `public/models/` | GLB assets (compress before commit, max 25 MB) |
