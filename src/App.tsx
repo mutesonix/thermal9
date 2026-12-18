@@ -20,7 +20,7 @@ import { CampaignCoach } from './components/CampaignCoach';
 import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
 import { StoryPortraitMockup, StorySceneOverlay } from './components/StoryScene';
-import { Mission0Hud } from './components/Mission0Hud';
+import { ChapterCard, Mission0Hud } from './components/Mission0Hud';
 import { getCampaign, newCampaign } from './game/campaign';
 import { SPEAKER_META, sceneById, type StoryScene } from './game/story';
 import { AirdropModal, BriefingModal, DebugOverlay, DebriefModal, GameOverModal, PromotionModal } from './components/Modals';
@@ -80,6 +80,8 @@ function GameApp() {
   const [frontView, setFrontView] = useState<FrontView>('slots');
   const [worldReady, setWorldReady] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
+  // Mission 0 opens on a "BANGKOK 2038" card that fades over the menu (Tawan, round 2)
+  const [chapterCard, setChapterCard] = useState(false);
   const [previewStory, setPreviewStory] = useState<StoryScene | null>(() => {
     if (typeof window === 'undefined') return null;
     const id = new URLSearchParams(window.location.search).get('story');
@@ -183,13 +185,23 @@ function GameApp() {
   const [introStage, setIntroStage] = useState<'story' | 'title'>('title');
   const inFront = menuMode === 'title' || menuMode === 'campaign';
   const m0Stage = snap.mission0?.stage ?? null;
+  // Mission 0 score: Neon Elegy in the car park, Quiet Tension on the run to the roadblock, Ostinato of Dread
+  // for the intersection, Wall of Noise for the horde + extraction; the crash itself has no music (rotor,
+  // screams, impact), then Neon Elegy comes back over the black-out, narration and intro clips
+  const m0Crash = m0Stage === 'done' && snap.mission0?.pendingBeat !== 'heli_crash';
   const mission0Music: MusicKey | null =
-    m0Stage === 'hospital_start' || m0Stage === 'done'
+    m0Stage === 'hospital_start'
       ? 'elegy'
+      : m0Stage === 'riverside_wave1' || m0Stage === 'intersection_prep'
+      ? 'base'
       : m0Stage === 'wave2_defense'
       ? 'boss'
       : m0Stage === 'wave3_miniboss' || m0Stage === 'heli_extract'
       ? 'bossMajor'
+      : m0Stage === 'done'
+      ? m0Crash
+        ? null
+        : 'elegy'
       : null;
   const bossMusic: MusicKey | null = snap.activeBoss ? (snap.activeBoss.major ? 'bossMajor' : 'boss') : mission0Music;
   const music: MusicKey | null = intro
@@ -316,7 +328,7 @@ function GameApp() {
         <div className="sensor-overlay absolute inset-0" />
 
         {/* Compact (phone / iPad portrait): edge tabs open the roster & unit drawers */}
-        {compact && (
+        {compact && !snap.mission0 && (
           <>
             <button className="c2-edge-tab" data-side="left" onClick={() => setDrawer((d) => (d === 'squad' ? null : 'squad'))}>
               SQUAD {snap.operators.length}
@@ -328,7 +340,7 @@ function GameApp() {
         )}
 
         {/* Gunship / ISR FLIR symbology (atmospheric layer + high-priority armed cue) */}
-        <FlirHud snap={snap} rendererRef={rendererRef} />
+        {snap.mission0?.stage !== 'done' && <FlirHud snap={snap} rendererRef={rendererRef} />}
 
         {/* Active Boss HP Banner with Enemy Intel SVG (positioned clear of TopTelemetryBar) */}
         {snap.activeBoss && (
@@ -432,7 +444,7 @@ function GameApp() {
         {/* TOC Radio Toast */}
         <div
           className={`absolute bottom-[114px] left-1/2 -translate-x-1/2 z-20 pointer-events-none transition-opacity duration-200 max-w-[92%] ${
-            radioVisible ? 'opacity-100' : 'opacity-0'
+            radioVisible && snap.mission0?.stage !== 'done' ? 'opacity-100' : 'opacity-0'
           }`}
         >
           <div
@@ -442,55 +454,59 @@ function GameApp() {
             TOC // {snap.radioMessage}
           </div>
         </div>
-        <LootFeed feed={snap.lootFeed} />
+        {!snap.mission0 && <LootFeed feed={snap.lootFeed} />}
         {!snap.mission0 && <SideOpHud snap={snap} engine={engine} />}
       </main>
 
-      {/* FLOATING C2 HUD DOCKS */}
-      <TopTelemetryBar
-        snap={snap}
-        engine={engine}
-        rendererRef={rendererRef}
-        showDebug={showDebug}
-        onToggleDebug={() => setShowDebug((v) => !v)}
-        devAllowed={devAllowed}
-        showDev={showDev}
-        onToggleDev={() => setShowDev((v) => !v)}
-        onOpenIntel={() => setShowIntel(true)}
-        onOpenTutorial={() => setShowTutorial(true)}
-        onOpenMenu={() => setMenuMode('pause')}
-        compact={compact}
-      />
+      {/* FLOATING C2 HUD DOCKS (hidden in Mission 0: it has its own minimal HUD) */}
+      {!snap.mission0 && (
+        <>
+        <TopTelemetryBar
+          snap={snap}
+          engine={engine}
+          rendererRef={rendererRef}
+          showDebug={showDebug}
+          onToggleDebug={() => setShowDebug((v) => !v)}
+          devAllowed={devAllowed}
+          showDev={showDev}
+          onToggleDev={() => setShowDev((v) => !v)}
+          onOpenIntel={() => setShowIntel(true)}
+          onOpenTutorial={() => setShowTutorial(true)}
+          onOpenMenu={() => setMenuMode('pause')}
+          compact={compact}
+        />
 
-      <SquadDock
-        snap={snap}
-        engine={engine}
-        compact={compact}
-        drawerOpen={drawer === 'squad'}
-        onSelectOperator={(id) => {
-          engine.selectOperator(id);
-          if (!compact) setInspectorOpen(true);
-        }}
-        onOpenArmory={() => setShowArmory(true)}
-      />
+        <SquadDock
+          snap={snap}
+          engine={engine}
+          compact={compact}
+          drawerOpen={drawer === 'squad'}
+          onSelectOperator={(id) => {
+            engine.selectOperator(id);
+            if (!compact) setInspectorOpen(true);
+          }}
+          onOpenArmory={() => setShowArmory(true)}
+        />
 
-      <UnitInspectorDrawer
-        snap={snap}
-        engine={engine}
-        operator={selectedOp}
-        open={compact ? drawer === 'unit' : inspectorOpen}
-        compact={compact}
-        onOpen={() => setInspectorOpen(true)}
-        onClose={() => (compact ? setDrawer(null) : setInspectorOpen(false))}
-        onOpenArmory={() => setShowArmory(true)}
-      />
+        <UnitInspectorDrawer
+          snap={snap}
+          engine={engine}
+          operator={selectedOp}
+          open={compact ? drawer === 'unit' : inspectorOpen}
+          compact={compact}
+          onOpen={() => setInspectorOpen(true)}
+          onClose={() => (compact ? setDrawer(null) : setInspectorOpen(false))}
+          onOpenArmory={() => setShowArmory(true)}
+        />
 
-      <CommandDeck
-        snap={snap}
-        engine={engine}
-        onOpenArmory={() => setShowArmory(true)}
-        onOpenSideOps={() => setShowSideOps(true)}
-      />
+        <CommandDeck
+          snap={snap}
+          engine={engine}
+          onOpenArmory={() => setShowArmory(true)}
+          onOpenSideOps={() => setShowSideOps(true)}
+        />
+        </>
+      )}
 
       {compact && drawer && <div className="c2-drawer-scrim" onClick={() => setDrawer(null)} />}
       {compact && !dismissRotate && (
@@ -541,7 +557,7 @@ function GameApp() {
       <SelectionTracker
         engine={engine}
         rendererRef={rendererRef}
-        hidden={!!menuMode || showArmory || showBriefing || (compact && drawer !== 'squad')}
+        hidden={!!menuMode || showArmory || showBriefing || !!snap.mission0 || (compact && drawer !== 'squad')}
       />
       <TargetDesignator engine={engine} rendererRef={rendererRef} hidden={!!menuMode || showArmory || showBriefing} />
       {!booted && <LoadingScreen state={load} />}
@@ -563,7 +579,7 @@ function GameApp() {
           }}
           onStartMission0={() => {
             if (!getCampaign()) newCampaign();
-            if (engine.startMission0()) setMenuMode(null);
+            setChapterCard(true);
           }}
         />
       )}
@@ -577,7 +593,7 @@ function GameApp() {
           onCampaignMap={() => setMenuMode('campaign')}
           onStartMission0={() => {
             if (!getCampaign()) newCampaign();
-            if (engine.startMission0()) setMenuMode(null);
+            setChapterCard(true);
           }}
           onContinueEndless={(slot) => engine.loadGame(slot) && setMenuMode(null)}
           onNewEndless={() => {
@@ -612,6 +628,7 @@ function GameApp() {
         <Mission0Hud
           snap={snap}
           engine={engine}
+          hold={chapterCard}
           onMission0Complete={() => {
             setFrontView('base-campaign');
             setMenuMode('title');
@@ -619,6 +636,14 @@ function GameApp() {
         />
       )}
       {previewStory && <StorySceneOverlay scene={previewStory} onDone={() => setPreviewStory(null)} />}
+      {chapterCard && (
+        <ChapterCard
+          onCovered={() => {
+            if (engine.startMission0()) setMenuMode(null);
+          }}
+          onDone={() => setChapterCard(false)}
+        />
+      )}
     </div>
   );
 }

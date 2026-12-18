@@ -138,6 +138,7 @@ import {
   mission0BurningSpots,
   mission0SandbagBlocks,
   pushOutOfMission0Obstacles,
+  MISSION0_POSTS,
   type Mission0Stage,
   type Mission0View,
 } from './mission0';
@@ -402,6 +403,12 @@ export class GameEngine {
     /** seconds into the extraction cutscene (Hive tentacles take Dao, the Huey goes down); null before it */
     crashT: number | null;
   } | null = null;
+  /** Mission 0: Sgt. Sak and the cop are at the roadblock from the start; they join the squad when Thana gets there */
+  private m0Standby: OperatorEntity[] = [];
+  /** everyone to draw: the squad plus the men waiting (or lying) at the Mission 0 roadblock */
+  public renderOperators(): OperatorEntity[] {
+    return this.m0Standby.length ? [...this.operators, ...this.m0Standby] : this.operators;
+  }
 
   public getMission0Stage(): Mission0Stage | null {
     return this.mission0?.stage ?? null;
@@ -538,6 +545,7 @@ export class GameEngine {
     this.reserveOps = [];
     this.hpWaveBonus = 0;
     this.mission0 = null;
+    this.m0Standby = [];
     this.hiveBoss = null;
     this.scrap += metaStartSalvage();
     this.parts += metaStartParts();
@@ -1610,15 +1618,17 @@ export class GameEngine {
       }
       // the team stops to fight when something is on top of them, except final dash to Bell Huey extract
       const isExtract = this.mission0?.stage === 'heli_extract';
-      if (!close || isExtract) s.progress = Math.min(maxRoute, s.progress + (isExtract ? 2.4 : s.civ ? SIDE_OP_RULES.ESCORT_SPEED : SIDE_OP_RULES.SWEEP_SPEED) * dt);
+      const escort = this.mission0 ? 1.75 : SIDE_OP_RULES.ESCORT_SPEED;
+      if (!close || isExtract) s.progress = Math.min(maxRoute, s.progress + (isExtract ? 2.4 : s.civ ? escort : SIDE_OP_RULES.SWEEP_SPEED) * dt);
     }
     if (s.civ) {
-      const goal = pointAlong(L.route, s.progress);
+      // Mission 0: Dao runs a few metres ahead, Thana walks backwards behind her shooting what follows
+      const goal = pointAlong(L.route, Math.min(L.routeLen, s.progress + (this.mission0 ? 3.4 : 0)));
       const dx = goal.x - s.civ.x;
       const dz = goal.z - s.civ.z;
       const d = Math.hypot(dx, dz);
       // smooth follow (round 19): the old 5 cm dead-zone made the VIP stop/start every few frames
-      const want = d < 0.03 ? 0 : Math.min(2.2, d * 2.5);
+      const want = d < 0.03 ? 0 : Math.min(this.mission0 ? 2.6 : 2.2, d * 2.5);
       s.civ.speed += (want - s.civ.speed) * (1 - Math.exp(-6 * dt));
       const step = Math.min(d, s.civ.speed * dt);
       if (step > 0) {
@@ -1640,10 +1650,20 @@ export class GameEngine {
       }
     }
     ops.forEach((op, idx) => {
-      const bounding = !!s.civ && idx % 2 === s.boundGroup && ops.length > 1;
-      const covering = !!s.civ && !bounding && ops.length > 1;
+      const m0 = this.mission0;
+      const bounding = !!s.civ && !m0 && idx % 2 === s.boundGroup && ops.length > 1;
+      const covering = !!s.civ && !m0 && !bounding && ops.length > 1;
       // movers aim a little past their slot so the leapfrog reads; coverers hold where they are
-      const slot = this.sideOpSlot(idx, ops.length, bounding ? 2.2 : 0);
+      let slot = this.sideOpSlot(idx, ops.length, bounding ? 2.2 : 0);
+      if (m0) {
+        const holding = m0.stage === 'intersection_prep' || m0.stage === 'wave2_defense' || m0.stage === 'wave3_miniboss';
+        if (holding && op.m0Post) slot = op.m0Post;
+        else {
+          // a short file behind Dao: Thana first, the others a step back and to the sides
+          const a = pointAlong(L.route, Math.max(0, s.progress - 0.6 - (idx > 0 ? 1.4 : 0)));
+          slot = { x: a.x + (idx === 0 ? 0 : idx % 2 ? -1.6 : 1.6), z: a.z };
+        }
+      }
       const dx = slot.x - op.x;
       const dz = slot.z - op.z;
       const d = Math.hypot(dx, dz);
@@ -1662,7 +1682,9 @@ export class GameEngine {
           op.x = p.x;
           op.z = p.z;
         }
-        if ((op.currentTargetId === null || bounding) && op.moveSpeed > 0.4) op.yaw = turnToward(op.yaw, Math.atan2(dx, dz), OP_TURN_RATE * dt);
+        // Mission 0: back-pedal behind Dao, rifle on what is chasing
+        const walkYaw = m0 ? Math.atan2(-dx, -dz) : Math.atan2(dx, dz);
+        if ((op.currentTargetId === null || bounding) && op.moveSpeed > 0.4) op.yaw = turnToward(op.yaw, walkYaw, OP_TURN_RATE * dt);
       }
       op.noFire = bounding && d > 0.5;
     });
@@ -3657,6 +3679,23 @@ export class GameEngine {
       mission: null,
       hazardLeft: null,
     };
+    // Sgt. Sak and the cop already hold the roadblock: visible from the start, they open fire once Thana gets there
+    const sak = this.createOperator(1, 'SGT SAK', 'MP5', 202);
+    sak.unitClass = 'BREACHER';
+    sak.hp = SIDE_OP_RULES.OP_HP;
+    sak.m0Post = MISSION0_POSTS.sak;
+    sak.x = MISSION0_POSTS.sak.x;
+    sak.z = MISSION0_POSTS.sak.z;
+    sak.yaw = 0;
+    const cop = this.createOperator(2, 'COP-01', 'M9A4', 303);
+    cop.unitClass = 'RECRUIT';
+    cop.hp = SIDE_OP_RULES.OP_HP;
+    cop.psxModel = 'Character_17_Police';
+    cop.m0Post = MISSION0_POSTS.cop;
+    cop.x = MISSION0_POSTS.cop.x;
+    cop.z = MISSION0_POSTS.cop.z;
+    cop.yaw = 0;
+    this.m0Standby = [sak, cop];
     this.mission0 = {
       stage: 'hospital_start',
       thermalToggled: false,
@@ -3668,7 +3707,7 @@ export class GameEngine {
       extractLeft: null,
       pendingBeat: 'hospital_start',
       waveNum: 0,
-      copOpId: null,
+      copOpId: cop.id,
       crashT: null,
     };
     this.phase = 'COMBAT';
@@ -3714,7 +3753,8 @@ export class GameEngine {
     const rx = this.sideOp?.arena.route[0].x ?? 2000;
     SoundEngine.playExplosion(true);
     this.agcWhiteoutPulse = 0.55;
-    this.thermalEvents.push({ type: 'explosion', x: rx + 14.5, y: 0.4, z: 22.5, radius: 3.6, heavy: true });
+    // far off behind the hospital: heard and felt more than seen, nowhere near the people in the car park
+    this.thermalEvents.push({ type: 'explosion', x: rx - 30, y: 9, z: 64, radius: 6.5, heavy: true });
     this.notifyUI(true);
   }
 
@@ -3747,19 +3787,19 @@ export class GameEngine {
     this.moveSideOpTeam(dt);
 
     if (m.stage === 'riverside_wave1') {
+      const thana = this.operators[0];
+      if (this.m0Standby.length && thana && Math.hypot(thana.x - MISSION0_POSTS.sak.x, thana.z - MISSION0_POSTS.sak.z) < 13) {
+        // Thana and Dao reach the police cars: the men there start shooting at what is chasing them
+        this.operators.push(...this.m0Standby);
+        this.m0Standby = [];
+        this.showRadio('SGT SAK: เปิดฉาก! ยิงคุ้มกันสองคนนั้น!');
+        this.notifyUI(true);
+      }
       if (s.progress >= MISSION0_INTERSECTION_ALONG - 0.8 && this.spawnQueue.length === 0 && this.enemies.length === 0) {
-        const sak = this.createOperator(1, 'SGT SAK', 'MP5', 202);
-        sak.unitClass = 'BREACHER';
-        sak.hp = SIDE_OP_RULES.OP_HP;
-        sak.x = s.arena.route[2].x - 2.2;
-        sak.z = s.arena.route[2].z;
-        const cop = this.createOperator(2, 'COP-01', 'M9A4', 303);
-        cop.unitClass = 'RECRUIT';
-        cop.hp = SIDE_OP_RULES.OP_HP;
-        cop.x = s.arena.route[2].x + 2.2;
-        cop.z = s.arena.route[2].z;
-        this.operators.push(sak, cop);
-        m.copOpId = cop.id;
+        if (this.m0Standby.length) {
+          this.operators.push(...this.m0Standby);
+          this.m0Standby = [];
+        }
         m.stage = 'intersection_prep';
         m.pendingBeat = 'intersection_sak';
         this.notifyUI(true);
@@ -3774,10 +3814,15 @@ export class GameEngine {
           m.copKia = true;
           const cop = this.operators.find((o) => o.id === m.copOpId);
           if (cop) {
+            // a fuel tanker goes up far down the cross street; the cop is pulled down by the infected at the
+            // car (no blast next to anyone): his body stays where he fell
             SoundEngine.playExplosion(true);
-            this.agcWhiteoutPulse = 0.65;
-            this.thermalEvents.push({ type: 'explosion', x: cop.x, y: 0.3, z: cop.z, radius: 3.5, heavy: true });
+            this.agcWhiteoutPulse = 0.5;
+            this.thermalEvents.push({ type: 'explosion', x: cop.x + 44, y: 1.5, z: cop.z - 4, radius: 6, heavy: true });
             this.operators = this.operators.filter((o) => o.id !== m.copOpId);
+            cop.hp = 0;
+            cop.moveSpeed = 0;
+            this.m0Standby.push(cop);
           }
           m.copOpId = null;
           m.pendingBeat = 'wave2_cop_kia';
@@ -3795,7 +3840,7 @@ export class GameEngine {
         this.spawnQueue = MISSION0_WAVES.wave3.map((q) => ({ ...q }));
         SoundEngine.playExplosion(true);
         this.agcWhiteoutPulse = 0.85;
-        this.thermalEvents.push({ type: 'explosion', x: s.arena.route[2].x - 10, y: 0.4, z: -26, radius: 7.0, heavy: true });
+        this.thermalEvents.push({ type: 'explosion', x: s.arena.route[2].x - 46, y: 4, z: -30, radius: 7.0, heavy: true });
         this.notifyUI(true);
       }
       return;
@@ -3807,7 +3852,7 @@ export class GameEngine {
         m.hordeBlasts = 1;
         SoundEngine.playExplosion(true);
         this.agcWhiteoutPulse = 0.7;
-        this.thermalEvents.push({ type: 'explosion', x: s.arena.route[2].x + 9, y: 0.4, z: -29, radius: 6.5, heavy: true });
+        this.thermalEvents.push({ type: 'explosion', x: s.arena.route[2].x + 40, y: 8, z: 18, radius: 6.5, heavy: true });
       }
       // Massive horde swarms while Bell Huey swoops in -> extract once held for 9s or cleared
       if (m.hordeTimer >= 9.0 || (this.spawnQueue.length === 0 && this.enemies.length === 0)) {
@@ -3840,10 +3885,9 @@ export class GameEngine {
       const ex = s.arena.extraction ?? { x: s.arena.route[s.arena.route.length - 1].x, z: s.arena.route[s.arena.route.length - 1].z };
       const crossed = (t: number) => before < t && m.crashT! >= t;
       if (crossed(MISSION0_CRASH.burst)) {
-        // the ground splits round the pad: the Hive's tentacles come up
+        // the ground splits round the LZ: the Hive's tentacles come up (rubble and dust in mission0Decor, no blast)
         SoundEngine.playExplosion(false);
-        this.agcWhiteoutPulse = 0.35;
-        this.thermalEvents.push({ type: 'explosion', x: ex.x + 3, y: 0.2, z: ex.z + 1, radius: 3.0, heavy: false });
+        this.agcWhiteoutPulse = 0.2;
       }
       if (crossed(MISSION0_CRASH.impact)) {
         SoundEngine.playExplosion(true);
@@ -3871,6 +3915,7 @@ export class GameEngine {
       extractTotal: MISSION0_EXTRACT_SECONDS,
       pendingBeat: m.pendingBeat,
       waveNum: m.waveNum,
+      crashT: m.crashT,
     };
   }
 

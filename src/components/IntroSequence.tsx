@@ -44,75 +44,129 @@ function markIntroSeen() {
   }
 }
 
-export function IntroSequence({ onDone, titleOnly = false, onStage }: { onDone: () => void; titleOnly?: boolean; onStage?: (stage: 'story' | 'title') => void }) {
+/**
+ * One shot's picture. Every shot is mounted (and preloaded) from the start and stacked; the active one is
+ * faded in over the previous one and started from its first frame, so there is never a black gap between
+ * clips (a freshly mounted <video> shows black until it has decoded a frame).
+ */
+function ShotMedia({ shot, active, startIdx, onEnded }: { shot: IntroShot; active: boolean; startIdx: number; onEnded?: () => void }) {
+  const [mediaIdx, setMediaIdx] = useState(startIdx);
+  const video = useRef<HTMLVideoElement | null>(null);
+  const src = shot.media[mediaIdx];
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    if (active) {
+      v.currentTime = 0;
+      void v.play().catch(() => undefined);
+    }
+  }, [active, src]);
+  const fail = () => setMediaIdx((m) => m + 1);
+  const style = { opacity: active ? 1 : 0, transition: 'opacity 650ms ease-in-out' };
+  if (!src) return <div className={`absolute inset-0 ${active ? 'intro-placeholder' : ''}`} style={style} aria-hidden />;
+  return src.endsWith('.mp4') ? (
+    <video
+      ref={video}
+      src={src}
+      className="absolute inset-0 w-full h-full object-cover intro-media"
+      style={style}
+      preload="auto"
+      muted
+      playsInline
+      onError={fail}
+      onEnded={onEnded}
+    />
+  ) : (
+    <img src={src} alt="" className={`absolute inset-0 w-full h-full object-cover intro-media ${active ? 'intro-kenburns' : ''}`} style={style} onError={fail} />
+  );
+}
+
+export function IntroSequence({
+  onDone,
+  titleOnly = false,
+  bare = false,
+  onStage,
+}: {
+  onDone: () => void;
+  titleOnly?: boolean;
+  /** after Mission 0: the clips only, no captions, credits or prompt; ends by itself */
+  bare?: boolean;
+  onStage?: (stage: 'story' | 'title') => void;
+}) {
   const last = INTRO_SHOTS.length - 1;
   const [i, setI] = useState(titleOnly ? last : 0);
-  const [mediaIdx, setMediaIdx] = useState(titleOnly ? 1 : 0); // title-only launches start on the held frame
   const shot = INTRO_SHOTS[i];
   const isTitle = i === last;
   const timer = useRef<number | null>(null);
+  const [leaving, setLeaving] = useState(false);
   useEffect(() => onStage?.(isTitle ? 'title' : 'story'), [isTitle, onStage]);
   const finish = useCallback(() => {
     markIntroSeen();
     onDone();
   }, [onDone]);
-  // story shots advance on their own; the title card waits for the player
+  // story shots advance on their own; the title card waits for the player (bare: it ends by itself)
   const next = useCallback(() => {
     if (i >= last) finish();
-    else {
-      setI(i + 1);
-      setMediaIdx(0);
-    }
+    else setI(i + 1);
   }, [i, last, finish]);
   const toTitle = useCallback(() => {
-    if (i < last) {
-      setI(last);
-      setMediaIdx(0);
-    } else finish();
-  }, [i, last, finish]);
+    if (bare) finish();
+    else if (i < last) setI(last);
+    else finish();
+  }, [i, last, finish, bare]);
+  const fadeOut = useCallback(() => {
+    if (leaving) return;
+    setLeaving(true);
+    window.setTimeout(finish, 1400);
+  }, [leaving, finish]);
 
   useEffect(() => {
-    if (isTitle) return;
-    timer.current = window.setTimeout(next, shot.seconds * 1000);
+    if (isTitle) {
+      if (!bare) return;
+      // bare: let the last clip play, hold its final frame with the logo a moment, then fade out
+      timer.current = window.setTimeout(fadeOut, 9000);
+    } else timer.current = window.setTimeout(next, shot.seconds * 1000);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
     };
-  }, [shot, next, isTitle]);
+  }, [shot, next, isTitle, bare, fadeOut]);
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (e.key === 'Escape') toTitle();
+      else if (bare) return;
       else if (isTitle) finish(); // any key starts
       else if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') next();
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [finish, next, toTitle, isTitle]);
+  }, [finish, next, toTitle, isTitle, bare]);
 
-  const src = shot.media[mediaIdx];
-  const fail = () => setMediaIdx((m) => m + 1);
   return (
-    <div className="fixed inset-0 z-[95] bg-black select-none overflow-hidden" style={{ fontFamily: 'var(--font-ui)' }} onClick={isTitle ? finish : next}>
-      {src ? (
-        src.endsWith('.mp4') ? (
-          <video
-            key={src}
-            src={src}
-            className={`absolute inset-0 w-full h-full object-cover intro-media ${isTitle ? 'intro-title-bg' : ''}`}
-            autoPlay
-            muted
-            playsInline
-            onError={fail}
-          />
-        ) : (
-          <img key={src} src={src} alt="" className={`absolute inset-0 w-full h-full object-cover intro-media ${isTitle ? 'intro-title-bg' : 'intro-kenburns'}`} onError={fail} />
-        )
-      ) : (
-        <div key={shot.id} className="absolute inset-0 intro-placeholder" aria-hidden />
-      )}
+    <div
+      className="fixed inset-0 z-[95] bg-black select-none overflow-hidden"
+      style={{ fontFamily: 'var(--font-ui)', opacity: leaving ? 0 : 1, transition: 'opacity 1.3s ease-in' }}
+      onClick={bare ? undefined : isTitle ? finish : next}
+    >
+      {INTRO_SHOTS.map((sh, k) => (
+        <ShotMedia
+          key={sh.id}
+          shot={sh}
+          active={k === i}
+          startIdx={titleOnly && k === last ? 1 : 0}
+          onEnded={k === last && bare ? () => window.setTimeout(fadeOut, 2200) : undefined}
+        />
+      ))}
 
-      {isTitle ? (
+      {bare ? (
+        isTitle && (
+          <div className="absolute inset-0 flex items-center justify-center px-6 pb-[10vh]" style={{ background: 'radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0.15) 0%, rgba(0,0,0,0.6) 70%, rgba(0,0,0,0.9) 100%)' }}>
+            <TitleFx />
+            <img src="/brand/thermal9-logo-white.svg" alt={CREDITS.title} className="relative w-[min(760px,82vw)] h-auto intro-logo" draggable={false} />
+          </div>
+        )
+      ) : isTitle ? (
         <>
           <TitleFx />
           <div className="absolute inset-0" style={{ background: 'linear-gradient(0deg, rgba(0,0,0,0.85) 0%, transparent 28%), radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0.25) 0%, rgba(0,0,0,0.55) 60%, rgba(0,0,0,0.9) 100%)' }} />

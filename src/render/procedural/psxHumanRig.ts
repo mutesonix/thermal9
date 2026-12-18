@@ -18,6 +18,8 @@ export type PsxClipName = 'sprint' | 'jog' | 'walk' | 'idle' | 'death';
 export interface PsxHumanHandle {
   root: THREE.Group;
   setAnim: (anim: PsxClipName, speedScale?: number) => void;
+  /** 0..1: hunched forward with both hands over the head (layered on top of the clip, eased) */
+  setCower: (amount: number) => void;
   update: (dt: number) => void;
   dispose: () => void;
 }
@@ -372,9 +374,69 @@ export function spawnPsxHuman(
     current = next;
   };
 
+  // ---- cower overlay: spine bent forward, elbows out, hands on top of the head (world-space aims, so it
+  // works whatever the bone axes of the model are)
+  let cowerWant = 0;
+  let cower = 0;
+  let rig: {
+    spine: THREE.Bone; head: THREE.Bone;
+    armL: THREE.Bone; foreL: THREE.Bone; handL: THREE.Bone;
+    armR: THREE.Bone; foreR: THREE.Bone; handR: THREE.Bone;
+  } | null = null;
+  const vA = new THREE.Vector3();
+  const vB = new THREE.Vector3();
+  const vC = new THREE.Vector3();
+  const qA = new THREE.Quaternion();
+  const qB = new THREE.Quaternion();
+  const qId = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const rotateWorld = (bone: THREE.Bone, dq: THREE.Quaternion) => {
+    const wq = bone.getWorldQuaternion(qB);
+    const nq = dq.clone().multiply(wq);
+    const pq = bone.parent ? bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert() : new THREE.Quaternion();
+    bone.quaternion.copy(pq.multiply(nq));
+    bone.updateMatrixWorld(true);
+  };
+  const aim = (bone: THREE.Bone, child: THREE.Object3D, target: THREE.Vector3, w: number) => {
+    const bp = bone.getWorldPosition(vA);
+    const cur = child.getWorldPosition(vB).sub(bp).normalize();
+    const want = vC.subVectors(target, bp).normalize();
+    qA.setFromUnitVectors(cur, want);
+    rotateWorld(bone, qId.identity().slerp(qA, w));
+  };
+  const applyCower = () => {
+    if (!rig || cower < 0.01) return;
+    const w = cower;
+    root.updateMatrixWorld(true);
+    const fwd = vA.set(0, 0, 1).transformDirection(root.matrixWorld).setY(0).normalize().clone();
+    // lean the upper body over
+    const lean = new THREE.Vector3().copy(up).addScaledVector(fwd, 0.62 * w).normalize();
+    qA.setFromUnitVectors(up, lean);
+    rotateWorld(rig.spine, qA.clone());
+    const headP = rig.head.getWorldPosition(new THREE.Vector3());
+    const lat = rig.armL.getWorldPosition(new THREE.Vector3()).sub(rig.armR.getWorldPosition(new THREE.Vector3())).setY(0).normalize();
+    const crown = headP.clone().addScaledVector(lean, 0.13).addScaledVector(fwd, 0.02);
+    for (const side of [1, -1] as const) {
+      const arm = side > 0 ? rig.armL : rig.armR;
+      const fore = side > 0 ? rig.foreL : rig.foreR;
+      const hand = side > 0 ? rig.handL : rig.handR;
+      const sh = arm.getWorldPosition(new THREE.Vector3());
+      const elbow = sh.clone().addScaledVector(lat, side * 0.2).addScaledVector(lean, 0.16).addScaledVector(fwd, 0.14);
+      aim(arm, fore, elbow, w);
+      aim(fore, hand, crown.clone().addScaledVector(lat, side * 0.06), w);
+    }
+  };
+
   void loadCharacterTemplate(fbxFile, texFile).then((tpl) => {
     if (disposed || !tpl) return;
     const instance = SkeletonUtils.clone(tpl.template) as THREE.Group;
+    const b = (k: string) => findBone(instance, (n) => mixamoKey(n) === k);
+    const parts = {
+      spine: b('spine1') ?? b('spine'), head: b('head'),
+      armL: b('leftarm'), foreL: b('leftforearm'), handL: b('lefthand'),
+      armR: b('rightarm'), foreR: b('rightforearm'), handR: b('righthand'),
+    };
+    if (Object.values(parts).every(Boolean)) rig = parts as NonNullable<typeof rig>;
     instance.traverse((obj) => {
       const m = obj as THREE.Mesh;
       if (!m.isMesh) return;
@@ -395,8 +457,14 @@ export function spawnPsxHuman(
   return {
     root,
     setAnim: applyClip,
+    setCower(amount) {
+      cowerWant = THREE.MathUtils.clamp(amount, 0, 1);
+    },
     update(dt) {
-      if (!disposed && mixer) mixer.update(dt);
+      if (disposed || !mixer) return;
+      mixer.update(dt);
+      cower = THREE.MathUtils.damp(cower, cowerWant, 6, dt);
+      applyCower();
     },
     dispose() {
       disposed = true;

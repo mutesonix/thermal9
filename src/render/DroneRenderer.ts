@@ -2321,11 +2321,32 @@ export class DroneRenderer {
     oldest.pair.nvg.dispose();
   }
 
+  private psxOpRigs = new Map<number, { h: PsxHumanHandle; yaw: number }>();
+
   private syncOperators(dt: number) {
     const activeIds = new Set<number>();
 
-    for (const op of this.engine.operators) {
+    for (const op of this.engine.renderOperators()) {
       activeIds.add(op.id);
+      if (op.psxModel) {
+        // Mission 0's cop: a Characters_PSX policeman (idle at his car, a death fall when he is taken)
+        let p = this.psxOpRigs.get(op.id);
+        if (!p) {
+          const pair = this.reg.createDualMaterial({ temp: 0.86, nvgColor: 0xc8bcb0, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
+          p = { h: spawnPsxHuman(`${op.psxModel}.fbx`, `${op.psxModel}.png`, this.reg, pair, 'idle', op.id * 0.37), yaw: op.yaw };
+          this.scene.add(p.h.root);
+          this.psxOpRigs.set(op.id, p);
+        }
+        let dy = op.yaw - p.yaw;
+        while (dy > Math.PI) dy -= Math.PI * 2;
+        while (dy < -Math.PI) dy += Math.PI * 2;
+        if ((op.hp ?? 1) > 0) p.yaw += dy * (1 - Math.exp(-9 * dt));
+        p.h.root.position.set(op.x, 0, op.z);
+        p.h.root.rotation.y = p.yaw;
+        p.h.setAnim((op.hp ?? 1) <= 0 ? 'death' : (op.moveSpeed ?? 0) > 0.4 ? 'jog' : 'idle');
+        p.h.update(dt);
+        continue;
+      }
       let rig = this.operatorRigs.get(op.id);
       // the skinned soldier arrives after boot: swap procedural rigs once it is loaded
       if (rig && !rig.skin && this.soldierKit.ready) {
@@ -2450,6 +2471,12 @@ export class DroneRenderer {
       if (!activeIds.has(id)) {
         this.scene.remove(rig.root);
         this.operatorRigs.delete(id);
+      }
+    }
+    for (const [id, p] of this.psxOpRigs.entries()) {
+      if (!activeIds.has(id)) {
+        p.h.dispose();
+        this.psxOpRigs.delete(id);
       }
     }
   }
@@ -2627,6 +2654,11 @@ export class DroneRenderer {
           if (kind === 'dust') {
             // rotor wash: low, wide, fast-spreading grit
             this.spawnSmokePuff(mx, my, mz, (Math.random() - 0.5) * 2.4, 0.5 + Math.random() * 0.4, (Math.random() - 0.5) * 2.4, 0.8, 4.2, 1.8, nvg ? 0x4a4a40 : 0x9a9a98, 0.42);
+          } else if (kind === 'tower') {
+            // the city burning: tall, slow columns leaning off with the wind
+            this.spawnSmokePuff(mx, my, mz, 0.7 + (Math.random() - 0.5) * 0.3, 2.4 + Math.random() * 0.8, -0.35, 2.6, 11, 9.5, nvg ? 0x161412 : 0x7c7c7c, 0.42);
+          } else if (kind === 'flare') {
+            this.spawnSmokePuff(mx, my, mz, 0.2 + (Math.random() - 0.5) * 0.3, 0.9 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3, 0.18, 1.6, 2.6, nvg ? 0x7a4a44 : 0xd8d8d8, 0.35);
           } else if (kind === 'plume') {
             this.spawnSmokePuff(mx, my, mz, 0.5 + (Math.random() - 0.5) * 0.3, 2.2 + Math.random() * 0.6, -0.25, 1.2, 6.5, 7.0, nvg ? 0x1a1816 : 0x8c8c8c, 0.5);
           } else {
@@ -2645,11 +2677,14 @@ export class DroneRenderer {
           civView.handle.root.position.set(o.x, o.y, o.z);
           civView.handle.root.rotation.y = o.yaw;
           civView.handle.setAnim(o.anim, 1);
+          civView.handle.setCower(0);
         } else {
           civView.handle.root.visible = true;
           civView.handle.root.position.set(s.civ.x, 0, s.civ.z);
           civView.handle.root.rotation.y = s.civ.yaw;
-          civView.handle.setAnim(s.civ.speed > 1.2 ? 'jog' : s.civ.speed > 0.2 ? 'walk' : 'idle', s.civ.speed > 1.2 ? Math.max(0.85, s.civ.speed / 2.6) : Math.max(0.7, s.civ.speed / 1.2));
+          // Dao runs scared: a hunched jog with both hands over her head, cowering when the team stops
+          civView.handle.setAnim(s.civ.speed > 0.35 ? 'jog' : 'idle', s.civ.speed > 0.35 ? THREE.MathUtils.clamp(s.civ.speed / 2.2, 0.75, 1.15) : 1);
+          civView.handle.setCower(1);
         }
         civView.handle.update(dt);
       } else {
@@ -3037,11 +3072,24 @@ export class DroneRenderer {
       const isM0 = so.arena.kind === 'mission0';
       this.goalTargetX = cx;
       this.goalTargetZ = cz - (isM0 ? 4 : routeOp ? 5 : 2);
+      if (isM0) {
+        // Mission 0 (Tawan): the drone sits ahead of the team looking back up the street, so Dao runs at the
+        // camera with Thana backing up behind her, and what he is shooting at fills the top of the frame
+        const lead = this.engine.operators[0];
+        const civ = so.civ;
+        const mx = civ ? (lead.x + civ.x) / 2 : lead.x;
+        const mz = civ ? (lead.z + civ.z) / 2 : lead.z;
+        this.goalTargetX = mx;
+        // running for the Huey: look ahead at the LZ instead
+        this.goalTargetZ = this.engine.getMission0Stage() === 'heli_extract' ? mz - 6 : mz + 4.5;
+      }
       const crashT = isM0 ? this.engine.getMission0CrashT() : null;
       if (crashT !== null && so.arena.extraction) {
-        // heli crash cutscene: frame the pad and the wreck site, not the squad
-        this.goalTargetX = so.arena.extraction.x + MISSION0_CRASH.wreck.dx * 0.3;
-        this.goalTargetZ = so.arena.extraction.z + MISSION0_CRASH.wreck.dz * 0.5 - 3;
+        // heli crash cutscene: frame the LZ and the wreck site, not the squad
+        this.goalTargetX = so.arena.extraction.x + MISSION0_CRASH.wreck.dx * 0.4;
+        this.goalTargetZ = so.arena.extraction.z - 1.5;
+        // the whole cutscene shakes (rotor judder, then the crash)
+        if (crashT < MISSION0_CRASH.beat) this.shakeMag = Math.max(this.shakeMag, crashT > MISSION0_CRASH.grab ? 0.32 : 0.16);
       }
       this.goalPitchDeg = isM0 ? 46 : SIDE_OP_PITCH_DEG;
     } else {
@@ -3083,7 +3131,7 @@ export class DroneRenderer {
     const droneDrift = Math.sin(this.elapsed * 0.14) * (1.8 * (Math.PI / 180));
     const jitterX = Math.sin(this.elapsed * 2.1) * 0.09 + Math.cos(this.elapsed * 3.7) * 0.06;
     const jitterY = Math.cos(this.elapsed * 1.9) * 0.07;
-    const totalYaw = this.yawRad + droneDrift;
+    const totalYaw = (isM0Cam ? Math.PI : 0) + this.yawRad + droneDrift;
     const pitchRad = this.pitchDeg * (Math.PI / 180);
     const m0Crash = isM0Cam && this.engine.getMission0CrashT() !== null;
     const radius = isM0Cam ? (m0Crash ? 84 : 56) : 80;

@@ -22,7 +22,15 @@ export interface Mission0View {
   pendingBeat: string | null;
   /** wave number 0..3 */
   waveNum: number;
+  /** seconds into the heli crash cutscene, null before it */
+  crashT: number | null;
 }
+
+/** where Sgt. Sak and the cop stand behind the police cars (they are there from the start) */
+export const MISSION0_POSTS = {
+  sak: { x: 2000 + 3.4, z: -19.2 },
+  cop: { x: 2000 - 3.6, z: -19.0 },
+};
 
 export const MISSION0_EXTRACT_SECONDS = 6;
 /** Distance along route where the Police-Car Intersection fight happens; final leg leads to the heli pad. */
@@ -391,7 +399,7 @@ export function buildMission0Arena(): ArenaLayout {
     { kind: 'cone', x: X + 6.1, z: -14.2, w: 0.5, d: 0.5, h: 0.7, variant: 0, tipped: true, rot: -0.6 },
     { kind: 'jersey', x: X - 8.2, z: -19.5, w: 3.8, d: 0.8, h: 1.0, variant: 1, rot: 0.1 },
     { kind: 'jersey', x: X + 8.0, z: -19.8, w: 3.8, d: 0.8, h: 1.0, variant: 0, rot: -0.15 },
-    { kind: 'pad', x: X, z: M0.padZ, w: 10, d: 10, h: 0.12 },
+    // no painted H pad (Tawan): the Huey sets down on the open avenue between lit road flares (mission0Decor)
   ];
 
   // every spawn is on the +z side (behind the team / the way the civilians run from)
@@ -435,8 +443,8 @@ export const MISSION0_CRASH = {
   grab: 2.6,
   /** the Huey is pulled over, spins and hits the street */
   impact: 5.2,
-  /** the story beat (dialogue) opens */
-  beat: 7.4,
+  /** tentacles have sunk back; the screen goes dark (Thana blacks out), then narration + intro */
+  beat: 8.6,
   /** where the wreck ends up, relative to the pad */
   wreck: { dx: 4.5, dz: -7 },
 } as const;
