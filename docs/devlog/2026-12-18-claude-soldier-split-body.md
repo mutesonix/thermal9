@@ -1,7 +1,7 @@
 # Soldier split upper / lower body animation
 - Date: 2026-12-18
 - Agent: claude
-- Branch / PR: claude/project-thread-ovmr3y · PR #?
+- Branch / PR: claude/project-thread-ovmr3y · PR #18
 - สรุป: ทหารแยกท่อนบน/ล่างแล้ว ขาเดินตามทิศที่เคลื่อนที่ ลำตัวบิดหันปืนไปที่เป้าเอง ยิง/รีโหลด/ปาระเบิดได้ระหว่างเดิน ยืนนิ่งเท้าไม่หมุนตามจนกว่าเป้าจะเบี่ยงเกิน ~60° แล้วค่อยก้าวหมุนตัว
 
 ## What changed
