@@ -1,7 +1,7 @@
 # Squad inspector gunsmith: real gun photo with fitted parts
 - Date: 2026-12-18
 - Agent: claude
-- Branch / PR: claude/project-thread-m7nzvn · PR (see STATUS)
+- Branch / PR: claude/project-thread-m7nzvn · #19
 - สรุป (Thai, 1–2 lines for Tawan): กล่อง Gunsmith ในหน้า Squad & gear (ด้านขวาตอนเลือกปืนของทหาร) เปลี่ยนจากรูป vector เป็นรูปปืนจริงของ Tawan แล้ว ชุดแต่งที่ติดอยู่ (กล้อง เก็บเสียง กริป ไฟ เลเซอร์ แม็ก) ขึ้นบนปืนตามขนาดจริง และกดจุดบนปืนเพื่อเลือกช่องแต่งได้เหมือนเดิม
 
 ## What changed
