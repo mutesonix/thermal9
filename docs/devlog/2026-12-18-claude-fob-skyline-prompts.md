@@ -1,7 +1,7 @@
 # FOB skyline art prompts
 - Date: 2026-12-18
 - Agent: claude
-- Branch / PR: claude/project-thread-8xp7y0
+- Branch / PR: claude/project-thread-8xp7y0 · #24
 - สรุป (Thai, 1–2 lines for Tawan): เพิ่ม prompt Nano Banana 3 สำหรับสกายไลน์ FOB 14 ภาพ (พื้นหลัง + ชิ้นสิ่งก่อสร้างแยกชิ้น) ให้ Tawan เจน แล้วจะประกอบในเกมให้เปลี่ยนตามห้องที่สร้าง
 
 ## What changed

@@ -7,7 +7,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | procedural-city | claude | #1 | Procedural downtown maps for Escort and Hunt side ops | open |
 | campaign-reclaim | claude | #2 | OPERATION RECLAIM campaign (reclaim districts, missions, ranks) | open |
 | claude/fob-base-build | claude | #15 | FOB base building in the campaign (dig, rooms, power, adjacency) | merged |
-| claude/project-thread-8xp7y0 | claude | — | FOB skyline art prompts (layers that grow with base rooms) | open |
+| claude/project-thread-8xp7y0 | claude | #24 | FOB skyline art prompts (layers that grow with base rooms) | open |
 | claude-gamedev-skills | claude | #3 | Gamedev agent skills for Claude Code | open |
 | agent-rules | claude | #4 | AGENTS.md rules, devlog, docs for multi-agent work | open |
 | gemini/aaa-hud-ux | gemini | #5 | AAA UI/UX overhaul: Full-bleed FLIR HUD, floating docks, phase-aware deck, Gunsmith polish | open |
