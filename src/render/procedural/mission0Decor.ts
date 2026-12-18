@@ -73,7 +73,6 @@ const CIV_CAST: readonly string[] = [
   'Character_25_Doctor',
   'Character_04',
   'Character_29_Female',
-  'Character_03',
   'Character_23_Female_Doctor',
   'Character_12',
   'Character_Female_08',
@@ -82,7 +81,6 @@ const CIV_CAST: readonly string[] = [
   'Character_30',
   'Character_Female_11',
   'Character_07',
-  'Character_17_Police',
   'Character_23_Firefighter',
 ];
 
@@ -198,11 +196,12 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
 
   // ------------------------------------------------------------------ river + far bank
   {
+    // the river runs from the multi-storey car park (z 13) south past the LZ
     const water = addMesh(new THREE.PlaneGeometry(40, 120).rotateX(-Math.PI / 2), reg.createDualMaterial({ temp: 0.08, nvgColor: 0x0b161c, noiseScale: 0.6, noiseAmp: 0.03, solar: 0.01, roughness: 0.15, metalness: 0.3 }));
-    water.position.set(M0.riverX + 20.3, -0.35, 4);
+    water.position.set(M0.riverX + 20.3, -0.35, -47);
     // embankment drop from the parapet to the water
-    const bank = addMesh(new THREE.BoxGeometry(1.2, 0.9, 64), pairFor(0.2, 0x353a34));
-    bank.position.set(M0.riverX + 0.85, -0.2, 3);
+    const bank = addMesh(new THREE.BoxGeometry(1.2, 0.9, 30), pairFor(0.2, 0x353a34));
+    bank.position.set(M0.riverX + 0.85, -0.2, 0);
     // far bank: a dark row of warehouses / flats across the water (silhouettes, a few warm windows)
     const r = rng(77);
     for (let i = 0; i < 9; i++) {
@@ -521,8 +520,8 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     delay: number;
   }
   const civPair = reg.createDualMaterial({ temp: 0.88, nvgColor: 0xc2b9ae, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
-  // lanes the jam leaves open: the two centre lanes and both sidewalks
-  const LANES = [-1.7, 1.6, -7.3, 7.2, -0.6, 0.9];
+  // everyone runs along the footpaths (Tawan), clear of the lamp posts at ±8.3
+  const LANES = [-7.4, 7.3, -6.8, 6.9, -7.8, 7.7];
   // a crowd, not a trickle (Tawan): ~46 people pouring out of the hospital and down the avenue
   const CIV_COUNT = 46;
   const civs: Civ[] = Array.from({ length: CIV_COUNT }, (_, i) => ({
@@ -665,9 +664,9 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     target: THREE.Vector3 | null;
     crack: THREE.Object3D;
   }
-  const SEG = 26;
+  const SEG = 44;
   const tentPair = reg.createDualMaterial({ temp: 0.93, nvgColor: 0x4a2f2c, noiseScale: 1.6, noiseAmp: 0.09, solar: 0.0, roughness: 0.4 });
-  const tentGeo = new THREE.SphereGeometry(1, 10, 8);
+  const tentGeo = new THREE.SphereGeometry(1, 14, 10);
   const pad = { x: X, z: M0.padZ };
   const tentBases: [number, number, number, number][] = [
     // around the LZ (cutscene): x, z, length, thickness
@@ -683,16 +682,42 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   ];
   const tentMesh = instanced(tentGeo, tentPair, tentBases.length * SEG, true);
   tentMesh.frustumCulled = false;
-  const crackPair = reg.createDualMaterial({ temp: 0.7, nvgColor: 0x120c0a, noiseScale: 3, noiseAmp: 0.2 });
+  // the broken road round each tentacle: a dark, jagged crater (cold torn asphalt), a dimly warm hole,
+  // hairline cracks running out and a few lumps of road thrown up (no flat bright disc)
+  const craterPair = reg.createDualMaterial({ temp: 0.16, nvgColor: 0x0b0a09, noiseScale: 2.2, noiseAmp: 0.05, polygonOffset: true });
+  const holePair = reg.createDualMaterial({ temp: 0.42, nvgColor: 0x050404, noiseScale: 3, noiseAmp: 0.08, polygonOffset: true });
+  const seamPair = pairFor(0.13, 0x070707);
+  const lumpPair = pairFor(0.22, 0x2e2f2b);
+  const jagged = (radius: number, n: number, seed: number) => {
+    const g = new THREE.CircleGeometry(radius, n).rotateX(-Math.PI / 2);
+    const pos = g.attributes.position;
+    const jr = rng(seed);
+    for (let v = 1; v < pos.count; v++) {
+      const k = 0.72 + jr() * 0.45;
+      pos.setX(v, pos.getX(v) * k);
+      pos.setZ(v, pos.getZ(v) * k);
+    }
+    // close the fan: the last rim vertex repeats the first one
+    pos.setX(pos.count - 1, pos.getX(1));
+    pos.setZ(pos.count - 1, pos.getZ(1));
+    g.computeVertexNormals();
+    return g;
+  };
   const tentacles: Tentacle[] = tentBases.map(([bx, bz, len, r0], i) => {
     const crack = new THREE.Group();
-    const ring = addMesh(new THREE.RingGeometry(r0 * 0.9, r0 * 2.6, 18, 1).rotateX(-Math.PI / 2), crackPair, crack);
-    ring.position.y = 0.03;
+    addMesh(jagged(r0 * 2.3, 22, 900 + i), craterPair, crack).position.y = 0.02;
+    addMesh(jagged(r0 * 1.1, 14, 950 + i), holePair, crack).position.y = 0.03;
+    const cr = rng(970 + i);
     for (let k = 0; k < 7; k++) {
-      const a = (k / 7) * Math.PI * 2 + i;
-      const chunk = addMesh(new THREE.BoxGeometry(0.5 + (k % 3) * 0.25, 0.25, 0.4), pairFor(0.3, 0x3a3b36), crack);
-      chunk.position.set(Math.cos(a) * r0 * 2.1, 0.12, Math.sin(a) * r0 * 2.1);
-      chunk.rotation.set(0.4 * Math.sin(a * 3), a, 0.35);
+      const a = (k / 7) * Math.PI * 2 + cr() * 0.6;
+      const L = r0 * (1.6 + cr() * 2.2);
+      const seam = addMesh(new THREE.BoxGeometry(0.06 + cr() * 0.05, 0.012, L), seamPair, crack);
+      seam.position.set(Math.sin(a) * (r0 * 2 + L / 2 - 0.4), 0.025, Math.cos(a) * (r0 * 2 + L / 2 - 0.4));
+      seam.rotation.y = a + (cr() - 0.5) * 0.3;
+      const lump = addMesh(new THREE.DodecahedronGeometry(0.22 + cr() * 0.2, 0), lumpPair, crack);
+      lump.position.set(Math.cos(a + 0.4) * r0 * (1.7 + cr() * 0.6), 0.08, Math.sin(a + 0.4) * r0 * (1.7 + cr() * 0.6));
+      lump.scale.set(1.3, 0.55, 1);
+      lump.rotation.set(cr() * 2, cr() * 3, cr());
     }
     crack.position.set(bx, 0, bz);
     crack.visible = false;
@@ -927,8 +952,14 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
       });
 
       // ---- civilians: everyone runs -z (away from the hospital), the same way the infected come
-      const early = stage === 'hospital_start' || stage === 'riverside_wave1' || stage === 'intersection_prep' || stage === null;
+      const early = stage === 'hospital_start' || stage === 'riverside_wave1' || stage === null;
       for (const c of civs) {
+        // past the police cars (or once the fight at the roadblock starts) the street is empty: only the infected
+        if (!early && c.active) {
+          c.active = false;
+          if (c.human) c.human.root.visible = false;
+          continue;
+        }
         if (!c.active) {
           c.delay -= dt;
           if (early && c.delay <= 0) startCiv(c, false);
@@ -941,13 +972,9 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
           // out of the car park through the exit lane
           tx = X + THREE.MathUtils.clamp(c.lane, -2.4, 2.4);
           tz = 14;
-        } else if (c.z > M0.junctionZ + 2) {
+        } else {
           tx = X + c.lane;
           tz = c.z - 6;
-        } else {
-          // at the junction: off down the cross street, away from the fight
-          tx = X + c.exitX * 48;
-          tz = M0.junctionZ + (c.lane > 0 ? 2.5 : -2.5);
         }
         const dx = tx - c.x;
         const dz = tz - c.z;
@@ -969,7 +996,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
           while (diff < -Math.PI) diff += Math.PI * 2;
           c.yaw += diff * Math.min(1, dt * 8);
         }
-        if (Math.abs(c.x - X) > 44) {
+        if (c.z < M0.junctionZ + 9.5 || Math.abs(c.x - X) > 44) {
           c.active = false;
           h.root.visible = false;
           c.delay = 0.2 + R() * 1.6;
@@ -1126,7 +1153,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
       tentacles.forEach((tn, i) => {
         let want = 0;
         tn.target = null;
-        if (i >= 5) want = fore ? 1 : 0;
+        if (i >= 5) want = 0; // no early "foreshadow" tentacles (Tawan): nothing shows before the cutscene
         else if (t >= C.burst) {
           want = 1;
           heliBody.updateMatrixWorld(true);

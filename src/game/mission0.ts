@@ -30,7 +30,16 @@ export interface Mission0View {
 export const MISSION0_POSTS = {
   sak: { x: 2000 + 3.4, z: -19.2 },
   cop: { x: 2000 - 3.6, z: -19.0 },
+  /** the rest of the traffic police at the roadblock */
+  extra: [
+    { x: 2000 - 6.9, z: -18.4, model: 'Character_17_Female_Police' },
+    { x: 2000 + 6.7, z: -18.8, model: 'Character_17_Police' },
+    { x: 2000 + 0.4, z: -20.7, model: 'Character_17_Female_Police' },
+    { x: 2000 - 1.8, z: -18.1, model: 'Character_17_Police' },
+  ],
 };
+/** Characters_PSX models for the Mission 0 squad (no army kit: Thana is out of the army, Sak is traffic police) */
+export const MISSION0_MODELS = { thana: 'Character_03', sak: 'Character_17_Police' };
 
 export const MISSION0_EXTRACT_SECONDS = 6;
 /** Distance along route where the Police-Car Intersection fight happens; final leg leads to the heli pad. */
@@ -360,16 +369,18 @@ export function buildMission0Arena(): ArenaLayout {
   const lot = M0.lot;
   const walk: Rect[] = [
     { ...lot },
-    { x0: X - avW, x1: X + avW, z0: -51, z1: 15 },
+    // rects overlap where they meet: clampToWalk keeps a body's radius inside one rect, so rects that only
+    // touch leave a seam nobody can cross (wave-1 infected got stuck at the car park exit)
+    { x0: X - avW, x1: X + avW, z0: -51, z1: 17 },
     { x0: X - 45, x1: X + 45, z0: J - crW, z1: J + crW },
     // the alley between the two riverside blocks (contacts come out of it)
-    { x0: X - 25, x1: X - avW, z0: -0.6, z1: 1.6 },
+    { x0: X - 25, x1: X - avW + 2, z0: -0.6, z1: 1.6 },
   ];
 
   // kit streets: runs are multiples of 6 m and stop at the junction's sidewalk line
   const streets: Street[] = [
     { axis: 'z', c: X, a: M0.avA, s0: J + crW, s1: 15 },
-    { axis: 'z', c: X, a: M0.avA, s0: -51, s1: J - crW },
+    { axis: 'z', c: X, a: M0.avA, s0: -81, s1: J - crW },
     { axis: 'x', c: J, a: M0.crA, s0: X - 45, s1: X - avW },
     { axis: 'x', c: J, a: M0.crA, s0: X + avW, s1: X + 45 },
   ];
@@ -388,7 +399,12 @@ export function buildMission0Arena(): ArenaLayout {
     { kind: 'bldg', x: X + 27, z: -9.5, w: 36, d: 11, h: 7, faces: 8 | 2, style: 2, seed: 1303 },
     // river parapet along the avenue's east kerb
     { kind: 'wall', x: M0.riverX, z: 0, w: 0.5, d: 30, h: 1.0 },
-    { kind: 'wall', x: M0.riverX, z: 25.5, w: 0.5, d: 21, h: 1.0 },
+    // east of the car park: a multi-storey car park instead of open water (Tawan: the opening shot looked empty)
+    { kind: 'bldg', x: X + 23, z: 27.5, w: 26, d: 29, h: 13, faces: 2 | 4 | 8, style: 2, seed: 1401 },
+    // past the LZ the avenue carries on between more blocks and ends at a tower (no void beyond the pad)
+    { kind: 'bldg', x: X - 27, z: -70, w: 36, d: 30, h: 16, faces: 1 | 4, style: 1, seed: 1501 },
+    { kind: 'bldg', x: X + 27, z: -70, w: 36, d: 30, h: 13, faces: 2 | 4, style: 0, seed: 1502 },
+    { kind: 'bldg', x: X, z: -92, w: 60, d: 14, h: 22, faces: 1 | 2 | 4, style: 1, seed: 1503 },
     // bollards closing the car park off from the river
     { kind: 'bollard', x: X + 3.8, z: 15.6, w: 0.4, d: 0.4, h: 0.9, variant: 0 },
     { kind: 'bollard', x: X - 3.8, z: 15.6, w: 0.4, d: 0.4, h: 0.9, variant: 0 },
@@ -423,7 +439,7 @@ export function buildMission0Arena(): ArenaLayout {
     routeLen,
     spawns,
     blocks,
-    bounds: { x0: X - 70, x1: X + 70, z0: -70, z1: 62 },
+    bounds: { x0: X - 70, x1: X + 70, z0: -100, z1: 62 },
     strips: [],
     extraction: { x: X, z: M0.padZ },
     roads: { streets, junctions, lots: [{ ...lot }] },

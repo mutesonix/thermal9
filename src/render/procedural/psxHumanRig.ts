@@ -20,6 +20,10 @@ export interface PsxHumanHandle {
   setAnim: (anim: PsxClipName, speedScale?: number) => void;
   /** 0..1: hunched forward with both hands over the head (layered on top of the clip, eased) */
   setCower: (amount: number) => void;
+  /** 0..1: both arms out in front at shoulder height, a two-handed pistol grip (layered on the clip) */
+  setAim: (amount: number) => void;
+  /** world position of the right hand after the last update (for a held pistol); false until loaded */
+  getHand: (out: THREE.Vector3) => boolean;
   update: (dt: number) => void;
   dispose: () => void;
 }
@@ -378,6 +382,8 @@ export function spawnPsxHuman(
   // works whatever the bone axes of the model are)
   let cowerWant = 0;
   let cower = 0;
+  let aimWant = 0;
+  let aimW = 0;
   let rig: {
     spine: THREE.Bone; head: THREE.Bone;
     armL: THREE.Bone; foreL: THREE.Bone; handL: THREE.Bone;
@@ -403,6 +409,24 @@ export function spawnPsxHuman(
     const want = vC.subVectors(target, bp).normalize();
     qA.setFromUnitVectors(cur, want);
     rotateWorld(bone, qId.identity().slerp(qA, w));
+  };
+  const applyAim = () => {
+    if (!rig || aimW < 0.01) return;
+    root.updateMatrixWorld(true);
+    const fwd = new THREE.Vector3(0, 0, 1).transformDirection(root.matrixWorld).setY(0).normalize();
+    const lat = rig.armL.getWorldPosition(new THREE.Vector3()).sub(rig.armR.getWorldPosition(new THREE.Vector3())).setY(0).normalize();
+    const shL = rig.armL.getWorldPosition(new THREE.Vector3());
+    const shR = rig.armR.getWorldPosition(new THREE.Vector3());
+    const grip = shL.clone().add(shR).multiplyScalar(0.5).addScaledVector(fwd, 0.5).addScaledVector(up, -0.04);
+    for (const side of [1, -1] as const) {
+      const arm = side > 0 ? rig.armL : rig.armR;
+      const fore = side > 0 ? rig.foreL : rig.foreR;
+      const hand = side > 0 ? rig.handL : rig.handR;
+      const sh = side > 0 ? shL : shR;
+      const elbow = sh.clone().addScaledVector(fwd, 0.26).addScaledVector(lat, side * 0.05).addScaledVector(up, -0.1);
+      aim(arm, fore, elbow, aimW);
+      aim(fore, hand, grip.clone().addScaledVector(lat, side * 0.03), aimW);
+    }
   };
   const applyCower = () => {
     if (!rig || cower < 0.01) return;
@@ -460,11 +484,21 @@ export function spawnPsxHuman(
     setCower(amount) {
       cowerWant = THREE.MathUtils.clamp(amount, 0, 1);
     },
+    setAim(amount) {
+      aimWant = THREE.MathUtils.clamp(amount, 0, 1);
+    },
+    getHand(out) {
+      if (!rig) return false;
+      rig.handR.getWorldPosition(out);
+      return true;
+    },
     update(dt) {
       if (disposed || !mixer) return;
       mixer.update(dt);
       cower = THREE.MathUtils.damp(cower, cowerWant, 6, dt);
+      aimW = THREE.MathUtils.damp(aimW, aimWant, 8, dt);
       applyCower();
+      applyAim();
     },
     dispose() {
       disposed = true;

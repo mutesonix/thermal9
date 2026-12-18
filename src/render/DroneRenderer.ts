@@ -2321,7 +2321,7 @@ export class DroneRenderer {
     oldest.pair.nvg.dispose();
   }
 
-  private psxOpRigs = new Map<number, { h: PsxHumanHandle; yaw: number }>();
+  private psxOpRigs = new Map<number, { h: PsxHumanHandle; yaw: number; gun: THREE.Group; flash: THREE.Mesh; px: number; pz: number }>();
 
   private syncOperators(dt: number) {
     const activeIds = new Set<number>();
@@ -2333,18 +2333,58 @@ export class DroneRenderer {
         let p = this.psxOpRigs.get(op.id);
         if (!p) {
           const pair = this.reg.createDualMaterial({ temp: 0.86, nvgColor: 0xc8bcb0, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
-          p = { h: spawnPsxHuman(`${op.psxModel}.fbx`, `${op.psxModel}.png`, this.reg, pair, 'idle', op.id * 0.37), yaw: op.yaw };
+          // a pistol held in the right hand (everyone in Mission 0 carries a handgun) + its muzzle flash
+          const gun = new THREE.Group();
+          const gunPair = this.reg.createDualMaterial({ temp: 0.5, nvgColor: 0x1c1d1f, roughness: 0.5, metalness: 0.6 });
+          const slide = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.045, 0.19), gunPair.thermal);
+          slide.position.z = 0.06;
+          this.reg.bind(slide, gunPair);
+          const grip = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.1, 0.045), gunPair.thermal);
+          grip.position.set(0, -0.055, 0);
+          grip.rotation.x = 0.25;
+          this.reg.bind(grip, gunPair);
+          const flashPair = this.reg.createDualMaterial({ temp: 1.0, nvgColor: 0xffe2a0, nvgEmissive: 0xffc060, nvgEmissiveIntensity: 4 });
+          const flash = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), flashPair.thermal);
+          flash.position.z = 0.2;
+          flash.visible = false;
+          this.reg.bind(flash, flashPair);
+          gun.add(slide, grip, flash);
+          this.scene.add(gun);
+          p = { h: spawnPsxHuman(`${op.psxModel}.fbx`, `${op.psxModel}.png`, this.reg, pair, 'idle', op.id * 0.37), yaw: op.yaw, gun, flash, px: op.x, pz: op.z };
           this.scene.add(p.h.root);
           this.psxOpRigs.set(op.id, p);
         }
+        const alive = (op.hp ?? 1) > 0;
         let dy = op.yaw - p.yaw;
         while (dy > Math.PI) dy -= Math.PI * 2;
         while (dy < -Math.PI) dy += Math.PI * 2;
-        if ((op.hp ?? 1) > 0) p.yaw += dy * (1 - Math.exp(-9 * dt));
+        if (alive) p.yaw += dy * (1 - Math.exp(-9 * dt));
         p.h.root.position.set(op.x, 0, op.z);
         p.h.root.rotation.y = p.yaw;
-        p.h.setAnim((op.hp ?? 1) <= 0 ? 'death' : (op.moveSpeed ?? 0) > 0.4 ? 'jog' : 'idle');
+        // backing up while covering Dao: walk the clip backwards; running for the Huey: sprint
+        const vx = op.x - p.px;
+        const vz = op.z - p.pz;
+        p.px = op.x;
+        p.pz = op.z;
+        const mv = op.moveSpeed ?? 0;
+        const backwards = vx * Math.sin(p.yaw) + vz * Math.cos(p.yaw) < -0.0005;
+        if (!alive) p.h.setAnim('death');
+        else if (mv > 0.4) {
+          if (backwards) p.h.setAnim('walk', -Math.max(0.9, mv / 1.3));
+          else p.h.setAnim(mv > 2.6 ? 'sprint' : 'jog', mv > 2.6 ? 1 : Math.max(0.8, mv / 2.4));
+        } else p.h.setAnim('idle');
+        // guns up when there is something to shoot or the team is on the move; lowered while waiting
+        const ready = alive && (op.currentTargetId !== null || mv > 0.4 || !op.m0Post || this.engine.operators.includes(op));
+        p.h.setAim(ready && !(mv > 2.6 && !backwards) ? 1 : 0);
         p.h.update(dt);
+        const hand = new THREE.Vector3();
+        p.gun.visible = alive && p.h.getHand(hand);
+        if (p.gun.visible) {
+          p.gun.position.copy(hand);
+          p.gun.rotation.set(ready ? 0 : 0.9, p.yaw, 0, 'YXZ');
+          p.flash.visible = op.muzzleFlash > 0;
+          if (p.flash.visible) p.flash.scale.setScalar(0.7 + Math.random() * 0.8);
+        }
         continue;
       }
       let rig = this.operatorRigs.get(op.id);
@@ -2476,6 +2516,10 @@ export class DroneRenderer {
     for (const [id, p] of this.psxOpRigs.entries()) {
       if (!activeIds.has(id)) {
         p.h.dispose();
+        p.gun.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) this.reg.unbind(o as THREE.Mesh);
+        });
+        p.gun.removeFromParent();
         this.psxOpRigs.delete(id);
       }
     }

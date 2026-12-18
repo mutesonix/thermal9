@@ -97,6 +97,8 @@ export interface MineEntity {
 }
 
 export interface EnemyEntity {
+  /** Mission 0: seconds this body has been wedged against a wreck */
+  stuckT?: number;
   id: number;
   type: EnemyTypeId;
   /** flashbang: frozen in place, can't attack */

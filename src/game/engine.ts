@@ -138,6 +138,7 @@ import {
   mission0BurningSpots,
   mission0SandbagBlocks,
   pushOutOfMission0Obstacles,
+  MISSION0_MODELS,
   MISSION0_POSTS,
   type Mission0Stage,
   type Mission0View,
@@ -1619,7 +1620,7 @@ export class GameEngine {
       // the team stops to fight when something is on top of them, except final dash to Bell Huey extract
       const isExtract = this.mission0?.stage === 'heli_extract';
       const escort = this.mission0 ? 1.75 : SIDE_OP_RULES.ESCORT_SPEED;
-      if (!close || isExtract) s.progress = Math.min(maxRoute, s.progress + (isExtract ? 2.4 : s.civ ? escort : SIDE_OP_RULES.SWEEP_SPEED) * dt);
+      if (!close || isExtract) s.progress = Math.min(maxRoute, s.progress + (isExtract ? (this.mission0 ? 3.6 : 2.4) : s.civ ? escort : SIDE_OP_RULES.SWEEP_SPEED) * dt);
     }
     if (s.civ) {
       // Mission 0: Dao runs a few metres ahead, Thana walks backwards behind her shooting what follows
@@ -1628,7 +1629,7 @@ export class GameEngine {
       const dz = goal.z - s.civ.z;
       const d = Math.hypot(dx, dz);
       // smooth follow (round 19): the old 5 cm dead-zone made the VIP stop/start every few frames
-      const want = d < 0.03 ? 0 : Math.min(this.mission0 ? 2.6 : 2.2, d * 2.5);
+      const want = d < 0.03 ? 0 : Math.min(this.mission0 ? (this.mission0.stage === 'heli_extract' ? 4.2 : 2.6) : 2.2, d * 2.5);
       s.civ.speed += (want - s.civ.speed) * (1 - Math.exp(-6 * dt));
       const step = Math.min(d, s.civ.speed * dt);
       if (step > 0) {
@@ -1660,15 +1661,15 @@ export class GameEngine {
         if (holding && op.m0Post) slot = op.m0Post;
         else {
           // a short file behind Dao: Thana first, the others a step back and to the sides
-          const a = pointAlong(L.route, Math.max(0, s.progress - 0.6 - (idx > 0 ? 1.4 : 0)));
-          slot = { x: a.x + (idx === 0 ? 0 : idx % 2 ? -1.6 : 1.6), z: a.z };
+          const a = pointAlong(L.route, Math.max(0, s.progress - 0.6 - Math.ceil(idx / 2) * 1.3));
+          slot = { x: a.x + (idx === 0 ? 0 : idx % 2 ? -1.7 : 1.7), z: a.z };
         }
       }
       const dx = slot.x - op.x;
       const dz = slot.z - op.z;
       const d = Math.hypot(dx, dz);
       // smooth follow with eased speed: no dead-zone stop/start (that read as stutter-stepping)
-      const cap = bounding ? 3.6 : 2.4;
+      const cap = m0?.stage === 'heli_extract' ? 4.4 : bounding ? 3.6 : 2.4;
       const want = (covering && d < 3.2) || d < 0.03 ? 0 : Math.min(cap, d * 2.5);
       const cur = op.moveSpeed ?? 0;
       const sp = cur + (want - cur) * (1 - Math.exp(-6 * dt));
@@ -1683,7 +1684,7 @@ export class GameEngine {
           op.z = p.z;
         }
         // Mission 0: back-pedal behind Dao, rifle on what is chasing
-        const walkYaw = m0 ? Math.atan2(-dx, -dz) : Math.atan2(dx, dz);
+        const walkYaw = m0 && m0.stage !== 'heli_extract' ? Math.atan2(-dx, -dz) : Math.atan2(dx, dz);
         if ((op.currentTargetId === null || bounding) && op.moveSpeed > 0.4) op.yaw = turnToward(op.yaw, walkYaw, OP_TURN_RATE * dt);
       }
       op.noFire = bounding && d > 0.5;
@@ -1722,7 +1723,7 @@ export class GameEngine {
     } else return;
     const dist = onCiv ? civD : nd;
     const reach = 0.9 + e.radius;
-    const spitStand = e.type === 'SPIT' ? (def.spitRange ?? 28) * 0.55 : 0;
+    const spitStand = e.type === 'SPIT' ? (this.mission0 ? 6 : (def.spitRange ?? 28) * 0.55) : 0;
 
     // way in first (out of the side passage), then straight at the target with a personal offset so they surround
     let gx = tx;
@@ -1776,9 +1777,25 @@ export class GameEngine {
         e.vx *= spd / v;
         e.vz *= spd / v;
       }
+      if (this.mission0) {
+        // look ahead: slide sideways round a car instead of pushing into its side (the wrecks are packed tight)
+        const vl = Math.max(0.001, Math.hypot(e.vx, e.vz));
+        const ax = e.x + (e.vx / vl) * 1.5;
+        const az = e.z + (e.vz / vl) * 1.5;
+        const q = pushOutOfMission0Obstacles(ax, az, e.radius * 0.85);
+        if (q.x !== ax || q.z !== az) {
+          e.vx += (q.x - ax) * 2.2;
+          e.vz += (q.z - az) * 2.2;
+        }
+      }
       let p = clampToWalk(s.arena.walk, e.x + e.vx * dt, e.z + e.vz * dt, e.radius * 0.8);
       if (this.mission0) p = pushOutOfMission0Obstacles(p.x, p.z, e.radius * 0.85);
       e.speedNow = Math.hypot(p.x - e.x, p.z - e.z) / dt;
+      if (this.mission0) {
+        // still wedged after a few seconds, well away from the team: it quietly drops out (never on camera)
+        e.stuckT = e.speedNow < spd * 0.2 ? (e.stuckT ?? 0) + dt : 0;
+        if ((e.stuckT ?? 0) > 3 && dist > 22) this.damageEnemy(e, e.hp + 1, null, false, 0, 0);
+      }
       e.x = p.x;
       e.z = p.z;
       e.faceYaw = Math.atan2(e.vx, e.vz);
@@ -2092,7 +2109,8 @@ export class GameEngine {
       }
       const weather = this.weatherMods();
       const rangeCap = stats.range * CAPS.MAX_OVER_RANGE_MULT;
-      const maxFireDist = Math.min(rangeCap, weather.sensorRange);
+      // Mission 0 is staged: nobody fires until the infected are close, then one shot drops them
+      const maxFireDist = this.mission0 ? 11 : Math.min(rangeCap, weather.sensorRange);
 
       if (op.reloading > 0) {
         op.reloading -= dt;
@@ -2275,7 +2293,7 @@ export class GameEngine {
       yaw: baseYaw,
     });
 
-    const hitProb = hitPct / 100;
+    const hitProb = this.mission0 ? 0.94 : hitPct / 100;
     const splash = wDef?.splash;
     const speed = splash ? 58 : 130; // grenades / rockets are slow enough to see
     const ammoId = op.weapon?.attachments.find((a) => AMMO_TYPE_OF[a]);
@@ -2510,6 +2528,7 @@ export class GameEngine {
     dirX: number,
     dirZ: number
   ) {
+    if (this.mission0 && owner && !e.isBoss && !e.isMiniBoss) dmg = Math.max(dmg, e.hp + 1);
     // campaign intel: the nest boss's weak point is known
     if (this.campaign?.weakPoint && !this.sideOp && (e.isBoss || e.isMiniBoss) && this.wave === this.campaign.finalWave) dmg *= CAMPAIGN_RULES.WEAK_POINT_MULT;
 
@@ -3649,9 +3668,11 @@ export class GameEngine {
   public startMission0(): boolean {
     SoundEngine.init();
     this.resetGame();
-    const thana = this.createOperator(0, 'THANA (THERMAL)', 'M4', 101);
+    // everyone in Mission 0 carries a handgun and no army kit (Tawan): Thana left the army, the rest are police
+    const thana = this.createOperator(0, 'THANA (THERMAL)', 'M9A4', 101);
     thana.unitClass = 'RIFLEMAN';
     thana.hp = SIDE_OP_RULES.OP_HP;
+    thana.psxModel = MISSION0_MODELS.thana;
     if (thana.weapon) thana.weapon.mk = 2;
     this.operators = [thana];
     this.selectedOperatorId = thana.id;
@@ -3680,9 +3701,10 @@ export class GameEngine {
       hazardLeft: null,
     };
     // Sgt. Sak and the cop already hold the roadblock: visible from the start, they open fire once Thana gets there
-    const sak = this.createOperator(1, 'SGT SAK', 'MP5', 202);
+    const sak = this.createOperator(1, 'SGT SAK', 'M9A4', 202);
     sak.unitClass = 'BREACHER';
     sak.hp = SIDE_OP_RULES.OP_HP;
+    sak.psxModel = MISSION0_MODELS.sak;
     sak.m0Post = MISSION0_POSTS.sak;
     sak.x = MISSION0_POSTS.sak.x;
     sak.z = MISSION0_POSTS.sak.z;
@@ -3695,7 +3717,18 @@ export class GameEngine {
     cop.x = MISSION0_POSTS.cop.x;
     cop.z = MISSION0_POSTS.cop.z;
     cop.yaw = 0;
-    this.m0Standby = [sak, cop];
+    const extraCops = MISSION0_POSTS.extra.map((pt, i) => {
+      const c = this.createOperator(3 + i, `COP-0${i + 2}`, 'M9A4', 304 + i);
+      c.unitClass = 'RECRUIT';
+      c.hp = SIDE_OP_RULES.OP_HP;
+      c.psxModel = pt.model;
+      c.m0Post = { x: pt.x, z: pt.z };
+      c.x = pt.x;
+      c.z = pt.z;
+      c.yaw = 0;
+      return c;
+    });
+    this.m0Standby = [sak, cop, ...extraCops];
     this.mission0 = {
       stage: 'hospital_start',
       thermalToggled: false,
@@ -3789,7 +3822,8 @@ export class GameEngine {
     if (m.stage === 'riverside_wave1') {
       const thana = this.operators[0];
       if (this.m0Standby.length && thana && Math.hypot(thana.x - MISSION0_POSTS.sak.x, thana.z - MISSION0_POSTS.sak.z) < 13) {
-        // Thana and Dao reach the police cars: the men there start shooting at what is chasing them
+        // Thana and Dao reach the police cars: the police turn to them and start shooting at what is chasing them
+        for (const o of this.m0Standby) o.yaw = Math.atan2(thana.x - o.x, thana.z - o.z);
         this.operators.push(...this.m0Standby);
         this.m0Standby = [];
         this.showRadio('SGT SAK: เปิดฉาก! ยิงคุ้มกันสองคนนั้น!');
