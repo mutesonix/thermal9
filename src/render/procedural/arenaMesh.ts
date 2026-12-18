@@ -93,8 +93,8 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
     if (s.kind === 'sidewalk') put(pair, BOX, (s.x0 + s.x1) / 2, 0.075, (s.z0 + s.z1) / 2, 0, s.x1 - s.x0, 0.15, s.z1 - s.z0);
     else put(pair, new THREE.PlaneGeometry(s.x1 - s.x0, s.z1 - s.z0).rotateX(-Math.PI / 2), (s.x0 + s.x1) / 2, y, (s.z0 + s.z1) / 2);
   }
-  // grime / puddle patches on the walkable ground (cooler, wet)
-  {
+  // grime / puddle patches on the walkable ground (cooler, wet). Mission 0 dresses its own ground (mission0Decor)
+  if (L.kind !== 'mission0') {
     const r = rng(L.seed ^ 0x51ab);
     for (const w of L.walk) {
       const n = Math.floor(((w.x1 - w.x0) * (w.z1 - w.z0)) / 60);
@@ -106,7 +106,7 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
   }
 
   // round 19: litter across the walkable ground (paper, cans, chunks of plaster) so it doesn't read as a clean slab
-  {
+  if (L.kind !== 'mission0') {
     const r = rng(L.seed ^ 0x7a11);
     for (const w of L.walk) {
       const n = Math.floor(((w.x1 - w.x0) * (w.z1 - w.z0)) / 9);
@@ -236,8 +236,8 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
         put(mat.stripe, BOX, k.x - 1.1, 0.07, k.z, 0, 0.35, 0.02, 3.2);
         put(mat.stripe, BOX, k.x + 1.1, 0.07, k.z, 0, 0.35, 0.02, 3.2);
         put(mat.stripe, BOX, k.x, 0.07, k.z, 0, 2.2, 0.02, 0.35);
-        // sandbag horseshoe round the pickup
-        for (let i = 0; i < 14; i++) {
+        // sandbag horseshoe round the pickup (not on Mission 0's improvised road LZ)
+        for (let i = 0; i < (L.kind === 'mission0' ? 0 : 14); i++) {
           const a = Math.PI * 0.15 + (i / 13) * Math.PI * 1.7;
           put(mat.sand, BOX, k.x + Math.sin(a) * 4.6, 0.3, k.z + Math.cos(a) * 4.6, a, 1.0, 0.6, 0.5);
         }

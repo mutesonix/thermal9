@@ -22,6 +22,10 @@ export interface WeaponInstance {
 
 export interface OperatorEntity {
   id: number;
+  /** Mission 0: drawn as this Characters_PSX model (the cop at the roadblock) instead of the soldier kit */
+  psxModel?: string;
+  /** Mission 0: the spot this man holds at the intersection (he does not join the walking formation there) */
+  m0Post?: { x: number; z: number };
   /** round 26: target the sights are settling on, and how long until they're steady */
   lastTargetId?: number;
   aimSettle?: number;
@@ -93,6 +97,8 @@ export interface MineEntity {
 }
 
 export interface EnemyEntity {
+  /** Mission 0: seconds this body has been wedged against a wreck */
+  stuckT?: number;
   id: number;
   type: EnemyTypeId;
   /** flashbang: frozen in place, can't attack */

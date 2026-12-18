@@ -197,6 +197,17 @@ export function buildKitMeshes(L: ArenaLayout, reg: MaterialRegistry, K: CityKit
     }
   }
 
+  // ---------------- open asphalt (car parks): 6 m asphalt tiles stretched to fill the lot
+  for (const r of L.roads?.lots ?? []) {
+    const nx = Math.max(1, Math.round((r.x1 - r.x0) / 6));
+    const nz = Math.max(1, Math.round((r.z1 - r.z0) / 6));
+    const sx = (r.x1 - r.x0) / nx;
+    const sz = (r.z1 - r.z0) / nz;
+    for (let i = 0; i < nx; i++)
+      for (let j = 0; j < nz; j++) P.add('Street_Asphalt_6x6', r.x0 + (i + 0.5) * sx, ROAD_Y - 0.002, r.z0 + (j + 0.5) * sz, 0, sx / 6, 1, sz / 6);
+    for (let i = 0; i < nx; i++) if (R() < 0.3) P.add('Prop_Drain', r.x0 + (i + 0.5) * sx, 0.004, r.z0 + 0.4, 0);
+  }
+
   // ---------------- roadblocks and street furniture
   for (const k of L.blocks) {
     const names = ROADBLOCK[k.kind];

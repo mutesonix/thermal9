@@ -73,6 +73,8 @@ export function findAlleys(): Alley[] {
 
 // GLBs are shipped meshopt-compressed with WebP textures (scripts/compress-models.ps1); originals in /models_original
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+/** the shared meshopt-aware GLTF loader, for models outside /models/src (e.g. /models/mission0) */
+export const glbLoader = loader;
 
 /** HEAD check first: the Vite dev server answers unknown paths with index.html (200), which would crash GLTFLoader. */
 export async function loadOptionalGlb(file: string): Promise<GLTF | null> {
