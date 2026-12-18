@@ -1,7 +1,7 @@
 # Player sensor limited to WHOT / BHOT, other modes forced by waves
 - Date: 2026-12-18
 - Agent: claude
-- Branch / PR: claude/project-thread-754sa9 · #?
+- Branch / PR: claude/project-thread-754sa9 · #36
 - สรุป (Thai, 1–2 lines for Tawan): ผู้เล่นสลับกล้องเองได้แค่ WHOT / BHOT ส่วน NVG และ CCTV จะถูกบังคับใช้ตามบาง wave เท่านั้น (BLACKOUT แบตหมดเป็น NVG และคืนพิเศษใหม่ JAMMED กล้องถูกรบกวนเป็น CCTV ทั้ง wave พร้อมแจกพลุ 3 ลูก) จบ wave แล้วกลับเป็นสีที่ผู้เล่นเลือกไว้
 
 ## What changed
