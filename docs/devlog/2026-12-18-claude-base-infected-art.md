@@ -1,7 +1,7 @@
 # Generated art in game: FOB skyline + Infected index portraits
 - Date: 2026-12-18
 - Agent: claude
-- Branch / PR: claude/project-thread-3l6jab · (PR below)
+- Branch / PR: claude/project-thread-3l6jab · #26
 - สรุป (Thai, 1–2 lines for Tawan): ใส่ภาพที่ Tawan เจนมา 25 ภาพ สกายไลน์เหนือฐาน FOB โตตามห้องที่สร้าง (14 ภาพ) และรูปซอมบี้ใน Infected index ครบ 11 ตัว ยังขาดภาพห้องในฐาน 11 ภาพ + tile 2 ภาพ
 
 ## What changed
