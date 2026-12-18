@@ -1,7 +1,7 @@
 # FOB hub as the hero's tacpad
 - Date: 2026-12-18
 - Agent: claude
-- Branch / PR: claude/project-thread-zhqly8
+- Branch / PR: claude/project-thread-zhqly8 · #37
 - สรุป: หน้า FOB เปลี่ยนเป็นแท็บเล็ตยุทธวิธี (tacpad) ของธนา มีแผนที่เมืองสดตรงกลาง, mail เป็นไอคอนพร้อมตัวเลขข้อความใหม่, รายการภารกิจเรียงตามความสำคัญ, sitrep และแถบทรัพยากร/ยศ
 
 ## What changed
