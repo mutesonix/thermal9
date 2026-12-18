@@ -1,7 +1,7 @@
 # S6 · Boss Story (`ต้นน้ำ-NN` tags & Hive 3-phase fight)
 - Date: 2026-12-18
 - Agent: gemini
-- Branch / PR: gemini/story-s6-boss-story · —
+- Branch / PR: gemini/story-s6-boss-story · #33
 - สรุป (Thai, 1–2 lines for Tawan): เพิ่มป้ายรหัส `ต้นน้ำ-NN` บนแถบเลือดบอสประจำเขต (ไม่ซ้ำกันในเมือง และไม่ใช้เลข 17 ยกเว้น Hive) พร้อมศึกบอสใหญ่ The Hive 3 เฟส (Rage / Weeping มีหลอดเลือดดาว + ยิงหนวดรัง / Silent ดาวเปิดจุดอ่อน) และวิทยุเนื้อเรื่องที่ไม่หยุดเกม
 
 ## What changed
