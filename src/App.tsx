@@ -20,6 +20,7 @@ import { CampaignCoach } from './components/CampaignCoach';
 import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
 import { StorySceneOverlay } from './components/StoryScene';
+import { EndingSequence } from './components/EndingSequence';
 import { Mission0Hud } from './components/Mission0Hud';
 import { getCampaign, newCampaign } from './game/campaign';
 import { sceneById, type StoryScene } from './game/story';
@@ -80,6 +81,17 @@ function GameApp() {
   const [frontView, setFrontView] = useState<FrontView>('slots');
   const [worldReady, setWorldReady] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
+  const [showEnding, setShowEnding] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('ending') === '1';
+  });
+  const [endingIntelOverride] = useState<number | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const v = new URLSearchParams(window.location.search).get('intel');
+    if (v === null) return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  });
   const [previewStory, setPreviewStory] = useState<StoryScene | null>(() => {
     if (typeof window === 'undefined') return null;
     const id = new URLSearchParams(window.location.search).get('story');
@@ -101,7 +113,7 @@ function GameApp() {
   const [intro, setIntro] = useState<'full' | 'title' | null>(() => {
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
-      if (sp.get('mission0') === '1' || sp.get('map') === '1' || sp.get('story')) return null;
+      if (sp.get('mission0') === '1' || sp.get('map') === '1' || sp.get('ending') === '1' || sp.get('story')) return null;
     }
     return introSeen() ? 'title' : 'full';
   });
@@ -183,7 +195,9 @@ function GameApp() {
   const [introStage, setIntroStage] = useState<'story' | 'title'>('title');
   const inFront = menuMode === 'title' || menuMode === 'campaign';
   const bossMusic: MusicKey | null = snap.activeBoss ? (snap.activeBoss.major ? 'bossMajor' : 'boss') : null;
-  const music: MusicKey | null = intro
+  const music: MusicKey | null = showEnding
+    ? 'elegy'
+    : intro
     ? introStage === 'story'
       ? 'elegy'
       : 'mainTheme'
@@ -228,8 +242,8 @@ function GameApp() {
 
   // Sync modal pause flag to engine
   useEffect(() => {
-    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null || previewStory !== null);
-  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode, previewStory]);
+    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null || previewStory !== null || showEnding);
+  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode, previewStory, showEnding]);
 
   // Global tactical hotkeys
   useEffect(() => {
@@ -455,6 +469,10 @@ function GameApp() {
           engine.closeCampaignOp();
           setMenuMode('campaign');
         }}
+        onEnding={() => {
+          engine.closeCampaignOp();
+          setShowEnding(true);
+        }}
         onUpgrades={() => {
           engine.resetGame();
           setFrontView('base-endless');
@@ -538,6 +556,16 @@ function GameApp() {
           engine={engine}
           onMission0Complete={() => {
             setFrontView('base-campaign');
+            setMenuMode('title');
+          }}
+        />
+      )}
+      {showEnding && (
+        <EndingSequence
+          intelFound={endingIntelOverride ?? getCampaign()?.intelFound ?? 0}
+          onDone={() => {
+            setShowEnding(false);
+            setFrontView('hub');
             setMenuMode('title');
           }}
         />
