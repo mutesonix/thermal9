@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameEngine } from './game/engine';
 import { SoundEngine, soundsDownloaded, prefetchMusic, type MusicKey } from './game/audio';
 import type { UISnapshot } from './game/types';
@@ -20,7 +20,7 @@ import { CampaignCoach } from './components/CampaignCoach';
 import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
 import { StoryPortraitMockup, StorySceneOverlay } from './components/StoryScene';
-import { Mission0Hud } from './components/Mission0Hud';
+import { ChapterCard, Mission0Hud } from './components/Mission0Hud';
 import { getCampaign, newCampaign } from './game/campaign';
 import { SPEAKER_META, sceneById, type StoryScene } from './game/story';
 import { AirdropModal, BriefingModal, DebugOverlay, DebriefModal, GameOverModal, PromotionModal } from './components/Modals';
@@ -33,6 +33,8 @@ import { SquadDock } from './components/hud/SquadDock';
 import { UnitInspectorDrawer } from './components/hud/UnitInspectorDrawer';
 import { CommandDeck } from './components/hud/CommandDeck';
 import { cancelArmedSupport } from './components/hud/hudHelpers';
+import { loadMission0Layout } from './game/mission0Layout';
+import { mission0LayoutProblems } from './game/mission0';
 
 export default function App() {
   const isModelLab =
@@ -91,6 +93,16 @@ function GameApp() {
   // district picked on the FOB tacpad preview, opened on the full tacmap
   const [mapFocus, setMapFocus] = useState<number | null>(null);
   const [showDebug, setShowDebug] = useState(false);
+  // Mission 0 opens on a "BANGKOK 2038" card that fades over the menu (Tawan, round 2)
+  const [chapterCard, setChapterCard] = useState(false);
+  // Mission 0 reads its map from the Blender layout (public/models/mission0/layout.glb) when there is one
+  const [m0LayoutWarn, setM0LayoutWarn] = useState<string[]>([]);
+  const startMission0 = useCallback(() => {
+    void loadMission0Layout().then(() => {
+      if (engine.startMission0()) setMenuMode(null);
+      if (import.meta.env.DEV) setM0LayoutWarn(mission0LayoutProblems());
+    });
+  }, [engine]);
   const [previewStory, setPreviewStory] = useState<StoryScene | null>(() => {
     if (typeof window === 'undefined') return null;
     const id = new URLSearchParams(window.location.search).get('story');
@@ -193,7 +205,26 @@ function GameApp() {
   // with Ostinato of Dread over it while a mini-boss / nest boss is up and Wall of Noise for a full boss.
   const [introStage, setIntroStage] = useState<'story' | 'title'>('title');
   const inFront = menuMode === 'title' || menuMode === 'campaign';
-  const bossMusic: MusicKey | null = snap.activeBoss ? (snap.activeBoss.major ? 'bossMajor' : 'boss') : null;
+  const m0Stage = snap.mission0?.stage ?? null;
+  // Mission 0 score: Neon Elegy in the car park, Quiet Tension on the run to the roadblock, Ostinato of Dread
+  // for the intersection, Wall of Noise for the horde + extraction; the crash itself has no music (rotor,
+  // screams, impact), then Neon Elegy comes back over the black-out, narration and intro clips
+  const m0Crash = m0Stage === 'done' && snap.mission0?.pendingBeat !== 'heli_crash';
+  const mission0Music: MusicKey | null =
+    m0Stage === 'hospital_start'
+      ? 'elegy'
+      : m0Stage === 'riverside_wave1' || m0Stage === 'intersection_prep'
+      ? 'base'
+      : m0Stage === 'wave2_defense'
+      ? 'boss'
+      : m0Stage === 'wave3_miniboss' || m0Stage === 'heli_extract'
+      ? 'bossMajor'
+      : m0Stage === 'done'
+      ? m0Crash
+        ? null
+        : 'elegy'
+      : null;
+  const bossMusic: MusicKey | null = snap.activeBoss ? (snap.activeBoss.major ? 'bossMajor' : 'boss') : mission0Music;
   const music: MusicKey | null = intro
     ? introStage === 'story'
       ? 'elegy'
@@ -233,9 +264,9 @@ function GameApp() {
     if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mission0') === '1') {
       mission0UrlRan.current = true;
       if (!getCampaign()) newCampaign();
-      if (engine.startMission0()) setMenuMode(null);
+      startMission0();
     }
-  }, [booted, worldReady, engine]);
+  }, [booted, worldReady, startMission0]);
 
   // Sync modal pause flag to engine
   useEffect(() => {
@@ -252,8 +283,6 @@ function GameApp() {
       }
       if (e.key === '1') engine.setOptic('whot');
       else if (e.key === '2') engine.setOptic('bhot');
-      else if (e.key === '3') engine.setOptic('nvg');
-      else if (e.key === '4') engine.setOptic('cctv');
       else if (e.key === 'z' || e.key === 'Z') engine.toggleFov();
       else if (e.key === 'q' || e.key === 'Q') engine.armSupport('mortar');
       else if (e.key === 'e' || e.key === 'E') engine.armSupport('a10');
@@ -318,7 +347,7 @@ function GameApp() {
         <div className="sensor-overlay absolute inset-0" />
 
         {/* Compact (phone / iPad portrait): edge tabs open the roster & unit drawers */}
-        {compact && (
+        {compact && !snap.mission0 && (
           <>
             <button className="c2-edge-tab" data-side="left" onClick={() => setDrawer((d) => (d === 'squad' ? null : 'squad'))}>
               SQUAD {snap.operators.length}
@@ -330,7 +359,7 @@ function GameApp() {
         )}
 
         {/* Gunship / ISR FLIR symbology (atmospheric layer + high-priority armed cue) */}
-        <FlirHud snap={snap} rendererRef={rendererRef} />
+        {snap.mission0?.stage !== 'done' && <FlirHud snap={snap} rendererRef={rendererRef} />}
 
         {/* Active Boss HP Banner with Enemy Intel SVG (positioned clear of TopTelemetryBar) */}
         {snap.activeBoss && (
@@ -434,7 +463,7 @@ function GameApp() {
         {/* TOC Radio Toast */}
         <div
           className={`absolute bottom-[114px] left-1/2 -translate-x-1/2 z-20 pointer-events-none transition-opacity duration-200 max-w-[92%] ${
-            radioVisible ? 'opacity-100' : 'opacity-0'
+            radioVisible && snap.mission0?.stage !== 'done' ? 'opacity-100' : 'opacity-0'
           }`}
         >
           <div
@@ -444,55 +473,59 @@ function GameApp() {
             TOC // {snap.radioMessage}
           </div>
         </div>
-        <LootFeed feed={snap.lootFeed} />
+        {!snap.mission0 && <LootFeed feed={snap.lootFeed} />}
         {!snap.mission0 && <SideOpHud snap={snap} engine={engine} />}
       </main>
 
-      {/* FLOATING C2 HUD DOCKS */}
-      <TopTelemetryBar
-        snap={snap}
-        engine={engine}
-        rendererRef={rendererRef}
-        showDebug={showDebug}
-        onToggleDebug={() => setShowDebug((v) => !v)}
-        devAllowed={devAllowed}
-        showDev={showDev}
-        onToggleDev={() => setShowDev((v) => !v)}
-        onOpenIntel={() => setShowIntel(true)}
-        onOpenTutorial={() => setShowTutorial(true)}
-        onOpenMenu={() => setMenuMode('pause')}
-        compact={compact}
-      />
+      {/* FLOATING C2 HUD DOCKS (hidden in Mission 0: it has its own minimal HUD) */}
+      {!snap.mission0 && (
+        <>
+        <TopTelemetryBar
+          snap={snap}
+          engine={engine}
+          rendererRef={rendererRef}
+          showDebug={showDebug}
+          onToggleDebug={() => setShowDebug((v) => !v)}
+          devAllowed={devAllowed}
+          showDev={showDev}
+          onToggleDev={() => setShowDev((v) => !v)}
+          onOpenIntel={() => setShowIntel(true)}
+          onOpenTutorial={() => setShowTutorial(true)}
+          onOpenMenu={() => setMenuMode('pause')}
+          compact={compact}
+        />
 
-      <SquadDock
-        snap={snap}
-        engine={engine}
-        compact={compact}
-        drawerOpen={drawer === 'squad'}
-        onSelectOperator={(id) => {
-          engine.selectOperator(id);
-          if (!compact) setInspectorOpen(true);
-        }}
-        onOpenArmory={() => setShowArmory(true)}
-      />
+        <SquadDock
+          snap={snap}
+          engine={engine}
+          compact={compact}
+          drawerOpen={drawer === 'squad'}
+          onSelectOperator={(id) => {
+            engine.selectOperator(id);
+            if (!compact) setInspectorOpen(true);
+          }}
+          onOpenArmory={() => setShowArmory(true)}
+        />
 
-      <UnitInspectorDrawer
-        snap={snap}
-        engine={engine}
-        operator={selectedOp}
-        open={compact ? drawer === 'unit' : inspectorOpen}
-        compact={compact}
-        onOpen={() => setInspectorOpen(true)}
-        onClose={() => (compact ? setDrawer(null) : setInspectorOpen(false))}
-        onOpenArmory={() => setShowArmory(true)}
-      />
+        <UnitInspectorDrawer
+          snap={snap}
+          engine={engine}
+          operator={selectedOp}
+          open={compact ? drawer === 'unit' : inspectorOpen}
+          compact={compact}
+          onOpen={() => setInspectorOpen(true)}
+          onClose={() => (compact ? setDrawer(null) : setInspectorOpen(false))}
+          onOpenArmory={() => setShowArmory(true)}
+        />
 
-      <CommandDeck
-        snap={snap}
-        engine={engine}
-        onOpenArmory={() => setShowArmory(true)}
-        onOpenSideOps={() => setShowSideOps(true)}
-      />
+        <CommandDeck
+          snap={snap}
+          engine={engine}
+          onOpenArmory={() => setShowArmory(true)}
+          onOpenSideOps={() => setShowSideOps(true)}
+        />
+        </>
+      )}
 
       {compact && drawer && <div className="c2-drawer-scrim" onClick={() => setDrawer(null)} />}
       {compact && !dismissRotate && (
@@ -543,7 +576,7 @@ function GameApp() {
       <SelectionTracker
         engine={engine}
         rendererRef={rendererRef}
-        hidden={!!menuMode || showArmory || showBriefing || (compact && drawer !== 'squad')}
+        hidden={!!menuMode || showArmory || showBriefing || !!snap.mission0 || (compact && drawer !== 'squad')}
       />
       <TargetDesignator engine={engine} rendererRef={rendererRef} hidden={!!menuMode || showArmory || showBriefing} />
       {!booted && <LoadingScreen state={load} />}
@@ -566,7 +599,7 @@ function GameApp() {
           }}
           onStartMission0={() => {
             if (!getCampaign()) newCampaign();
-            if (engine.startMission0()) setMenuMode(null);
+            setChapterCard(true);
           }}
         />
       )}
@@ -583,7 +616,7 @@ function GameApp() {
           }}
           onStartMission0={() => {
             if (!getCampaign()) newCampaign();
-            if (engine.startMission0()) setMenuMode(null);
+            setChapterCard(true);
           }}
           onContinueEndless={(slot) => engine.loadGame(slot) && setMenuMode(null)}
           onNewEndless={() => {
@@ -618,13 +651,31 @@ function GameApp() {
         <Mission0Hud
           snap={snap}
           engine={engine}
+          hold={chapterCard}
           onMission0Complete={() => {
             setFrontView('base-campaign');
             setMenuMode('title');
           }}
         />
       )}
+      {m0LayoutWarn.length > 0 && (
+        <div
+          onClick={() => setM0LayoutWarn([])}
+          style={{ position: 'fixed', left: 12, bottom: 12, zIndex: 9999, maxWidth: 560, maxHeight: '40vh', overflow: 'auto', padding: '10px 14px', background: 'rgba(40,10,0,0.88)', border: '1px solid #ff9a3a', color: '#ffd9b0', font: '12px/1.5 monospace', cursor: 'pointer' }}
+        >
+          <b>layout.glb ของ Mission 0 มีคำเตือน {m0LayoutWarn.length} ข้อ (คลิกเพื่อปิด)</b>
+          {m0LayoutWarn.map((w, i) => (
+            <div key={i}>• {w}</div>
+          ))}
+        </div>
+      )}
       {previewStory && <StorySceneOverlay scene={previewStory} onDone={() => setPreviewStory(null)} />}
+      {chapterCard && (
+        <ChapterCard
+          onCovered={startMission0}
+          onDone={() => setChapterCard(false)}
+        />
+      )}
     </div>
   );
 }

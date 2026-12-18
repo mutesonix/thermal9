@@ -36,3 +36,8 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | gemini/v1-map-psx-dither | gemini | #32 | V1: Campaign CityMap3D in-game thermal tone & raw PSX ordered dither | open |
 | gemini/story-s6-boss-story | gemini | #33 | S6: Nest-boss ต้นน้ำ-NN tags & Hive 3-phase boss story fight | open |
 | claude/project-thread-zhqly8 | claude | #37 | FOB hub redesigned as the hero's tacpad (live map, mail icon, tasking) | open |
+| gemini/mission0-cinematic-overhaul | gemini | — | Cinematic Mission 0 overhaul: Bell Huey FBX, GLB props, lights, horde, Thai dialogue | taken over by claude/project-thread-jbpjrp |
+| claude/project-thread-jbpjrp | claude | #35 | Mission 0 polish: v2 cars, retargeted PSX civilians, city-kit streets, heli rotor/crash cutscene, Hive tentacles, fire/smoke | merged |
+| claude/project-thread-jbpjrp (r2) | claude | #39 | Mission 0 map editable in Blender (layout.glb named objects, export + check scripts) | open |
+| claude/project-thread-w70x8p | claude | #38 | Standalone FX Editor (explosion / fire / smoke) + shared presets JSON the game loads | open |
+| claude/project-thread-754sa9 | claude | #36 | Player picks only WHOT/BHOT; NVG/CCTV forced by special nights (BLACKOUT, new JAMMED) | open |

@@ -160,37 +160,42 @@ export function StorySceneOverlay({
       if (e.repeat) return;
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopImmediatePropagation();
         onDone();
       } else if (e.key === ' ' || e.key === 'Enter') {
-        if (hasChoices) return;
         e.preventDefault();
+        e.stopImmediatePropagation();
+        if (hasChoices) return;
         advance();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [advance, hasChoices, onDone]);
 
   const visibleText = graphemes.slice(0, charCount).join('');
   const showFullCutscene = delivery === 'cutscene';
+  const hasBgMedia = Boolean(scene.bg && !bgFailed);
 
   return (
     <div
-      className={`fixed inset-0 z-[96] select-none flex flex-col justify-end ${showFullCutscene ? 'bg-black' : 'bg-black/55 backdrop-blur-[1px]'}`}
+      className={`fixed inset-0 z-[96] select-none flex flex-col justify-end ${
+        showFullCutscene ? (hasBgMedia ? 'bg-black' : 'bg-black/25') : 'bg-black/15'
+      }`}
       style={{ fontFamily: 'var(--font-ui)' }}
       onClick={() => {
         if (!hasChoices) advance();
       }}
     >
-      {/* Fullscreen letterbox media or thermal backdrop in cutscene mode */}
+      {/* Letterbox framing & optional custom cutscene image/video */}
       {showFullCutscene && (
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          {scene.bg && !bgFailed ? (
-            scene.bg.endsWith('.mp4') ? (
+          {hasBgMedia &&
+            (scene.bg!.endsWith('.mp4') ? (
               <video
                 key={scene.bg}
                 src={scene.bg}
-                className="w-full h-full object-cover opacity-80"
+                className="w-full h-full object-cover opacity-85"
                 autoPlay
                 muted
                 playsInline
@@ -198,20 +203,10 @@ export function StorySceneOverlay({
                 onError={() => setBgFailed(true)}
               />
             ) : (
-              <img src={scene.bg} alt="" className="w-full h-full object-cover opacity-80" onError={() => setBgFailed(true)} />
-            )
-          ) : (
-            <div
-              className="w-full h-full"
-              style={{
-                background:
-                  'radial-gradient(ellipse at 50% 42%, rgba(232,163,61,0.12) 0%, rgba(16,18,22,0.92) 56%, #030405 100%)',
-              }}
-            />
-          )}
-          <div className="sensor-overlay absolute inset-0" />
+              <img src={scene.bg} alt="" className="w-full h-full object-cover opacity-85" onError={() => setBgFailed(true)} />
+            ))}
           {/* Letterbox bars */}
-          <div className="absolute top-0 inset-x-0 h-[10vh] bg-black border-b border-white/10 flex items-center justify-between px-4 sm:px-8">
+          <div className="absolute top-0 inset-x-0 h-[7vh] bg-black/95 border-b border-white/10 flex items-center justify-between px-4 sm:px-8">
             <span className="font-mono text-[10px] tracking-[0.22em]" style={{ color: 'var(--signal-amber)' }}>
               THERMAL-9 // {scene.subject ?? scene.id.toUpperCase()}
             </span>
@@ -226,7 +221,7 @@ export function StorySceneOverlay({
               ESC · SKIP
             </button>
           </div>
-          <div className="absolute bottom-0 inset-x-0 h-[10vh] bg-black border-t border-white/10" />
+          <div className="absolute bottom-0 inset-x-0 h-[7vh] bg-black/95 border-t border-white/10" />
         </div>
       )}
 

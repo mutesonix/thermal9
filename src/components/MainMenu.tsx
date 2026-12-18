@@ -102,7 +102,7 @@ export function MainMenu({
     { id: 'tutorial', label: 'How to play', th: 'วิธีเล่น · 10 บท', count: '?', act: () => setShowTutorial(true) },
     ...(paused ? [] : [{ id: 'intro' as Sec, label: 'Intro', th: 'ดูอินโทรเกมอีกครั้ง', count: '▶', act: onIntro }]),
     { id: 'intel', label: 'Infected index', th: 'ข้อมูลซอมบี้ · จุดอ่อน', count: '08', act: () => setShowIntel(true) },
-    { id: 'settings', label: 'Settings', th: 'เซ็นเซอร์ · ภาพ · เสียง', count: snap.optic.toUpperCase() },
+    { id: 'settings', label: 'Settings', th: 'เซ็นเซอร์ · ภาพ · เสียง', count: snap.playerOptic.toUpperCase() },
     ...(paused ? [{ id: 'mainmenu' as Sec, label: 'Main menu', th: 'ออกสู่หน้าหลัก', count: '←', act: onMainMenu }] : []),
   ];
   const firstOk = sections.find((s) => !s.disabled && s.id !== 'slots')?.id ?? 'new';
@@ -357,8 +357,8 @@ export function MainMenu({
               <Sheet>
                 <div className="tp-grid grid-cols-1">
                   <Row label="Sensor" th="เซ็นเซอร์">
-                    {(['whot', 'bhot', 'nvg', 'cctv'] as const).map((m) => (
-                      <Chip key={m} on={snap.optic === m} onClick={() => engine.setOptic(m)}>
+                    {(['whot', 'bhot'] as const).map((m) => (
+                      <Chip key={m} on={snap.playerOptic === m} onClick={() => engine.setOptic(m)}>
                         {m.toUpperCase()}
                                               </Chip>
                     ))}

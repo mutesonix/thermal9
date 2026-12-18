@@ -5,7 +5,7 @@ import type { StoryScene } from './story';
  * Stub lines below strictly reference facts in docs/STORY_PLAN.md only.
  */
 export const STORY_SCENES: readonly StoryScene[] = [
-  // ---- Mission 0 (tutorial beats)
+  // ---- Mission 0 (tutorial dialogue)
   {
     id: 'm0_hospital_start',
     trigger: { kind: 'mission0', beat: 'hospital_start' },
@@ -13,7 +13,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
     subject: 'M0 · ลานจอดรถโรงพยาบาล',
     music: 'elegy',
     lines: [
-      { speaker: 'narrator', th: '[PLACEHOLDER - S2] ธนา (THERMAL) พาดาวออกจากลานจอดรถโรงพยาบาล' },
+      { speaker: 'dao', th: 'ธนา! เสียงระเบิดตรงทางออก... คนไข้ข้างในแตกตื่นกันหมดแล้ว!' },
+      { speaker: 'thana', th: 'จับมือผมไว้แน่นๆ ดาว อย่าเดินห่าง รถจอดตายขวางลานเต็มไปหมด เราต้องเดินลัดออกทางถนนเลียบแม่น้ำกาง' },
     ],
   },
   {
@@ -22,7 +23,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'radio',
     subject: 'M0 · ถนนเลียบแม่น้ำกาง',
     lines: [
-      { speaker: 'dao', th: '[PLACEHOLDER - S2] ดาวเดินตามธนาไปตามถนนเลียบแม่น้ำกาง' },
+      { speaker: 'dao', th: 'พวกนั้นไล่หลังเรามาแล้ว! ธนา ระวังด้านข้างด้วย!' },
+      { speaker: 'thana', th: 'เห็นพวกมันแล้ว! ก้มหัวไว้ดาว อย่าหยุดเดิน ข้างหน้ามีจุดตั้งรับตำรวจตรงสี่แยก!' },
     ],
   },
   {
@@ -31,7 +33,9 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'radio',
     subject: 'M0 · สี่แยกรถตำรวจ (จ่าศักดิ์)',
     lines: [
-      { speaker: 'sak', th: '[PLACEHOLDER - S2] จ่าศักดิ์ อดีตลูกน้องธนา ประจำการที่สี่แยกรถตำรวจ' },
+      { speaker: 'sak', th: 'ผู้พันธนา! ยังไม่ตายจริงๆ ด้วย! ผมจ่าศักดิ์เองครับ ตอนนี้มาตั้งด่านตำรวจขวางสี่แยกอยู่!' },
+      { speaker: 'thana', th: 'จ่าศักดิ์! นี่ดาว ภรรยาผม รีบขยับแนวกระสอบทรายอุดปากซอยทั้งสองฝั่งเดี๋ยวนี้ ฝูงกำลังไล่หลังมา!' },
+      { speaker: 'sak', th: 'รับทราบครับผู้พัน! พวกเราเปิดไฟสัญญาณล่อจุดไว้แล้ว วางแนวกระสอบทรายเสร็จยิงต้านพร้อมกันได้เลย!' },
     ],
   },
   {
@@ -40,27 +44,32 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'radio',
     subject: 'M0 · ระลอกที่ 2',
     lines: [
-      { speaker: 'thana', th: '[PLACEHOLDER - S2] ตำรวจที่สี่แยกถูกฝูงผู้ติดเชื้อสังหารในระลอกที่สอง' },
+      { speaker: 'sak', th: 'ด้านข้างแตกแล้ว! หมวดทางรถคันซ้ายโดนรุม—ไม่รอดแล้วครับผู้พัน!' },
+      { speaker: 'thana', th: 'กัดฟันไว้จ่า! ถอยชิดรถตำรวจ อย่าปล่อยให้มันหลุดเข้ามาถึงดาว!' },
     ],
   },
   {
     id: 'm0_wave3_miniboss',
     trigger: { kind: 'mission0', beat: 'wave3_miniboss' },
     delivery: 'radio',
-    subject: 'M0 · มินิบอสระลอกที่ 3',
-    music: 'boss',
+    subject: 'M0 · ฝูงใหญ่บุกประชิด · ฮ. กู้ภัยมาถึง',
+    music: 'bossMajor',
     lines: [
-      { speaker: 'sak', th: '[PLACEHOLDER - S2] ศัตรูระดับมินิบอสบุกเข้าประชิดสี่แยก' },
+      { speaker: 'sak', th: 'เสียงใบพัด! ฮ. Bell Huey กำลังลดระดับลงมาตรงสี่แยกแล้ว—แต่ข้างหลังมันแห่กันมาเป็นร้อยเลยครับ!' },
+      { speaker: 'dao', th: 'ธนา มันเยอะเกินไป! เสียงระเบิดดังมาจากหัวถนน!' },
+      { speaker: 'thana', th: 'ยิงสกัดเปิดทางไว้แค่ไม่กี่วินาที! พอ ฮ. แตะจุดรับตัวเราจะขึ้นพร้อมกันทุกคน!' },
     ],
   },
   {
     id: 'm0_heli_crash',
     trigger: { kind: 'mission0', beat: 'heli_crash' },
     delivery: 'cutscene',
-    subject: 'M0 · จุดถอนตัวและเหตุ ฮ. ตก',
+    subject: 'M0 · เหตุ ฮ. ตกและดาวหายตัวไป',
     music: 'elegy',
     lines: [
-      { speaker: 'thana', th: '[PLACEHOLDER - S2] ฮ. มารับแต่ถูก Hive ชิงตัวดาวไปก่อนเครื่องตก' },
+      { speaker: 'dao', th: 'ธนา!! ช่วยด้วย—มีอะไรบางอย่างดึงตัวฉันออกไปจากประตู ฮ.!!' },
+      { speaker: 'thana', th: 'ดาว!! ปล่อยมือไม่ได้นะ—เครื่องเสียการทรงตัวแล้ว!' },
+      { speaker: 'sak', th: 'ผู้พันจับไว้ให้แน่น! เครื่องกำลังตกทางฝั่งแม่น้ำกาง—!!' },
     ],
   },
 
