@@ -1,7 +1,7 @@
 # S5 · Mission 0 (Tutorial)
 - Date: 2026-12-18
 - Agent: gemini
-- Branch / PR: gemini/story-s5-mission0 · —
+- Branch / PR: gemini/story-s5-mission0 · #31
 - สรุป (Thai, 1–2 lines for Tawan): เพิ่มด่าน Mission 0 แบบ Hand-made (ลานจอดรถโรงพยาบาล → ถนนเลียบแม่น้ำกาง → สี่แยกรถตำรวจ → จุดรับตัว ฮ.) สอนคุมกล้อง Thermal, พาดาวเดิน, วางกระสอบทราย, 3 Wave พร้อมเหตุสคริปต์และมินิบอส จบแล้วได้จ่าศักดิ์เข้าทีม
 
 ## What changed

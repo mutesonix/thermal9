@@ -31,5 +31,5 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-82owno | claude | #28 | Miniboss (Juggernaut) HP 18000→10000, armor 70→60, softer late scaling | open |
 | gemini/story-s1-data-engine | gemini | #27 | S1: Story data model, trigger engine & check-story script | open |
 | gemini/story-comms-dialogue | gemini | #29 | S3+S4: PSX dialogue/cutscene UI, Comms/Mail Inbox & intel triggers | open |
-| gemini/story-s5-mission0 | gemini | — | S5: Hand-made Mission 0 tutorial, beats, sandbags & Sak recruitment | in progress |
+| gemini/story-s5-mission0 | gemini | #31 | S5: Hand-made Mission 0 tutorial, beats, sandbags & Sak recruitment | open |
 | claude/project-thread-lzpm3o | claude | #30 | All sensor modes (WHOT/BHOT/NVG/CCTV) free from the start | open |
