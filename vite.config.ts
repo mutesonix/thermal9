@@ -31,6 +31,45 @@ export default defineConfig((): UserConfig => {
     plugins: [
       react(),
       tailwindcss(),
+      // FX Editor (fx-editor.html): on the dev server, "Save to game file" writes public/fx/presets.json,
+      // the shared preset file the game loads. Dev only: the hosted build has no write endpoint.
+      {
+        name: 'fx-presets-save',
+        apply: 'serve',
+        configureServer(server) {
+          server.middlewares.use('/__fx/save', (req, res) => {
+            if (req.method === 'GET') {
+              res.setHeader('Content-Type', 'application/json');
+              res.end('{"ok":true}');
+              return;
+            }
+            if (req.method !== 'POST') {
+              res.statusCode = 405;
+              res.end();
+              return;
+            }
+            let body = '';
+            req.on('data', (c: Buffer) => {
+              body += c.toString('utf8');
+              if (body.length > 1_000_000) req.destroy();
+            });
+            req.on('end', () => {
+              try {
+                const data = JSON.parse(body) as { version?: number };
+                if (data.version !== 1) throw new Error('bad presets');
+                const file = path.resolve(__dirname, 'public/fx/presets.json');
+                fs.mkdirSync(path.dirname(file), { recursive: true });
+                fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+                res.setHeader('Content-Type', 'application/json');
+                res.end('{"ok":true}');
+              } catch (e) {
+                res.statusCode = 400;
+                res.end(JSON.stringify({ ok: false, error: String(e) }));
+              }
+            });
+          });
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
@@ -81,6 +120,15 @@ export default defineConfig((): UserConfig => {
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        // second page: the standalone FX Editor (explosion / fire / smoke tuning)
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          fxeditor: path.resolve(__dirname, 'fx-editor.html'),
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
