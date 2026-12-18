@@ -21,6 +21,7 @@ draws the engine state each frame with thermal (WHOT/BHOT) and NVG shaders and p
 | `src/game/sideops.ts` | Side operations (Escort, Hunt …). Endless: optional, one per break. Campaign: the district's missions are compulsory, scheduled by `missionDue` in campaign.ts (after wave 1 + before the boss wave, Hive recon after wave 2); `engine.startNextWave` refuses to deploy while one is due |
 | `src/game/meta.ts` | Meta progression: upgrade tree, weapon tiers, vault (saved locally) |
 | `src/game/audio.ts` | `SoundEngine` |
+| `public/assets/music/` | Soundtrack (6 tracks from Tawan). `SoundEngine.playMusic(key)` streams them through `<audio>` elements via blob URLs; `App.tsx` picks the track: intro story = Neon Elegy, title/slots/mode select = 9th Hope (main theme), FOB base = Quiet Tension, campaign map = Tactical Planning, in battle mini/nest boss = Ostinato of Dread, full boss = Wall of Noise (over the battlefield ambience) |
 | `src/game/device.ts` | Touch / phone / tablet detection |
 | `src/config/balance.ts`, `fob.ts` | All tuning numbers: weapons, enemies, classes, ranks, waves, economy, FOB |
 | `src/render/` | three.js renderer, thermal shaders, GLB loaders (`glbWorld`, `glbSoldier`, `models`) |
@@ -35,6 +36,7 @@ draws the engine state each frame with thermal (WHOT/BHOT) and NVG shaders and p
 | `src/components/FrontEnd.tsx` | Front end as its own screens (never over the battlefield): slot picker → hub → FOB base cut-away → city map / deploy. The renderer is suspended while it shows; menus open before the world finishes loading |
 | `src/art/mountedGun.tsx` + `src/config/gunMounts.json` | Procedural attachment fitting: per-gun mount anchors + mm/px (scripts/gun-mounts.py); parts' cut-outs (scripts/cutout-attachments.py → public/assets/attachments, listed in src/config/attachmentArt.json) are sized by real mm and placed on the photo |
 | `src/components/GunsmithScreen.tsx` | Full-screen Gunsmith: stats with hover deltas, gun with slot callouts, slot tabs + part cards (equip/unequip/sell/build) |
+| `src/components/GunsmithBench.tsx` | Compact gunsmith in the armory inspector (Squad & gear): the gun photo with fitted parts (`MountedGunPhoto`) and clickable mount points at the `gunMounts.json` anchors; `GunSvg` only as fallback when a gun has no photo |
 | `src/components/cityMapLife.ts` | Ambient life on the campaign tacmap: convoys/drone with trails, heat signatures, fire/smoke, flood ripples, FOB lights, LZ sonar; zoom-based LOD |
 | `src/pwa.ts`, `scripts/sw-template.js` | Service worker / offline cache |
 | `src/version.ts` | Version label (package.json version + build stamp + commit), injected by `vite.config.ts` |

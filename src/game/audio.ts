@@ -26,11 +26,40 @@ const SAMPLE_FILES = {
   upgrade: ['ui_upgradedone.mp3'],
   merge: ['ui_mergecomplete.mp3'],
   ambient: ['ambient_bg.mp3'],
-  menuMusic: ['ui_mainmenumusic1.mp3'],
 } as const;
 type SampleKey = keyof typeof SAMPLE_FILES;
 /** Interface stingers and menu music stay clean; everything else is heard through the camera feed */
-const UI_KEYS = new Set<SampleKey>(['waveStart', 'gameOver', 'upgrade', 'merge', 'menuMusic']);
+const UI_KEYS = new Set<SampleKey>(['waveStart', 'gameOver', 'upgrade', 'merge']);
+
+// Soundtrack (Tawan, 2026-12-18). Streamed through <audio> elements instead of decoded buffers: a 4-minute
+// track decoded to PCM is ~100 MB, too much for phones. Each file is fetched whole into a blob first, so the
+// service worker's cached copy plays fine (Safari's range requests for media break on cached responses).
+const MUSIC_BASE = '/assets/music/';
+export const MUSIC_FILES = {
+  mainTheme: 'main-9th-hope.mp3', // title card + front end (the main theme, per Tawan)
+  elegy: 'main-neon-elegy.mp3', // story intro shots (later: ending / credits)
+  base: 'base-quiet-tension.mp3', // FOB base hub
+  planning: 'base-tactical-planning.mp3', // campaign city map
+  boss: 'boss-ostinato-of-dread.mp3', // mini-boss / district nest boss on the field
+  bossMajor: 'boss-wall-of-noise.mp3', // major boss (endless boss waves, the Hive)
+} as const;
+export type MusicKey = keyof typeof MUSIC_FILES;
+const MUSIC_URLS = new Map<MusicKey, Promise<string | null>>();
+function musicUrl(key: MusicKey): Promise<string | null> {
+  let p = MUSIC_URLS.get(key);
+  if (!p) {
+    p = fetch(MUSIC_BASE + MUSIC_FILES[key])
+      .then((r) => (r.ok && !(r.headers.get('content-type') || '').includes('text/html') ? r.blob() : null))
+      .then((b) => (b ? URL.createObjectURL(b) : null))
+      .catch(() => null);
+    MUSIC_URLS.set(key, p);
+  }
+  return p;
+}
+/** Start downloading soundtrack files in the background (the main theme first) */
+export function prefetchMusic(keys: MusicKey[] = Object.keys(MUSIC_FILES) as MusicKey[]) {
+  void keys.reduce<Promise<unknown>>((chain, k) => chain.then(() => musicUrl(k)), Promise.resolve());
+}
 
 // Start downloading every sample as soon as the page loads (no AudioContext needed for that), so
 // the recorded sounds are ready by the first shot even over a slow Tailscale link. Small/critical
@@ -38,7 +67,7 @@ const UI_KEYS = new Set<SampleKey>(['waveStart', 'gameOver', 'upgrade', 'merge',
 const PREFETCH = new Map<string, Promise<ArrayBuffer | null>>();
 if (typeof window !== 'undefined') {
   const order = (Object.keys(SAMPLE_FILES) as SampleKey[]).sort(
-    (a, b) => Number(a === 'ambient' || a === 'menuMusic') - Number(b === 'ambient' || b === 'menuMusic')
+    (a, b) => Number(a === 'ambient') - Number(b === 'ambient')
   );
   for (const key of order) {
     for (const file of SAMPLE_FILES[key]) {
@@ -69,6 +98,12 @@ class SoundEngineImpl {
   private activeShots = 0;
   private loop: { src: AudioBufferSourceNode; gain: GainNode; key: SampleKey } | null = null;
   private wantedLoop: SampleKey | null = null;
+  private music = new Map<MusicKey, Promise<{ el: HTMLAudioElement; gain: GainNode } | null>>();
+  private curMusic: MusicKey | null = null;
+  private wantedMusic: { key: MusicKey | null; vol: number } = { key: null, vol: 0 };
+  private musicToken = 0;
+  /** a play() the browser refused (no user gesture yet): retried on the next tap / key */
+  private blockedMusic: HTMLAudioElement | null = null;
   public muted = false;
 
   public init() {
@@ -91,6 +126,13 @@ class SoundEngineImpl {
         this.buildFeedChain();
         this.buildNoiseBuffers();
         void this.loadSamples();
+        const retry = () => {
+          const el = this.blockedMusic;
+          if (el && this.curMusic) el.play().then(() => (this.blockedMusic = null), () => {});
+        };
+        window.addEventListener('pointerdown', retry);
+        window.addEventListener('keydown', retry);
+        if (this.wantedMusic.key) this.playMusic(this.wantedMusic.key, this.wantedMusic.vol);
       }
       if (this.ctx.state === 'suspended') {
         void this.ctx.resume();
@@ -301,6 +343,67 @@ class SoundEngineImpl {
     gain.connect(UI_KEYS.has(key) || !this.feedIn ? this.master : this.feedIn);
     src.start(now);
     this.loop = { src, gain, key };
+  }
+
+  /** Soundtrack: crossfades to another track (null = silence); same track again only changes its volume */
+  public playMusic(key: MusicKey | null, vol = 0.35) {
+    this.wantedMusic = { key, vol };
+    const ctx = this.ctx;
+    if (!ctx || !this.master) return;
+    const now = ctx.currentTime;
+    if (key && key === this.curMusic) {
+      void this.music.get(key)?.then((m) => m?.gain.gain.setTargetAtTime(vol, ctx.currentTime, 0.5));
+      return;
+    }
+    const old = this.curMusic;
+    if (old) {
+      void this.music.get(old)?.then((m) => {
+        if (!m) return;
+        m.gain.gain.setTargetAtTime(0, now, 0.5);
+        window.setTimeout(() => {
+          if (this.curMusic !== old) m.el.pause();
+        }, 2600);
+      });
+    }
+    this.curMusic = key;
+    const token = ++this.musicToken;
+    if (!key) return;
+    void this.musicTrack(key).then((m) => {
+      if (!m || token !== this.musicToken) return;
+      const t = ctx.currentTime;
+      m.gain.gain.cancelScheduledValues(t);
+      if (m.el.paused) {
+        m.gain.gain.setValueAtTime(0, t);
+        m.el.currentTime = 0;
+      }
+      m.gain.gain.setTargetAtTime(vol, t, 0.8);
+      m.el.play().then(
+        () => (this.blockedMusic = null),
+        () => (this.blockedMusic = m.el)
+      );
+    });
+  }
+
+  private musicTrack(key: MusicKey) {
+    let p = this.music.get(key);
+    if (!p) {
+      p = musicUrl(key).then((url) => {
+        if (!url || !this.ctx || !this.master) return null;
+        const el = new Audio();
+        el.src = url;
+        el.loop = true;
+        el.preload = 'auto';
+        // through Web Audio, so the master mute / compressor apply (iOS ignores HTMLMediaElement.volume)
+        const src = this.ctx.createMediaElementSource(el);
+        const gain = this.ctx.createGain();
+        gain.gain.value = 0;
+        src.connect(gain);
+        gain.connect(this.master);
+        return { el, gain };
+      });
+      this.music.set(key, p);
+    }
+    return p;
   }
 
   public setMuted(m: boolean) {
