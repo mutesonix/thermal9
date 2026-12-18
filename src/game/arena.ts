@@ -2,8 +2,9 @@
 // off to the side of the FOB map (world X ≈ ARENA_X) so the main battlefield never shows.
 // Pure data: the engine uses it for routes, spawns and walkable space, the renderer builds meshes from it.
 import { buildDowntown } from './cityGen';
+import { buildMission0Arena } from './mission0';
 
-export type ArenaKind = 'alley' | 'street' | 'plaza' | 'compound';
+export type ArenaKind = 'alley' | 'street' | 'plaza' | 'compound' | 'mission0';
 export const ARENA_X = 2000;
 
 export interface Rect {
@@ -372,6 +373,7 @@ function buildPlaza(seed: number, compound: boolean): ArenaLayout {
 }
 
 export function buildArena(kind: ArenaKind, seed: number): ArenaLayout {
+  if (kind === 'mission0') return buildMission0Arena();
   if (kind === 'alley') return buildAlley(seed);
   // round 30: the escort and the hunt are fought in a procedurally generated downtown street grid
   if (kind === 'street') return buildDowntown(seed, 'escort');

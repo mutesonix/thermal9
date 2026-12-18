@@ -167,6 +167,10 @@ export interface CampaignState {
   storySeen: string[];
   /** Number of intel missions succeeded (drives intel story triggers & ending check) */
   intelFound: number;
+  /** Whether Mission 0 tutorial has been completed or skipped on this campaign */
+  mission0Done?: boolean;
+  /** Whether Sgt. Sak survived Mission 0 and joined the roster */
+  sakRecruited?: boolean;
 }
 
 // ---------------------------------------------------------------- ranks
@@ -436,6 +440,8 @@ function readKey(k: string): CampaignState | null {
     if (!c || c.v !== 1 || !Array.isArray(c.zones)) return null;
     if (!Array.isArray(c.storySeen)) c.storySeen = [];
     if (typeof c.intelFound !== 'number' || !Number.isFinite(c.intelFound)) c.intelFound = 0;
+    if (typeof c.mission0Done !== 'boolean') c.mission0Done = c.turn > 1 || c.xp > 0;
+    if (typeof c.sakRecruited !== 'boolean') c.sakRecruited = c.mission0Done;
     return c;
   } catch {
     return null;
@@ -443,6 +449,37 @@ function readKey(k: string): CampaignState | null {
 }
 
 const COMPLETED_KEY = 'thermal9.campaignCompleted';
+const MISSION0_KEY = 'thermal9.mission0Completed';
+
+/** Whether any campaign slot has already finished Mission 0 (allows skipping on subsequent runs) */
+export function mission0CompletedEver(): boolean {
+  try {
+    if (localStorage.getItem(MISSION0_KEY) === '1') return true;
+  } catch {
+    /* storage unavailable */
+  }
+  return !!getCampaign()?.mission0Done;
+}
+
+/** Mark Mission 0 finished (or skipped) and recruit Sgt. Sak into the campaign starter roster */
+export function completeMission0(skipped = false) {
+  const c = getCampaign();
+  if (c) {
+    c.mission0Done = true;
+    c.sakRecruited = true;
+    c.log.unshift(
+      skipped
+        ? 'T1 · ข้าม Mission 0 — จ่าศักดิ์พร้อมร่วมหน่วยที่ FOB Anchor'
+        : 'T1 · Mission 0 เสร็จสิ้น — จ่าศักดิ์เข้าร่วมหน่วยที่ FOB Anchor',
+    );
+    saveCampaign();
+  }
+  try {
+    localStorage.setItem(MISSION0_KEY, '1');
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 /** Endless mode unlocks once any campaign has been won (kept apart from the campaign so a new one doesn't relock it) */
 export function campaignCompleted(): boolean {
@@ -514,6 +551,8 @@ export function newCampaign(seed = (Math.random() * 2 ** 31) >>> 0): CampaignSta
     won: false,
     storySeen: [],
     intelFound: 0,
+    mission0Done: false,
+    sakRecruited: false,
   };
   saveCampaign();
   return cache;

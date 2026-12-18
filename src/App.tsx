@@ -20,6 +20,8 @@ import { CampaignCoach } from './components/CampaignCoach';
 import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
 import { StorySceneOverlay } from './components/StoryScene';
+import { Mission0Hud } from './components/Mission0Hud';
+import { getCampaign, newCampaign } from './game/campaign';
 import { sceneById, type StoryScene } from './game/story';
 import { AirdropModal, BriefingModal, DebugOverlay, DebriefModal, GameOverModal, PromotionModal } from './components/Modals';
 import { ModelLab } from './lab/ModelLab';
@@ -89,8 +91,14 @@ function GameApp() {
   const prevPhaseRef = useRef(snap.phase);
   const [dismissRotate, setDismissRotate] = useState(false);
   const [booted, setBooted] = useState(false);
-  // first launch plays the whole intro; later launches open on the title card
-  const [intro, setIntro] = useState<'full' | 'title' | null>(() => (introSeen() ? 'title' : 'full'));
+  // first launch plays the whole intro; later launches open on the title card (?mission0=1 / ?story=... skips intro)
+  const [intro, setIntro] = useState<'full' | 'title' | null>(() => {
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('mission0') === '1' || sp.get('story')) return null;
+    }
+    return introSeen() ? 'title' : 'full';
+  });
   const [load, setLoad] = useState<LoadState>({ world: { done: 0, total: 0, label: '' }, sound: { done: 0, total: 0 }, fonts: false });
   useEffect(() => {
     const mq = window.matchMedia(compactQuery);
@@ -201,6 +209,16 @@ function GameApp() {
   useEffect(() => {
     if (booted) prefetchMusic(['mainTheme', 'elegy', 'base', 'planning', 'boss', 'bossMajor']);
   }, [booted]);
+
+  const mission0UrlRan = useRef(false);
+  useEffect(() => {
+    if (!booted || !worldReady || mission0UrlRan.current) return;
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mission0') === '1') {
+      mission0UrlRan.current = true;
+      if (!getCampaign()) newCampaign();
+      if (engine.startMission0()) setMenuMode(null);
+    }
+  }, [booted, worldReady, engine]);
 
   // Sync modal pause flag to engine
   useEffect(() => {
@@ -343,7 +361,7 @@ function GameApp() {
           </div>
         </div>
         <LootFeed feed={snap.lootFeed} />
-        <SideOpHud snap={snap} engine={engine} />
+        {!snap.mission0 && <SideOpHud snap={snap} engine={engine} />}
       </main>
 
       {/* FLOATING C2 HUD DOCKS */}
@@ -461,6 +479,10 @@ function GameApp() {
           onLaunched={() => {
             setMenuMode(null);
           }}
+          onStartMission0={() => {
+            if (!getCampaign()) newCampaign();
+            if (engine.startMission0()) setMenuMode(null);
+          }}
         />
       )}
       {booted && menuMode === 'title' && (
@@ -471,6 +493,10 @@ function GameApp() {
           engine={engine}
           worldReady={worldReady}
           onCampaignMap={() => setMenuMode('campaign')}
+          onStartMission0={() => {
+            if (!getCampaign()) newCampaign();
+            if (engine.startMission0()) setMenuMode(null);
+          }}
           onContinueEndless={(slot) => engine.loadGame(slot) && setMenuMode(null)}
           onNewEndless={() => {
             engine.resetGame();
@@ -496,6 +522,16 @@ function GameApp() {
           onLoaded={() => setMenuMode(null)}
           onMainMenu={() => {
             setFrontView(snap.campaign ? 'base-campaign' : 'base-endless');
+            setMenuMode('title');
+          }}
+        />
+      )}
+      {snap.mission0 && (
+        <Mission0Hud
+          snap={snap}
+          engine={engine}
+          onMission0Complete={() => {
+            setFrontView('base-campaign');
             setMenuMode('title');
           }}
         />

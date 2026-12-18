@@ -13,8 +13,10 @@ import {
   MISSIONS,
   abandonCampaign,
   buildOp,
+  completeMission0,
   getCampaign,
   getCity,
+  mission0CompletedEver,
   newCampaign,
   rankIndex,
   zoneBlock,
@@ -46,7 +48,19 @@ function rng(seed: number) {
   };
 }
 
-export function CampaignScreen({ snap, engine, onBack, onLaunched }: { snap: UISnapshot; engine: GameEngine; onBack: () => void; onLaunched: () => void }) {
+export function CampaignScreen({
+  snap,
+  engine,
+  onBack,
+  onLaunched,
+  onStartMission0,
+}: {
+  snap: UISnapshot;
+  engine: GameEngine;
+  onBack: () => void;
+  onLaunched: () => void;
+  onStartMission0: () => void;
+}) {
   const [showUpgrades, setShowUpgrades] = useState(false);
   const [, setTick] = useState(0);
   const refresh = () => setTick((t) => t + 1);
@@ -137,6 +151,29 @@ export function CampaignScreen({ snap, engine, onBack, onLaunched }: { snap: UIS
 
       {/* top-centre: what needs you now */}
       <div className="absolute left-1/2 -translate-x-1/2 top-4 sm:top-5 flex flex-col items-center gap-2 w-[min(520px,60vw)]">
+        {!camp.mission0Done && (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              className="px-4 py-2 border text-[13px] font-medium"
+              style={{ borderColor: 'var(--signal-amber)', color: 'var(--signal-amber)', background: 'rgba(5,5,5,0.88)' }}
+              onClick={onStartMission0}
+            >
+              เล่น Mission 0 (Tutorial) ▶
+            </button>
+            {mission0CompletedEver() && (
+              <button
+                className="px-3 py-2 border text-[12px]"
+                style={{ borderColor: 'var(--border-strong)', color: 'var(--text-muted)', background: 'rgba(5,5,5,0.88)' }}
+                onClick={() => {
+                  completeMission0(true);
+                  refresh();
+                }}
+              >
+                ข้าม (Skip)
+              </button>
+            )}
+          </div>
+        )}
         {camp.active && (
           <button
             className="px-5 py-2.5 border text-[14px] hover:bg-white hover:text-black"

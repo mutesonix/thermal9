@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { getMeta } from '../game/meta';
-import { COMMANDER_RANKS, campaignBase, campaignCompleted, getCampaign, rankIndex } from '../game/campaign';
+import { COMMANDER_RANKS, campaignBase, campaignCompleted, completeMission0, getCampaign, mission0CompletedEver, rankIndex } from '../game/campaign';
 import { markSeen, pendingScenes, sceneDelivery, type StoryScene } from '../game/story';
 import { activeSlot, slotSummary } from '../game/slots';
 import { CommsInbox } from './CommsInbox';
@@ -40,6 +40,7 @@ export function FrontEnd({
   engine,
   worldReady,
   onCampaignMap,
+  onStartMission0,
   onContinueEndless,
   onNewEndless,
   onIntro,
@@ -50,6 +51,7 @@ export function FrontEnd({
   engine: GameEngine;
   worldReady: boolean;
   onCampaignMap: () => void;
+  onStartMission0: () => void;
   onContinueEndless: (slot: 'auto' | 'manual') => void;
   onNewEndless: () => void;
   onIntro: () => void;
@@ -117,6 +119,7 @@ export function FrontEnd({
               openOverlay={setOverlay}
               onPlayStory={(s) => setActiveStory(s)}
               onCampaignMap={onCampaignMap}
+              onStartMission0={onStartMission0}
               onContinueEndless={onContinueEndless}
               onNewEndless={onNewEndless}
             />
@@ -287,6 +290,7 @@ function BaseView({
   openOverlay,
   onPlayStory,
   onCampaignMap,
+  onStartMission0,
   onContinueEndless,
   onNewEndless,
 }: {
@@ -295,6 +299,7 @@ function BaseView({
   openOverlay: (o: 'upgrades' | 'tutorial' | 'intel' | 'comms' | 'settings') => void;
   onPlayStory: (scene: StoryScene) => void;
   onCampaignMap: () => void;
+  onStartMission0: () => void;
   onContinueEndless: (slot: 'auto' | 'manual') => void;
   onNewEndless: () => void;
 }) {
@@ -377,6 +382,44 @@ function BaseView({
           </span>
         )}
       </div>
+
+      {mode === 'campaign' && (!camp || !camp.mission0Done) && (
+        <div
+          className="mb-3 border px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+          style={{ borderColor: 'var(--signal-amber)', background: 'rgba(232,163,61,0.12)' }}
+        >
+          <div>
+            <div className="font-mono text-[10px] tracking-[0.16em]" style={{ color: 'var(--signal-amber)' }}>
+              MISSION 0 // TUTORIAL · คืนแรกที่โรงพยาบาล
+            </div>
+            <div className="text-[13px] mt-0.5" style={{ color: 'var(--text-main)' }}>
+              พาดาวออกจากโรงพยาบาลไปสมทบจ่าศักดิ์ที่สี่แยก (ไม่มี permadeath)
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!worldReady}
+              className="aaa-btn-amber px-4 py-1.5 text-[11px] tracking-[0.12em] disabled:opacity-40"
+              onClick={onStartMission0}
+            >
+              เริ่ม MISSION 0 ▶
+            </button>
+            {mission0CompletedEver() && (
+              <button
+                type="button"
+                className="tp-chip"
+                onClick={() => {
+                  completeMission0(true);
+                  setBaseTick((t) => t + 1);
+                }}
+              >
+                ข้าม (SKIP)
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {mode === 'campaign' && nextScene && (
         <div
