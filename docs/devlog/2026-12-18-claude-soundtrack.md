@@ -1,7 +1,7 @@
 # Soundtrack: Tawan's 6 tracks wired into the game
 - Date: 2026-12-18
 - Agent: claude
-- Branch / PR: claude/project-thread-8wht5s · PR TBD
+- Branch / PR: claude/project-thread-8wht5s · #20
 - สรุป (Thai, 1–2 lines for Tawan): ใส่เพลง 6 เพลงเข้าเกมแล้ว เพลงหลักหน้าเมนูคือ 9th Hope ตามที่สั่ง, Neon Elegy ตอน intro เล่าเรื่อง, Quiet Tension ในฐาน FOB, Tactical Planning หน้าแผนที่แคมเปญ, Ostinato of Dread ตอนมินิบอส/บอสประจำเขตโผล่ และ Wall of Noise ตอนบอสใหญ่
 
 ## What changed
