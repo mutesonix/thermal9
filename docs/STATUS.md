@@ -20,3 +20,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/gunsmith-mounts | claude | #12 | Full-screen Gunsmith + procedural attachment mount points | merged |
 | claude/citymap-alive | claude | #13 | Campaign map ambient life: convoys, drone, heat, fire/smoke, flood, LOD | merged |
 | claude/side-ops-forced | claude | #16 | Campaign district missions compulsory (after W1 + before boss), Endless side ops optional | open |
+| claude/project-thread-m7nzvn | claude | (see PR) | Squad inspector gunsmith uses the real gun photo + fitted attachment art | open |
