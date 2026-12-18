@@ -21,6 +21,7 @@ draws the engine state each frame with thermal (WHOT/BHOT) and NVG shaders and p
 | `src/game/sideops.ts` | Side operations (Escort, Hunt …). Endless: optional, one per break. Campaign: the district's missions are compulsory, scheduled by `missionDue` in campaign.ts (after wave 1 + before the boss wave, Hive recon after wave 2); `engine.startNextWave` refuses to deploy while one is due |
 | `src/game/meta.ts` | Meta progression: upgrade tree, weapon tiers, vault (saved locally) |
 | `src/game/audio.ts` | `SoundEngine` |
+| `public/assets/music/` | Soundtrack (6 tracks from Tawan). `SoundEngine.playMusic(key)` streams them through `<audio>` elements via blob URLs; `App.tsx` picks the track: intro story = Neon Elegy, title/slots/mode select = 9th Hope (main theme), FOB base = Quiet Tension, campaign map = Tactical Planning, in battle mini/nest boss = Ostinato of Dread, full boss = Wall of Noise (over the battlefield ambience) |
 | `src/game/device.ts` | Touch / phone / tablet detection |
 | `src/config/balance.ts`, `fob.ts` | All tuning numbers: weapons, enemies, classes, ranks, waves, economy, FOB |
 | `src/render/` | three.js renderer, thermal shaders, GLB loaders (`glbWorld`, `glbSoldier`, `models`) |

@@ -362,7 +362,7 @@ export interface UISnapshot {
   selectedOperatorId: number;
   inventoryWeapons: WeaponInstance[];
   inventoryAttachments: { uid: string; baseId: string }[];
-  activeBoss: { name: string; thaiName: string; hp: number; maxHp: number; type: EnemyTypeId; armor: number } | null;
+  activeBoss: { name: string; thaiName: string; hp: number; maxHp: number; type: EnemyTypeId; armor: number; /** a full boss, not a mini-boss */ major: boolean } | null;
   pendingAirdrop: { isMajorBoss: boolean; choices: AirdropChoice[] } | null;
   pendingPromotionModal: PromotionModalState | null;
   pendingDebrief: WaveDebrief | null;
