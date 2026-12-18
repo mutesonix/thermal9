@@ -1,7 +1,7 @@
 # Real gun sounds, audio balance, SFX / Soundtrack volume
 - Date: 2026-12-18
 - Agent: claude
-- Branch / PR: claude/project-thread-i0npwe · #? (stacked on #20 soundtrack)
+- Branch / PR: claude/project-thread-i0npwe · #22 (stacked on #20 soundtrack)
 - สรุป (Thai, 1–2 lines for Tawan): เปลี่ยนเสียงปืนเป็นเสียงจริงจากแพ็ก Snake's Authentic Gun Sounds แยกตามขนาดกระสุนและปืนแต่ละกระบอก + เสียงรีโหลดจริง 6 แบบ, ปรับความดังทุกเสียงให้สมดุล และเพิ่มแถบเลื่อน Master / SFX / Soundtrack ในหน้า Settings
 
 ## What changed
