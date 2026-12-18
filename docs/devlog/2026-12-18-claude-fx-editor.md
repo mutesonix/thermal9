@@ -1,7 +1,7 @@
 # FX Editor (explosion / fire / smoke) + shared presets file
 - Date: 2026-12-18
 - Agent: claude
-- Branch / PR: claude/project-thread-w70x8p · PR (see STATUS)
+- Branch / PR: claude/project-thread-w70x8p · #38
 - สรุป: แยกโปรแกรม FX Editor ออกจากเกม (fx-editor.html / START_FX_EDITOR.bat) ปรับระเบิด ไฟ ควันด้วยแถบเลื่อน ดูผลสดในฉากเกมจริง กดเซฟแล้วเขียน public/fx/presets.json ไฟล์เดียวที่เกมโหลด ค่าเริ่มต้นหน้าตาเหมือนเดิมทุกอย่าง
 
 ## What changed
