@@ -3,7 +3,7 @@
 Story design (Thai, the source of truth for plot): https://claude.ai/artifact/1eLy963sfTzGMVFMw6xTru
 Follow AGENTS.md for every task (own branch `<agent>/<topic>`, PR only, devlog, docs, `bun run lint` + `bun run build`).
 
-สรุป (Thai): แบ่งงานใส่เนื้อเรื่องเข้าเกม 8 งาน งานเขียนโค้ดหนักๆ ให้ Antigravity (Gemini) ทำ 6 งาน ส่วน Claude เขียนบทพูดภาษาไทยทั้งหมด 1 งาน และรีวิว 1 งาน ทำตามลำดับในตาราง งาน S1 ต้องเสร็จก่อน งานอื่นถึงจะทำคู่กันได้
+สรุป (Thai): แบ่งงานใส่เนื้อเรื่องเข้าเกม 8 งาน (+ งาน V1 ปรับหน้าแผนที่ให้เป็นโทน thermal แบบ PSX dither) งานเขียนโค้ดหนักๆ ให้ Antigravity (Gemini) ทำ 6 งาน ส่วน Claude เขียนบทพูดภาษาไทยทั้งหมด 1 งาน และรีวิว 1 งาน ทำตามลำดับในตาราง งาน S1 ต้องเสร็จก่อน งานอื่นถึงจะทำคู่กันได้
 
 ## Order and owners
 
@@ -17,6 +17,7 @@ Follow AGENTS.md for every task (own branch `<agent>/<topic>`, PR only, devlog, 
 | S6 | Boss story: nest-boss tags + Hive final boss phases | Antigravity | S1 | L |
 | S7 | Ending: podium choice + epilogue + credits | Antigravity | S3, S4 | M |
 | S8 | Story-fit review of S3–S7 PRs | Claude | each PR | S |
+| V1 | Campaign map look: in-game thermal tone + raw PSX dither | Antigravity | — (independent) | M |
 
 Antigravity can start S3–S7 with placeholder lines; S2 drops the real text into the same data file later.
 
@@ -67,6 +68,14 @@ Antigravity can start S3–S7 with placeholder lines; S2 drops the real text int
 ### S7 · Ending
 - After the Hive: `hive.end` scenes, then podium choice ("ยิ้มรับเหรียญ" / "พูดความจริง"); truth outcome depends on `intelFound` (all files vs not). Epilogue scenes, the "ต้นน้ำ-24" post-credit shot, credits with the fiction disclaimer, Neon Elegy.
 - Endless unlocks after this (already the rule).
+
+### V1 · Campaign map look (Tawan, 2026-12-18)
+- Tawan: the campaign map is too crisp; it should look like the main game's thermal picture, and from now on the look goes toward raw PSX dither.
+- Where: `src/components/CityMap3D.tsx` (three.js city tacmap) + its 2D overlays; reuse the in-game thermal colour grading from `src/render/` (follow the current optic: WHOT / BHOT / NVG tint) so the map and battle read as the same camera.
+- PSX pass as a post-process on the map renderer: render to a low-res target (about 360–480 px tall), upscale with nearest filtering, 4×4 Bayer ordered dither, colour quantised to a small thermal palette, slight vertex snapping and affine-looking texture wobble only if cheap, plus the existing scanline/noise feel of the FLIR HUD.
+- Keep labels, routes and selection readable: draw UI text and route lines after the dither pass (crisp), only the city/world goes through it.
+- Make it one reusable pass (e.g. `src/render/psxDither.ts`) so the same look can later go on the battle view and menus.
+- Done when: before/after screenshots at 1440×900 and phone portrait in the PR, no FPS drop worse than 10% on the map.
 
 ## Claude tasks
 
