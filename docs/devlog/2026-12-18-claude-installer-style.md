@@ -5,7 +5,7 @@
 - สรุป: installer .exe เป็นธีมมืดแบบ thermal มีโลโก้ THERMAL 9 และหน้า note จาก dev ชวนส่ง feedback มาที่ sunn.studio.cnx@gmail.com
 
 ## What changed
-- Dark header/Welcome/Finish pages (MUI_BGCOLOR 0A0A0A), sidebar + header bitmaps made from `public/brand` logos with the white-hot palette bar.
+- Dark header/Welcome/Finish pages (MUI_BGCOLOR 0A0A0A), sidebar + header bitmaps in the main menu style (grayscale city backdrop `public/intro/shot5-last.jpg`, white wordmark, amber `#d4a24c` label, hairline rules). First version used an orange glow; Tawan said it broke the theme, so it now copies the menu.
 - Welcome page = note from the dev (English + one Thai line) with the feedback email.
 - Finish page: "LINK ESTABLISHED", reminder that updates come in-game, clickable mailto link to sunn.studio.cnx@gmail.com.
 - `MUI_FORCECLASSICCONTROLS` so the Finish checkboxes stay readable on the dark background.

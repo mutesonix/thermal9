@@ -3,9 +3,9 @@
 ; before any page is inserted, so the MUI defines below apply to the Welcome and Finish pages.
 ; Saved as UTF-8 with BOM so NSIS reads the Thai line correctly.
 
-; Dark thermal colours for the header, Welcome and Finish pages (and the uninstaller header).
+; Colours from the game menu (src/index.css: bg-panel, text-main, signal-amber) for the header, Welcome and Finish pages (and the uninstaller header).
 !define MUI_BGCOLOR "0A0A0A"
-!define MUI_TEXTCOLOR "EDEDED"
+!define MUI_TEXTCOLOR "E9E9E7"
 ; Without this, Windows themes draw the Finish-page checkbox text black (unreadable on dark).
 !define MUI_FORCECLASSICCONTROLS
 
@@ -18,4 +18,4 @@
 !define MUI_FINISHPAGE_TEXT "THERMAL-9 is installed. New versions install from inside the game with the Update button.$\r$\n$\r$\nFound a bug or have an idea? Email the dev:"
 !define MUI_FINISHPAGE_LINK "sunn.studio.cnx@gmail.com"
 !define MUI_FINISHPAGE_LINK_LOCATION "mailto:sunn.studio.cnx@gmail.com?subject=THERMAL-9%20feedback"
-!define MUI_FINISHPAGE_LINK_COLOR "FF8A2A"
+!define MUI_FINISHPAGE_LINK_COLOR "D4A24C"
