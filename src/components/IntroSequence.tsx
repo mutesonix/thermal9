@@ -44,13 +44,14 @@ function markIntroSeen() {
   }
 }
 
-export function IntroSequence({ onDone, titleOnly = false }: { onDone: () => void; titleOnly?: boolean }) {
+export function IntroSequence({ onDone, titleOnly = false, onStage }: { onDone: () => void; titleOnly?: boolean; onStage?: (stage: 'story' | 'title') => void }) {
   const last = INTRO_SHOTS.length - 1;
   const [i, setI] = useState(titleOnly ? last : 0);
   const [mediaIdx, setMediaIdx] = useState(titleOnly ? 1 : 0); // title-only launches start on the held frame
   const shot = INTRO_SHOTS[i];
   const isTitle = i === last;
   const timer = useRef<number | null>(null);
+  useEffect(() => onStage?.(isTitle ? 'title' : 'story'), [isTitle, onStage]);
   const finish = useCallback(() => {
     markIntroSeen();
     onDone();

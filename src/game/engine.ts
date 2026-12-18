@@ -4491,7 +4491,7 @@ export class GameEngine {
   }
 
   public getSnapshot(): UISnapshot {
-    const boss = this.enemies.find((e) => e.isBoss || e.isMiniBoss) ?? null;
+    const boss = this.enemies.find((e) => e.isBoss) ?? this.enemies.find((e) => e.isMiniBoss) ?? null;
     const pressure = computeWavePressure(this.operators, this.doctrines, this.wave);
 
     return {
@@ -4569,6 +4569,7 @@ export class GameEngine {
             maxHp: boss.maxHp,
             type: boss.type,
             armor: boss.armor,
+            major: !!boss.isBoss,
           }
         : null,
       pendingAirdrop: this.pendingAirdrop,

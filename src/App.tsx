@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { GameEngine } from './game/engine';
-import { SoundEngine, soundsDownloaded } from './game/audio';
+import { SoundEngine, soundsDownloaded, prefetchMusic, type MusicKey } from './game/audio';
 import type { UISnapshot } from './game/types';
 import { DroneRenderer } from './render/DroneRenderer';
 import { IS_TOUCH } from './game/device';
@@ -156,10 +156,29 @@ function GameApp() {
     if (rendererRef.current) rendererRef.current.suspended = worldReady && (menuMode === 'title' || menuMode === 'campaign');
   }, [menuMode, worldReady]);
 
-  // Music bed: menu theme on the title screen, battlefield ambience in game.
+  // Soundtrack + ambience. Story intro shots: Neon Elegy; title card / save slots / mode select: 9th Hope (main
+  // theme); FOB base: Quiet Tension; campaign city map: Tactical Planning; in battle the battlefield ambience,
+  // with Ostinato of Dread over it while a mini-boss / nest boss is up and Wall of Noise for a full boss.
+  const [introStage, setIntroStage] = useState<'story' | 'title'>('title');
+  const inFront = menuMode === 'title' || menuMode === 'campaign';
+  const bossMusic: MusicKey | null = snap.activeBoss ? (snap.activeBoss.major ? 'bossMajor' : 'boss') : null;
+  const music: MusicKey | null = intro
+    ? introStage === 'story'
+      ? 'elegy'
+      : 'mainTheme'
+    : menuMode === 'campaign'
+      ? 'planning'
+      : menuMode === 'title'
+        ? frontView === 'base-campaign' || frontView === 'base-endless'
+          ? 'base'
+          : 'mainTheme'
+        : bossMusic;
   // Browsers only allow audio after a user gesture, so the first click/key unlocks it.
   useEffect(() => {
-    const apply = () => SoundEngine.playLoop(menuMode === 'title' || menuMode === 'campaign' ? 'menuMusic' : 'ambient', menuMode === 'title' || menuMode === 'campaign' ? 0.3 : 0.16);
+    const apply = () => {
+      SoundEngine.playLoop(inFront || intro ? null : 'ambient', 0.16);
+      SoundEngine.playMusic(music, inFront || intro ? 0.38 : 0.3);
+    };
     apply();
     const unlock = () => {
       SoundEngine.init();
@@ -171,7 +190,10 @@ function GameApp() {
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
     };
-  }, [menuMode]);
+  }, [music, inFront, intro]);
+  useEffect(() => {
+    if (booted) prefetchMusic(['mainTheme', 'elegy', 'base', 'planning', 'boss', 'bossMajor']);
+  }, [booted]);
 
   // Sync modal pause flag to engine
   useEffect(() => {
@@ -416,7 +438,7 @@ function GameApp() {
       />
       <TargetDesignator engine={engine} rendererRef={rendererRef} hidden={!!menuMode || showArmory || showBriefing} />
       {!booted && <LoadingScreen state={load} />}
-      {booted && intro && <IntroSequence key={intro} titleOnly={intro === 'title'} onDone={() => setIntro(null)} />}
+      {booted && intro && <IntroSequence key={intro} titleOnly={intro === 'title'} onStage={setIntroStage} onDone={() => setIntro(null)} />}
       {booted && !menuMode && snap.campaign && <CampaignCoach snap={snap} engine={engine} paused={showArmory || showSideOps || showBriefing} />}
       {booted && menuMode === 'campaign' && (
         <CampaignScreen
