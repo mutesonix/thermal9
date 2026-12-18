@@ -351,6 +351,8 @@ export interface UISnapshot {
   lootFeed: { id: number; attachmentId: string; tier: 'basic' | 'tactical' | 'spec' | 'elite' | 'proto'; source: string; at: number }[];
   /** Side op in progress (loot farming between waves) */
   sideOp: import('./sideops').SideOpView | null;
+  /** Mission 0 tutorial mission (S5) when running, else null */
+  mission0: import('./mission0').Mission0View | null;
   /** OPERATION RECLAIM: the district op in progress (null = endless mode) */
   campaign: (import('./campaign').CampaignOp & { waveIndex: number; waveCount: number; missionDue: boolean; nextMissionWave: number | null }) | null;
   campaignReport: import('./campaign').OpReport | null;

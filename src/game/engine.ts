@@ -108,6 +108,7 @@ import {
   campaignBaseEffects,
   campaignWeaponWave,
   checkpointOp,
+  completeMission0,
   finishOp,
   getCampaign,
   markFallen,
@@ -120,6 +121,15 @@ import {
   type OpReport,
   type ZoneMission,
 } from './campaign';
+import {
+  MISSION0_EXTRACT_SECONDS,
+  MISSION0_INTERSECTION_ALONG,
+  MISSION0_STAGE_OBJECTIVE,
+  MISSION0_WAVES,
+  mission0SandbagBlocks,
+  type Mission0Stage,
+  type Mission0View,
+} from './mission0';
 import type {
   AcidGlobEntity,
   AirdropChoice,
@@ -363,6 +373,19 @@ export class GameEngine {
   private reserveOps: OperatorEntity[] = [];
   private hpWaveBonus = 0;
 
+  // ---- Mission 0 tutorial (see mission0.ts)
+  private mission0: {
+    stage: Mission0Stage;
+    thermalToggled: boolean;
+    sandbagsPlaced: boolean;
+    copKia: boolean;
+    copTimer: number;
+    extractLeft: number | null;
+    pendingBeat: string | null;
+    waveNum: number;
+    copOpId: number | null;
+  } | null = null;
+
   private uidCounter = 1;
   private enemyIdCounter = 1;
   private projIdCounter = 1;
@@ -476,6 +499,7 @@ export class GameEngine {
     this.lastSideOpResult = null;
     this.reserveOps = [];
     this.hpWaveBonus = 0;
+    this.mission0 = null;
     this.scrap += metaStartSalvage();
     this.parts += metaStartParts();
     this.baseMaxHp = Math.round(ECONOMY.BASE_MAX_HP * (1 + metaFobHpPct() / 100));
@@ -741,6 +765,7 @@ export class GameEngine {
       return;
     }
     this.optic = mode;
+    if (this.mission0 && !this.mission0.thermalToggled) this.mission0.thermalToggled = true;
     SoundEngine.playClick(900);
     this.showRadio(`OPTIC SENSOR: ${mode.toUpperCase()}`);
     this.notifyUI(true);
@@ -1384,7 +1409,7 @@ export class GameEngine {
     const w = this.wave + this.hpWaveBonus;
     let hp = def.hp;
     if (type === 'JUG') {
-      hp = Math.round(def.hp * WAVE_CONFIG.juggernautHpMult(w));
+      hp = Math.round(def.hp * WAVE_CONFIG.juggernautHpMult(w) * (this.mission0 ? 0.25 : 1));
     } else if (type === 'TYR') {
       hp = Math.round(def.hp * WAVE_CONFIG.tyrantHpMult(w));
     } else {
@@ -1442,6 +1467,22 @@ export class GameEngine {
     const s = this.sideOp!;
     const L = s.arena;
     const big = type === 'JUG' || type === 'TYR';
+    if (this.mission0) {
+      const m = this.mission0;
+      const sp =
+        m.stage === 'riverside_wave1'
+          ? L.spawns[0]
+          : big
+          ? L.spawns[Math.min(3, L.spawns.length - 1)]
+          : L.spawns[Math.min(L.spawns.length - 1, 1 + Math.floor(Math.random() * 2))];
+      this.spawnEnemy(type, sp.x + (Math.random() - 0.5) * 1.0, sp.z + (Math.random() - 0.5) * 1.0);
+      const e = this.enemies[this.enemies.length - 1];
+      e.route = [{ x: sp.mouth.x, z: sp.mouth.z }];
+      e.vx = 0;
+      e.vz = 0;
+      e.focusCiv = !!s.civ && !big && Math.random() < 0.25;
+      return;
+    }
     // route maps: contacts come out of the side passages / cross streets around the team, mostly ahead,
     // some from behind; the big ones always come up the far end
     let pool = L.spawns;
@@ -1489,7 +1530,15 @@ export class GameEngine {
     const s = this.sideOp!;
     const L = s.arena;
     const ops = this.operators;
-    if (L.routeLen > 0 && s.progress < L.routeLen) {
+    const maxRoute =
+      this.mission0 === null
+        ? L.routeLen
+        : this.mission0.stage === 'riverside_wave1'
+        ? MISSION0_INTERSECTION_ALONG
+        : this.mission0.stage === 'heli_extract'
+        ? L.routeLen
+        : s.progress;
+    if (L.routeLen > 0 && s.progress < maxRoute) {
       const anchor = pointAlong(L.route, s.progress);
       const guard = s.civ ?? anchor;
       let close = false;
@@ -1500,7 +1549,7 @@ export class GameEngine {
         }
       }
       // the team stops to fight when something is on top of them, otherwise keeps walking
-      if (!close) s.progress = Math.min(L.routeLen, s.progress + (s.civ ? SIDE_OP_RULES.ESCORT_SPEED : SIDE_OP_RULES.SWEEP_SPEED) * dt);
+      if (!close) s.progress = Math.min(maxRoute, s.progress + (s.civ ? SIDE_OP_RULES.ESCORT_SPEED : SIDE_OP_RULES.SWEEP_SPEED) * dt);
     }
     if (s.civ) {
       const goal = pointAlong(L.route, s.progress);
@@ -1699,6 +1748,7 @@ export class GameEngine {
   }
 
   private stepSimulation(dt: number) {
+    if (this.mission0?.pendingBeat) return;
     // Decay AGC whiteout
     if (this.agcWhiteoutPulse > 0) {
       this.agcWhiteoutPulse = Math.max(0, this.agcWhiteoutPulse - dt * 1.35);
@@ -3391,6 +3441,11 @@ export class GameEngine {
 
   private hurtOperator(op: OperatorEntity, dmg: number) {
     if (!this.sideOp || !this.operators.includes(op)) return;
+    if (this.mission0) {
+      // No permadeath in Mission 0 tutorial
+      op.hp = Math.max(25, (op.hp ?? SIDE_OP_RULES.OP_HP) - dmg);
+      return;
+    }
     op.hp = Math.max(0, (op.hp ?? SIDE_OP_RULES.OP_HP) - dmg);
     if (op.hp > 0 && op.hp < SIDE_OP_RULES.OP_HP * 0.3 && !op.secondWindUsed && hasClassSkill(op, 'second_wind')) {
       op.secondWindUsed = true;
@@ -3410,8 +3465,211 @@ export class GameEngine {
     if (this.operators.length && !this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
   }
 
+  // ------------------------------------------------------------------ Mission 0 (S5)
+  public startMission0(): boolean {
+    SoundEngine.init();
+    this.resetGame();
+    const thana = this.createOperator(0, 'THANA (THERMAL)', 'M4', 101);
+    thana.unitClass = 'RIFLEMAN';
+    thana.hp = SIDE_OP_RULES.OP_HP;
+    if (thana.weapon) thana.weapon.mk = 2;
+    this.operators = [thana];
+    this.selectedOperatorId = thana.id;
+
+    const arena = buildArena('mission0', 0);
+    const start = arena.route[0];
+    this.fires = [];
+    this.flares = [];
+    this.sideOp = {
+      id: 'convoy',
+      timeLeft: null,
+      convoyHp: SIDE_OP_RULES.CONVOY_HP,
+      haul: [],
+      kia: [],
+      elapsed: 0,
+      arena,
+      progress: 0,
+      civ: { x: start.x, z: start.z, yaw: Math.PI, speed: 0, stride: 0 },
+      boundGroup: 0,
+      boundTimer: SIDE_OP_RULES.BOUND_TIME,
+      mission: null,
+      hazardLeft: null,
+    };
+    this.mission0 = {
+      stage: 'hospital_start',
+      thermalToggled: false,
+      sandbagsPlaced: false,
+      copKia: false,
+      copTimer: 0,
+      extractLeft: null,
+      pendingBeat: 'hospital_start',
+      waveNum: 0,
+      copOpId: null,
+    };
+    this.phase = 'COMBAT';
+    this.night = 'CLEAR';
+    this.enemies = [];
+    this.projectiles = [];
+    this.acidGlobs = [];
+    this.spawnQueue = [];
+    this.spawnElapsed = 0;
+    this.repositionOperators();
+    this.showRadio('MISSION 0 // คืนแรกที่ลานจอดรถโรงพยาบาล');
+    this.notifyUI(true);
+    return true;
+  }
+
+  public ackMission0Beat() {
+    const m = this.mission0;
+    if (!m) return;
+    m.pendingBeat = null;
+    if (m.stage === 'done') {
+      completeMission0(false);
+      this.mission0 = null;
+      this.sideOp = null;
+      this.enemies = [];
+      this.projectiles = [];
+      this.acidGlobs = [];
+      this.spawnQueue = [];
+      this.phase = 'PREP';
+      this.repositionOperators();
+    }
+    this.notifyUI(true);
+  }
+
+  public advanceMission0FromHospital() {
+    const m = this.mission0;
+    if (!m || m.stage !== 'hospital_start') return;
+    m.stage = 'riverside_wave1';
+    m.waveNum = 1;
+    m.pendingBeat = 'riverside_escort';
+    this.spawnElapsed = 0;
+    this.spawnQueue = MISSION0_WAVES.wave1.map((q) => ({ ...q }));
+    this.notifyUI(true);
+  }
+
+  public placeMission0Sandbags() {
+    const m = this.mission0;
+    const s = this.sideOp;
+    if (!m || !s || m.stage !== 'intersection_prep') return;
+    if (!m.sandbagsPlaced) {
+      s.arena.blocks.push(...mission0SandbagBlocks());
+      m.sandbagsPlaced = true;
+    }
+    m.stage = 'wave2_defense';
+    m.waveNum = 2;
+    m.copTimer = 3.5;
+    this.spawnElapsed = 0;
+    this.spawnQueue = MISSION0_WAVES.wave2.map((q) => ({ ...q }));
+    this.showRadio('FOB SANDBAGS DEPLOYED — HOLD THE INTERSECTION!');
+    this.notifyUI(true);
+  }
+
+  private updateMission0(dt: number) {
+    const m = this.mission0!;
+    const s = this.sideOp!;
+    if (m.pendingBeat) return;
+    s.elapsed += dt;
+    // Tutorial protection: Dao cannot die in Mission 0
+    if (s.convoyHp !== null) s.convoyHp = Math.max(SIDE_OP_RULES.CONVOY_HP * 0.25, s.convoyHp);
+    for (const op of this.operators) op.hp = Math.max(30, op.hp ?? SIDE_OP_RULES.OP_HP);
+
+    this.moveSideOpTeam(dt);
+
+    if (m.stage === 'riverside_wave1') {
+      if (s.progress >= MISSION0_INTERSECTION_ALONG - 0.8 && this.spawnQueue.length === 0 && this.enemies.length === 0) {
+        const sak = this.createOperator(1, 'SGT SAK', 'MP5', 202);
+        sak.unitClass = 'BREACHER';
+        sak.hp = SIDE_OP_RULES.OP_HP;
+        sak.x = s.arena.route[2].x - 2.2;
+        sak.z = s.arena.route[2].z;
+        const cop = this.createOperator(2, 'COP-01', 'M9A4', 303);
+        cop.unitClass = 'RECRUIT';
+        cop.hp = SIDE_OP_RULES.OP_HP;
+        cop.x = s.arena.route[2].x + 2.2;
+        cop.z = s.arena.route[2].z;
+        this.operators.push(sak, cop);
+        m.copOpId = cop.id;
+        m.stage = 'intersection_prep';
+        m.pendingBeat = 'intersection_sak';
+        this.notifyUI(true);
+      }
+      return;
+    }
+
+    if (m.stage === 'wave2_defense') {
+      if (!m.copKia) {
+        m.copTimer -= dt;
+        if (m.copTimer <= 0) {
+          m.copKia = true;
+          const cop = this.operators.find((o) => o.id === m.copOpId);
+          if (cop) {
+            this.thermalEvents.push({ type: 'explosion', x: cop.x, y: 0.3, z: cop.z, radius: 1.0, heavy: false });
+            this.operators = this.operators.filter((o) => o.id !== m.copOpId);
+          }
+          m.copOpId = null;
+          m.pendingBeat = 'wave2_cop_kia';
+          this.notifyUI(true);
+          return;
+        }
+      }
+      if (m.copKia && this.spawnQueue.length === 0 && this.enemies.length === 0) {
+        m.stage = 'wave3_miniboss';
+        m.waveNum = 3;
+        m.pendingBeat = 'wave3_miniboss';
+        this.spawnElapsed = 0;
+        this.spawnQueue = MISSION0_WAVES.wave3.map((q) => ({ ...q }));
+        this.notifyUI(true);
+      }
+      return;
+    }
+
+    if (m.stage === 'wave3_miniboss') {
+      if (this.spawnQueue.length === 0 && this.enemies.length === 0) {
+        m.stage = 'heli_extract';
+        m.extractLeft = MISSION0_EXTRACT_SECONDS;
+        this.showRadio('EVAC HELI INBOUND — MOVE TO THE LANDING PAD!');
+        this.notifyUI(true);
+      }
+      return;
+    }
+
+    if (m.stage === 'heli_extract') {
+      const ex = s.arena.extraction;
+      const inZone = !!ex && !!s.civ && Math.hypot(s.civ.x - ex.x, s.civ.z - ex.z) < 3.5;
+      if (inZone && m.extractLeft !== null) {
+        m.extractLeft = Math.max(0, m.extractLeft - dt);
+        if (m.extractLeft <= 0) {
+          m.stage = 'done';
+          m.pendingBeat = 'heli_crash';
+          this.notifyUI(true);
+        }
+      }
+    }
+  }
+
+  private mission0Snapshot(): Mission0View | null {
+    const m = this.mission0;
+    if (!m) return null;
+    return {
+      stage: m.stage,
+      objectiveTh: MISSION0_STAGE_OBJECTIVE[m.stage],
+      thermalToggled: m.thermalToggled,
+      sandbagsPlaced: m.sandbagsPlaced,
+      copKia: m.copKia,
+      extractLeft: m.extractLeft,
+      extractTotal: MISSION0_EXTRACT_SECONDS,
+      pendingBeat: m.pendingBeat,
+      waveNum: m.waveNum,
+    };
+  }
+
   private updateSideOp(dt: number) {
     const s = this.sideOp!;
+    if (this.mission0) {
+      this.updateMission0(dt);
+      return;
+    }
     s.elapsed += dt;
     if (this.operators.length === 0) return this.finishSideOp('wiped');
     if (s.convoyHp !== null && s.convoyHp <= 0) return this.finishSideOp('failed');
@@ -3791,6 +4049,10 @@ export class GameEngine {
       this.applySaveData(kia.length ? { ...r, operators: r.operators.filter((o) => !kia.includes(o.id)) } : r);
     }
     this.campaign = op;
+    if (!c.roster && c.sakRecruited && this.operators.length >= 2) {
+      this.operators[0].callsign = 'THANA (THERMAL)';
+      this.operators[1].callsign = 'SGT SAK';
+    }
     if (!this.operators.length) this.addCampaignRecruit(); // the whole squad fell: one green replacement
     if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
     this.wave = op.firstWave;
@@ -4528,6 +4790,7 @@ export class GameEngine {
       radioSeq: this.radioSeq,
       lootFeed: this.lootFeed.map((l) => ({ ...l })),
       sideOp: this.sideOpView(),
+      mission0: this.mission0Snapshot(),
       campaign: this.campaign
         ? {
             ...this.campaign,
