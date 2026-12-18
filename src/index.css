@@ -799,3 +799,15 @@ body,
   outline: 1px solid var(--accent-amber);
   outline-offset: 2px;
 }
+
+/* FOB tacpad: unread mail badge / live dot */
+.tacpad-pulse {
+  animation: tacpad-pulse 1.6s ease-in-out infinite;
+}
+@keyframes tacpad-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tacpad-pulse { animation: none; }
+}

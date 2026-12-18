@@ -35,6 +35,11 @@ export type IconName =
   | 'codex'
   | 'lock'
   | 'all'
+  | 'mail'
+  | 'map'
+  | 'signal'
+  | 'task'
+  | 'back'
   | `slot-${AttachmentSlot}`
   | 'slot-stock'
   | `cat-${WeaponCategory}`;
@@ -232,6 +237,31 @@ const P: Record<string, React.ReactNode> = {
     </>
   ),
   close: <path d="M5 5 L19 19 M19 5 L5 19" />,
+  // tacpad (FOB hub)
+  mail: (
+    <>
+      <rect x="3" y="5.5" width="18" height="13" />
+      <path d="M3 6 L12 13 L21 6" />
+    </>
+  ),
+  map: (
+    <>
+      <path d="M3 6 L9 4 L15 6 L21 4 V18 L15 20 L9 18 L3 20 Z" />
+      <path d="M9 4 V18 M15 6 V20" />
+    </>
+  ),
+  signal: (
+    <>
+      <path d="M4 20 V17 M9 20 V13 M14 20 V9 M19 20 V5" />
+    </>
+  ),
+  task: (
+    <>
+      <path d="M12 3 V21 M3 12 H21" />
+      <circle cx="12" cy="12" r="6" />
+    </>
+  ),
+  back: <path d="M15 5 L8 12 L15 19" />,
   lock: (
     <>
       <rect x="5" y="10.5" width="14" height="10" />
