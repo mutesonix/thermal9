@@ -33,3 +33,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | gemini/story-comms-dialogue | gemini | #29 | S3+S4: PSX dialogue/cutscene UI, Comms/Mail Inbox & intel triggers | open |
 | gemini/story-s5-mission0 | gemini | #31 | S5: Hand-made Mission 0 tutorial, beats, sandbags & Sak recruitment | open |
 | claude/project-thread-lzpm3o | claude | #30 | All sensor modes (WHOT/BHOT/NVG/CCTV) free from the start | open |
+| gemini/v1-map-psx-dither | gemini | — | V1: Campaign CityMap3D in-game thermal tone & raw PSX ordered dither | in progress |

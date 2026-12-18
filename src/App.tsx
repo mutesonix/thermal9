@@ -65,8 +65,14 @@ function GameApp() {
   const [showDev, setShowDev] = useState(false);
   // admin accounts (and the local dev server) get the DEV test console
   const devAllowed = import.meta.env.DEV || currentUser()?.role === 'admin';
-  // Title menu on launch; pause menu (ESC / MENU button) in game
-  const [menuMode, setMenuMode] = useState<'title' | 'pause' | 'campaign' | null>('title');
+  // Title menu on launch; pause menu (ESC / MENU button) in game (?map=1 jumps to campaign map)
+  const [menuMode, setMenuMode] = useState<'title' | 'pause' | 'campaign' | null>(() => {
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('map') === '1') {
+      if (!getCampaign()) newCampaign(12345);
+      return 'campaign';
+    }
+    return 'title';
+  });
   const menuModeRef = useRef(menuMode);
   menuModeRef.current = menuMode;
   const overlaysRef = useRef({ armory: false, briefing: false, debug: false, sideOps: false });
@@ -95,7 +101,7 @@ function GameApp() {
   const [intro, setIntro] = useState<'full' | 'title' | null>(() => {
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
-      if (sp.get('mission0') === '1' || sp.get('story')) return null;
+      if (sp.get('mission0') === '1' || sp.get('map') === '1' || sp.get('story')) return null;
     }
     return introSeen() ? 'title' : 'full';
   });
