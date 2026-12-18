@@ -1,7 +1,7 @@
 # Windows installer styled to THERMAL's thermal look + dev note
 - Date: 2026-12-18
 - Agent: claude
-- Branch / PR: claude/project-thread-3tiii3
+- Branch / PR: claude/project-thread-3tiii3 · #25
 - สรุป: installer .exe เป็นธีมมืดแบบ thermal มีโลโก้ THERMAL 9 และหน้า note จาก dev ชวนส่ง feedback มาที่ sunn.studio.cnx@gmail.com
 
 ## What changed
