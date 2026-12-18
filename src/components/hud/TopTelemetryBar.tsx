@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { GameEngine } from '../../game/engine';
-import { opticUnlocked } from '../../game/meta';
 import type { UISnapshot } from '../../game/types';
 import type { DroneRenderer } from '../../render/DroneRenderer';
 
@@ -183,7 +182,6 @@ export function TopTelemetryBar({
       <div ref={utilRef} className="pointer-events-auto relative flex items-center gap-1.5 shrink-0">
         <div className="aaa-dock p-1 flex items-center gap-0.5 text-[10.5px] font-mono-tech">
           {(['whot', 'bhot', 'nvg', 'cctv'] as const).map((m, idx) => {
-            const unlocked = opticUnlocked(m);
             const active = snap.optic === m;
             return (
               <button
@@ -191,11 +189,10 @@ export function TopTelemetryBar({
                 onClick={() => engine.setOptic(m)}
                 className={`px-1.5 lg:px-2 py-1 whitespace-nowrap items-center gap-1 ${
                   active ? 'aaa-btn-amber' : 'aaa-btn'
-                } ${unlocked ? 'flex' : 'hidden lg:flex opacity-35'}`}
-                title={unlocked ? `Sensor Mode (${idx + 1})` : 'Locked: Command Upgrades › Sensors'}
+                } flex`}
+                title={`Sensor Mode (${idx + 1})`}
               >
                 <span>{m.toUpperCase()}</span>
-                {!unlocked && <span>⊘</span>}
               </button>
             );
           })}

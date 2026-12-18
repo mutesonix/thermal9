@@ -62,8 +62,6 @@ import { SoundEngine } from './audio';
 import {
   addToVault,
   awardRun,
-  defaultOptic,
-  opticUnlocked,
   getMeta,
   lvl,
   metaExtraOperator,
@@ -251,7 +249,7 @@ export const NIGHTS: Record<NightCondition, { code: string; name: string; th: st
 };
 
 export class GameEngine {
-  public optic: OpticMode = defaultOptic();
+  public optic: OpticMode = 'whot';
   public fovMode: FovMode = 'WFOV';
   public quality: QualityMode = LITE_RENDER ? 'LOW' : 'HIGH';
   public gameSpeed: 1 | 2 = 1;
@@ -604,12 +602,12 @@ export class GameEngine {
     this.notifyUI(true);
   }
 
-  /** every Command Upgrade (sensors included) to its max level */
+  /** every Command Upgrade to its max level */
   public devMaxUpgrades() {
     const m = getMeta();
     for (const u of UPGRADES) m.levels[u.id] = u.maxLevel;
     saveMeta();
-    this.showRadio('DEV: ALL COMMAND UPGRADES + SENSORS UNLOCKED (most apply from the next operation)');
+    this.showRadio('DEV: ALL COMMAND UPGRADES UNLOCKED (most apply from the next operation)');
     this.notifyUI(true);
   }
 
@@ -737,11 +735,6 @@ export class GameEngine {
   }
 
   public setOptic(mode: OpticMode) {
-    if (!opticUnlocked(mode)) {
-      this.showRadio(`${mode.toUpperCase()} NOT FITTED — BUY IT IN COMMAND UPGRADES › SENSORS`);
-      SoundEngine.playClick(300);
-      return;
-    }
     if (mode !== 'nvg' && mode !== 'cctv' && this.night === 'BLACKOUT' && this.thermalBattery <= 0) {
       this.showRadio('THERMAL CORE DEPLETED — FLIR UNAVAILABLE UNTIL THE WAVE IS CLEARED. NVG ONLY.');
       SoundEngine.playClick(300);
@@ -1901,7 +1894,6 @@ export class GameEngine {
   }
 
   private updateWeather(dt: number) {
-    if (!opticUnlocked(this.optic)) this.optic = defaultOptic();
     if (this.devGod) {
       this.baseHp = this.baseMaxHp;
       for (const op of this.operators) if (op.hp !== undefined) op.hp = SIDE_OP_RULES.OP_HP;
@@ -1912,7 +1904,7 @@ export class GameEngine {
     this.thermalBattery = Math.max(0, this.thermalBattery - dt * (100 / 38));
     if (before > 25 && this.thermalBattery <= 25) this.showRadio('THERMAL CORE 25% — SWAP TO NVG [3] TO SAVE WHAT IS LEFT.');
     if (this.thermalBattery <= 0) {
-      this.optic = opticUnlocked('nvg') ? 'nvg' : 'cctv';
+      this.optic = 'nvg';
       SoundEngine.playClick(300);
       this.showRadio('THERMAL CORE DEPLETED! SENSOR FORCED TO NVG.');
       this.notifyUI(true);
@@ -3760,7 +3752,7 @@ export class GameEngine {
     this.inventoryWeapons = data.inventoryWeapons;
     this.inventoryAttachments = data.inventoryAttachments;
     this.uidCounter = Math.max(this.uidCounter, data.uidCounter);
-    this.optic = opticUnlocked(data.optic) ? data.optic : defaultOptic();
+    this.optic = data.optic ?? 'whot';
     this.quality = data.quality;
     this.salvageRunsLeft = data.salvageRunsLeft ?? SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
     this.sideOpUsedThisBreak = !!data.sideOpUsedThisBreak;

@@ -15,7 +15,6 @@ import { WeaponCardSvg } from '../art/tacticalSvg';
 
 const BRANCHES: { id: Branch; th: string }[] = [
   { id: 'FIREPOWER', th: 'อำนาจการยิง' },
-  { id: 'SENSORS', th: 'กล้อง / เซ็นเซอร์' },
   { id: 'SUPPORT', th: 'สกิลสนับสนุน' },
   { id: 'LOGISTICS', th: 'ส่งกำลังบำรุง' },
   { id: 'FORTIFICATION', th: 'ป้อมปราการ' },

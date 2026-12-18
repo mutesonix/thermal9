@@ -1,4 +1,4 @@
-import type { OpticMode, WeaponCategory } from '../config/balance';
+import type { WeaponCategory } from '../config/balance';
 
 // ============================================================================
 // META PROGRESSION (persists across runs, localStorage 'thermal9.meta.v1')
@@ -22,7 +22,7 @@ export const TIER_DROP_ODDS: Record<number, [number, number, number]> = {
   10: [0.3, 0.5, 0.2],
 };
 
-export type Branch = 'FIREPOWER' | 'LOGISTICS' | 'FORTIFICATION' | 'SQUAD' | 'SUPPORT' | 'SENSORS';
+export type Branch = 'FIREPOWER' | 'LOGISTICS' | 'FORTIFICATION' | 'SQUAD' | 'SUPPORT';
 
 export interface UpgradeNode {
   id: string;
@@ -60,10 +60,6 @@ export const UPGRADES: UpgradeNode[] = [
   { id: 'sk_a10', branch: 'SUPPORT', name: 'HAWG FLIGHT', th: 'ฝูงบิน A-10', maxLevel: 3, baseCost: 70, effect: (l) => `A-10 DMG +${l * 15}%${l >= 3 ? ', 2 SORTIES / WAVE' : ''}` },
   { id: 'sk_fire', branch: 'SUPPORT', name: 'FIRE CONTROL', th: 'ควบคุมการยิง', maxLevel: 3, baseCost: 40, effect: (l) => `FIRE DISCIPLINE +${l * 2}s, CD -${l * 10}s` },
   { id: 'sk_uav', branch: 'SUPPORT', name: 'UAV MARKING', th: 'โดรนชี้เป้า', maxLevel: 3, baseCost: 45, effect: (l) => `UAV MARK ${6 + l * 2}s, VULN +${8 + l * 4}%` },
-  // SENSORS (round 21, Tawan): the drone starts with a plain CCTV camera; every other optic is bought here
-  { id: 'se_nvg', branch: 'SENSORS', name: 'NIGHT VISION', th: 'กล้องมองกลางคืน (NVG)', maxLevel: 1, baseCost: 60, effect: () => 'UNLOCKS NVG [3]' },
-  { id: 'se_flir', branch: 'SENSORS', name: 'THERMAL IMAGER', th: 'กล้องความร้อน (WHOT)', maxLevel: 1, baseCost: 100, effect: () => 'UNLOCKS WHITE-HOT FLIR [1]' },
-  { id: 'se_bhot', branch: 'SENSORS', name: 'BLACK-HOT MODE', th: 'โหมดความร้อนกลับสี', maxLevel: 1, baseCost: 40, requires: { id: 'se_flir', level: 1 }, effect: () => 'UNLOCKS BLACK-HOT FLIR [2]' },
   { id: 'sk_nade', branch: 'SUPPORT', name: 'GRENADIER', th: 'นักขว้างระเบิด', maxLevel: 3, baseCost: 40, effect: (l) => `GRENADE RADIUS +${l * 12}%, FRAG DMG +${l * 15}%` },
 ];
 
@@ -225,14 +221,3 @@ export const metaFobHpPct = () => lvl('ft_wall') * 8;
 export const metaRepairDiscountPct = () => lvl('ft_repair') * 12;
 export const metaXpPct = () => lvl('sq_cadre') * 15;
 export const metaExtraOperator = () => lvl('sq_fourth') >= 1;
-
-// ---------------------------------------------------------------- optics owned (round 21)
-const OPTIC_UNLOCK: Partial<Record<OpticMode, string>> = { whot: 'se_flir', bhot: 'se_bhot', nvg: 'se_nvg' };
-/** CCTV is always fitted; WHOT / BHOT / NVG have to be bought in COMMAND UPGRADES › SENSORS */
-export function opticUnlocked(mode: OpticMode) {
-  const id = OPTIC_UNLOCK[mode];
-  return !id || lvl(id) > 0;
-}
-export function defaultOptic(): OpticMode {
-  return opticUnlocked('whot') ? 'whot' : opticUnlocked('nvg') ? 'nvg' : 'cctv';
-}
