@@ -22,10 +22,13 @@ import { Icon } from '../art/uiIcons';
  * FOB Anchor excavation grid (campaign base): dig rock, build rooms, watch jobs finish turn by turn.
  * Rules and effects live in src/game/fobBase.ts; salvage is the squad's own (roster.scrap).
  */
-export function BaseBuilder() {
+export function BaseBuilder({ onChange }: { onChange?: () => void } = {}) {
   const [, setTick] = useState(0);
   const [sel, setSel] = useState<number | null>(null);
-  const refresh = () => setTick((t) => t + 1);
+  const refresh = () => {
+    setTick((t) => t + 1);
+    onChange?.();
+  };
   const base = campaignBase();
   const camp = getCampaign();
   if (!base || !camp) return null;
