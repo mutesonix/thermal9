@@ -160,6 +160,8 @@ export interface EnemyEntity {
   xpReward: number;
   isBoss: boolean;
   isMiniBoss: boolean;
+  /** S6: Hive Tendril spawned during weeping phase */
+  hiveTendril?: boolean;
 }
 
 export interface ProjectileEntity {
@@ -364,7 +366,20 @@ export interface UISnapshot {
   selectedOperatorId: number;
   inventoryWeapons: WeaponInstance[];
   inventoryAttachments: { uid: string; baseId: string }[];
-  activeBoss: { name: string; thaiName: string; hp: number; maxHp: number; type: EnemyTypeId; armor: number; /** a full boss, not a mini-boss */ major: boolean } | null;
+  activeBoss: {
+    name: string;
+    thaiName: string;
+    hp: number;
+    maxHp: number;
+    type: EnemyTypeId;
+    armor: number;
+    /** a full boss, not a mini-boss */
+    major: boolean;
+    /** S6: Nest boss tag (ต้นน้ำ-NN / ต้นน้ำ-17) */
+    storyTag?: string | null;
+  } | null;
+  /** S6: Hive final boss 3-phase narrative state (null outside Hive boss wave) */
+  hiveBoss: import('./bossStory').HiveBossView | null;
   pendingAirdrop: { isMajorBoss: boolean; choices: AirdropChoice[] } | null;
   pendingPromotionModal: PromotionModalState | null;
   pendingDebrief: WaveDebrief | null;
