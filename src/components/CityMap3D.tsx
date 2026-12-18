@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { OpticMode } from '../config/balance';
 import { HAZARDS, zoneBlock, type CampaignState, type City } from '../game/campaign';
 import { GH, GW, MAP_H, MAP_W, buildCityPlan, type CityPlan } from '../game/citymap';
+import { createOutskirts } from './cityMapOutskirts';
 import { createPsxDitherPass } from '../render/psxDither';
 import { createCityLife, type Side } from './cityMapLife';
 
@@ -95,6 +96,8 @@ export function CityMap3D({
     outskirts.rotation.x = -Math.PI / 2;
     outskirts.position.y = -0.6;
     scene.add(outskirts);
+    // the city carries on past the 9 districts and sinks into fog (cityMapOutskirts.ts)
+    createOutskirts(scene, overlayScene, plan, city.seed, track);
 
     // city ground
     const baseTex = track(new THREE.CanvasTexture(drawBase(plan, city)));
@@ -242,8 +245,8 @@ export function CityMap3D({
       p.y = e.clientY;
       moved += Math.abs(dx) + Math.abs(dy);
       const s = ((rig.fit * rig.zoom) / rig.h) * 0.9;
-      rig.pan.x = THREE.MathUtils.clamp(rig.pan.x - dx * s, -MAP_W * 0.55, MAP_W * 0.55);
-      rig.pan.y = THREE.MathUtils.clamp(rig.pan.y - dy * s * 1.3, -MAP_H * 0.55, MAP_H * 0.55);
+      rig.pan.x = THREE.MathUtils.clamp(rig.pan.x - dx * s, -MAP_W * 0.7, MAP_W * 0.7);
+      rig.pan.y = THREE.MathUtils.clamp(rig.pan.y - dy * s * 1.3, -MAP_H * 0.7, MAP_H * 0.7);
     };
     const onUp = (e: PointerEvent) => {
       pointers.delete(e.pointerId);

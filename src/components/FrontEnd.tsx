@@ -1,32 +1,29 @@
-import { BaseBuilder } from './BaseBuilder';
-import { FobSkyline } from './FobSkyline';
+import { FobTacpad } from './FobTacpad';
 import { VolumeSliders } from './VolumeSliders';
 import { useEffect, useState, type ReactNode } from 'react';
 import { GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { getMeta } from '../game/meta';
-import { COMMANDER_RANKS, campaignBase, campaignCompleted, completeMission0, getCampaign, mission0CompletedEver, rankIndex } from '../game/campaign';
-import { markSeen, pendingScenes, sceneDelivery, type StoryScene } from '../game/story';
+import { campaignCompleted, getCampaign } from '../game/campaign';
+import { markSeen, type StoryScene } from '../game/story';
 import { activeSlot, slotSummary } from '../game/slots';
 import { CommsInbox } from './CommsInbox';
 import { StorySceneOverlay } from './StoryScene';
 import { Icon, type IconName } from '../art/uiIcons';
-import { ClassIcon } from '../art/classIcon';
 import { SaveSlots } from './SaveSlots';
 import { CommandUpgrades } from './CommandUpgrades';
 import { TutorialModal } from './Tutorial';
 import { ZombieIndex } from './ZombieIndex';
 import { AccountBar } from './AccountScreens';
 import { VERSION_LABEL } from '../version';
-import type { SoldierClassId } from '../config/balance';
 
 /**
  * Front end — its own full screens, never drawn over the battlefield (Tawan, 2026-12-17):
  *   SLOTS : pick one of the 3 save slots
  *   HUB   : Campaign / Endless (locked until the campaign is won) / Intel / How to play / Intro / Settings
- *   BASE  : the FOB seen as a cut-away of rooms; you always pass through here before a fight.
- *           Operations room → city map (campaign) or deploy (endless). Other rooms open their screens;
- *           rooms not built yet are shown as excavation sites (full base building comes with plan item 7).
+ *   BASE  : the FOB TACPAD (FobTacpad.tsx), the hero's tactical tablet; you always pass through here before a fight.
+ *           Map tab = live city preview → full tacmap (campaign) or the holdout sector → deploy (endless);
+ *           mail is an icon with an unread badge, missions are listed in TASKING, other rooms open their screens.
  * The structure follows the classic "base between missions" loop; all art, names and layout are THERMAL's own.
  */
 export type FrontView = 'slots' | 'hub' | 'base-campaign' | 'base-endless';
@@ -50,7 +47,7 @@ export function FrontEnd({
   snap: UISnapshot;
   engine: GameEngine;
   worldReady: boolean;
-  onCampaignMap: () => void;
+  onCampaignMap: (zoneId?: number) => void;
   onStartMission0: () => void;
   onContinueEndless: (slot: 'auto' | 'manual') => void;
   onNewEndless: () => void;
@@ -107,24 +104,30 @@ export function FrontEnd({
       <div className="sensor-overlay absolute inset-0 pointer-events-none" />
 
       <div className="relative h-full flex flex-col" style={{ paddingLeft: 'env(safe-area-inset-left)', paddingRight: 'env(safe-area-inset-right)' }}>
-        <TopBar view={view} setView={setView} />
-        <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll px-5 sm:px-10 pb-6">
-          {view === 'slots' && <SlotsView onPicked={() => setView('hub')} />}
-          {view === 'hub' && <HubView setView={setView} openOverlay={setOverlay} onIntro={onIntro} onStartMission0={worldReady ? onStartMission0 : null} />}
-          {(view === 'base-campaign' || view === 'base-endless') && (
-            <BaseView
-              key={storyTick}
-              mode={view === 'base-campaign' ? 'campaign' : 'endless'}
-              worldReady={worldReady}
-              openOverlay={setOverlay}
-              onPlayStory={(s) => setActiveStory(s)}
-              onCampaignMap={onCampaignMap}
-              onStartMission0={onStartMission0}
-              onContinueEndless={onContinueEndless}
-              onNewEndless={onNewEndless}
-            />
-          )}
-        </div>
+        {view === 'base-campaign' || view === 'base-endless' ? (
+          // the FOB is the hero's own tactical tablet (FobTacpad.tsx)
+          <FobTacpad
+            key={storyTick}
+            mode={view === 'base-campaign' ? 'campaign' : 'endless'}
+            worldReady={worldReady}
+            optic={snap.optic}
+            openOverlay={setOverlay}
+            onPlayStory={(s) => setActiveStory(s)}
+            onCampaignMap={onCampaignMap}
+            onStartMission0={onStartMission0}
+            onContinueEndless={onContinueEndless}
+            onNewEndless={onNewEndless}
+            onBack={() => setView('hub')}
+          />
+        ) : (
+          <>
+            <TopBar view={view} setView={setView} />
+            <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll px-5 sm:px-10 pb-6">
+              {view === 'slots' && <SlotsView onPicked={() => setView('hub')} />}
+              {view === 'hub' && <HubView setView={setView} openOverlay={setOverlay} onIntro={onIntro} onStartMission0={worldReady ? onStartMission0 : null} />}
+            </div>
+          </>
+        )}
         <div className="px-5 sm:px-10 py-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-[10px] tracking-[0.16em]" style={{ borderColor: 'var(--border-hair)', color: 'var(--text-dim)' }}>
           <AccountBar />
           <span>{VERSION_LABEL.toUpperCase()}</span>
@@ -269,259 +272,6 @@ function HubView({
             </button>
           ))}
       </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- base (FOB cut-away)
-type Room = {
-  id: string;
-  icon: IconName;
-  name: string;
-  th: string;
-  status?: string;
-  span?: 2 | 3;
-  primary?: boolean;
-  locked?: boolean;
-  disabled?: boolean;
-  act?: () => void;
-};
-
-function BaseView({
-  mode,
-  worldReady,
-  openOverlay,
-  onPlayStory,
-  onCampaignMap,
-  onStartMission0,
-  onContinueEndless,
-  onNewEndless,
-}: {
-  mode: 'campaign' | 'endless';
-  worldReady: boolean;
-  openOverlay: (o: 'upgrades' | 'tutorial' | 'intel' | 'comms' | 'settings') => void;
-  onPlayStory: (scene: StoryScene) => void;
-  onCampaignMap: () => void;
-  onStartMission0: () => void;
-  onContinueEndless: (slot: 'auto' | 'manual') => void;
-  onNewEndless: () => void;
-}) {
-  const [confirmNew, setConfirmNew] = useState(false);
-  // bumped by BaseBuilder so the skyline redraws when a room is dug, built or torn down
-  const [, setBaseTick] = useState(0);
-  const camp = getCampaign();
-  const meta = getMeta();
-  const auto = GameEngine.readSave('auto');
-  const manual = GameEngine.readSave('manual');
-  const latest = auto && manual ? (auto.savedAt >= manual.savedAt ? auto : manual) : auto ?? manual;
-  const roster = ((camp?.roster as { operators?: { callsign: string; unitClass: SoldierClassId; level: number }[] } | null)?.operators ?? []).slice(0, 8);
-  const rank = camp ? COMMANDER_RANKS[rankIndex(camp.xp)] : null;
-  const pending = mode === 'campaign' ? pendingScenes(camp) : [];
-  const intelCount = camp?.intelFound ?? 0;
-
-  const ops: Room =
-    mode === 'campaign'
-      ? {
-          id: 'ops',
-          icon: 'fob',
-          name: 'Operations',
-          th: 'ห้องบัญชาการ · แผนที่เมือง เลือกเขตแล้วออกรบ',
-          status: camp ? (camp.active ? `กำลังรบ: ${camp.active.op.name}` : `ตา ${pad(camp.turn)} · ยึด ${camp.zones.filter((z) => z.status !== 'enemy').length}/${camp.zones.length}`) : 'ยังไม่เริ่มแคมเปญ',
-          span: 2,
-          primary: true,
-          disabled: !worldReady,
-          act: onCampaignMap,
-        }
-      : {
-          id: 'ops',
-          icon: 'wave',
-          name: 'Operations',
-          th: latest ? `เล่นต่อ wave ${pad(latest.wave)} · หรือเริ่มรอบใหม่` : 'เริ่มรอบตั้งรับใหม่',
-          status: `สถิติสูงสุด wave ${pad(meta.bestWave)}`,
-          span: 2,
-          primary: true,
-          disabled: !worldReady,
-          act: () => (latest ? onContinueEndless(latest.slot) : onNewEndless()),
-        };
-
-  const rooms: Room[] = [
-    ops,
-    { id: 'upgrades', icon: 'doctrine', name: 'Command', th: 'อัปเกรดถาวร · เหรียญบัญชาการ', status: `★ ${pad(meta.medals)}`, act: () => openOverlay('upgrades') },
-    { id: 'barracks', icon: 'squad', name: 'Barracks', th: 'ทีม · จัดปืนและแต่งปืนที่ FOB ช่วงพักก่อน wave', status: roster.length ? `${roster.length} นาย` : '—' },
-    ...(mode === 'campaign'
-      ? [
-          {
-            id: 'comms',
-            icon: 'codex' as IconName,
-            name: 'Comms & Intel',
-            th: 'ศูนย์สื่อสาร · ข้อความ ดร.พิม / ผอ.ปกรณ์ · ย้อนดูฉาก',
-            status: pending.length > 0 ? `NEW ${pending.length}` : `INTEL ${Math.min(5, intelCount)}/5`,
-            span: 2 as const,
-            act: () => openOverlay('comms'),
-          },
-          { id: 'lab', icon: 'codex' as IconName, name: 'Intel lab', th: 'ข้อมูลผู้ติดเชื้อ · จุดอ่อน', act: () => openOverlay('intel') },
-          { id: 'range', icon: 'hit' as IconName, name: 'Training', th: 'วิธีเล่น', act: () => openOverlay('tutorial') },
-        ]
-      : [
-          { id: 'lab', icon: 'codex' as IconName, name: 'Intel lab', th: 'ข้อมูลผู้ติดเชื้อ · จุดอ่อน', span: 2 as const, act: () => openOverlay('intel') },
-          { id: 'range', icon: 'hit' as IconName, name: 'Training', th: 'วิธีเล่น', span: 2 as const, act: () => openOverlay('tutorial') },
-        ]),
-  ];
-
-  const nextScene = pending[0] ?? null;
-
-  return (
-    <div className="max-w-[1180px]">
-      <div className="flex flex-wrap items-end justify-between gap-3 mb-3">
-        <div>
-          <h1 className="tp-display text-[44px] sm:text-[56px] leading-none">FOB {mode === 'campaign' ? 'Anchor' : 'Holdout'}</h1>
-          <p className="text-[13px] mt-1" style={{ color: 'var(--text-muted)' }}>
-            {mode === 'campaign' ? `ฐานส่งกำลัง${rank ? ` · ผู้บัญชาการ ${rank.code} ${rank.th}` : ''}` : 'ฐานตั้งรับไม่สิ้นสุด'} · เข้าห้องบัญชาการเพื่อออกรบ
-          </p>
-        </div>
-        {!worldReady && (
-          <span className="tp-label" style={{ color: 'var(--signal-amber)' }}>
-            กำลังเตรียมสนามรบ…
-          </span>
-        )}
-      </div>
-
-      {mode === 'campaign' && (!camp || !camp.mission0Done) && (
-        <div
-          className="mb-3 border px-4 py-3 flex flex-wrap items-center justify-between gap-3"
-          style={{ borderColor: 'var(--signal-amber)', background: 'rgba(232,163,61,0.12)' }}
-        >
-          <div>
-            <div className="font-mono text-[10px] tracking-[0.16em]" style={{ color: 'var(--signal-amber)' }}>
-              MISSION 0 // TUTORIAL · คืนแรกที่โรงพยาบาล
-            </div>
-            <div className="text-[13px] mt-0.5" style={{ color: 'var(--text-main)' }}>
-              พาดาวออกจากโรงพยาบาลไปสมทบจ่าศักดิ์ที่สี่แยก (ไม่มี permadeath)
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={!worldReady}
-              className="aaa-btn-amber px-4 py-1.5 text-[11px] tracking-[0.12em] disabled:opacity-40"
-              onClick={onStartMission0}
-            >
-              เริ่ม MISSION 0 ▶
-            </button>
-            {mission0CompletedEver() && (
-              <button
-                type="button"
-                className="tp-chip"
-                onClick={() => {
-                  completeMission0(true);
-                  setBaseTick((t) => t + 1);
-                }}
-              >
-                ข้าม (SKIP)
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {mode === 'campaign' && nextScene && (
-        <div
-          className="mb-3 border px-4 py-3 flex flex-wrap items-center justify-between gap-3"
-          style={{ borderColor: 'var(--signal-amber)', background: 'rgba(232,163,61,0.1)' }}
-        >
-          <div className="min-w-0">
-            <div className="font-mono text-[10px] tracking-[0.16em]" style={{ color: 'var(--signal-amber)' }}>
-              INCOMING COMMS · {pending.length} UNREAD
-            </div>
-            <div className="text-[14px] font-medium truncate mt-0.5">{nextScene.subject ?? nextScene.id}</div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              className="aaa-btn-amber px-3.5 py-1.5 text-[11px] tracking-[0.12em]"
-              onClick={() => (sceneDelivery(nextScene) === 'mail' ? openOverlay('comms') : onPlayStory(nextScene))}
-            >
-              {sceneDelivery(nextScene) === 'mail' ? 'OPEN MAIL ▶' : 'PLAY COMMS ▶'}
-            </button>
-            <button type="button" className="tp-chip" onClick={() => openOverlay('comms')}>
-              INBOX ({pending.length})
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* surface: FOB skyline that grows with the rooms built below (FobSkyline.tsx) */}
-      <FobSkyline base={mode === 'campaign' ? campaignBase() : null} rank={camp ? rankIndex(camp.xp) : 0} rankCount={COMMANDER_RANKS.length} />
-
-      {/* cut-away: rooms below ground */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-px border" style={{ borderColor: 'rgba(255,255,255,0.12)', background: 'rgba(255,255,255,0.08)' }}>
-        {rooms.map((r, i) => (
-          <button
-            key={r.id}
-            onClick={r.locked || r.disabled ? undefined : r.act}
-            disabled={r.locked || r.disabled || !r.act}
-            className={`relative text-left p-4 flex flex-col justify-between gap-3 min-h-[150px] tp-reveal ${r.span === 2 ? 'col-span-2' : ''} ${r.act && !r.locked && !r.disabled ? 'hover:bg-white/[0.06]' : ''}`}
-            style={{
-              ['--i' as string]: i,
-              background: r.locked ? 'repeating-linear-gradient(135deg, rgba(10,10,10,0.95) 0 10px, rgba(20,20,20,0.95) 10px 20px)' : r.primary ? 'rgba(232,163,61,0.08)' : 'rgba(8,8,8,0.92)',
-              boxShadow: r.primary ? 'inset 0 0 0 1px var(--signal-amber)' : undefined,
-              cursor: r.act && !r.locked && !r.disabled ? 'pointer' : 'default',
-            }}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <Icon name={r.locked ? 'lock' : r.icon} size={r.primary ? 34 : 24} color={r.locked ? 'var(--text-dim)' : r.primary ? 'var(--signal-amber)' : 'var(--text-main)'} strokeWidth={1.4} />
-              {r.status && (
-                <span className="tp-label text-right" style={{ color: r.primary ? 'var(--signal-amber)' : undefined }}>
-                  {r.status}
-                </span>
-              )}
-            </div>
-            <div>
-              <div className={`${r.primary ? 'tp-display text-[34px]' : 'text-[16px]'} leading-tight`} style={{ fontWeight: r.primary ? undefined : 500, color: r.locked ? 'var(--text-dim)' : undefined }}>
-                {r.name}
-              </div>
-              <div className="text-[11.5px] mt-1" style={{ color: 'var(--text-muted)' }}>
-                {r.locked ? `${r.th} · ยังไม่สร้าง (ระบบสร้างห้องมาในอัปเดตผังฐาน)` : r.th}
-              </div>
-              {r.id === 'barracks' && roster.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {roster.map((o, k) => (
-                    <span key={k} className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 border" style={{ borderColor: 'var(--border-hair)' }}>
-                      <ClassIcon cls={o.unitClass} size={11} /> {o.callsign.split(' ')[0]}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {r.primary && mode === 'endless' && latest && (
-                <div className="flex flex-wrap gap-2 mt-3" onClick={(e) => e.stopPropagation()}>
-                  <span
-                    role="button"
-                    className="aaa-btn-amber px-3 py-1.5 text-[11px] tracking-[0.12em]"
-                    onClick={() => worldReady && onContinueEndless(latest.slot)}
-                  >
-                    CONTINUE · WAVE {pad(latest.wave)} ▶
-                  </span>
-                  <span
-                    role="button"
-                    className="tp-chip"
-                    style={confirmNew ? { color: 'var(--accent-crimson)', borderColor: 'var(--accent-crimson)' } : undefined}
-                    onClick={() => {
-                      if (!worldReady) return;
-                      if (!confirmNew) return setConfirmNew(true);
-                      onNewEndless();
-                    }}
-                  >
-                    {confirmNew ? 'ยืนยัน · เริ่มใหม่ทับเซฟ Endless' : 'NEW OPERATION'}
-                  </span>
-                </div>
-              )}
-            </div>
-          </button>
-        ))}
-      </div>
-
-      {/* campaign: rooms you dig and build below the command level (fobBase.ts) */}
-      {mode === 'campaign' && camp && <BaseBuilder onChange={() => setBaseTick((t) => t + 1)} />}
     </div>
   );
 }

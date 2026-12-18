@@ -54,8 +54,11 @@ export function CampaignScreen({
   onBack,
   onLaunched,
   onStartMission0,
+  focusZone,
 }: {
   snap: UISnapshot;
+  /** district picked on the FOB tacpad preview */
+  focusZone?: number | null;
   engine: GameEngine;
   onBack: () => void;
   onLaunched: () => void;
@@ -66,7 +69,7 @@ export function CampaignScreen({
   const refresh = () => setTick((t) => t + 1);
   const camp = getCampaign();
   const city = getCity();
-  const [sel, setSel] = useState<number | null>(() => firstActionable());
+  const [sel, setSel] = useState<number | null>(() => focusZone ?? firstActionable());
   const [showLog, setShowLog] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
   const [flat, setFlat] = useState(false); // no WebGL: fall back to the flat tacmap

@@ -800,6 +800,18 @@ body,
   outline-offset: 2px;
 }
 
+/* FOB tacpad: unread mail badge / live dot */
+.tacpad-pulse {
+  animation: tacpad-pulse 1.6s ease-in-out infinite;
+}
+@keyframes tacpad-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tacpad-pulse { animation: none; }
+}
+
 /* Mission 0 (round 2): chapter card, crash cutscene, black-out */
 @keyframes m0-fade-in { from { opacity: 0; } to { opacity: 1; } }
 .m0-card { animation: m0-fade-in 0.8s ease-out both; }

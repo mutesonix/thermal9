@@ -79,8 +79,19 @@ function GameApp() {
   menuModeRef.current = menuMode;
   const overlaysRef = useRef({ armory: false, briefing: false, debug: false, sideOps: false });
   // front end (its own screens, never over the battlefield): slot picker → hub → FOB base → fight
-  const [frontView, setFrontView] = useState<FrontView>('slots');
+  // ?fob=1 opens straight on the campaign FOB tacpad, ?fob=endless on the endless one (dev / screenshots)
+  const [frontView, setFrontView] = useState<FrontView>(() => {
+    const fob = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('fob') : null;
+    if (fob === 'endless') return 'base-endless';
+    if (fob === '1') {
+      if (!getCampaign()) newCampaign(12345);
+      return 'base-campaign';
+    }
+    return 'slots';
+  });
   const [worldReady, setWorldReady] = useState(false);
+  // district picked on the FOB tacpad preview, opened on the full tacmap
+  const [mapFocus, setMapFocus] = useState<number | null>(null);
   const [showDebug, setShowDebug] = useState(false);
   // Mission 0 opens on a "BANGKOK 2038" card that fades over the menu (Tawan, round 2)
   const [chapterCard, setChapterCard] = useState(false);
@@ -113,7 +124,7 @@ function GameApp() {
   const [intro, setIntro] = useState<'full' | 'title' | null>(() => {
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
-      if (sp.get('mission0') === '1' || sp.get('map') === '1' || sp.get('story')) return null;
+      if (sp.get('mission0') === '1' || sp.get('map') === '1' || !!sp.get('fob') || sp.get('story')) return null;
     }
     return introSeen() ? 'title' : 'full';
   });
@@ -574,6 +585,7 @@ function GameApp() {
       {booted && menuMode === 'campaign' && (
         <CampaignScreen
           snap={snap}
+          focusZone={mapFocus}
           engine={engine}
           onBack={() => {
             if (snap.campaign) setMenuMode('pause');
@@ -598,7 +610,10 @@ function GameApp() {
           snap={snap}
           engine={engine}
           worldReady={worldReady}
-          onCampaignMap={() => setMenuMode('campaign')}
+          onCampaignMap={(z) => {
+            setMapFocus(z ?? null);
+            setMenuMode('campaign');
+          }}
           onStartMission0={() => {
             if (!getCampaign()) newCampaign();
             setChapterCard(true);
