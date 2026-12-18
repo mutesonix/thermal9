@@ -1,7 +1,7 @@
 # S1 · Story data model + trigger engine
 - Date: 2026-12-18
 - Agent: gemini
-- Branch / PR: gemini/story-s1-data-engine · —
+- Branch / PR: gemini/story-s1-data-engine · #27
 - สรุป (Thai, 1–2 lines for Tawan): วางโครงสร้างข้อมูลเนื้อเรื่องและตัวเช็ก Trigger (S1) พร้อม `storySeen`/`intelFound` ในเซฟแคมเปญและสคริปต์ตรวจสอบ `check-story.ts` โดยใช้บทชั่วคราวตาม `STORY_PLAN.md` รอ S2 จาก Claude
 
 ## What changed
