@@ -121,6 +121,35 @@ for (const s of queued) {
   assert(persisted.storySeen.includes(s.id), `scene ${s.id} was not persisted to localStorage storySeen`);
 }
 
+// 5. Headless campaign progression (S4): all 6 rank-ups + 5 intel missions fire each scene once
+C.abandonCampaign();
+const run = C.newCampaign(77);
+const firedOnce = new Set<string>();
+for (let r = 1; r < C.COMMANDER_RANKS.length; r++) {
+  const delta = C.COMMANDER_RANKS[r].xp - run.xp;
+  if (delta > 0) C.grantXp(delta);
+  const rankScenes = S.pendingScenes().filter((s) => s.trigger.kind === 'rank');
+  assert(rankScenes.length === 1 && rankScenes[0].trigger.kind === 'rank' && rankScenes[0].trigger.index === r, `expected 1 pending rank scene for rank ${r}`);
+  for (const s of rankScenes) {
+    assert(!firedOnce.has(s.id), `rank scene ${s.id} fired twice`);
+    firedOnce.add(s.id);
+    S.markSeen(s.id);
+  }
+}
+const intelZoneId = C.getCity()!.zones.find((z) => z.archetype !== 'lz')!.id;
+for (let k = 1; k <= 5; k++) {
+  C.recordMission(intelZoneId, 'intel');
+  assert(run.intelFound === k, `expected intelFound=${k}, got ${run.intelFound}`);
+  const intelScenes = S.pendingScenes().filter((s) => s.trigger.kind === 'intel');
+  assert(intelScenes.length === 1 && intelScenes[0].trigger.kind === 'intel' && intelScenes[0].trigger.count === k, `expected 1 pending intel scene for count ${k}`);
+  for (const s of intelScenes) {
+    assert(!firedOnce.has(s.id), `intel scene ${s.id} fired twice`);
+    firedOnce.add(s.id);
+    S.markSeen(s.id);
+  }
+}
+assert(S.pendingScenes().length === 0, 'expected 0 pending scenes after draining rank 1..6 and intel 1..5');
+
 if (errors.length) {
   console.error(`check-story FAILED (${errors.length} error(s)):`);
   for (const e of errors) console.error(' -', e);

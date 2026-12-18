@@ -19,6 +19,8 @@ import { IntroSequence, introSeen } from './components/IntroSequence';
 import { CampaignCoach } from './components/CampaignCoach';
 import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
+import { StorySceneOverlay } from './components/StoryScene';
+import { sceneById, type StoryScene } from './game/story';
 import { AirdropModal, BriefingModal, DebugOverlay, DebriefModal, GameOverModal, PromotionModal } from './components/Modals';
 import { ModelLab } from './lab/ModelLab';
 import { CityLab } from './lab/CityLab';
@@ -70,6 +72,11 @@ function GameApp() {
   const [frontView, setFrontView] = useState<FrontView>('slots');
   const [worldReady, setWorldReady] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
+  const [previewStory, setPreviewStory] = useState<StoryScene | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const id = new URLSearchParams(window.location.search).get('story');
+    return id ? sceneById(id) ?? null : null;
+  });
   const [radioVisible, setRadioVisible] = useState(false);
   // Phone / iPad-portrait layout: map full screen, roster + unit panels become slide-in drawers
   const compactQuery = '(max-width: 1023px), (max-height: 560px)';
@@ -197,8 +204,8 @@ function GameApp() {
 
   // Sync modal pause flag to engine
   useEffect(() => {
-    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null);
-  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode]);
+    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null || previewStory !== null);
+  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode, previewStory]);
 
   // Global tactical hotkeys
   useEffect(() => {
@@ -493,6 +500,7 @@ function GameApp() {
           }}
         />
       )}
+      {previewStory && <StorySceneOverlay scene={previewStory} onDone={() => setPreviewStory(null)} />}
     </div>
   );
 }

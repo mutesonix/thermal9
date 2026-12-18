@@ -6,7 +6,10 @@ import { GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { getMeta, opticUnlocked } from '../game/meta';
 import { COMMANDER_RANKS, campaignBase, campaignCompleted, getCampaign, rankIndex } from '../game/campaign';
+import { markSeen, pendingScenes, sceneDelivery, type StoryScene } from '../game/story';
 import { activeSlot, slotSummary } from '../game/slots';
+import { CommsInbox } from './CommsInbox';
+import { StorySceneOverlay } from './StoryScene';
 import { Icon, type IconName } from '../art/uiIcons';
 import { ClassIcon } from '../art/classIcon';
 import { SaveSlots } from './SaveSlots';
@@ -51,10 +54,13 @@ export function FrontEnd({
   onNewEndless: () => void;
   onIntro: () => void;
 }) {
-  const [overlay, setOverlay] = useState<null | 'upgrades' | 'tutorial' | 'intel' | 'settings'>(null);
+  const [overlay, setOverlay] = useState<null | 'upgrades' | 'tutorial' | 'intel' | 'comms' | 'settings'>(null);
+  const [activeStory, setActiveStory] = useState<StoryScene | null>(null);
+  const [storyTick, setStoryTick] = useState(0);
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if (activeStory) return;
       if (e.key !== 'Escape') return;
       if (overlay) setOverlay(null);
       else if (view === 'base-campaign' || view === 'base-endless') setView('hub');
@@ -62,11 +68,31 @@ export function FrontEnd({
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [overlay, view, setView]);
+  }, [activeStory, overlay, view, setView]);
+
+  const finishStory = (scene: StoryScene) => {
+    markSeen(scene.id);
+    setActiveStory(null);
+    setStoryTick((t) => t + 1);
+  };
 
   if (overlay === 'upgrades') return <CommandUpgrades optic={snap.optic} onBack={() => setOverlay(null)} />;
   if (overlay === 'tutorial') return <TutorialModal onClose={() => setOverlay(null)} />;
   if (overlay === 'intel') return <ZombieIndex optic={snap.optic} onClose={() => setOverlay(null)} />;
+  if (overlay === 'comms') {
+    return (
+      <>
+        <CommsInbox
+          onClose={() => {
+            setOverlay(null);
+            setStoryTick((t) => t + 1);
+          }}
+          onPlayScene={(s) => setActiveStory(s)}
+        />
+        {activeStory && <StorySceneOverlay scene={activeStory} onDone={() => finishStory(activeStory)} />}
+      </>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-[80] select-none tp-fade overflow-hidden" style={{ fontFamily: 'var(--font-ui)', background: '#040404' }}>
@@ -85,9 +111,11 @@ export function FrontEnd({
           {view === 'hub' && <HubView setView={setView} openOverlay={setOverlay} onIntro={onIntro} />}
           {(view === 'base-campaign' || view === 'base-endless') && (
             <BaseView
+              key={storyTick}
               mode={view === 'base-campaign' ? 'campaign' : 'endless'}
               worldReady={worldReady}
               openOverlay={setOverlay}
+              onPlayStory={(s) => setActiveStory(s)}
               onCampaignMap={onCampaignMap}
               onContinueEndless={onContinueEndless}
               onNewEndless={onNewEndless}
@@ -101,6 +129,7 @@ export function FrontEnd({
       </div>
 
       {overlay === 'settings' && <SettingsPanel snap={snap} engine={engine} onClose={() => setOverlay(null)} />}
+      {activeStory && <StorySceneOverlay scene={activeStory} onDone={() => finishStory(activeStory)} />}
     </div>
   );
 }
@@ -256,13 +285,15 @@ function BaseView({
   mode,
   worldReady,
   openOverlay,
+  onPlayStory,
   onCampaignMap,
   onContinueEndless,
   onNewEndless,
 }: {
   mode: 'campaign' | 'endless';
   worldReady: boolean;
-  openOverlay: (o: 'upgrades' | 'tutorial' | 'intel' | 'settings') => void;
+  openOverlay: (o: 'upgrades' | 'tutorial' | 'intel' | 'comms' | 'settings') => void;
+  onPlayStory: (scene: StoryScene) => void;
   onCampaignMap: () => void;
   onContinueEndless: (slot: 'auto' | 'manual') => void;
   onNewEndless: () => void;
@@ -277,6 +308,8 @@ function BaseView({
   const latest = auto && manual ? (auto.savedAt >= manual.savedAt ? auto : manual) : auto ?? manual;
   const roster = ((camp?.roster as { operators?: { callsign: string; unitClass: SoldierClassId; level: number }[] } | null)?.operators ?? []).slice(0, 8);
   const rank = camp ? COMMANDER_RANKS[rankIndex(camp.xp)] : null;
+  const pending = mode === 'campaign' ? pendingScenes(camp) : [];
+  const intelCount = camp?.intelFound ?? 0;
 
   const ops: Room =
     mode === 'campaign'
@@ -307,9 +340,27 @@ function BaseView({
     ops,
     { id: 'upgrades', icon: 'doctrine', name: 'Command', th: 'อัปเกรดถาวร · เหรียญบัญชาการ', status: `★ ${pad(meta.medals)}`, act: () => openOverlay('upgrades') },
     { id: 'barracks', icon: 'squad', name: 'Barracks', th: 'ทีม · จัดปืนและแต่งปืนที่ FOB ช่วงพักก่อน wave', status: roster.length ? `${roster.length} นาย` : '—' },
-    { id: 'lab', icon: 'codex', name: 'Intel lab', th: 'ข้อมูลผู้ติดเชื้อ · จุดอ่อน', span: 2, act: () => openOverlay('intel') },
-    { id: 'range', icon: 'hit', name: 'Training', th: 'วิธีเล่น', span: 2, act: () => openOverlay('tutorial') },
+    ...(mode === 'campaign'
+      ? [
+          {
+            id: 'comms',
+            icon: 'codex' as IconName,
+            name: 'Comms & Intel',
+            th: 'ศูนย์สื่อสาร · ข้อความ ดร.พิม / ผอ.ปกรณ์ · ย้อนดูฉาก',
+            status: pending.length > 0 ? `NEW ${pending.length}` : `INTEL ${Math.min(5, intelCount)}/5`,
+            span: 2 as const,
+            act: () => openOverlay('comms'),
+          },
+          { id: 'lab', icon: 'codex' as IconName, name: 'Intel lab', th: 'ข้อมูลผู้ติดเชื้อ · จุดอ่อน', act: () => openOverlay('intel') },
+          { id: 'range', icon: 'hit' as IconName, name: 'Training', th: 'วิธีเล่น', act: () => openOverlay('tutorial') },
+        ]
+      : [
+          { id: 'lab', icon: 'codex' as IconName, name: 'Intel lab', th: 'ข้อมูลผู้ติดเชื้อ · จุดอ่อน', span: 2 as const, act: () => openOverlay('intel') },
+          { id: 'range', icon: 'hit' as IconName, name: 'Training', th: 'วิธีเล่น', span: 2 as const, act: () => openOverlay('tutorial') },
+        ]),
   ];
+
+  const nextScene = pending[0] ?? null;
 
   return (
     <div className="max-w-[1180px]">
@@ -326,6 +377,32 @@ function BaseView({
           </span>
         )}
       </div>
+
+      {mode === 'campaign' && nextScene && (
+        <div
+          className="mb-3 border px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+          style={{ borderColor: 'var(--signal-amber)', background: 'rgba(232,163,61,0.1)' }}
+        >
+          <div className="min-w-0">
+            <div className="font-mono text-[10px] tracking-[0.16em]" style={{ color: 'var(--signal-amber)' }}>
+              INCOMING COMMS · {pending.length} UNREAD
+            </div>
+            <div className="text-[14px] font-medium truncate mt-0.5">{nextScene.subject ?? nextScene.id}</div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              className="aaa-btn-amber px-3.5 py-1.5 text-[11px] tracking-[0.12em]"
+              onClick={() => (sceneDelivery(nextScene) === 'mail' ? openOverlay('comms') : onPlayStory(nextScene))}
+            >
+              {sceneDelivery(nextScene) === 'mail' ? 'OPEN MAIL ▶' : 'PLAY COMMS ▶'}
+            </button>
+            <button type="button" className="tp-chip" onClick={() => openOverlay('comms')}>
+              INBOX ({pending.length})
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* surface: FOB skyline that grows with the rooms built below (FobSkyline.tsx) */}
       <FobSkyline base={mode === 'campaign' ? campaignBase() : null} rank={camp ? rankIndex(camp.xp) : 0} rankCount={COMMANDER_RANKS.length} />

@@ -663,6 +663,7 @@ export function grantXp(amount: number) {
 export function recordMission(zoneId: number, mission: ZoneMission) {
   const c = getCampaign();
   if (!c) return [];
+  if (mission === 'intel') c.intelFound = (c.intelFound ?? 0) + 1;
   c.log.unshift(`T${c.turn} · ${getCity()!.zones[zoneId].name}: ${MISSIONS[mission].th} สำเร็จ`);
   return grantXp(MISSIONS[mission].risk * CAMPAIGN_RULES.XP_MISSION_PER_RISK);
 }
