@@ -1,5 +1,6 @@
 import type { EnemyTypeId } from '../config/balance';
 import { ARENA_X, type ArenaLayout, type Block, type Junction, type Pt, type Rect, type Spawn, type Street } from './arena';
+import { getMission0Layout, mission0LayoutVersion, mission0LayoutWarnings, type M0LayoutAsset, type M0LayoutBox } from './mission0Layout';
 
 export type Mission0Stage =
   | 'hospital_start'
@@ -38,6 +39,16 @@ export const MISSION0_POSTS = {
     { x: 2000 - 1.8, z: -18.1, model: 'Character_17_Police' },
   ],
 };
+/** the roadblock posts: from the Blender layout (SQUAD_*) where it has them, else MISSION0_POSTS */
+export function mission0Posts(): { sak: Pt; cop: Pt; extra: { x: number; z: number; model: string }[] } {
+  const L = getMission0Layout();
+  const pt = (p: { x: number; z: number } | null | undefined, d: Pt) => (p ? { x: p.x, z: p.z } : d);
+  return {
+    sak: pt(L?.squad.sak, MISSION0_POSTS.sak),
+    cop: pt(L?.squad.cop, MISSION0_POSTS.cop),
+    extra: L?.squad.extra.length ? L.squad.extra.map((e) => ({ x: e.x, z: e.z, model: e.model })) : MISSION0_POSTS.extra,
+  };
+}
 /** Characters_PSX models for the Mission 0 squad (no army kit: Thana is out of the army, Sak is traffic police) */
 export const MISSION0_MODELS = { thana: 'Character_03', sak: 'Character_17_Police' };
 
@@ -189,13 +200,41 @@ function rngM0(seed: number) {
 }
 
 let vehicleCache: Mission0VehicleSpec[] | null = null;
+let vehicleCacheVer = -1;
+let layoutCarWarnings: string[] = [];
+
+/** CAR_ objects from the Blender layout -> vehicle specs (unknown models are skipped with a warning) */
+function layoutVehicles(): Mission0VehicleSpec[] | null {
+  const L = getMission0Layout();
+  if (!L?.cars.length) return null;
+  const out: Mission0VehicleSpec[] = [];
+  layoutCarWarnings = [];
+  for (const c of L.cars) {
+    const pack = /^pack_(car|van|truck)$/i.exec(c.model);
+    const file = pack ? `pack:${pack[1].toLowerCase()}` : `${c.model}.glb`;
+    const size = M0_CAR_SIZES[file];
+    if (!size) {
+      layoutCarWarnings.push(`${c.name}: ไม่มีรถรุ่น "${c.model}" (ดูรายชื่อใน docs/MISSION0_BLENDER.md) — ข้ามไป`);
+      continue;
+    }
+    const [length, width, height] = size;
+    out.push({ file, variant: pack ? c.variant ?? 0 : undefined, x: c.x, z: c.z, rot: c.rot, length, width, height, burning: c.burning || undefined, crashed: c.crashed || undefined });
+  }
+  return out;
+}
 
 /**
  * Every vehicle on the Mission 0 map. Shared by the renderer (models) and the engine (collision boxes),
  * so nobody walks through a car. Deterministic.
  */
 export function mission0Vehicles(): readonly Mission0VehicleSpec[] {
-  if (vehicleCache) return vehicleCache;
+  if (vehicleCache && vehicleCacheVer === mission0LayoutVersion()) return vehicleCache;
+  vehicleCacheVer = mission0LayoutVersion();
+  const fromLayout = layoutVehicles();
+  if (fromLayout) {
+    vehicleCache = fromLayout;
+    return fromLayout;
+  }
   const R = rngM0(0x30a0);
   const out: Mission0VehicleSpec[] = [];
   const add = (file: string, x: number, z: number, rot: number, extra: Partial<Mission0VehicleSpec> = {}) => {
@@ -303,7 +342,12 @@ export function mission0BurningSpots(): readonly { x: number; z: number; r: numb
   const spots = mission0Vehicles()
     .filter((v) => v.burning)
     .map((v) => ({ x: v.x, z: v.z, r: Math.max(1.4, v.width * 0.8), y: v.height * (v.crashed ? 0.6 : 0.85) }));
-  // the city burns behind: rooftop fires across the block and over the river
+  // the city burns behind: rooftop fires across the block and over the river (FIRE_ objects in the Blender layout)
+  const L = getMission0Layout();
+  if (L?.fires.length) {
+    for (const f of L.fires) spots.push({ x: f.x, z: f.z, r: f.r, y: Math.max(0, f.y) });
+    return spots;
+  }
   spots.push({ x: X - 19, z: 9, r: 2.4, y: 12.2 }, { x: X + 22, z: -42, r: 2.6, y: 11.2 }, { x: X - 30, z: 28, r: 2.2, y: 9.2 });
   return spots;
 }
@@ -312,15 +356,32 @@ export function mission0BurningSpots(): readonly { x: number; z: number; r: numb
  * Push a 2D disc out of every Mission 0 vehicle (oriented boxes), so humans and infected never clip
  * through a car. Walls / buildings are handled by the walkable rects.
  */
+let solidCache: { x: number; z: number; rot: number; length: number; width: number; reach?: number }[] | null = null;
+let solidCacheVer = -1;
+/** every oriented box that blocks movement: vehicles + COL_ boxes + solid ASSET_ models (buildings are kept out by the NAV rects) */
+function mission0Solids() {
+  if (solidCache && solidCacheVer === mission0LayoutVersion()) return solidCache;
+  solidCacheVer = mission0LayoutVersion();
+  const L = getMission0Layout();
+  const box = (b: M0LayoutBox) => ({ x: b.x, z: b.z, rot: b.rot, length: b.d, width: b.w, reach: Math.hypot(b.d, b.w) * 0.5 });
+  solidCache = [
+    ...mission0Vehicles(),
+    ...(L?.colliders ?? []).map(box),
+    ...(L?.assets ?? []).flatMap((a) => (a.solid ? [box(a.solid)] : [])),
+  ];
+  return solidCache;
+}
+
 export function pushOutOfMission0Obstacles(x: number, z: number, radius: number): { x: number; z: number } {
   let px = x;
   let pz = z;
-  const vehicles = mission0Vehicles();
+  const vehicles = mission0Solids();
   for (let pass = 0; pass < 2; pass++) {
     for (const v of vehicles) {
       const dx = px - v.x;
       const dz = pz - v.z;
-      const reach = v.length * 0.5 + radius;
+      // (vehicles keep the half-length test they were tuned with; boxes from Blender use their full corner reach)
+      const reach = ('reach' in v && v.reach ? v.reach : v.length * 0.5) + radius;
       if (dx * dx + dz * dz > reach * reach) continue;
       // local frame: +lz along the nose (heading v.rot), +lx to the side
       const c = Math.cos(v.rot);
@@ -349,6 +410,108 @@ export function mission0SandbagBlocks(): Block[] {
     { kind: 'barrier', x: X + 4.4, z: -19.6, w: 3.2, d: 0.9, h: 1.1, variant: 1 },
     { kind: 'jersey', x: X, z: -21.4, w: 3.8, d: 0.8, h: 1.0, variant: 0 },
   ];
+}
+
+function nearestOnRoute(route: Pt[], p: Pt): Pt {
+  let best = route[0];
+  let bd = Infinity;
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1];
+    const b = route[i];
+    const vx = b.x - a.x;
+    const vz = b.z - a.z;
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.z - a.z) * vz) / Math.max(1e-6, vx * vx + vz * vz)));
+    const q = { x: a.x + vx * t, z: a.z + vz * t };
+    const d = Math.hypot(q.x - p.x, q.z - p.z);
+    if (d < bd) {
+      bd = d;
+      best = q;
+    }
+  }
+  return best;
+}
+function alongRoute(route: Pt[], p: Pt): number {
+  let acc = 0;
+  let best = 0;
+  let bd = Infinity;
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1];
+    const b = route[i];
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / Math.max(1e-6, len * len)));
+    const d = Math.hypot(a.x + (b.x - a.x) * t - p.x, a.z + (b.z - a.z) * t - p.z);
+    if (d < bd) {
+      bd = d;
+      best = acc + len * t;
+    }
+    acc += len;
+  }
+  return best;
+}
+
+/** street furniture (FURN_ objects in the Blender layout); street lights first */
+export function mission0Furniture(): { file: string; x: number; z: number; face: number }[] {
+  const L = getMission0Layout();
+  if (L?.furniture.length) return L.furniture.map((f) => ({ file: f.file, x: f.x, z: f.z, face: f.yaw }));
+  const out: { file: string; x: number; z: number; face: number }[] = [];
+  const lamp = (x: number, z: number, face: number) => out.push({ file: 'street_light.glb', x, z, face });
+  // avenue: both sidewalks every 12 m, arms over the road; cross street: both sides
+  for (let z = 12; z > -50; z -= 12) {
+    if (z < -14 && z > -34) continue;
+    lamp(X - 8.3, z, Math.PI / 2);
+    if (z < -14 || z > 14) lamp(X + 8.3, z - 6, -Math.PI / 2);
+    else lamp(X + 8.6, z - 6, -Math.PI / 2); // on the river side
+  }
+  for (const xx of [-40, -28, -16, 16, 28, 40]) {
+    lamp(X + xx, M0.junctionZ - 8.3, 0);
+    lamp(X + xx + 6, M0.junctionZ + 8.3, Math.PI);
+  }
+  // car park: lamps along the bay ends
+  for (const xx of [-18, -6, 6]) lamp(X + xx, 25.5, 0);
+  const J = M0.junctionZ;
+  const add = (file: string, list: [number, number, number][]) => {
+    for (const [x, z, face] of list) out.push({ file, x, z, face });
+  };
+  add('traffic_light_L.glb', [
+    [X - 8.6, J + 8.6, Math.PI / 2],
+    [X + 8.6, J - 8.6, -Math.PI / 2],
+    [X + 8.6, J + 8.6, Math.PI],
+    [X - 8.6, J - 8.6, 0],
+  ]);
+  add('busstop_graffiti.glb', [[X - 8.1, -1.5, Math.PI / 2]]);
+  add('dumpster_full_lid_open.glb', [
+    [X - 22.5, 0.5, 0.1],
+    [X - 19.5, 34.5, Math.PI],
+    [X + 18.5, -16.8, 0.2],
+    [X - 33, -30.5, -0.3],
+  ]);
+  add('metaltrashcan_beaten_overflowing.glb', [
+    [X - 7.6, 9.8, 0.4],
+    [X - 7.4, -9.2, -0.3],
+    [X + 7.9, -36.5, 1.2],
+    [X - 7.6, -44, 2.1],
+    [X - 21.8, -15.9, 0.6],
+    [X + 23, -31.8, -1.1],
+    [X + 6.3, 16.4, 0.9],
+  ]);
+  return out;
+}
+
+/** LZ road flares from the Blender layout (FLARE_), or null for the hand-made ring */
+export function mission0Flares(): { x: number; z: number; yaw: number }[] | null {
+  const L = getMission0Layout();
+  return L?.flares.length ? L.flares.map((f) => ({ x: f.x, z: f.z, yaw: f.yaw })) : null;
+}
+
+/** free-placed models (ASSET_ objects in the Blender layout) */
+export function mission0Assets(): readonly M0LayoutAsset[] {
+  return getMission0Layout()?.assets ?? [];
+}
+
+/** all warnings about the Blender layout: names the parser didn't know + things the game had to skip */
+export function mission0LayoutProblems(): string[] {
+  mission0Vehicles();
+  return [...mission0LayoutWarnings(), ...(getMission0Layout() ? layoutCarWarnings : [])];
 }
 
 export function buildMission0Arena(): ArenaLayout {
@@ -419,27 +582,68 @@ export function buildMission0Arena(): ArenaLayout {
   ];
 
   // every spawn is on the +z side (behind the team / the way the civilians run from)
-  const spawns: Spawn[] = [
-    // 0-1 wave 1: out of the hospital doors behind the team
-    { x: X - 14, z: 35.4, mouth: { x: X - 7, z: 26 }, along: 0 },
-    { x: X + 3, z: 35.4, mouth: { x: X, z: 24 }, along: 0 },
-    // 2-4 wave 2+: down the avenue from the car park end and out of the alley
-    { x: X - 2.5, z: 14.2, mouth: { x: X - 1, z: -6 }, along: 11 },
-    { x: X + 2.2, z: 13.6, mouth: { x: X + 1, z: -8 }, along: 11 },
-    { x: X - 23.5, z: 0.5, mouth: { x: X - 5, z: -2 }, along: 25 },
-    // 5 wave 3: the horde spills out of the car park
-    { x: X - 9, z: 30, mouth: { x: X, z: 6 }, along: 4 },
+  let spawns: Spawn[] = [
+    // wave 1: out of the hospital doors behind the team
+    { x: X - 14, z: 35.4, mouth: { x: X - 7, z: 26 }, along: 0, wave: 1 },
+    { x: X + 3, z: 35.4, mouth: { x: X, z: 24 }, along: 0, wave: 1 },
+    // wave 2+: down the avenue from the car park end and out of the alley
+    { x: X - 2.5, z: 14.2, mouth: { x: X - 1, z: -6 }, along: 11, wave: 2 },
+    { x: X + 2.2, z: 13.6, mouth: { x: X + 1, z: -8 }, along: 11, wave: 2 },
+    { x: X - 23.5, z: 0.5, mouth: { x: X - 5, z: -2 }, along: 25, wave: 2 },
+    // wave 3: the horde spills out of the car park
+    { x: X - 9, z: 30, mouth: { x: X, z: 6 }, along: 4, wave: 3 },
   ];
+
+  // ---- Blender layout (public/models/mission0/layout.glb): each category it has replaces the hand-made one
+  const lay = getMission0Layout();
+  let walkOut = walk;
+  let blocksOut = blocks;
+  if (lay) {
+    if (lay.nav.length) walkOut = lay.nav.map((r) => ({ ...r }));
+    const toBlock = (b: (typeof lay.props)[number]): Block => ({
+      kind: b.kind,
+      x: b.x,
+      z: b.z,
+      w: b.w,
+      d: b.d,
+      h: b.h,
+      rot: b.rot || undefined,
+      faces: b.faces,
+      seed: b.seed,
+      style: b.style,
+      variant: b.variant,
+      tipped: b.tipped,
+    });
+    const keepBldg = lay.buildings.length ? lay.buildings.map(toBlock) : blocks.filter((b) => b.kind === 'bldg');
+    const keepProps = lay.props.length ? lay.props.map(toBlock) : blocks.filter((b) => b.kind !== 'bldg');
+    blocksOut = [...keepBldg, ...keepProps];
+    if (lay.spawns.length) {
+      spawns = lay.spawns.map((sp) => {
+        const mouth = sp.mouth ?? nearestOnRoute(route, sp);
+        return { x: sp.x, z: sp.z, mouth, along: alongRoute(route, mouth), wave: sp.wave };
+      });
+    }
+  }
+  let bx0 = X - 70;
+  let bx1 = X + 70;
+  let bz0 = -100;
+  let bz1 = 62;
+  for (const b of blocksOut) {
+    bx0 = Math.min(bx0, b.x - b.w / 2 - 6);
+    bx1 = Math.max(bx1, b.x + b.w / 2 + 6);
+    bz0 = Math.min(bz0, b.z - b.d / 2 - 6);
+    bz1 = Math.max(bz1, b.z + b.d / 2 + 6);
+  }
 
   return {
     kind: 'mission0',
     seed: 0,
-    walk,
+    walk: walkOut,
     route,
     routeLen,
     spawns,
-    blocks,
-    bounds: { x0: X - 70, x1: X + 70, z0: -100, z1: 62 },
+    blocks: blocksOut,
+    bounds: { x0: bx0, x1: bx1, z0: bz0, z1: bz1 },
     strips: [],
     extraction: { x: X, z: M0.padZ },
     roads: { streets, junctions, lots: [{ ...lot }] },

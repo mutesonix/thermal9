@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameEngine } from './game/engine';
 import { SoundEngine, soundsDownloaded, prefetchMusic, type MusicKey } from './game/audio';
 import type { UISnapshot } from './game/types';
@@ -33,6 +33,8 @@ import { SquadDock } from './components/hud/SquadDock';
 import { UnitInspectorDrawer } from './components/hud/UnitInspectorDrawer';
 import { CommandDeck } from './components/hud/CommandDeck';
 import { cancelArmedSupport } from './components/hud/hudHelpers';
+import { loadMission0Layout } from './game/mission0Layout';
+import { mission0LayoutProblems } from './game/mission0';
 
 export default function App() {
   const isModelLab =
@@ -82,6 +84,14 @@ function GameApp() {
   const [showDebug, setShowDebug] = useState(false);
   // Mission 0 opens on a "BANGKOK 2038" card that fades over the menu (Tawan, round 2)
   const [chapterCard, setChapterCard] = useState(false);
+  // Mission 0 reads its map from the Blender layout (public/models/mission0/layout.glb) when there is one
+  const [m0LayoutWarn, setM0LayoutWarn] = useState<string[]>([]);
+  const startMission0 = useCallback(() => {
+    void loadMission0Layout().then(() => {
+      if (engine.startMission0()) setMenuMode(null);
+      if (import.meta.env.DEV) setM0LayoutWarn(mission0LayoutProblems());
+    });
+  }, [engine]);
   const [previewStory, setPreviewStory] = useState<StoryScene | null>(() => {
     if (typeof window === 'undefined') return null;
     const id = new URLSearchParams(window.location.search).get('story');
@@ -243,9 +253,9 @@ function GameApp() {
     if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mission0') === '1') {
       mission0UrlRan.current = true;
       if (!getCampaign()) newCampaign();
-      if (engine.startMission0()) setMenuMode(null);
+      startMission0();
     }
-  }, [booted, worldReady, engine]);
+  }, [booted, worldReady, startMission0]);
 
   // Sync modal pause flag to engine
   useEffect(() => {
@@ -635,12 +645,21 @@ function GameApp() {
           }}
         />
       )}
+      {m0LayoutWarn.length > 0 && (
+        <div
+          onClick={() => setM0LayoutWarn([])}
+          style={{ position: 'fixed', left: 12, bottom: 12, zIndex: 9999, maxWidth: 560, maxHeight: '40vh', overflow: 'auto', padding: '10px 14px', background: 'rgba(40,10,0,0.88)', border: '1px solid #ff9a3a', color: '#ffd9b0', font: '12px/1.5 monospace', cursor: 'pointer' }}
+        >
+          <b>layout.glb ของ Mission 0 มีคำเตือน {m0LayoutWarn.length} ข้อ (คลิกเพื่อปิด)</b>
+          {m0LayoutWarn.map((w, i) => (
+            <div key={i}>• {w}</div>
+          ))}
+        </div>
+      )}
       {previewStory && <StorySceneOverlay scene={previewStory} onDone={() => setPreviewStory(null)} />}
       {chapterCard && (
         <ChapterCard
-          onCovered={() => {
-            if (engine.startMission0()) setMenuMode(null);
-          }}
+          onCovered={startMission0}
           onDone={() => setChapterCard(false)}
         />
       )}

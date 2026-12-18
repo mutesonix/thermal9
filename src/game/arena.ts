@@ -69,6 +69,8 @@ export interface Spawn extends Pt {
   mouth: Pt;
   /** distance along the team route nearest to the mouth */
   along: number;
+  /** Mission 0: which wave uses this spawn (1, 2, 3) */
+  wave?: number;
 }
 export interface ArenaLayout {
   kind: ArenaKind;
