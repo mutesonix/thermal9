@@ -163,6 +163,10 @@ export interface CampaignState {
   calm?: number;
   /** FOB Anchor rooms (fobBase.ts); created on first look */
   base?: BaseState;
+  /** Story scene ids already seen in this campaign (migrated to [] for old saves) */
+  storySeen: string[];
+  /** Number of intel missions succeeded (drives intel story triggers & ending check) */
+  intelFound: number;
 }
 
 // ---------------------------------------------------------------- ranks
@@ -429,7 +433,10 @@ function readKey(k: string): CampaignState | null {
   try {
     const raw = localStorage.getItem(k);
     const c = raw ? (JSON.parse(raw) as CampaignState) : null;
-    return c && c.v === 1 && Array.isArray(c.zones) ? c : null;
+    if (!c || c.v !== 1 || !Array.isArray(c.zones)) return null;
+    if (!Array.isArray(c.storySeen)) c.storySeen = [];
+    if (typeof c.intelFound !== 'number' || !Number.isFinite(c.intelFound)) c.intelFound = 0;
+    return c;
   } catch {
     return null;
   }
@@ -505,6 +512,8 @@ export function newCampaign(seed = (Math.random() * 2 ** 31) >>> 0): CampaignSta
     pending: [],
     log: ['OPERATION RECLAIM — กองกำลังลงจอดที่ FOB Anchor'],
     won: false,
+    storySeen: [],
+    intelFound: 0,
   };
   saveCampaign();
   return cache;
@@ -654,6 +663,7 @@ export function grantXp(amount: number) {
 export function recordMission(zoneId: number, mission: ZoneMission) {
   const c = getCampaign();
   if (!c) return [];
+  if (mission === 'intel') c.intelFound = (c.intelFound ?? 0) + 1;
   c.log.unshift(`T${c.turn} · ${getCity()!.zones[zoneId].name}: ${MISSIONS[mission].th} สำเร็จ`);
   return grantXp(MISSIONS[mission].risk * CAMPAIGN_RULES.XP_MISSION_PER_RISK);
 }

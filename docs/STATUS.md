@@ -29,3 +29,5 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-3tiii3 | claude | #25 | Styled Windows installer (thermal look, dev note + feedback email) | open |
 | claude/project-thread-3l6jab | claude | #26 | Tawan's generated art in game: FOB skyline that grows with rooms + Infected index portraits | open |
 | claude/project-thread-82owno | claude | #28 | Miniboss (Juggernaut) HP 18000→10000, armor 70→60, softer late scaling | open |
+| gemini/story-s1-data-engine | gemini | #27 | S1: Story data model, trigger engine & check-story script | open |
+| gemini/story-comms-dialogue | gemini | #29 | S3+S4: PSX dialogue/cutscene UI, Comms/Mail Inbox & intel triggers | open |
