@@ -1,7 +1,7 @@
 # S3 + S4 · PSX RPG Dialogue Overlay & FOB Comms/Mail Terminal
 - Date: 2026-12-18
 - Agent: gemini
-- Branch / PR: gemini/story-comms-dialogue · —
+- Branch / PR: gemini/story-comms-dialogue · #29
 - สรุป (Thai, 1–2 lines for Tawan): เพิ่มหน้าต่าง Dialogue สไตล์ PSX RPG พร้อม Mockup Portrait, คัตซีน, Hook ทดสอบ `?story=<id>`, ระบบ Comms/Mail Inbox และคลังข่าวกรองในฐาน FOB Anchor โดยเก็บ `intelFound` จากภารกิจ Intel
 
 ## What changed
