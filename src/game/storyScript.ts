@@ -286,6 +286,36 @@ export const STORY_SCENES: readonly StoryScene[] = [
     ],
   },
   {
+    id: 'hive_end_epilogue_smile',
+    trigger: { kind: 'hive', phase: 'end' },
+    delivery: 'cutscene',
+    subject: 'EPILOGUE // ยิ้มรับเหรียญ',
+    music: 'elegy',
+    lines: [
+      { speaker: 'narrator', th: '[PLACEHOLDER - S2] บทสรุปหลังธนาเลือกยิ้มรับเหรียญต่อหน้าสื่อและ ศบฟ.' },
+    ],
+  },
+  {
+    id: 'hive_end_epilogue_truth_full',
+    trigger: { kind: 'hive', phase: 'end' },
+    delivery: 'cutscene',
+    subject: 'EPILOGUE // พูดความจริง (หลักฐานครบ)',
+    music: 'elegy',
+    lines: [
+      { speaker: 'thana', th: '[PLACEHOLDER - S2] บทสรุปหลังธนาเลือกพูดความจริงพร้อมหลักฐานครบจาก ดร.พิม (SOURCE)' },
+    ],
+  },
+  {
+    id: 'hive_end_epilogue_truth_partial',
+    trigger: { kind: 'hive', phase: 'end' },
+    delivery: 'cutscene',
+    subject: 'EPILOGUE // พูดความจริง (หลักฐานไม่ครบ)',
+    music: 'elegy',
+    lines: [
+      { speaker: 'pakorn', th: '[PLACEHOLDER - S2] บทสรุปหลังธนาเลือกพูดความจริงแต่หลักฐานยังไม่ครบ' },
+    ],
+  },
+  {
     id: 'hive_end_postcredit',
     trigger: { kind: 'hive', phase: 'end' },
     delivery: 'cutscene',
