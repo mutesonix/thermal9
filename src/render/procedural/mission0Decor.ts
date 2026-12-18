@@ -6,12 +6,16 @@ import { ARENA_X } from '../../game/arena';
 import {
   M0,
   MISSION0_CRASH,
+  mission0Assets,
+  mission0Flares,
+  mission0Furniture,
   mission0Manholes,
   mission0Vehicles,
   pushOutOfMission0Obstacles,
   type Mission0Stage,
   type Mission0VehicleSpec,
 } from '../../game/mission0';
+import { getMission0Layout } from '../../game/mission0Layout';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { glbLoader, loadOptionalGlb, pairWithOriginal } from '../glbWorld';
 import { spawnPsxHuman, type PsxClipName, type PsxHumanHandle } from './psxHumanRig';
@@ -295,22 +299,12 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   const hospitalLight = new THREE.PointLight(0xd9f0ff, 22, 30, 1.8);
   hospitalLight.position.set(X - 8, 5, 34.5);
   root.add(hospitalLight);
-  const lampPos: { x: number; z: number; face: number }[] = [];
-  // avenue: both sidewalks every 12 m, arms over the road; cross street: both sides
-  for (let z = 12; z > -50; z -= 12) {
-    if (z < -14 && z > -34) continue;
-    lampPos.push({ x: X - 8.3, z, face: Math.PI / 2 });
-    if (z < -14 || z > 14) lampPos.push({ x: X + 8.3, z: z - 6, face: -Math.PI / 2 });
-    else lampPos.push({ x: X + 8.6, z: z - 6, face: -Math.PI / 2 }); // on the river parapet side
-  }
-  for (const xx of [-40, -28, -16, 16, 28, 40]) {
-    lampPos.push({ x: X + xx, z: M0.junctionZ - 8.3, face: 0 });
-    lampPos.push({ x: X + xx + 6, z: M0.junctionZ + 8.3, face: Math.PI });
-  }
-  // car park: lamps along the bay ends
-  for (const xx of [-18, -6, 6]) lampPos.push({ x: X + xx, z: 25.5, face: 0 });
+  // street furniture: hand-made list or FURN_ objects from the Blender layout (game/mission0.ts)
+  const furnitureSpots = mission0Furniture();
+  const lampPos = furnitureSpots.filter((f) => f.file === 'street_light.glb');
   const lampLights: THREE.PointLight[] = [];
-  const LIT = new Set([0, 3, 6, 9, 13, 17]);
+  // only a few lamps cast light (every light costs every material)
+  const LIT = getMission0Layout()?.furniture.length ? new Set(lampPos.map((_, i) => i).filter((i) => i % 3 === 0).slice(0, 8)) : new Set([0, 3, 6, 9, 13, 17]);
   lampPos.forEach((p, i) => {
     if (!LIT.has(i)) return;
     const l = new THREE.PointLight(0xffa04a, 16, 22, 1.8);
@@ -390,7 +384,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   }
 
   // ------------------------------------------------------------------ street furniture + junk
-  const furniture = (file: string, place: { x: number; z: number; face: number; s?: number }[], temp: number, alignArm: boolean) => {
+  const furniture = (file: string, place: { x: number; y?: number; z: number; face: number; s?: number }[], temp: number, alignArm: boolean) => {
     glbLoader.load(
       `/models/mission0/${file}`,
       (gltf) => {
@@ -420,7 +414,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         proto.add(inner);
         for (const p of place) {
           const o = proto.clone(true);
-          o.position.set(p.x, 0, p.z);
+          o.position.set(p.x, p.y ?? 0, p.z);
           o.rotation.y = p.face;
           o.scale.setScalar(p.s ?? 1);
           bindObject(o, temp, 0.32);
@@ -428,48 +422,30 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         }
       },
       undefined,
-      () => undefined,
+      () => console.warn(`[mission0 layout] โหลด /models/mission0/${file} ไม่ได้ — ข้ามไป`),
     );
   };
-  furniture('street_light.glb', lampPos, 0.3, true);
-  const J = M0.junctionZ;
-  furniture(
-    'traffic_light_L.glb',
-    [
-      { x: X - 8.6, z: J + 8.6, face: Math.PI / 2 },
-      { x: X + 8.6, z: J - 8.6, face: -Math.PI / 2 },
-      { x: X + 8.6, z: J + 8.6, face: Math.PI },
-      { x: X - 8.6, z: J - 8.6, face: 0 },
-    ],
-    0.32,
-    true,
-  );
-  furniture('busstop_graffiti.glb', [{ x: X - 8.1, z: -1.5, face: Math.PI / 2 }], 0.25, false);
-  furniture(
-    'dumpster_full_lid_open.glb',
-    [
-      { x: X - 22.5, z: 0.5, face: 0.1 },
-      { x: X - 19.5, z: 34.5, face: Math.PI },
-      { x: X + 18.5, z: -16.8, face: 0.2 },
-      { x: X - 33, z: -30.5, face: -0.3 },
-    ],
-    0.27,
-    false,
-  );
-  furniture(
-    'metaltrashcan_beaten_overflowing.glb',
-    [
-      { x: X - 7.6, z: 9.8, face: 0.4 },
-      { x: X - 7.4, z: -9.2, face: -0.3 },
-      { x: X + 7.9, z: -36.5, face: 1.2 },
-      { x: X - 7.6, z: -44, face: 2.1 },
-      { x: X - 21.8, z: -15.9, face: 0.6 },
-      { x: X + 23, z: -31.8, face: -1.1 },
-      { x: X + 6.3, z: 16.4, face: 0.9 },
-    ],
-    0.29,
-    false,
-  );
+  const FURN_TEMP: Record<string, [number, boolean]> = {
+    'street_light.glb': [0.3, true],
+    'traffic_light_L.glb': [0.32, true],
+    'busstop_graffiti.glb': [0.25, false],
+    'dumpster_full_lid_open.glb': [0.27, false],
+    'metaltrashcan_beaten_overflowing.glb': [0.29, false],
+  };
+  for (const [file, [temp, arm]] of Object.entries(FURN_TEMP)) {
+    const place = furnitureSpots.filter((f) => f.file === file);
+    if (place.length) furniture(file, place, temp, arm);
+  }
+  // free-placed models from the Blender layout (ASSET_<file>): centred on their footprint, base on the object's height
+  {
+    const byFile = new Map<string, { x: number; y: number; z: number; face: number; s: number }[]>();
+    const hot = new Set<string>();
+    for (const a of mission0Assets()) {
+      byFile.set(a.file, [...(byFile.get(a.file) ?? []), { x: a.x, y: a.y, z: a.z, face: a.yaw, s: a.scale }]);
+      if (a.hot) hot.add(a.file);
+    }
+    for (const [file, list] of byFile) furniture(file, list, hot.has(file) ? 0.8 : 0.3, false);
+  }
   // crates / pallets / cardboard boxes (crates.glb, the same pack the FOB uses)
   void loadOptionalGlb('crates.glb').then((g) => {
     if (!alive || !g) return;
@@ -804,11 +780,13 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   root.add(flareGroup);
   const flarePair = reg.createDualMaterial({ temp: 1.0, nvgColor: 0xff6a4a, nvgEmissive: 0xff3a1a, nvgEmissiveIntensity: 3.2 });
   const flareCasePair = pairFor(0.5, 0x6a2018);
-  const flareSpots = Array.from({ length: 7 }, (_, i) => {
+  const ringFlares = Array.from({ length: 7 }, (_, i) => {
     const a = (i / 7) * Math.PI * 2 + 0.3;
     const r = 6.2 + (i % 2) * 0.8;
     return { x: lzX + Math.cos(a) * r, z: lzZ + Math.sin(a) * r, yaw: R() * Math.PI * 2 };
   });
+  // FLARE_ objects in the Blender layout replace the ring (the R() draws above stay so the rest of the decor doesn't move)
+  const flareSpots = mission0Flares() ?? ringFlares;
   const flareCores: THREE.Mesh[] = [];
   for (const f of flareSpots) {
     const stick = addMesh(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 8).rotateZ(Math.PI / 2), flareCasePair, flareGroup);
@@ -821,7 +799,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   const flareLightA = new THREE.PointLight(0xff3b22, 10, 16, 1.6);
   flareLightA.position.set(flareSpots[0].x, 0.6, flareSpots[0].z);
   const flareLightB = new THREE.PointLight(0xff3b22, 10, 16, 1.6);
-  flareLightB.position.set(flareSpots[4].x, 0.6, flareSpots[4].z);
+  flareLightB.position.set(flareSpots[Math.min(4, flareSpots.length - 1)].x, 0.6, flareSpots[Math.min(4, flareSpots.length - 1)].z);
   // lights stay in the scene (intensity 0 until lit): toggling a light's visibility recompiles every material
   flareLightA.intensity = 0;
   flareLightB.intensity = 0;

@@ -139,7 +139,7 @@ import {
   mission0SandbagBlocks,
   pushOutOfMission0Obstacles,
   MISSION0_MODELS,
-  MISSION0_POSTS,
+  mission0Posts,
   type Mission0Stage,
   type Mission0View,
 } from './mission0';
@@ -1537,12 +1537,10 @@ export class GameEngine {
     const big = type === 'JUG' || type === 'TYR';
     if (this.mission0) {
       const m = this.mission0;
-      const pool =
-        m.stage === 'riverside_wave1'
-          ? [L.spawns[0], L.spawns[1] ?? L.spawns[0]]
-          : m.stage === 'wave3_miniboss' || m.stage === 'heli_extract'
-          ? L.spawns.slice(Math.min(2, L.spawns.length - 1))
-          : L.spawns.slice(Math.min(2, L.spawns.length - 1), Math.min(L.spawns.length, 5));
+      // spawns carry their wave (SPAWN_W1/W2/W3 in the Blender layout); wave 3 also uses the wave-2 ones
+      const waves = m.stage === 'riverside_wave1' ? [1] : m.stage === 'wave3_miniboss' || m.stage === 'heli_extract' ? [2, 3] : [2];
+      const tagged = L.spawns.filter((p) => waves.includes(p.wave ?? 2));
+      const pool = tagged.length ? tagged : L.spawns;
       const sp = pool[Math.floor(Math.random() * pool.length)];
       this.spawnEnemy(type, sp.x + (Math.random() - 0.5) * 1.0, sp.z + (Math.random() - 0.5) * 1.0);
       const e = this.enemies[this.enemies.length - 1];
@@ -3701,23 +3699,24 @@ export class GameEngine {
       hazardLeft: null,
     };
     // Sgt. Sak and the cop already hold the roadblock: visible from the start, they open fire once Thana gets there
+    const posts = mission0Posts();
     const sak = this.createOperator(1, 'SGT SAK', 'M9A4', 202);
     sak.unitClass = 'BREACHER';
     sak.hp = SIDE_OP_RULES.OP_HP;
     sak.psxModel = MISSION0_MODELS.sak;
-    sak.m0Post = MISSION0_POSTS.sak;
-    sak.x = MISSION0_POSTS.sak.x;
-    sak.z = MISSION0_POSTS.sak.z;
+    sak.m0Post = posts.sak;
+    sak.x = posts.sak.x;
+    sak.z = posts.sak.z;
     sak.yaw = 0;
     const cop = this.createOperator(2, 'COP-01', 'M9A4', 303);
     cop.unitClass = 'RECRUIT';
     cop.hp = SIDE_OP_RULES.OP_HP;
     cop.psxModel = 'Character_17_Police';
-    cop.m0Post = MISSION0_POSTS.cop;
-    cop.x = MISSION0_POSTS.cop.x;
-    cop.z = MISSION0_POSTS.cop.z;
+    cop.m0Post = posts.cop;
+    cop.x = posts.cop.x;
+    cop.z = posts.cop.z;
     cop.yaw = 0;
-    const extraCops = MISSION0_POSTS.extra.map((pt, i) => {
+    const extraCops = posts.extra.map((pt, i) => {
       const c = this.createOperator(3 + i, `COP-0${i + 2}`, 'M9A4', 304 + i);
       c.unitClass = 'RECRUIT';
       c.hp = SIDE_OP_RULES.OP_HP;
@@ -3821,7 +3820,7 @@ export class GameEngine {
 
     if (m.stage === 'riverside_wave1') {
       const thana = this.operators[0];
-      if (this.m0Standby.length && thana && Math.hypot(thana.x - MISSION0_POSTS.sak.x, thana.z - MISSION0_POSTS.sak.z) < 13) {
+      if (this.m0Standby.length && thana && Math.hypot(thana.x - (this.m0Standby[0].m0Post?.x ?? thana.x), thana.z - (this.m0Standby[0].m0Post?.z ?? thana.z)) < 13) {
         // Thana and Dao reach the police cars: the police turn to them and start shooting at what is chasing them
         for (const o of this.m0Standby) o.yaw = Math.atan2(thana.x - o.x, thana.z - o.z);
         this.operators.push(...this.m0Standby);
