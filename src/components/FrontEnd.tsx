@@ -4,7 +4,7 @@ import { VolumeSliders } from './VolumeSliders';
 import { useEffect, useState, type ReactNode } from 'react';
 import { GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
-import { getMeta, opticUnlocked } from '../game/meta';
+import { getMeta } from '../game/meta';
 import { COMMANDER_RANKS, campaignBase, campaignCompleted, getCampaign, rankIndex } from '../game/campaign';
 import { markSeen, pendingScenes, sceneDelivery, type StoryScene } from '../game/story';
 import { activeSlot, slotSummary } from '../game/slots';
@@ -495,8 +495,7 @@ function SettingsPanel({ snap, engine, onClose }: { snap: UISnapshot; engine: Ga
           {(['whot', 'bhot', 'nvg', 'cctv'] as const).map((m) => (
             <Chip key={m} on={snap.optic === m} onClick={() => engine.setOptic(m)}>
               {m.toUpperCase()}
-              {!opticUnlocked(m) && ' ⊘'}
-            </Chip>
+                          </Chip>
           ))}
         </SetRow>
         <SetRow label="Render · คุณภาพภาพ">

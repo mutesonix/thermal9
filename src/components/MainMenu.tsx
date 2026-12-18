@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { VolumeSliders } from './VolumeSliders';
 import { GameEngine, type SaveSummary } from '../game/engine';
 import type { UISnapshot } from '../game/types';
-import { getMeta, opticUnlocked } from '../game/meta';
+import { getMeta } from '../game/meta';
 import { COMMANDER_RANKS, campaignCompleted, getCampaign, rankIndex } from '../game/campaign';
 import { IS_TOUCH } from '../game/device';
 import { CommandUpgrades } from './CommandUpgrades';
@@ -360,8 +360,7 @@ export function MainMenu({
                     {(['whot', 'bhot', 'nvg', 'cctv'] as const).map((m) => (
                       <Chip key={m} on={snap.optic === m} onClick={() => engine.setOptic(m)}>
                         {m.toUpperCase()}
-                        {!opticUnlocked(m) && ' ⊘'}
-                      </Chip>
+                                              </Chip>
                     ))}
                   </Row>
                   <Row label="Render" th="คุณภาพภาพ">
