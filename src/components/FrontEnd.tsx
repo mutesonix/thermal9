@@ -1,4 +1,5 @@
 import { BaseBuilder } from './BaseBuilder';
+import { VolumeSliders } from './VolumeSliders';
 import { useEffect, useState, type ReactNode } from 'react';
 import { GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
@@ -442,6 +443,7 @@ function SettingsPanel({ snap, engine, onClose }: { snap: UISnapshot; engine: Ga
             OFF
           </Chip>
         </SetRow>
+        <VolumeSliders variant="row" />
       </div>
     </div>
   );
