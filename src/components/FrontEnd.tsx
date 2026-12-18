@@ -535,8 +535,8 @@ function SettingsPanel({ snap, engine, onClose }: { snap: UISnapshot; engine: Ga
           </button>
         </div>
         <SetRow label="Sensor · เซ็นเซอร์">
-          {(['whot', 'bhot', 'nvg', 'cctv'] as const).map((m) => (
-            <Chip key={m} on={snap.optic === m} onClick={() => engine.setOptic(m)}>
+          {(['whot', 'bhot'] as const).map((m) => (
+            <Chip key={m} on={snap.playerOptic === m} onClick={() => engine.setOptic(m)}>
               {m.toUpperCase()}
                           </Chip>
           ))}

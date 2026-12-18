@@ -1054,7 +1054,7 @@ export class DroneRenderer {
   }
 
   // ---------------------------------------------------------------- special nights
-  private currentNight: 'CLEAR' | 'FOG' | 'RAIN' | 'BLACKOUT' = 'CLEAR';
+  private currentNight: 'CLEAR' | 'FOG' | 'RAIN' | 'BLACKOUT' | 'JAMMED' = 'CLEAR';
   private rain: THREE.LineSegments | null = null;
   private rainVel: Float32Array | null = null;
 

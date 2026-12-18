@@ -12,6 +12,11 @@ Cloudflare Worker + D1 for accounts and cloud save · installable PWA with offli
 runs the simulation at a fixed step (`FIXED_DT = 1/30`) → `DroneRenderer` (`src/render/DroneRenderer.ts`)
 draws the engine state each frame with thermal (WHOT/BHOT) and NVG shaders and post-processing.
 
+Sensor modes: the player can only pick WHOT or BHOT (`PLAYER_OPTICS`, keys 1–2). NVG and CCTV are forced by
+special nights, from `engine.forcedOptic()`: BLACKOUT drains the thermal core and forces NVG when it hits 0,
+JAMMED (wave 4+) forces CCTV for the whole wave and tops the squad up to 3 flares. When the wave ends the
+drone goes back to `engine.playerOptic`, which is also what the save keeps.
+
 ## Folders
 | Path | What |
 |---|---|
