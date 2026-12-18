@@ -14,6 +14,7 @@ import { FLARE_BURN, FLARE_RISE, flareRadius, type GameEngine } from '../game/en
 import { FlameSystem } from './fx/flames';
 import { FireFlipbook } from './fx/fireFlipbook';
 import { SIDE_OP_RULES } from '../game/sideops';
+import { MISSION0_CRASH } from '../game/mission0';
 import type { ThermalEvent } from '../game/types';
 import type { Alley } from '../game/nav';
 import { buildEnvironment3D, type EnvironmentHandles } from './environment';
@@ -1657,12 +1658,12 @@ export class DroneRenderer {
         const s = (f.kind === 'napalm' ? 2.1 : f.kind === 'spread' ? 1.3 : 1.75) * f.r * (k === 0 ? 1 : 0.72) * (0.85 + 0.3 * hash(k + 3));
         const w = s * (hash(k + 11) < 0.5 ? -1 : 1);
         const h = s * (0.35 + 0.65 * grow) * (0.55 + 0.45 * Math.min(1, f.life / 3));
-        this.fireBookAdd(book, f.x + Math.cos(a) * d, 0.02, f.z + Math.sin(a) * d, w, h, hash(k + 19), 9 + 3 * hash(k + 23), fade);
+        this.fireBookAdd(book, f.x + Math.cos(a) * d * (f.y ? 0.5 : 1), (f.y ?? 0) + 0.02, f.z + Math.sin(a) * d * (f.y ? 0.5 : 1), w, h, hash(k + 19), 9 + 3 * hash(k + 23), fade);
       }
       // glowing embers spread across the ground, strongest as the flames die back
       if (f.kind !== 'spread') {
         const embers = Math.max(0.25, 1 - f.life / 4) * Math.min(1, (f.max - f.life) / 1.2);
-        this.fireBookAdd(this.fireEmbers, f.x, 0.02, f.z, f.r * 2.4, f.r * 1.2, hash(31), 8, embers * 0.9);
+        this.fireBookAdd(this.fireEmbers, f.x, (f.y ?? 0) + 0.02, f.z, f.r * 2.4, f.r * 1.2, hash(31), 8, embers * 0.9);
       }
       // oily black smoke rolling off the top
       fx.smoke -= dt;
@@ -1670,7 +1671,10 @@ export class DroneRenderer {
         fx.smoke = f.kind === 'spread' ? 0.5 : 0.22;
         const a = Math.random() * Math.PI * 2;
         const d = f.r * Math.random() * 0.6;
-        this.spawnSmokePuff(f.x + Math.cos(a) * d, 1.6, f.z + Math.sin(a) * d, 0.35 + (Math.random() - 0.5) * 0.3, 1.6 + Math.random(), (Math.random() - 0.5) * 0.3,
+        // standing fires (burning wrecks / rooftops): a tall, thick column that rolls away on the wind
+        if (f.y !== undefined) this.spawnSmokePuff(f.x + Math.cos(a) * d, f.y + 1.4, f.z + Math.sin(a) * d, 0.55 + (Math.random() - 0.5) * 0.3, 2.3 + Math.random() * 0.8, -0.25 + (Math.random() - 0.5) * 0.3,
+          f.r * 0.6, f.r * 3.4, 6.5, isNvg ? 0x1a1816 : 0x8c8c8c, 0.55 * fade);
+        else this.spawnSmokePuff(f.x + Math.cos(a) * d, 1.6, f.z + Math.sin(a) * d, 0.35 + (Math.random() - 0.5) * 0.3, 1.6 + Math.random(), (Math.random() - 0.5) * 0.3,
           f.r * 0.25, f.r * 0.9, 3.2, isNvg ? 0x221e1b : 0xb0b0b0, 0.5 * fade);
       }
       // FLIR: the ground under the fire glows white-hot
@@ -2019,7 +2023,8 @@ export class DroneRenderer {
     colorHex: number,
     baseOpacity: number
   ) {
-    const cap = this.currentQuality === 'HIGH' ? 200 : 70;
+    // Mission 0's burning street needs room for its smoke columns
+    const cap = (this.currentQuality === 'HIGH' ? 200 : 70) * (this.engine.sideOp?.arena.kind === 'mission0' ? 2 : 1);
     if (this.smokePuffs.length >= cap) {
       const old = this.smokePuffs.shift()!;
       this.scene.remove(old.sprite);
@@ -2611,45 +2616,41 @@ export class DroneRenderer {
     }
     const decor = this.arenaView.decor;
     if (decor) {
-      decor.update(dt, this.elapsed, this.engine.getMission0Stage(), s.arena.extraction, (mx, mz, puffKind = 'steam') => {
-        const nvg = this.currentOptic === 'nvg';
-        if (puffKind === 'fire') {
-          this.spawnSmokePuff(
-            mx,
-            1.2,
-            mz,
-            0.35 + (Math.random() - 0.5) * 0.28,
-            1.85 + Math.random() * 0.5,
-            -0.2 + (Math.random() - 0.5) * 0.24,
-            0.55,
-            2.8,
-            3.8,
-            nvg ? 0x201e1c : 0xd4d8dc,
-            0.62,
-          );
-        } else {
-          this.spawnSmokePuff(
-            mx,
-            0.14,
-            mz,
-            0.26 + (Math.random() - 0.5) * 0.22,
-            1.35 + Math.random() * 0.35,
-            -0.2 + (Math.random() - 0.5) * 0.18,
-            0.36,
-            1.65,
-            3.0,
-            nvg ? 0x9aa29a : 0xe8ecf0,
-            0.44,
-          );
-        }
+      const nvg = this.currentOptic === 'nvg';
+      decor.update({
+        dt,
+        elapsed: this.elapsed,
+        stage: this.engine.getMission0Stage(),
+        crashT: this.engine.getMission0CrashT(),
+        extraction: s.arena.extraction,
+        spawnPuff: (mx, my, mz, kind) => {
+          if (kind === 'dust') {
+            // rotor wash: low, wide, fast-spreading grit
+            this.spawnSmokePuff(mx, my, mz, (Math.random() - 0.5) * 2.4, 0.5 + Math.random() * 0.4, (Math.random() - 0.5) * 2.4, 0.8, 4.2, 1.8, nvg ? 0x4a4a40 : 0x9a9a98, 0.42);
+          } else if (kind === 'plume') {
+            this.spawnSmokePuff(mx, my, mz, 0.5 + (Math.random() - 0.5) * 0.3, 2.2 + Math.random() * 0.6, -0.25, 1.2, 6.5, 7.0, nvg ? 0x1a1816 : 0x8c8c8c, 0.5);
+          } else {
+            this.spawnSmokePuff(mx, my, mz, 0.26 + (Math.random() - 0.5) * 0.22, 1.35 + Math.random() * 0.35, -0.2 + (Math.random() - 0.5) * 0.18, 0.36, 1.65, 3.0, nvg ? 0x9aa29a : 0xe8ecf0, 0.44);
+          }
+        },
       });
     }
     const civView = this.arenaView.civ;
     if (civView && s.civ) {
       if (civView.kind === 'psx') {
-        civView.handle.root.position.set(s.civ.x, 0, s.civ.z);
-        civView.handle.root.rotation.y = s.civ.yaw;
-        civView.handle.setAnim(s.civ.speed > 0.2 ? 'jog' : 'idle', Math.max(0.85, s.civ.speed / 1.9));
+        // Mission 0 cutscene: Dao sits in the Huey's door, then the tentacle has her
+        const o = decor?.daoOverride();
+        if (o) {
+          civView.handle.root.visible = o.visible;
+          civView.handle.root.position.set(o.x, o.y, o.z);
+          civView.handle.root.rotation.y = o.yaw;
+          civView.handle.setAnim(o.anim, 1);
+        } else {
+          civView.handle.root.visible = true;
+          civView.handle.root.position.set(s.civ.x, 0, s.civ.z);
+          civView.handle.root.rotation.y = s.civ.yaw;
+          civView.handle.setAnim(s.civ.speed > 1.2 ? 'jog' : s.civ.speed > 0.2 ? 'walk' : 'idle', s.civ.speed > 1.2 ? Math.max(0.85, s.civ.speed / 2.6) : Math.max(0.7, s.civ.speed / 1.2));
+        }
         civView.handle.update(dt);
       } else {
         const civRig = civView.rig;
@@ -3036,6 +3037,12 @@ export class DroneRenderer {
       const isM0 = so.arena.kind === 'mission0';
       this.goalTargetX = cx;
       this.goalTargetZ = cz - (isM0 ? 4 : routeOp ? 5 : 2);
+      const crashT = isM0 ? this.engine.getMission0CrashT() : null;
+      if (crashT !== null && so.arena.extraction) {
+        // heli crash cutscene: frame the pad and the wreck site, not the squad
+        this.goalTargetX = so.arena.extraction.x + MISSION0_CRASH.wreck.dx * 0.3;
+        this.goalTargetZ = so.arena.extraction.z + MISSION0_CRASH.wreck.dz * 0.5 - 3;
+      }
       this.goalPitchDeg = isM0 ? 46 : SIDE_OP_PITCH_DEG;
     } else {
       this.goalTargetX = DEFAULT_TARGET_X;
@@ -3059,7 +3066,8 @@ export class DroneRenderer {
 
     const isM0Cam = so?.arena.kind === 'mission0';
     const baseFov = isM0Cam ? 22.0 : this.currentFovMode === 'NFOV' ? 18.0 : 34.0;
-    const targetFov = isM0Cam ? 22.0 : THREE.MathUtils.clamp(baseFov * this.zoomMult, 12.0, 44.0);
+    const targetFov = isM0Cam ? 22.0 :
+      THREE.MathUtils.clamp(baseFov * this.zoomMult, 12.0, 44.0);
     this.currentFov = THREE.MathUtils.damp(this.currentFov, targetFov, 8, dt);
     if (Math.abs(this.camera.fov - this.currentFov) > 0.01) {
       this.camera.fov = this.currentFov;
@@ -3077,7 +3085,8 @@ export class DroneRenderer {
     const jitterY = Math.cos(this.elapsed * 1.9) * 0.07;
     const totalYaw = this.yawRad + droneDrift;
     const pitchRad = this.pitchDeg * (Math.PI / 180);
-    const radius = isM0Cam ? 56 : 80;
+    const m0Crash = isM0Cam && this.engine.getMission0CrashT() !== null;
+    const radius = isM0Cam ? (m0Crash ? 84 : 56) : 80;
     const horizDist = Math.cos(pitchRad) * radius;
 
     const camX = this.targetX + Math.sin(totalYaw) * horizDist + jitterX + shakeX;

@@ -134,6 +134,7 @@ import {
   MISSION0_INTERSECTION_ALONG,
   MISSION0_STAGE_OBJECTIVE,
   MISSION0_WAVES,
+  MISSION0_CRASH,
   mission0BurningSpots,
   mission0SandbagBlocks,
   pushOutOfMission0Obstacles,
@@ -203,6 +204,8 @@ export interface FireZone {
   /** damage per second to anything standing in it */
   dps: number;
   kind: 'molotov' | 'napalm' | 'spread';
+  /** flames stand this high (burning wreck roofs, rooftops); ground fires leave it out */
+  y?: number;
 }
 /** seconds an infected keeps burning after leaving the flames */
 export const AFTERBURN = 2.6;
@@ -396,10 +399,17 @@ export class GameEngine {
     pendingBeat: string | null;
     waveNum: number;
     copOpId: number | null;
+    /** seconds into the extraction cutscene (Hive tentacles take Dao, the Huey goes down); null before it */
+    crashT: number | null;
   } | null = null;
 
   public getMission0Stage(): Mission0Stage | null {
     return this.mission0?.stage ?? null;
+  }
+
+  /** seconds into the Mission 0 heli cutscene, or null (the renderer plays the tentacles / crash from it) */
+  public getMission0CrashT(): number | null {
+    return this.mission0?.crashT ?? null;
   }
 
   // ---- S6: Hive final boss 3-phase fight
@@ -1134,13 +1144,13 @@ export class GameEngine {
   }
 
   // ---------------------------------------------------------------- fire (round 26)
-  private addFire(x: number, z: number, r: number, life: number, dps: number, kind: FireZone['kind']) {
+  private addFire(x: number, z: number, r: number, life: number, dps: number, kind: FireZone['kind'], y?: number) {
     if (this.fires.length >= 28) {
       // drop the weakest small fire first
       const i = this.fires.findIndex((f) => f.kind === 'spread');
       this.fires.splice(i >= 0 ? i : 0, 1);
     }
-    this.fires.push({ id: this.fireId++, x, z, r, life, max: life, dps, kind });
+    this.fires.push({ id: this.fireId++, x, z, r, life, max: life, dps, kind, ...(y !== undefined ? { y } : {}) });
   }
 
   /** inside burning ground? (strength 0..1 by how fresh the fire is) */
@@ -3550,9 +3560,6 @@ export class GameEngine {
     const arena = buildArena(kind, arenaSeed);
     const start = arena.route[0];
     this.fires = [];
-    for (const spot of mission0BurningSpots()) {
-      this.addFire(spot.x, spot.z, spot.r, 9999, 0, 'molotov');
-    }
     this.flares = [];
     this.sideOp = {
       id,
@@ -3630,8 +3637,9 @@ export class GameEngine {
     const arena = buildArena('mission0', 0);
     const start = arena.route[0];
     this.fires = [];
+    // burning wrecks / rooftops: flames only (no damage), standing on the roof of the wreck
     for (const spot of mission0BurningSpots()) {
-      this.addFire(spot.x, spot.z, spot.r, 9999, 0, 'molotov');
+      this.addFire(spot.x, spot.z, spot.r, 1e6, 0, spot.y > 4 ? 'napalm' : 'molotov', spot.y);
     }
     this.flares = [];
     this.sideOp = {
@@ -3661,6 +3669,7 @@ export class GameEngine {
       pendingBeat: 'hospital_start',
       waveNum: 0,
       copOpId: null,
+      crashT: null,
     };
     this.phase = 'COMBAT';
     this.night = 'CLEAR';
@@ -3816,13 +3825,35 @@ export class GameEngine {
       if (inZone && m.extractLeft !== null) {
         m.extractLeft = Math.max(0, m.extractLeft - dt);
         if (m.extractLeft <= 0) {
-          SoundEngine.playExplosion(true);
-          this.agcWhiteoutPulse = 0.95;
-          this.thermalEvents.push({ type: 'explosion', x: ex.x, y: 1.5, z: ex.z - 2, radius: 8.0, heavy: true });
+          // everyone is aboard: the cutscene runs live (see MISSION0_CRASH), the beat comes after it
           m.stage = 'done';
-          m.pendingBeat = 'heli_crash';
+          m.crashT = 0;
           this.notifyUI(true);
         }
+      }
+      return;
+    }
+
+    if (m.stage === 'done' && m.crashT !== null && !m.pendingBeat) {
+      const before = m.crashT;
+      m.crashT += dt;
+      const ex = s.arena.extraction ?? { x: s.arena.route[s.arena.route.length - 1].x, z: s.arena.route[s.arena.route.length - 1].z };
+      const crossed = (t: number) => before < t && m.crashT! >= t;
+      if (crossed(MISSION0_CRASH.burst)) {
+        // the ground splits round the pad: the Hive's tentacles come up
+        SoundEngine.playExplosion(false);
+        this.agcWhiteoutPulse = 0.35;
+        this.thermalEvents.push({ type: 'explosion', x: ex.x + 3, y: 0.2, z: ex.z + 1, radius: 3.0, heavy: false });
+      }
+      if (crossed(MISSION0_CRASH.impact)) {
+        SoundEngine.playExplosion(true);
+        this.agcWhiteoutPulse = 0.95;
+        this.thermalEvents.push({ type: 'explosion', x: ex.x + MISSION0_CRASH.wreck.dx, y: 1.5, z: ex.z + MISSION0_CRASH.wreck.dz, radius: 8.0, heavy: true });
+        this.addFire(ex.x + MISSION0_CRASH.wreck.dx, ex.z + MISSION0_CRASH.wreck.dz, 2.6, 1e6, 0, 'napalm', 1.2);
+      }
+      if (m.crashT >= MISSION0_CRASH.beat) {
+        m.pendingBeat = 'heli_crash';
+        this.notifyUI(true);
       }
     }
   }
