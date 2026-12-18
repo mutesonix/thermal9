@@ -9,6 +9,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'm0_hospital_start',
     trigger: { kind: 'mission0', beat: 'hospital_start' },
+    delivery: 'cutscene',
+    subject: 'M0 · ลานจอดรถโรงพยาบาล',
     music: 'elegy',
     lines: [
       { speaker: 'narrator', th: '[PLACEHOLDER - S2] ธนา (THERMAL) พาดาวออกจากลานจอดรถโรงพยาบาล' },
@@ -17,6 +19,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'm0_riverside_escort',
     trigger: { kind: 'mission0', beat: 'riverside_escort' },
+    delivery: 'radio',
+    subject: 'M0 · ถนนเลียบแม่น้ำกาง',
     lines: [
       { speaker: 'dao', th: '[PLACEHOLDER - S2] ดาวเดินตามธนาไปตามถนนเลียบแม่น้ำกาง' },
     ],
@@ -24,6 +28,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'm0_intersection_sak',
     trigger: { kind: 'mission0', beat: 'intersection_sak' },
+    delivery: 'radio',
+    subject: 'M0 · สี่แยกรถตำรวจ (จ่าศักดิ์)',
     lines: [
       { speaker: 'sak', th: '[PLACEHOLDER - S2] จ่าศักดิ์ อดีตลูกน้องธนา ประจำการที่สี่แยกรถตำรวจ' },
     ],
@@ -31,6 +37,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'm0_wave2_cop_kia',
     trigger: { kind: 'mission0', beat: 'wave2_cop_kia' },
+    delivery: 'radio',
+    subject: 'M0 · ระลอกที่ 2',
     lines: [
       { speaker: 'thana', th: '[PLACEHOLDER - S2] ตำรวจที่สี่แยกถูกฝูงผู้ติดเชื้อสังหารในระลอกที่สอง' },
     ],
@@ -38,6 +46,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'm0_wave3_miniboss',
     trigger: { kind: 'mission0', beat: 'wave3_miniboss' },
+    delivery: 'radio',
+    subject: 'M0 · มินิบอสระลอกที่ 3',
     music: 'boss',
     lines: [
       { speaker: 'sak', th: '[PLACEHOLDER - S2] ศัตรูระดับมินิบอสบุกเข้าประชิดสี่แยก' },
@@ -46,16 +56,20 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'm0_heli_crash',
     trigger: { kind: 'mission0', beat: 'heli_crash' },
+    delivery: 'cutscene',
+    subject: 'M0 · จุดถอนตัวและเหตุ ฮ. ตก',
     music: 'elegy',
     lines: [
       { speaker: 'thana', th: '[PLACEHOLDER - S2] ฮ. มารับแต่ถูก Hive ชิงตัวดาวไปก่อนเครื่องตก' },
     ],
   },
 
-  // ---- Rank-up scenes (Dir. Pakorn, ศบฟ.)
+  // ---- Rank-up comms / mail (Dir. Pakorn, ศบฟ.)
   {
     id: 'rank_1_1lt',
     trigger: { kind: 'rank', index: 1 },
+    delivery: 'mail',
+    subject: 'ศบฟ. · คำสั่งเลื่อนยศ 1LT (ร้อยโท)',
     lines: [
       { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ (ศบฟ.) ติดต่อแสดงความยินดีกับการเลื่อนยศ 1LT' },
     ],
@@ -63,6 +77,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'rank_2_cpt',
     trigger: { kind: 'rank', index: 2 },
+    delivery: 'mail',
+    subject: 'ศบฟ. · คำสั่งเลื่อนยศ CPT (ร้อยเอก)',
     lines: [
       { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ รายงานสถานการณ์ปลอมหลังเลื่อนยศ CPT' },
     ],
@@ -70,6 +86,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'rank_3_maj',
     trigger: { kind: 'rank', index: 3 },
+    delivery: 'mail',
+    subject: 'ศบฟ. · คำสั่งเลื่อนยศ MAJ (พันตรี)',
     lines: [
       { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ ปกปิดความจริงเรื่องโครงการต้นน้ำหลังเลื่อนยศ MAJ' },
     ],
@@ -77,6 +95,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'rank_4_ltc',
     trigger: { kind: 'rank', index: 4 },
+    delivery: 'mail',
+    subject: 'ศบฟ. · คำสั่งเลื่อนยศ LTC (พันโท) และอนุมัติบุก Hive',
     lines: [
       { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ สั่งเปิดปฏิบัติการบุก The Hive หลังเลื่อนยศ LTC' },
     ],
@@ -84,6 +104,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'rank_5_col',
     trigger: { kind: 'rank', index: 5 },
+    delivery: 'mail',
+    subject: 'ศบฟ. · คำสั่งเลื่อนยศ COL (พันเอก)',
     lines: [
       { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ อ้างคำสั่งหน่วยเหนือหลังเลื่อนยศ COL' },
     ],
@@ -91,6 +113,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'rank_6_mg',
     trigger: { kind: 'rank', index: 6 },
+    delivery: 'mail',
+    subject: 'ศบฟ. · คำสั่งเลื่อนยศ MG (พลตรี)',
     lines: [
       { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ ประกาศภารกิจขั้นสุดท้ายหลังเลื่อนยศ MG' },
     ],
@@ -100,6 +124,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'intel_1',
     trigger: { kind: 'intel', count: 1 },
+    delivery: 'mail',
+    subject: 'SOURCE // แฟ้มลับ 01: โครงการต้นน้ำ',
     lines: [
       { speaker: 'pim', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งข้อมูลลับชุดที่ 1 เกี่ยวกับโครงการต้นน้ำ' },
     ],
@@ -107,6 +133,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'intel_2',
     trigger: { kind: 'intel', count: 2 },
+    delivery: 'mail',
+    subject: 'SOURCE // แฟ้มลับ 02: รายชื่อ 23 ร่างต้นน้ำ',
     lines: [
       { speaker: 'pim', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งข้อมูลลับชุดที่ 2 เกี่ยวกับทารกทั้ง 23 ราย' },
     ],
@@ -114,6 +142,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'intel_3',
     trigger: { kind: 'intel', count: 3 },
+    delivery: 'mail',
+    subject: 'SOURCE // แฟ้มลับ 03: ศบฟ. และแม่น้ำกาง',
     lines: [
       { speaker: 'pim', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งข้อมูลลับชุดที่ 3 เชื่อมโยง ศบฟ. และแม่น้ำกาง' },
     ],
@@ -121,6 +151,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'intel_4',
     trigger: { kind: 'intel', count: 4 },
+    delivery: 'mail',
+    subject: 'SOURCE // แฟ้มลับ 04: ต้นน้ำ-17 (น้ำ)',
     lines: [
       { speaker: 'pim', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งข้อมูลลับชุดที่ 4 ระบุรหัสต้นน้ำ-17 (น้ำ)' },
     ],
@@ -128,6 +160,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'intel_5',
     trigger: { kind: 'intel', count: 5 },
+    delivery: 'mail',
+    subject: 'SOURCE // แฟ้มลับ 05: หลักฐานฉบับเต็ม',
     lines: [
       { speaker: 'pim', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งหลักฐานชิ้นสุดท้ายแฉความจริงทั้งหมด' },
     ],
@@ -137,6 +171,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'capture_residential',
     trigger: { kind: 'firstCapture', archetype: 'residential' },
+    delivery: 'radio',
+    subject: 'รายงานยึดเขต · ย่านที่พักอาศัย',
     lines: [
       { speaker: 'thana', th: '[PLACEHOLDER - S2] ยึดเขตที่พักอาศัยสำเร็จ พบป้ายรหัสต้นน้ำจากบอสประจำรัง' },
     ],
@@ -144,6 +180,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'capture_market',
     trigger: { kind: 'firstCapture', archetype: 'market' },
+    delivery: 'radio',
+    subject: 'รายงานยึดเขต · ย่านตลาด',
     lines: [
       { speaker: 'sak', th: '[PLACEHOLDER - S2] ยึดเขตตลาดสำเร็จ ตรวจสอบรหัสต้นน้ำจากบอสประจำรัง' },
     ],
@@ -151,6 +189,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'capture_industrial',
     trigger: { kind: 'firstCapture', archetype: 'industrial' },
+    delivery: 'radio',
+    subject: 'รายงานยึดเขต · นิคมอุตสาหกรรม',
     lines: [
       { speaker: 'thana', th: '[PLACEHOLDER - S2] ยึดนิคมอุตสาหกรรมสำเร็จ พบหลักฐานโครงการต้นน้ำ' },
     ],
@@ -158,6 +198,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'capture_harbor',
     trigger: { kind: 'firstCapture', archetype: 'harbor' },
+    delivery: 'radio',
+    subject: 'รายงานยึดเขต · ท่าเรือแม่น้ำกาง',
     lines: [
       { speaker: 'thana', th: '[PLACEHOLDER - S2] ยึดเขตท่าเรือริมแม่น้ำกางสำเร็จ' },
     ],
@@ -165,6 +207,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'capture_hospital',
     trigger: { kind: 'firstCapture', archetype: 'hospital' },
+    delivery: 'radio',
+    subject: 'รายงานยึดเขต · โรงพยาบาล',
     lines: [
       { speaker: 'thana', th: '[PLACEHOLDER - S2] ยึดเขตโรงพยาบาลสำเร็จ ย้อนรอยจุดเริ่มต้นเหตุการณ์' },
     ],
@@ -172,6 +216,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'capture_downtown',
     trigger: { kind: 'firstCapture', archetype: 'downtown' },
+    delivery: 'radio',
+    subject: 'รายงานยึดเขต · ใจกลางเมือง',
     lines: [
       { speaker: 'news', th: '[PLACEHOLDER - S2] ยึดเขตใจกลางเมืองสำเร็จ เส้นทางสู่ The Hive เปิดออก' },
     ],
@@ -181,6 +227,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'hive_pre',
     trigger: { kind: 'hive', phase: 'pre' },
+    delivery: 'cutscene',
+    subject: 'HIVE // ก่อนเข้าพื้นที่รังใหญ่',
     music: 'elegy',
     lines: [
       { speaker: 'thana', th: '[PLACEHOLDER - S2] ก่อนบุก The Hive: ดาวและแกนกลางต้นน้ำ-17 อยู่ที่นี่' },
@@ -189,6 +237,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'hive_recon',
     trigger: { kind: 'hive', phase: 'recon' },
+    delivery: 'radio',
+    subject: 'HIVE // ลาดตระเวนใต้รัง',
     lines: [
       { speaker: 'pim', th: '[PLACEHOLDER - S2] ลาดตระเวนใต้ The Hive พบร่องรอยฐานวิจัยลับ' },
     ],
@@ -196,6 +246,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'hive_boss_p1',
     trigger: { kind: 'hive', phase: 'boss' },
+    delivery: 'radio',
+    subject: 'HIVE // ระยะที่ 1: เกรี้ยวกราด',
     music: 'bossMajor',
     lines: [
       { speaker: 'nam', th: '[PLACEHOLDER - S2] The Hive ระยะที่ 1: เกรี้ยวกราด (Rage)' },
@@ -204,6 +256,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'hive_boss_p2',
     trigger: { kind: 'hive', phase: 'boss' },
+    delivery: 'radio',
+    subject: 'HIVE // ระยะที่ 2: ร่ำไห้',
     lines: [
       { speaker: 'dao', th: '[PLACEHOLDER - S2] The Hive ระยะที่ 2: ร่ำไห้ (Weeping) — อย่ายิงแกนกลางที่ทำร้ายดาว' },
     ],
@@ -211,6 +265,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'hive_boss_p3',
     trigger: { kind: 'hive', phase: 'boss' },
+    delivery: 'radio',
+    subject: 'HIVE // ระยะที่ 3: เงียบงัน',
     lines: [
       { speaker: 'dao', th: '[PLACEHOLDER - S2] The Hive ระยะที่ 3: เงียบงัน (Silent) — ดาวช่วยเปิดจุดอ่อน' },
     ],
@@ -218,6 +274,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'hive_end_podium',
     trigger: { kind: 'hive', phase: 'end' },
+    delivery: 'cutscene',
+    subject: 'ENDING // พิธีรับเหรียญ',
     music: 'elegy',
     lines: [
       { speaker: 'news', th: '[PLACEHOLDER - S2] พิธีรับเหรียญต่อหน้าสื่อและนายกรัฐมนตรีกับ ผอ.ปกรณ์' },
@@ -230,6 +288,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
   {
     id: 'hive_end_postcredit',
     trigger: { kind: 'hive', phase: 'end' },
+    delivery: 'cutscene',
+    subject: 'POST-CREDIT // ต้นน้ำ-24',
     music: 'elegy',
     lines: [
       { speaker: 'narrator', th: '[PLACEHOLDER - S2] ฉากหลังเครดิต: ต้นน้ำ-24' },

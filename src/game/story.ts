@@ -9,6 +9,19 @@ import { STORY_SCENES } from './storyScript';
 
 export type StorySpeaker = 'thana' | 'dao' | 'pakorn' | 'pim' | 'sak' | 'nam' | 'news' | 'narrator';
 
+export type StoryDelivery = 'cutscene' | 'radio' | 'mail';
+
+export const SPEAKER_META: Record<StorySpeaker, { code: string; name: string; role: string; accent: string }> = {
+  thana: { code: 'THM-01', name: 'ธนา (THERMAL)', role: 'อดีตพันเอก · ผู้สั่งการภาคพื้น', accent: '#E8A33D' },
+  dao: { code: 'CIV-DAO', name: 'ดาว', role: 'ภรรยาของธนา', accent: '#E5E7EB' },
+  pakorn: { code: 'SB-DIR', name: 'ผอ.ปกรณ์', role: 'ผู้อำนวยการ ศบฟ.', accent: '#F59E0B' },
+  pim: { code: 'SOURCE', name: 'ดร.พิม (SOURCE)', role: 'ผู้ปล่อยข้อมูลลับ', accent: '#60A5FA' },
+  sak: { code: 'SGT-SAK', name: 'จ่าศักดิ์', role: 'ตำรวจจราจร · อดีตลูกน้องธนา', accent: '#93C5FD' },
+  nam: { code: 'SRC-17', name: 'ต้นน้ำ-17 (น้ำ)', role: 'แกนกลาง The Hive', accent: '#EF4444' },
+  news: { code: 'NEWS-CH', name: 'ศูนย์ข่าวภาคสนาม', role: 'แถลงการณ์สาธารณะ', accent: '#A1A1AA' },
+  narrator: { code: 'ISR-LOG', name: 'บันทึกปฏิบัติการ', role: 'ระบบโดรน MQ-9', accent: '#9CA3AF' },
+};
+
 export interface StoryLine {
   speaker: StorySpeaker;
   th: string;
@@ -29,11 +42,33 @@ export type StoryTrigger =
 export interface StoryScene {
   id: string;
   trigger: StoryTrigger;
+  delivery?: StoryDelivery;
+  subject?: string;
   /** image or video path under public/story/ */
   bg?: string;
   music?: MusicKey;
   lines: StoryLine[];
   choices?: StoryChoice[];
+}
+
+/** Default presentation channel if a scene omits `delivery`. */
+export function defaultDelivery(trigger: StoryTrigger): StoryDelivery {
+  switch (trigger.kind) {
+    case 'rank':
+    case 'intel':
+      return 'mail';
+    case 'firstCapture':
+      return 'radio';
+    case 'mission0':
+      return trigger.beat === 'hospital_start' || trigger.beat === 'heli_crash' ? 'cutscene' : 'radio';
+    case 'hive':
+      return trigger.phase === 'pre' || trigger.phase === 'end' ? 'cutscene' : 'radio';
+  }
+}
+
+/** Resolved delivery mode for UI routing (`cutscene` | `radio` | `mail`). */
+export function sceneDelivery(scene: StoryScene): StoryDelivery {
+  return scene.delivery ?? defaultDelivery(scene.trigger);
 }
 
 /**
