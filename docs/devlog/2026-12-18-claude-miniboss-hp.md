@@ -1,7 +1,7 @@
 # Miniboss (Juggernaut) easier
 - Date: 2026-12-18
 - Agent: claude
-- Branch / PR: claude/project-thread-82owno
+- Branch / PR: claude/project-thread-82owno · #28
 - สรุป: ลดเลือด miniboss Juggernaut 18000 → 10000, เกราะ 70 → 60 และเลือดเพิ่มตาม wave ช้าลง ทีมต้นเกมฆ่าได้ราว 1 นาทีแทน 2 นาทีกว่า
 
 ## What changed
