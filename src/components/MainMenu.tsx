@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { VolumeSliders } from './VolumeSliders';
 import { GameEngine, type SaveSummary } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { getMeta, opticUnlocked } from '../game/meta';
@@ -378,6 +379,7 @@ export function MainMenu({
                       OFF
                     </Chip>
                   </Row>
+                  <VolumeSliders variant="cell" />
                 </div>
               </Sheet>
             )}

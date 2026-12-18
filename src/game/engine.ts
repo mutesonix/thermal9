@@ -2092,7 +2092,7 @@ export class GameEngine {
     op.reloadDuration = t;
     op.burstRemaining = stats.burst;
     this.thermalEvents.push({ type: 'mag_drop', x: op.x, y: 1.15, z: op.z, yaw });
-    SoundEngine.playReload();
+    SoundEngine.playReload(stats.category as WeaponCategory, stats.weaponId, t);
   }
 
   private fireOperatorWeapon(
@@ -2109,7 +2109,7 @@ export class GameEngine {
     op.barrelHeat = Math.min(1.0, op.barrelHeat + heatPerShot);
 
     const wDef = WEAPON_BY_ID[stats.weaponId];
-    SoundEngine.playGunshot(wDef?.category ?? 'AR', stats.suppressed, stats.weaponId === 'M2' || stats.weaponId === 'M82');
+    SoundEngine.playGunshot(wDef?.category ?? 'AR', stats.suppressed, false, stats.weaponId);
 
     const sinY = Math.sin(baseYaw);
     const cosY = Math.cos(baseYaw);

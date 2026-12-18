@@ -1,22 +1,25 @@
 import type { WeaponCategory } from '../config/balance';
 import { LITE_RENDER } from './device';
 
-// Recorded SFX (from the wwz_game project, public/assets/sounds). Synth fallbacks are used until
-// a sample has decoded, or if a file is missing.
+// Recorded SFX (public/assets/sounds). Synth fallbacks are used until a sample has decoded, or if a file is missing.
 const SFX_BASE = '/assets/sounds/';
-// Same pools / mapping as Tawan's wwz_project (src/lib/game/audio.ts):
-//   gun_ar      -> full-auto: AR / SMG / LMG
-//   gun_default -> semi-auto infantry fire (shotgun / default)
-//   gun_rifle   -> DMR-type rifles
-//   gun_sniper  -> sniper / .50
-//   gun_pistol  -> handguns
+// Gunfire + reloads: "Snake's Authentic Gun Sounds" (Tawan, 2026-12-18), real outdoor recordings per calibre.
+// Each pool holds single reports cut from the pack's Single / Double Tap / Burst / Spray takes (the last shot
+// with its natural tail), so full-auto fire round-robins through different real shots. See docs/AUDIO.md.
+const g = (pre: string, n: number) => Array.from({ length: n }, (_, i) => `guns/gun_${pre}_${i + 1}.mp3`);
 const SAMPLE_FILES = {
-  ar: ['gun_ar1.mp3', 'gun_ar2.mp3', 'gun_ar3.mp3'],
-  rifle: ['gun_default1.mp3', 'gun_default2.mp3', 'gun_default3.mp3', 'gun_rifle.mp3', 'gun_rifle2.mp3'],
-  sniper: ['gun_sniper.mp3', 'gun_sniper2.mp3', 'gun_sniper3.mp3'],
-  pistol: ['gun_pistol.wav'],
-  shotgun: ['gun_default1.mp3', 'gun_default2.mp3', 'gun_default3.mp3'],
-  reload: ['gun_reload.wav'],
+  gun22: g('22lr', 4), // handguns / SMGs, pitched down per weapon to read as 9 mm / .45
+  gun556: g('556', 5), // 5.56 rifles + M249
+  gun762: g('762', 4), // 7.62x39 recording: AK-74 / RPK (pitched up) and the 6.8 mm Spear (pitched down)
+  gun54r: g('54r', 4), // 7.62x54R: PKM, SR-25, and the .50s pitched down
+  shotgun: ['gun_default1.mp3', 'gun_default2.mp3', 'gun_default3.mp3'], // the pack has no shotgun
+  launcher: ['gun_grenadelauncher.mp3'],
+  reloadAR: ['guns/reload_ar.mp3'],
+  reloadAK: ['guns/reload_ak.mp3'],
+  reloadPistol: ['guns/reload_pistol.mp3'],
+  reloadDMR: ['guns/reload_dmr.mp3'],
+  reloadPump: ['guns/reload_pump.mp3'],
+  reloadBreach: ['guns/reload_breach.mp3'],
   explosion: ['impact_explosion.mp3'],
   explosionLarge: ['impact_grenadelauncher.mp3', 'impact_launcher.mp3'],
   a10: ['skill_a10.mp3'],
@@ -26,10 +29,95 @@ const SAMPLE_FILES = {
   upgrade: ['ui_upgradedone.mp3'],
   merge: ['ui_mergecomplete.mp3'],
   ambient: ['ambient_bg.mp3'],
-} as const;
+} as const satisfies Record<string, readonly string[]>;
 type SampleKey = keyof typeof SAMPLE_FILES;
 /** Interface stingers and menu music stay clean; everything else is heard through the camera feed */
 const UI_KEYS = new Set<SampleKey>(['waveStart', 'gameOver', 'upgrade', 'merge']);
+
+type GunKey = 'gun22' | 'gun556' | 'gun762' | 'gun54r' | 'shotgun' | 'launcher';
+type ReloadKey = 'reloadAR' | 'reloadAK' | 'reloadPistol' | 'reloadDMR' | 'reloadPump' | 'reloadBreach';
+/** How each gun sounds: sample pool, playback rate (pitch = calibre/barrel), mix level, open-ground echo send */
+interface GunVoice {
+  key: GunKey;
+  rate: number;
+  vol: number;
+  echo: number;
+  reload: ReloadKey;
+  reloadRate?: number;
+}
+const CATEGORY_VOICE: Record<WeaponCategory, GunVoice> = {
+  HANDGUN: { key: 'gun22', rate: 0.82, vol: 0.8, echo: 0.28, reload: 'reloadPistol' },
+  SMG: { key: 'gun22', rate: 0.86, vol: 0.82, echo: 0.3, reload: 'reloadAR', reloadRate: 1.08 },
+  AR: { key: 'gun556', rate: 1, vol: 0.8, echo: 0.36, reload: 'reloadAR' },
+  SHOTGUN: { key: 'shotgun', rate: 1, vol: 0.9, echo: 0.42, reload: 'reloadPump' },
+  SNIPER: { key: 'gun54r', rate: 1, vol: 0.9, echo: 0.5, reload: 'reloadDMR' },
+  LMG: { key: 'gun556', rate: 0.96, vol: 0.82, echo: 0.4, reload: 'reloadAK', reloadRate: 0.92 },
+  LAUNCHER: { key: 'launcher', rate: 1, vol: 0.75, echo: 0.3, reload: 'reloadBreach' },
+};
+/** Per-weapon overrides (weapon ids from src/config/balance.ts) */
+const WEAPON_VOICE: Record<string, Partial<GunVoice>> = {
+  M9A4: { rate: 0.8 },
+  VEC: { rate: 0.74, vol: 0.86 }, // .45 ACP: lower, thicker
+  H416: { rate: 0.98 },
+  AK74: { key: 'gun762', rate: 1.07, reload: 'reloadAK' },
+  RPK: { key: 'gun762', rate: 1.04, vol: 0.84 },
+  SPEAR: { key: 'gun762', rate: 0.9, vol: 0.88, echo: 0.44 },
+  PKM: { key: 'gun54r', rate: 1, vol: 0.88, echo: 0.46 },
+  M2: { key: 'gun54r', rate: 0.76, vol: 1.02, echo: 0.6 },
+  M82: { key: 'gun54r', rate: 0.74, vol: 1.05, echo: 0.65, reloadRate: 0.88 },
+  CG84: { rate: 0.85, vol: 0.85, echo: 0.45 },
+};
+function gunVoice(category: WeaponCategory, weaponId?: string): GunVoice {
+  const base = CATEGORY_VOICE[category] ?? CATEGORY_VOICE.AR;
+  const o = weaponId ? WEAPON_VOICE[weaponId] : undefined;
+  return o ? { ...base, ...o } : base;
+}
+
+/** Player volume settings (0..1 slider positions), saved in localStorage */
+export type VolumeChannel = 'master' | 'sfx' | 'music';
+export type VolumeSettings = Record<VolumeChannel, number>;
+const VOLUME_KEY = 'thermal9.audio.v1';
+const DEFAULT_VOLUMES: VolumeSettings = { master: 1, sfx: 1, music: 0.85 };
+function loadVolumes(): VolumeSettings {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(VOLUME_KEY) : null;
+    const v = raw ? (JSON.parse(raw) as Partial<VolumeSettings>) : {};
+    const clamp = (x: unknown, d: number) => (typeof x === 'number' && isFinite(x) ? Math.min(1, Math.max(0, x)) : d);
+    return { master: clamp(v.master, DEFAULT_VOLUMES.master), sfx: clamp(v.sfx, DEFAULT_VOLUMES.sfx), music: clamp(v.music, DEFAULT_VOLUMES.music) };
+  } catch {
+    return { ...DEFAULT_VOLUMES };
+  }
+}
+/** Slider position -> gain. Squared, so the slider feels even to the ear (50% is about -12 dB). */
+const sliderGain = (v: number) => v * v;
+/**
+ * Loudness reference for one-shots: every decoded sample is scaled so its loudest 300 ms reaches this RMS.
+ * The source files range from -28 dB (pistol, upgrade chime) to -6 dB (game-over sting); after this every
+ * call site's `vol` is a true mix level instead of compensating for how loud a file happened to be mastered.
+ */
+const REF_RMS = Math.pow(10, -12 / 20);
+/** ...but never lift a sample's peak past 0 dBFS: very spiky sounds (a .22 crack, the upgrade chime) stay
+ *  a bit under the reference instead of being driven into the feed's saturation stage. */
+const PEAK_CAP = 1.0;
+function loudness(buf: AudioBuffer) {
+  const w = Math.max(1, Math.min(buf.length, Math.floor(buf.sampleRate * 0.3)));
+  const n = buf.length;
+  const sq = new Float32Array(n);
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < n; i++) sq[i] += (d[i] * d[i]) / buf.numberOfChannels;
+  }
+  let peak = 0;
+  for (let i = 0; i < n; i++) if (sq[i] > peak) peak = sq[i];
+  let sum = 0;
+  for (let i = 0; i < w; i++) sum += sq[i];
+  let best = sum;
+  for (let i = w; i < n; i++) {
+    sum += sq[i] - sq[i - w];
+    if (sum > best) best = sum;
+  }
+  return { rms: Math.sqrt(best / w), peak: Math.sqrt(peak) };
+}
 
 // Soundtrack (Tawan, 2026-12-18). Streamed through <audio> elements instead of decoded buffers: a 4-minute
 // track decoded to PCM is ~100 MB, too much for phones. Each file is fetched whole into a blob first, so the
@@ -93,8 +181,13 @@ class SoundEngineImpl {
   private shotNoiseBuffer: AudioBuffer | null = null;
   private boomNoiseBuffer: AudioBuffer | null = null;
   private lastShotTime = 0;
-  private samples = new Map<SampleKey, AudioBuffer[]>();
+  private samples = new Map<SampleKey, { buf: AudioBuffer; norm: number }[]>();
   private master: GainNode | null = null;
+  /** everything except the soundtrack (world SFX, UI stingers, ambience) */
+  private sfxBus: GainNode | null = null;
+  /** soundtrack only */
+  private musicBus: GainNode | null = null;
+  private volumes: VolumeSettings = loadVolumes();
   private activeShots = 0;
   private loop: { src: AudioBufferSourceNode; gain: GainNode; key: SampleKey } | null = null;
   private wantedLoop: SampleKey | null = null;
@@ -121,8 +214,14 @@ class SoundEngineImpl {
         comp.release.value = 0.2;
         comp.connect(this.ctx.destination);
         this.master = this.ctx.createGain();
-        this.master.gain.value = 1.0;
+        this.master.gain.value = this.muted ? 0 : sliderGain(this.volumes.master);
         this.master.connect(comp);
+        this.sfxBus = this.ctx.createGain();
+        this.sfxBus.gain.value = sliderGain(this.volumes.sfx);
+        this.sfxBus.connect(this.master);
+        this.musicBus = this.ctx.createGain();
+        this.musicBus.gain.value = sliderGain(this.volumes.music);
+        this.musicBus.connect(this.master);
         this.buildFeedChain();
         this.buildNoiseBuffers();
         void this.loadSamples();
@@ -181,7 +280,7 @@ class SoundEngineImpl {
     clip.oversample = '2x';
     const out = ctx.createGain();
     out.gain.value = 1.05; // makeup for the removed lows/highs
-    feed.connect(hp).connect(mid).connect(lp).connect(clip).connect(out).connect(this.master!);
+    feed.connect(hp).connect(mid).connect(lp).connect(clip).connect(out).connect(this.sfxBus!);
     this.feedIn = feed;
 
     // open-field tail: generated impulse response (no early walls, long low-passed decay)
@@ -221,7 +320,7 @@ class SoundEngineImpl {
     hissBp.Q.value = 0.7;
     const hissG = ctx.createGain();
     hissG.gain.value = 0.004;
-    hiss.connect(hissBp).connect(hissG).connect(this.master!);
+    hiss.connect(hissBp).connect(hissG).connect(this.sfxBus!);
     hiss.start();
   }
 
@@ -256,13 +355,17 @@ class SoundEngineImpl {
     if (!ctx) return;
     await Promise.all(
       (Object.keys(SAMPLE_FILES) as SampleKey[]).map(async (key) => {
-        const bufs: AudioBuffer[] = [];
+        const bufs: { buf: AudioBuffer; norm: number }[] = [];
         for (const file of SAMPLE_FILES[key]) {
           try {
             const data = await (PREFETCH.get(file) ?? Promise.resolve(null));
             if (!data) continue;
             // decodeAudioData detaches the buffer; decode a copy so a retry stays possible
-            bufs.push(await ctx.decodeAudioData(data.slice(0)));
+            const buf = await ctx.decodeAudioData(data.slice(0));
+            // one-shots are loudness-matched (see REF_RMS); the ambience bed keeps its own level
+            const l = loudness(buf);
+            const norm = key === 'ambient' ? 1 : Math.min(4, Math.max(0.25, Math.min(REF_RMS / Math.max(1e-4, l.rms), PEAK_CAP / Math.max(1e-4, l.peak))));
+            bufs.push({ buf, norm });
           } catch {
             /* missing / undecodable file */
           }
@@ -281,10 +384,11 @@ class SoundEngineImpl {
     try {
       const now = this.ctx.currentTime;
       const src = this.ctx.createBufferSource();
-      src.buffer = bufs[Math.floor(Math.random() * bufs.length)];
-      src.playbackRate.value = (opts.rate ?? 1) * (0.95 + Math.random() * 0.1);
+      const pick = bufs[Math.floor(Math.random() * bufs.length)];
+      src.buffer = pick.buf;
+      src.playbackRate.value = (opts.rate ?? 1) * (0.96 + Math.random() * 0.08);
       const gain = this.ctx.createGain();
-      gain.gain.value = vol * (0.88 + Math.random() * 0.2);
+      gain.gain.value = vol * pick.norm * (0.9 + Math.random() * 0.16);
       let node: AudioNode = src;
       if (opts.lowpass) {
         const f = this.ctx.createBiquadFilter();
@@ -295,7 +399,7 @@ class SoundEngineImpl {
       }
       node.connect(gain);
       const world = !UI_KEYS.has(key) && this.feedIn;
-      gain.connect(world ? this.feedIn! : this.master);
+      gain.connect(world ? this.feedIn! : this.sfxBus!);
       if (world && opts.echo && this.echoIn) {
         const send = this.ctx.createGain();
         send.gain.value = opts.echo;
@@ -306,13 +410,15 @@ class SoundEngineImpl {
         gain.gain.setValueAtTime(0.0001, now);
         gain.gain.linearRampToValueAtTime(v, now + opts.fadeIn);
       }
+      const buf = src.buffer!;
+      // start() before stop(): stop() on a source that hasn't started throws, which used to silence every
+      // sound that passed maxDur (the reload never played)
+      src.start(now, Math.min(opts.offset ?? 0, Math.max(0, buf.duration - 0.05)));
       if (opts.maxDur) {
         gain.gain.setValueAtTime(gain.gain.value, now + opts.maxDur * 0.7);
         gain.gain.exponentialRampToValueAtTime(0.0005, now + opts.maxDur);
         src.stop(now + opts.maxDur + 0.02);
       }
-      const buf = src.buffer!;
-      src.start(now, Math.min(opts.offset ?? 0, Math.max(0, buf.duration - 0.05)));
       return true;
     } catch {
       return false;
@@ -331,7 +437,7 @@ class SoundEngineImpl {
       old.src.stop(now + 2);
       this.loop = null;
     }
-    const buf = key ? this.samples.get(key)?.[0] : undefined;
+    const buf = key ? this.samples.get(key)?.[0]?.buf : undefined;
     if (!key || !buf || this.muted) return;
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
@@ -340,7 +446,7 @@ class SoundEngineImpl {
     gain.gain.value = 0;
     gain.gain.setTargetAtTime(vol, now, 0.6);
     src.connect(gain);
-    gain.connect(UI_KEYS.has(key) || !this.feedIn ? this.master : this.feedIn);
+    gain.connect(UI_KEYS.has(key) || !this.feedIn ? this.sfxBus! : this.feedIn);
     src.start(now);
     this.loop = { src, gain, key };
   }
@@ -398,7 +504,7 @@ class SoundEngineImpl {
         const gain = this.ctx.createGain();
         gain.gain.value = 0;
         src.connect(gain);
-        gain.connect(this.master);
+        gain.connect(this.musicBus ?? this.master);
         return { el, gain };
       });
       this.music.set(key, p);
@@ -408,11 +514,39 @@ class SoundEngineImpl {
 
   public setMuted(m: boolean) {
     this.muted = m;
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.05);
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(m ? 0 : sliderGain(this.volumes.master), this.ctx.currentTime, 0.05);
   }
 
-  public playReload() {
-    this.playSample('reload', 0.28, { maxDur: 1.2, lowpass: 3000, echo: 0.1 });
+  public getVolumes(): VolumeSettings {
+    return { ...this.volumes };
+  }
+
+  /** Settings sliders: master / SFX / soundtrack, 0..1. Applied live and remembered on this device. */
+  public setVolume(channel: VolumeChannel, v: number) {
+    this.volumes = { ...this.volumes, [channel]: Math.min(1, Math.max(0, v)) };
+    try {
+      localStorage.setItem(VOLUME_KEY, JSON.stringify(this.volumes));
+    } catch {
+      /* private mode */
+    }
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const node = channel === 'master' ? this.master : channel === 'sfx' ? this.sfxBus : this.musicBus;
+    if (!node || (channel === 'master' && this.muted)) return;
+    node.gain.setTargetAtTime(sliderGain(this.volumes[channel]), ctx.currentTime, 0.03);
+  }
+
+  /** Short sample of one channel so the player hears the slider (a rifle shot for SFX) */
+  public previewSfx() {
+    this.init();
+    this.playSample('gun556', 0.8, { echo: 0.36 });
+  }
+
+  /** Magazine change for this weapon, cut to the reload time so it never outlasts the animation */
+  public playReload(category: WeaponCategory = 'AR', weaponId?: string, duration = 2.4) {
+    const v = gunVoice(category, weaponId);
+    // handling noise is quiet next to gunfire and heard from altitude: dull, little tail
+    this.playSample(v.reload, 0.3, { rate: v.reloadRate ?? 1, maxDur: Math.max(0.8, duration), lowpass: 3600, echo: 0.08 });
   }
   private lastHit = 0;
   public playHit() {
@@ -421,16 +555,16 @@ class SoundEngineImpl {
     this.lastHit = t;
     // bullet strikes / blood splats are heard from the drone's altitude too: duller, further away,
     // with a short tail off the open ground (same chain as the gunshots)
-    this.playSample('hit', 0.3, { lowpass: 2200, echo: 0.16 });
+    this.playSample('hit', 0.2, { lowpass: 2200, echo: 0.16 });
   }
   public playWaveStart() {
-    if (!this.playSample('waveStart', 0.5)) this.playAlarm();
+    if (!this.playSample('waveStart', 0.8)) this.playAlarm();
   }
   public playGameOver() {
-    this.playSample('gameOver', 0.55);
+    this.playSample('gameOver', 0.6);
   }
   public playUpgrade(merge = false) {
-    this.playSample(merge ? 'merge' : 'upgrade', 0.45);
+    this.playSample(merge ? 'merge' : 'upgrade', merge ? 0.6 : 1.0); // the chime is very spiky: needs more level
   }
 
   private buildNoiseBuffers() {
@@ -451,59 +585,32 @@ class SoundEngineImpl {
     }
   }
 
-  public playGunshot(category: WeaponCategory, suppressed = false, heavy = false) {
+  public playGunshot(category: WeaponCategory, suppressed = false, heavy = false, weaponId?: string) {
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
     if (now - this.lastShotTime < 0.028) return;
     this.lastShotTime = now;
 
-    // Recorded reports only (voice-limited so full-auto doesn't clip). The old synthesized
-    // "zip" gunshot is gone: if the samples haven't decoded yet the shot is simply silent.
-    if (!this.samples.has('ar')) return;
-    // polyphony 16 like wwz_project; full natural tail (no truncation)
-    if (this.activeShots < 16) {
-      const key: SampleKey =
-        category === 'SNIPER' || heavy
-          ? 'sniper'
-          : category === 'AR' || category === 'SMG' || category === 'LMG'
-          ? 'ar'
-          : category === 'HANDGUN'
-          ? 'pistol'
-          : 'shotgun';
-      const vol = suppressed ? 0.38 : 0.95;
-      // open-ground echo: big rifles roll off the treeline longer; a suppressor leaves almost no tail
-      const echo = suppressed ? 0.06 : key === 'sniper' ? 0.62 : key === 'pistol' ? 0.3 : 0.42;
-      if (this.playSample(key, vol, { lowpass: suppressed ? 1500 : undefined, rate: suppressed ? 1.06 : 1, echo })) {
-        this.activeShots++;
-        window.setTimeout(() => (this.activeShots = Math.max(0, this.activeShots - 1)), 350);
-        return;
-      }
-    }
-
-  }
-
-  public playCasingClink() {
-    return; // tonal synth bleeps removed (read as odd 'chirps'); recorded SFX only
-    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
-    try {
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(3900 + Math.random() * 850, now);
-      gain.gain.setValueAtTime(0.011, now);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
-      osc.connect(gain);
-      gain.connect(this.feedIn ?? this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.032);
-    } catch {
-      // Ignore
+    // Recorded reports only, voice-limited (16 like wwz_project) so dense full-auto never clips.
+    // If the samples haven't decoded yet the shot is simply silent.
+    if (this.activeShots >= 16) return;
+    const v = heavy && !weaponId ? { ...gunVoice('SNIPER', 'M2') } : gunVoice(category, weaponId);
+    // a suppressor takes the crack and most of the tail away, and lifts the pitch a touch
+    const opts = suppressed
+      ? { rate: v.rate * 1.08, lowpass: 1500, echo: 0.06 }
+      : { rate: v.rate, echo: v.echo };
+    if (this.playSample(v.key, suppressed ? v.vol * 0.42 : v.vol, opts)) {
+      this.activeShots++;
+      window.setTimeout(() => (this.activeShots = Math.max(0, this.activeShots - 1)), 350);
     }
   }
+
+  /** tonal synth bleeps removed (read as odd 'chirps'); recorded SFX only. Kept so call sites stay valid. */
+  public playCasingClink() {}
 
   public playExplosion(heavy = false) {
-    if (this.playSample(heavy ? 'explosionLarge' : 'explosion', 1.0, { echo: heavy ? 0.7 : 0.55 })) return;
+    // explosions sit ~3-4 dB over a rifle report (as in the original mix)
+    if (this.playSample(heavy ? 'explosionLarge' : 'explosion', heavy ? 1.35 : 1.2, { echo: heavy ? 0.7 : 0.55 })) return;
     if (this.muted || !this.ctx || this.ctx.state !== 'running' || !this.boomNoiseBuffer) return;
     try {
       const now = this.ctx.currentTime;
@@ -531,7 +638,7 @@ class SoundEngineImpl {
 
   public playA10Brrrt() {
     // skip the file's first 0.5 s and fade in 0.1 s so the BRRRT lands immediately (as in wwz_project)
-    if (this.playSample('a10', 1.0, { offset: 0.5, fadeIn: 0.1, echo: 0.5 })) return;
+    if (this.playSample('a10', 1.2, { offset: 0.5, fadeIn: 0.1, echo: 0.5 })) return;
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     try {
       const now = this.ctx.currentTime;
@@ -557,69 +664,14 @@ class SoundEngineImpl {
     }
   }
 
-  public playNucShutter() {
-    return; // tonal synth bleeps removed (read as odd 'chirps'); recorded SFX only
-    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
-    try {
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(1400, now);
-      osc.frequency.exponentialRampToValueAtTime(420, now + 0.018);
-      gain.gain.setValueAtTime(0.03, now);
-      gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.022);
-      osc.connect(gain);
-      gain.connect(this.feedIn ?? this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.025);
-    } catch {
-      // Ignore
-    }
-  }
+  /** tonal synth bleeps removed (read as odd 'chirps'); recorded SFX only. Kept so call sites stay valid. */
+  public playNucShutter() {}
 
-  public playClick(pitch = 720) {
-    return; // tonal synth bleeps removed (read as odd 'chirps'); recorded SFX only
-    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
-    try {
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(pitch, now);
-      osc.frequency.exponentialRampToValueAtTime(pitch * 0.65, now + 0.038);
-      gain.gain.setValueAtTime(0.05, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
-      osc.connect(gain);
-      gain.connect(this.feedIn ?? this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.044);
-    } catch {
-      // Ignore
-    }
-  }
+  /** tonal synth bleeps removed (read as odd 'chirps'); recorded SFX only. Kept so call sites stay valid. */
+  public playClick(_pitch = 720) {}
 
-  public playAlarm() {
-    return; // tonal synth bleeps removed (read as odd 'chirps'); recorded SFX only
-    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
-    try {
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(420, now);
-      osc.frequency.linearRampToValueAtTime(590, now + 0.18);
-      osc.frequency.linearRampToValueAtTime(420, now + 0.40);
-      gain.gain.setValueAtTime(0.06, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.43);
-      osc.connect(gain);
-      gain.connect(this.feedIn ?? this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.44);
-    } catch {
-      // Ignore
-    }
-  }
+  /** tonal synth bleeps removed (read as odd 'chirps'); recorded SFX only. Kept so call sites stay valid. */
+  public playAlarm() {}
 }
 
 export const SoundEngine = new SoundEngineImpl();

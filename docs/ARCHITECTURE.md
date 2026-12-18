@@ -22,6 +22,8 @@ draws the engine state each frame with thermal (WHOT/BHOT) and NVG shaders and p
 | `src/game/meta.ts` | Meta progression: upgrade tree, weapon tiers, vault (saved locally) |
 | `src/game/audio.ts` | `SoundEngine` |
 | `public/assets/music/` | Soundtrack (6 tracks from Tawan). `SoundEngine.playMusic(key)` streams them through `<audio>` elements via blob URLs; `App.tsx` picks the track: intro story = Neon Elegy, title/slots/mode select = 9th Hope (main theme), FOB base = Quiet Tension, campaign map = Tactical Planning, in battle mini/nest boss = Ostinato of Dread, full boss = Wall of Noise (over the battlefield ambience) |
+| `public/assets/sounds/guns/` | Real gunfire + reloads cut from "Snake's Authentic Gun Sounds" (see `docs/AUDIO.md`). `audio.ts` `CATEGORY_VOICE` / `WEAPON_VOICE` pick the pool, pitch, level and echo per weapon id |
+| Audio mix | Buses: world SFX + UI + ambience → `sfxBus`, soundtrack → `musicBus`, both → `master` → compressor. Every one-shot is loudness-matched at decode (`REF_RMS`, `PEAK_CAP`), so call-site `vol` values are the mix. Master / SFX / Soundtrack sliders: `components/VolumeSliders.tsx`, saved in localStorage `thermal9.audio.v1` |
 | `src/game/device.ts` | Touch / phone / tablet detection |
 | `src/config/balance.ts`, `fob.ts` | All tuning numbers: weapons, enemies, classes, ranks, waves, economy, FOB |
 | `src/render/` | three.js renderer, thermal shaders, GLB loaders (`glbWorld`, `glbSoldier`, `models`) |
