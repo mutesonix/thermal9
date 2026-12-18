@@ -37,4 +37,5 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | gemini/story-s6-boss-story | gemini | #33 | S6: Nest-boss ต้นน้ำ-NN tags & Hive 3-phase boss story fight | open |
 | gemini/mission0-cinematic-overhaul | gemini | — | Cinematic Mission 0 overhaul: Bell Huey FBX, GLB props, lights, horde, Thai dialogue | taken over by claude/project-thread-jbpjrp |
 | claude/project-thread-jbpjrp | claude | #35 | Mission 0 polish: v2 cars, retargeted PSX civilians, city-kit streets, heli rotor/crash cutscene, Hive tentacles, fire/smoke | merged |
-| claude/project-thread-jbpjrp (r2) | claude | — | Mission 0 map editable in Blender (layout.glb named objects, export + check scripts) | open |
+| claude/project-thread-jbpjrp (r2) | claude | #39 | Mission 0 map editable in Blender (layout.glb named objects, export + check scripts) | open |
+| claude/project-thread-w70x8p | claude | #38 | Standalone FX Editor (explosion / fire / smoke) + shared presets JSON the game loads | open |
