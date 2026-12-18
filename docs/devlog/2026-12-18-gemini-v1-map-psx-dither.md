@@ -1,7 +1,7 @@
 # V1 · Campaign Map Thermal Tone + Raw PSX Ordered Dither
 - Date: 2026-12-18
 - Agent: gemini
-- Branch / PR: gemini/v1-map-psx-dither · —
+- Branch / PR: gemini/v1-map-psx-dither · #32
 - สรุป (Thai, 1–2 lines for Tawan): ปรับแผนที่เมือง 3D (`CityMap3D.tsx`) ให้เรนเดอร์ผ่านฟิลเตอร์ raw PSX (ความละเอียดต่ำ 420p + NearestFilter + 4×4 Bayer ordered dither + scanline) พร้อมปรับโทนสีตามกล้องในเกม (WHOT / BHOT / NVG / CCTV) โดยแยกเส้นเขตและลูกศรโจมตีออกมาเรนเดอร์คมชัดด้านบน
 
 ## What changed
