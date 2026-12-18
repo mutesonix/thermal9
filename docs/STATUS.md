@@ -22,4 +22,5 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/side-ops-forced | claude | #16 | Campaign district missions compulsory (after W1 + before boss), Endless side ops optional | open |
 | claude/project-thread-ovmr3y | claude | #18 | Soldier split upper/lower body animation (aim independent of walk) | open |
 | claude/project-thread-m7nzvn | claude | #19 | Squad inspector gunsmith uses the real gun photo + fitted attachment art | open |
-| claude/project-thread-8wht5s | claude | #20 | Soundtrack in game (main theme 9th Hope, base, campaign map, boss tracks) | open |
+| claude/project-thread-8wht5s | claude | #20 | Soundtrack in game (main theme 9th Hope, base, campaign map, boss tracks) | merged |
+| claude/project-thread-8wht5s | claude | TBD | Story implementation plan, Claude/Antigravity split (docs/STORY_PLAN.md) | open |
