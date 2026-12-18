@@ -19,10 +19,10 @@ import { IntroSequence, introSeen } from './components/IntroSequence';
 import { CampaignCoach } from './components/CampaignCoach';
 import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
-import { StorySceneOverlay } from './components/StoryScene';
+import { StoryPortraitMockup, StorySceneOverlay } from './components/StoryScene';
 import { Mission0Hud } from './components/Mission0Hud';
 import { getCampaign, newCampaign } from './game/campaign';
-import { sceneById, type StoryScene } from './game/story';
+import { SPEAKER_META, sceneById, type StoryScene } from './game/story';
 import { AirdropModal, BriefingModal, DebugOverlay, DebriefModal, GameOverModal, PromotionModal } from './components/Modals';
 import { ModelLab } from './lab/ModelLab';
 import { CityLab } from './lab/CityLab';
@@ -324,34 +324,101 @@ function GameApp() {
         {/* Active Boss HP Banner with Enemy Intel SVG (positioned clear of TopTelemetryBar) */}
         {snap.activeBoss && (
           <div
-            className="aaa-dock-strong absolute left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-lg px-3 py-1.5 flex items-center gap-2.5"
+            className="aaa-dock-strong absolute left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-lg px-3 py-1.5 flex flex-col gap-1.5"
             style={{
               top: snap.armedSupport ? 116 : 60,
               borderColor: 'var(--signal-danger)',
             }}
           >
-            <EnemyIntelSvg type={snap.activeBoss.type} optic={snap.optic} className="w-10 h-10" />
-            <div className="flex-1 min-w-0">
-              <div className="flex justify-between items-center text-[11px] font-mono-tech mb-1 gap-2">
-                <span className="font-semibold tracking-wider truncate" style={{ color: 'var(--signal-danger)' }}>
-                  HVT · {snap.activeBoss.name} (ARMOR {snap.activeBoss.armor})
-                </span>
-                <span className="font-semibold shrink-0">
-                  {Math.max(0, Math.ceil(snap.activeBoss.hp)).toLocaleString()} / {snap.activeBoss.maxHp.toLocaleString()}
-                </span>
-              </div>
-              <div className="w-full h-1.5 bg-black border" style={{ borderColor: 'var(--border-hair)' }}>
-                <div
-                  className="h-full transition-all duration-100"
-                  style={{
-                    width: `${Math.max(0, (snap.activeBoss.hp / snap.activeBoss.maxHp) * 100)}%`,
-                    backgroundColor: 'var(--signal-danger)',
-                  }}
-                />
+            <div className="flex items-center gap-2.5">
+              <EnemyIntelSvg type={snap.activeBoss.type} optic={snap.optic} className="w-10 h-10" />
+              <div className="flex-1 min-w-0">
+                <div className="flex justify-between items-center text-[11px] font-mono-tech mb-1 gap-2">
+                  <span className="font-semibold tracking-wider truncate flex items-center gap-1.5" style={{ color: 'var(--signal-danger)' }}>
+                    {snap.activeBoss.storyTag && (
+                      <span
+                        className="px-1.5 py-0.5 text-[10px] shrink-0"
+                        style={{ background: 'rgba(232,163,61,0.18)', border: '1px solid var(--signal-amber)', color: 'var(--signal-amber)' }}
+                      >
+                        {snap.activeBoss.storyTag}
+                      </span>
+                    )}
+                    <span className="truncate">
+                      HVT · {snap.activeBoss.name} (ARMOR {snap.activeBoss.armor})
+                    </span>
+                  </span>
+                  <span className="font-semibold shrink-0">
+                    {Math.max(0, Math.ceil(snap.activeBoss.hp)).toLocaleString()} / {snap.activeBoss.maxHp.toLocaleString()}
+                  </span>
+                </div>
+                <div className="w-full h-1.5 bg-black border" style={{ borderColor: 'var(--border-hair)' }}>
+                  <div
+                    className="h-full transition-all duration-100"
+                    style={{
+                      width: `${Math.max(0, (snap.activeBoss.hp / snap.activeBoss.maxHp) * 100)}%`,
+                      backgroundColor: 'var(--signal-danger)',
+                    }}
+                  />
+                </div>
               </div>
             </div>
+
+            {snap.hiveBoss && (
+              <div className="pt-1 border-t flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono-tech" style={{ borderColor: 'var(--border-hair)' }}>
+                <span style={{ color: snap.hiveBoss.weakPointOpen ? 'var(--signal-amber)' : 'var(--text-main)' }}>
+                  {snap.hiveBoss.phaseLabelTh}
+                </span>
+                <div className="flex items-center gap-2">
+                  <span style={{ color: snap.hiveBoss.daoHp < 40 ? 'var(--signal-danger)' : 'var(--text-muted)' }}>
+                    ดาว {Math.round(snap.hiveBoss.daoHp)}%
+                  </span>
+                  <div className="w-16 h-1.5 bg-black border" style={{ borderColor: 'var(--border-hair)' }}>
+                    <div
+                      className="h-full transition-all"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, (snap.hiveBoss.daoHp / snap.hiveBoss.daoMaxHp) * 100))}%`,
+                        background: snap.hiveBoss.daoHp < 40 ? 'var(--signal-danger)' : '#e5e7eb',
+                      }}
+                    />
+                  </div>
+                  {snap.hiveBoss.tendrilsAlive > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => engine.focusHiveTendrils()}
+                      className="px-2 py-0.5 text-[10px] border hover:bg-white/10"
+                      style={{ borderColor: 'var(--signal-amber)', color: 'var(--signal-amber)' }}
+                    >
+                      หนวดรัง {snap.hiveBoss.tendrilsAlive}/{snap.hiveBoss.tendrilsTotal} · เล็งหนวดรัง
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
+
+        {/* Non-blocking Hive boss phase radio callout (S6) */}
+        {snap.hiveBoss?.activeSceneId && !menuMode && !snap.mission0 && (() => {
+          const hs = sceneById(snap.hiveBoss.activeSceneId);
+          const line = hs?.lines[0];
+          if (!hs || !line) return null;
+          const meta = SPEAKER_META[line.speaker];
+          return (
+            <div className="absolute bottom-[148px] left-1/2 -translate-x-1/2 z-20 pointer-events-none w-[min(92vw,520px)]">
+              <div className="border p-2.5 flex items-center gap-3 shadow-xl" style={{ background: 'rgba(6,8,10,0.92)', borderColor: meta.accent }}>
+                <StoryPortraitMockup speaker={line.speaker} size={52} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11px] font-mono-tech" style={{ color: meta.accent }}>
+                    {meta.name} · {hs.subject ?? 'HIVE'}
+                  </div>
+                  <div className="text-[13px] mt-0.5 leading-snug" style={{ color: 'var(--text-main)' }}>
+                    {line.th}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* TOC Radio Toast */}
         <div

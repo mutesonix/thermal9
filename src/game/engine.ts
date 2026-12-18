@@ -111,6 +111,7 @@ import {
   completeMission0,
   finishOp,
   getCampaign,
+  getCity,
   markFallen,
   recordMission,
   recordMissionFailed,
@@ -121,6 +122,13 @@ import {
   type OpReport,
   type ZoneMission,
 } from './campaign';
+import {
+  HIVE_PHASE_LABEL_TH,
+  nestBossTag,
+  type HiveBossPhase,
+  type HiveBossView,
+} from './bossStory';
+import { markSeen } from './story';
 import {
   MISSION0_EXTRACT_SECONDS,
   MISSION0_INTERSECTION_ALONG,
@@ -386,6 +394,18 @@ export class GameEngine {
     copOpId: number | null;
   } | null = null;
 
+  // ---- S6: Hive final boss 3-phase fight
+  private hiveBoss: {
+    bossId: number;
+    phase: HiveBossPhase;
+    daoHp: number;
+    daoMaxHp: number;
+    tendrilsTotal: number;
+    weakPointOpen: boolean;
+    activeSceneId: string | null;
+    sceneTimer: number;
+  } | null = null;
+
   private uidCounter = 1;
   private enemyIdCounter = 1;
   private projIdCounter = 1;
@@ -500,6 +520,7 @@ export class GameEngine {
     this.reserveOps = [];
     this.hpWaveBonus = 0;
     this.mission0 = null;
+    this.hiveBoss = null;
     this.scrap += metaStartSalvage();
     this.parts += metaStartParts();
     this.baseMaxHp = Math.round(ECONOMY.BASE_MAX_HP * (1 + metaFobHpPct() / 100));
@@ -1457,6 +1478,26 @@ export class GameEngine {
       alley,
       vx: 0,
     });
+    const spawned = this.enemies[this.enemies.length - 1];
+    if (
+      spawned.isBoss &&
+      this.campaign?.archetype === 'hive' &&
+      !this.sideOp &&
+      this.wave === this.campaign.finalWave &&
+      !this.hiveBoss
+    ) {
+      this.hiveBoss = {
+        bossId: spawned.id,
+        phase: 'rage',
+        daoHp: 100,
+        daoMaxHp: 100,
+        tendrilsTotal: 3,
+        weakPointOpen: false,
+        activeSceneId: 'hive_boss_p1',
+        sceneTimer: 6.5,
+      };
+      markSeen('hive_boss_p1');
+    }
   }
 
   /**
@@ -1749,6 +1790,10 @@ export class GameEngine {
 
   private stepSimulation(dt: number) {
     if (this.mission0?.pendingBeat) return;
+    if (this.hiveBoss?.activeSceneId) {
+      this.hiveBoss.sceneTimer = Math.max(0, this.hiveBoss.sceneTimer - dt);
+      if (this.hiveBoss.sceneTimer <= 0) this.hiveBoss.activeSceneId = null;
+    }
     // Decay AGC whiteout
     if (this.agcWhiteoutPulse > 0) {
       this.agcWhiteoutPulse = Math.max(0, this.agcWhiteoutPulse - dt * 1.35);
@@ -2369,6 +2414,41 @@ export class GameEngine {
     }
   }
 
+  public focusHiveTendrils() {
+    const tendrils = this.enemies.filter((e) => e.hiveTendril && e.hp > 0);
+    if (!tendrils.length) return;
+    for (const op of this.operators) {
+      let best = tendrils[0];
+      let bestD = Infinity;
+      for (const t of tendrils) {
+        const d = Math.hypot(t.x - op.x, t.z - op.z);
+        if (d < bestD) {
+          bestD = d;
+          best = t;
+        }
+      }
+      op.currentTargetId = best.id;
+    }
+    this.showRadio('TARGETING TENDRILS — DO NOT HIT CORE!');
+    this.notifyUI(true);
+  }
+
+  private spawnHiveTendrils(boss: EnemyEntity) {
+    const offsets = [-6.5, 0, 6.5];
+    const hp = Math.max(180, Math.round(boss.maxHp * 0.045));
+    for (const ox of offsets) {
+      const tx = Math.max(-WAVE_CONFIG.CORRIDOR_HALF_W + 1, Math.min(WAVE_CONFIG.CORRIDOR_HALF_W - 1, boss.x + ox));
+      const tz = Math.max(-56, Math.min(-18, boss.z + 4));
+      this.spawnEnemy('SPIT', tx, tz);
+      const t = this.enemies[this.enemies.length - 1];
+      t.hiveTendril = true;
+      t.hp = hp;
+      t.maxHp = hp;
+      t.armor = 0;
+      t.baseSpeed *= 0.45;
+    }
+  }
+
   private damageEnemy(
     e: EnemyEntity,
     dmg: number,
@@ -2379,6 +2459,26 @@ export class GameEngine {
   ) {
     // campaign intel: the nest boss's weak point is known
     if (this.campaign?.weakPoint && !this.sideOp && (e.isBoss || e.isMiniBoss) && this.wave === this.campaign.finalWave) dmg *= CAMPAIGN_RULES.WEAK_POINT_MULT;
+
+    const hb = this.hiveBoss;
+    if (hb && e.id === hb.bossId) {
+      const tendrilsAlive = this.enemies.some((x) => x.hiveTendril && x.hp > 0);
+      if (hb.phase === 'weeping' && tendrilsAlive) {
+        const daoLoss = Math.max(2, Math.min(18, dmg * 0.04));
+        hb.daoHp = Math.max(0, hb.daoHp - daoLoss);
+        dmg *= 0.1;
+        this.showRadio('อย่ายิงแกนกลาง — ทำร้ายดาว! ยิงหนวดรังแทน!');
+        if (hb.daoHp <= 0) {
+          this.hiveBoss = null;
+          this.endCampaignOp(false);
+          return;
+        }
+      } else if (hb.phase === 'silent' && hb.weakPointOpen) {
+        e.armor = 0;
+        dmg *= 2.0;
+      }
+    }
+
     e.hp -= dmg;
     e.hitFlinch = 0.25;
     this.thermalEvents.push({
@@ -2391,6 +2491,16 @@ export class GameEngine {
       isCrit,
     });
 
+    // Hive phase 1 -> 2 transition (rage -> weeping)
+    if (hb && e.id === hb.bossId && hb.phase === 'rage' && e.hp > 0 && e.hp <= e.maxHp * 0.66) {
+      hb.phase = 'weeping';
+      hb.activeSceneId = 'hive_boss_p2';
+      hb.sceneTimer = 6.5;
+      markSeen('hive_boss_p2');
+      this.spawnHiveTendrils(e);
+      this.focusHiveTendrils();
+    }
+
     // Juggernaut charge at <50% HP
     if (e.type === 'JUG' && !e.chargeTriggered && e.hp > 0 && e.hp < e.maxHp * (ENEMIES.JUG.chargeHpPct ?? 0.5)) {
       e.chargeTriggered = true;
@@ -2399,7 +2509,7 @@ export class GameEngine {
     }
 
     // Tyrant armor break at <40% HP
-    if (e.type === 'TYR' && !e.armorBroken && e.hp > 0 && e.hp < e.maxHp * (ENEMIES.TYR.armorBreakHpPct ?? 0.4)) {
+    if (e.type === 'TYR' && !e.armorBroken && e.hp > 0 && e.hp < e.maxHp * (ENEMIES.TYR.armorBreakHpPct ?? 0.4) && !this.hiveBoss?.weakPointOpen) {
       e.armorBroken = true;
       e.armor = ENEMIES.TYR.brokenArmor ?? 55;
       this.showRadio('TYRANT CARAPACE SHATTERED! ARMOR REDUCED TO 55.');
@@ -2409,6 +2519,23 @@ export class GameEngine {
       const idx = this.enemies.indexOf(e);
       if (idx === -1) return;
       this.enemies.splice(idx, 1);
+      if (hb && e.hiveTendril && hb.phase === 'weeping') {
+        const left = this.enemies.filter((x) => x.hiveTendril && x.hp > 0).length;
+        if (left === 0) {
+          hb.phase = 'silent';
+          hb.weakPointOpen = true;
+          hb.activeSceneId = 'hive_boss_p3';
+          hb.sceneTimer = 6.5;
+          markSeen('hive_boss_p3');
+          const core = this.enemies.find((x) => x.id === hb.bossId);
+          if (core) core.armor = 0;
+          this.showRadio('WEAK POINT EXPOSED BY DAO — FOCUS CORE!');
+        }
+      }
+      if (hb && e.id === hb.bossId) {
+        this.hiveBoss = null;
+        this.enemies = this.enemies.filter((x) => !x.hiveTendril);
+      }
       this.kills++;
       this.scrap += e.salvageReward;
       this.waveTotalXp += e.xpReward;
@@ -4825,6 +4952,23 @@ export class GameEngine {
             type: boss.type,
             armor: boss.armor,
             major: !!boss.isBoss,
+            storyTag:
+              this.campaign && !this.sideOp && this.wave === this.campaign.finalWave && getCity()
+                ? nestBossTag(getCity()!, this.campaign.zoneId)
+                : null,
+          }
+        : null,
+      hiveBoss: this.hiveBoss
+        ? {
+            phase: this.hiveBoss.phase,
+            phaseLabelTh: HIVE_PHASE_LABEL_TH[this.hiveBoss.phase],
+            tag: 'ต้นน้ำ-17',
+            daoHp: this.hiveBoss.daoHp,
+            daoMaxHp: this.hiveBoss.daoMaxHp,
+            tendrilsAlive: this.enemies.filter((x) => x.hiveTendril && x.hp > 0).length,
+            tendrilsTotal: this.hiveBoss.tendrilsTotal,
+            weakPointOpen: this.hiveBoss.weakPointOpen,
+            activeSceneId: this.hiveBoss.activeSceneId,
           }
         : null,
       pendingAirdrop: this.pendingAirdrop,
