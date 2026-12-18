@@ -182,7 +182,16 @@ function GameApp() {
   // with Ostinato of Dread over it while a mini-boss / nest boss is up and Wall of Noise for a full boss.
   const [introStage, setIntroStage] = useState<'story' | 'title'>('title');
   const inFront = menuMode === 'title' || menuMode === 'campaign';
-  const bossMusic: MusicKey | null = snap.activeBoss ? (snap.activeBoss.major ? 'bossMajor' : 'boss') : null;
+  const m0Stage = snap.mission0?.stage ?? null;
+  const mission0Music: MusicKey | null =
+    m0Stage === 'hospital_start' || m0Stage === 'done'
+      ? 'elegy'
+      : m0Stage === 'wave2_defense'
+      ? 'boss'
+      : m0Stage === 'wave3_miniboss' || m0Stage === 'heli_extract'
+      ? 'bossMajor'
+      : null;
+  const bossMusic: MusicKey | null = snap.activeBoss ? (snap.activeBoss.major ? 'bossMajor' : 'boss') : mission0Music;
   const music: MusicKey | null = intro
     ? introStage === 'story'
       ? 'elegy'

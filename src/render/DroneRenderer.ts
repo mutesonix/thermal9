@@ -37,6 +37,8 @@ import { createImpactFlashMaterial, jitterMuzzleFlash, TracerSystem } from './fx
 import { FireballSystem, type BallOpts } from './fireball';
 import { SmokeTrailSystem } from './fx/smokeTrails';
 import { buildArenaMeshes, buildCivilianRig, type ArenaMeshes } from './procedural/arenaMesh';
+import { createMission0Decor, type Mission0Decor } from './procedural/mission0Decor';
+import { spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
 import { getCityKit, loadCityKit } from './procedural/cityKit';
 import { Cell } from './siteMask';
 import {
@@ -1725,6 +1727,7 @@ export class DroneRenderer {
   private blastLife = 0;
   private blastMax = 0;
   private blastPeak = 0;
+  private shakeMag = 0;
   private fireballs!: FireballSystem;
   private smokeTrails!: SmokeTrailSystem;
   private cameraSnap = false;
@@ -1785,6 +1788,7 @@ export class DroneRenderer {
     const dust = isNvg ? 0x4a4236 : 0x9a8c74;
 
     // 1. flash: shadow-casting NVG light + the old pooled light for the near-field pop
+    this.shakeMag = Math.max(this.shakeMag, heavy ? 1.45 : 0.65);
     this.spawnBlastLight(ev.x, ev.z, (heavy ? 260 : 170) * k, variant === 'thermo' ? 0.9 : 0.45);
     this.spawnMuzzlePointLight(ev.x, 2.8, ev.z, heavy ? 115 : 75, 0.2);
 
@@ -2555,17 +2559,29 @@ export class DroneRenderer {
   }
 
   // ---- round 17: side ops are fought on their own procedural map, far off the FOB map ----------------
-  private arenaView: { seed: number; meshes: ArenaMeshes; civ: ReturnType<typeof buildCivilianRig> | null; kit: boolean } | null = null;
+  private arenaView: {
+    seed: number;
+    kind: string;
+    meshes: ArenaMeshes;
+    civ:
+      | { kind: 'psx'; handle: PsxHumanHandle; dispose: () => void }
+      | { kind: 'box'; rig: ReturnType<typeof buildCivilianRig>; dispose: () => void }
+      | null;
+    decor: Mission0Decor | null;
+    kit: boolean;
+  } | null = null;
   private extractionSmoke = 0;
 
   private syncArena(dt: number) {
     const s = this.engine.sideOp;
     const seed = s ? s.arena.seed : -1;
+    const kind = s ? s.arena.kind : '';
     // the city kit finished loading after the op started: rebuild the map with it
     const kitLate = !!this.arenaView && !this.arenaView.kit && !!getCityKit();
-    if (this.arenaView && (this.arenaView.seed !== seed || kitLate)) {
+    if (this.arenaView && (this.arenaView.seed !== seed || this.arenaView.kind !== kind || kitLate)) {
       this.arenaView.meshes.dispose();
       this.arenaView.civ?.dispose();
+      this.arenaView.decor?.dispose();
       this.arenaView = null;
       this.cameraSnap = true;
     }
@@ -2573,24 +2589,82 @@ export class DroneRenderer {
     if (!this.arenaView) {
       const meshes = buildArenaMeshes(s.arena, this.reg, getCityKit());
       this.scene.add(meshes.group);
-      const civ = s.civ ? buildCivilianRig(this.reg) : null;
-      if (civ) this.scene.add(civ.root);
-      this.arenaView = { seed, meshes, civ, kit: !!getCityKit() };
+      let civ:
+        | { kind: 'psx'; handle: PsxHumanHandle; dispose: () => void }
+        | { kind: 'box'; rig: ReturnType<typeof buildCivilianRig>; dispose: () => void }
+        | null = null;
+      if (s.civ) {
+        if (s.arena.kind === 'mission0') {
+          const daoPair = this.reg.createDualMaterial({ temp: 0.9, nvgColor: 0xd0c2b4, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
+          const handle = spawnPsxHuman('Character_Female_02.fbx', 'Character_Female_02.png', this.reg, daoPair, 'idle', 0);
+          this.scene.add(handle.root);
+          civ = { kind: 'psx', handle, dispose: () => handle.dispose() };
+        } else {
+          const rig = buildCivilianRig(this.reg);
+          this.scene.add(rig.root);
+          civ = { kind: 'box', rig, dispose: () => rig.dispose() };
+        }
+      }
+      const decor = s.arena.kind === 'mission0' ? createMission0Decor(this.reg, this.scene) : null;
+      this.arenaView = { seed, kind, meshes, civ, decor, kit: !!getCityKit() };
       this.cameraSnap = true;
     }
-    const civRig = this.arenaView.civ;
-    if (civRig && s.civ) {
-      civRig.root.position.set(s.civ.x, 0, s.civ.z);
-      civRig.root.rotation.y = s.civ.yaw;
-      const walk = Math.min(1, s.civ.speed / 1.2);
-      const ph = s.civ.stride;
-      civRig.lLeg.rotation.x = Math.sin(ph) * 0.55 * walk;
-      civRig.rLeg.rotation.x = -Math.sin(ph) * 0.55 * walk;
-      // crouched, hands held in close to the chest: a scared civilian, not a soldier
-      civRig.body.rotation.x = 0.22;
-      civRig.lArm.rotation.set(-1.1 + Math.sin(ph) * 0.1 * walk, 0, 0.35);
-      civRig.rArm.rotation.set(-1.1 - Math.sin(ph) * 0.1 * walk, 0, -0.35);
-      civRig.root.position.y = Math.abs(Math.sin(ph)) * 0.05 * walk;
+    const decor = this.arenaView.decor;
+    if (decor) {
+      decor.update(dt, this.elapsed, this.engine.getMission0Stage(), s.arena.extraction, (mx, mz, puffKind = 'steam') => {
+        const nvg = this.currentOptic === 'nvg';
+        if (puffKind === 'fire') {
+          this.spawnSmokePuff(
+            mx,
+            1.2,
+            mz,
+            0.35 + (Math.random() - 0.5) * 0.28,
+            1.85 + Math.random() * 0.5,
+            -0.2 + (Math.random() - 0.5) * 0.24,
+            0.55,
+            2.8,
+            3.8,
+            nvg ? 0x201e1c : 0xd4d8dc,
+            0.62,
+          );
+        } else {
+          this.spawnSmokePuff(
+            mx,
+            0.14,
+            mz,
+            0.26 + (Math.random() - 0.5) * 0.22,
+            1.35 + Math.random() * 0.35,
+            -0.2 + (Math.random() - 0.5) * 0.18,
+            0.36,
+            1.65,
+            3.0,
+            nvg ? 0x9aa29a : 0xe8ecf0,
+            0.44,
+          );
+        }
+      });
+    }
+    const civView = this.arenaView.civ;
+    if (civView && s.civ) {
+      if (civView.kind === 'psx') {
+        civView.handle.root.position.set(s.civ.x, 0, s.civ.z);
+        civView.handle.root.rotation.y = s.civ.yaw;
+        civView.handle.setAnim(s.civ.speed > 0.2 ? 'jog' : 'idle', Math.max(0.85, s.civ.speed / 1.9));
+        civView.handle.update(dt);
+      } else {
+        const civRig = civView.rig;
+        civRig.root.position.set(s.civ.x, 0, s.civ.z);
+        civRig.root.rotation.y = s.civ.yaw;
+        const walk = Math.min(1, s.civ.speed / 1.2);
+        const ph = s.civ.stride;
+        civRig.lLeg.rotation.x = Math.sin(ph) * 0.55 * walk;
+        civRig.rLeg.rotation.x = -Math.sin(ph) * 0.55 * walk;
+        // crouched, hands held in close to the chest: a scared civilian, not a soldier
+        civRig.body.rotation.x = 0.22;
+        civRig.lArm.rotation.set(-1.1 + Math.sin(ph) * 0.1 * walk, 0, 0.35);
+        civRig.rArm.rotation.set(-1.1 - Math.sin(ph) * 0.1 * walk, 0, -0.35);
+        civRig.root.position.y = Math.abs(Math.sin(ph)) * 0.05 * walk;
+      }
     }
     // coloured marker smoke drifting off the pickup point
     const ex = s.arena.extraction;
@@ -2959,9 +3033,10 @@ export class DroneRenderer {
       cx /= this.engine.operators.length;
       cz /= this.engine.operators.length;
       const routeOp = so.arena.routeLen > 0;
+      const isM0 = so.arena.kind === 'mission0';
       this.goalTargetX = cx;
-      this.goalTargetZ = cz - (routeOp ? 5 : 2);
-      this.goalPitchDeg = SIDE_OP_PITCH_DEG;
+      this.goalTargetZ = cz - (isM0 ? 4 : routeOp ? 5 : 2);
+      this.goalPitchDeg = isM0 ? 46 : SIDE_OP_PITCH_DEG;
     } else {
       this.goalTargetX = DEFAULT_TARGET_X;
       this.goalTargetZ = DEFAULT_TARGET_Z;
@@ -2982,29 +3057,35 @@ export class DroneRenderer {
     this.pitchDeg = THREE.MathUtils.damp(this.pitchDeg, this.goalPitchDeg, 4, dt);
     this.zoomMult = THREE.MathUtils.damp(this.zoomMult, this.goalZoomMult, 9, dt);
 
-    const baseFov = this.currentFovMode === 'NFOV' ? 18.0 : 34.0;
-    const targetFov = THREE.MathUtils.clamp(baseFov * this.zoomMult, 12.0, 44.0);
+    const isM0Cam = so?.arena.kind === 'mission0';
+    const baseFov = isM0Cam ? 22.0 : this.currentFovMode === 'NFOV' ? 18.0 : 34.0;
+    const targetFov = isM0Cam ? 22.0 : THREE.MathUtils.clamp(baseFov * this.zoomMult, 12.0, 44.0);
     this.currentFov = THREE.MathUtils.damp(this.currentFov, targetFov, 8, dt);
     if (Math.abs(this.camera.fov - this.currentFov) > 0.01) {
       this.camera.fov = this.currentFov;
       this.camera.updateProjectionMatrix();
     }
 
-    // Subtle organic drone loiter drift (+/-1.8 deg) + micro gimbal vibration on top of user gimbal
+    // Subtle organic drone loiter drift (+/-1.8 deg) + micro gimbal vibration + explosion trauma shake
+    this.shakeMag *= Math.exp(-5.5 * dt);
+    if (this.shakeMag < 0.005) this.shakeMag = 0;
+    const shakeX = this.shakeMag > 0 ? Math.sin(this.elapsed * 43) * this.shakeMag * 0.85 : 0;
+    const shakeY = this.shakeMag > 0 ? Math.cos(this.elapsed * 37) * this.shakeMag * 0.65 : 0;
+
     const droneDrift = Math.sin(this.elapsed * 0.14) * (1.8 * (Math.PI / 180));
     const jitterX = Math.sin(this.elapsed * 2.1) * 0.09 + Math.cos(this.elapsed * 3.7) * 0.06;
     const jitterY = Math.cos(this.elapsed * 1.9) * 0.07;
     const totalYaw = this.yawRad + droneDrift;
     const pitchRad = this.pitchDeg * (Math.PI / 180);
-    const radius = 80;
+    const radius = isM0Cam ? 56 : 80;
     const horizDist = Math.cos(pitchRad) * radius;
 
-    const camX = this.targetX + Math.sin(totalYaw) * horizDist + jitterX;
-    const camY = Math.sin(pitchRad) * radius + jitterY;
+    const camX = this.targetX + Math.sin(totalYaw) * horizDist + jitterX + shakeX;
+    const camY = Math.sin(pitchRad) * radius + jitterY + shakeY;
     const camZ = this.targetZ + Math.cos(totalYaw) * horizDist;
 
     this.camera.position.set(camX, camY, camZ);
-    this.camera.lookAt(this.targetX, 0, this.targetZ);
+    this.camera.lookAt(this.targetX + shakeX * 0.5, 0, this.targetZ + shakeY * 0.5);
 
     // Focus the DoF on the look point (slant range); narrower FOV = shallower depth of field
     const focus = this.camera.position.distanceTo(_projVec.set(this.targetX, 0, this.targetZ));

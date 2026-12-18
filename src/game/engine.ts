@@ -134,7 +134,9 @@ import {
   MISSION0_INTERSECTION_ALONG,
   MISSION0_STAGE_OBJECTIVE,
   MISSION0_WAVES,
+  mission0BurningSpots,
   mission0SandbagBlocks,
+  pushOutOfMission0Obstacles,
   type Mission0Stage,
   type Mission0View,
 } from './mission0';
@@ -388,11 +390,17 @@ export class GameEngine {
     sandbagsPlaced: boolean;
     copKia: boolean;
     copTimer: number;
+    hordeTimer: number;
+    hordeBlasts: number;
     extractLeft: number | null;
     pendingBeat: string | null;
     waveNum: number;
     copOpId: number | null;
   } | null = null;
+
+  public getMission0Stage(): Mission0Stage | null {
+    return this.mission0?.stage ?? null;
+  }
 
   // ---- S6: Hive final boss 3-phase fight
   private hiveBoss: {
@@ -1510,12 +1518,13 @@ export class GameEngine {
     const big = type === 'JUG' || type === 'TYR';
     if (this.mission0) {
       const m = this.mission0;
-      const sp =
+      const pool =
         m.stage === 'riverside_wave1'
-          ? L.spawns[0]
-          : big
-          ? L.spawns[Math.min(3, L.spawns.length - 1)]
-          : L.spawns[Math.min(L.spawns.length - 1, 1 + Math.floor(Math.random() * 2))];
+          ? [L.spawns[0], L.spawns[1] ?? L.spawns[0]]
+          : m.stage === 'wave3_miniboss' || m.stage === 'heli_extract'
+          ? L.spawns.slice(Math.min(2, L.spawns.length - 1))
+          : L.spawns.slice(Math.min(2, L.spawns.length - 1), Math.min(L.spawns.length, 5));
+      const sp = pool[Math.floor(Math.random() * pool.length)];
       this.spawnEnemy(type, sp.x + (Math.random() - 0.5) * 1.0, sp.z + (Math.random() - 0.5) * 1.0);
       const e = this.enemies[this.enemies.length - 1];
       e.route = [{ x: sp.mouth.x, z: sp.mouth.z }];
@@ -1589,8 +1598,9 @@ export class GameEngine {
           break;
         }
       }
-      // the team stops to fight when something is on top of them, otherwise keeps walking
-      if (!close) s.progress = Math.min(maxRoute, s.progress + (s.civ ? SIDE_OP_RULES.ESCORT_SPEED : SIDE_OP_RULES.SWEEP_SPEED) * dt);
+      // the team stops to fight when something is on top of them, except final dash to Bell Huey extract
+      const isExtract = this.mission0?.stage === 'heli_extract';
+      if (!close || isExtract) s.progress = Math.min(maxRoute, s.progress + (isExtract ? 2.4 : s.civ ? SIDE_OP_RULES.ESCORT_SPEED : SIDE_OP_RULES.SWEEP_SPEED) * dt);
     }
     if (s.civ) {
       const goal = pointAlong(L.route, s.progress);
@@ -1604,6 +1614,11 @@ export class GameEngine {
       if (step > 0) {
         s.civ.x += (dx / d) * step;
         s.civ.z += (dz / d) * step;
+        if (this.mission0) {
+          const p = pushOutOfMission0Obstacles(s.civ.x, s.civ.z, 0.42);
+          s.civ.x = p.x;
+          s.civ.z = p.z;
+        }
         s.civ.stride += step * 3.4;
       }
       if (s.civ.speed > 0.25) s.civ.yaw = turnToward(s.civ.yaw, Math.atan2(dx, dz), 3.2 * dt);
@@ -1632,6 +1647,11 @@ export class GameEngine {
       if (st > 0 && d > 0) {
         op.x += (dx / d) * st;
         op.z += (dz / d) * st;
+        if (this.mission0) {
+          const p = pushOutOfMission0Obstacles(op.x, op.z, 0.45);
+          op.x = p.x;
+          op.z = p.z;
+        }
         if ((op.currentTargetId === null || bounding) && op.moveSpeed > 0.4) op.yaw = turnToward(op.yaw, Math.atan2(dx, dz), OP_TURN_RATE * dt);
       }
       op.noFire = bounding && d > 0.5;
@@ -1724,7 +1744,8 @@ export class GameEngine {
         e.vx *= spd / v;
         e.vz *= spd / v;
       }
-      const p = clampToWalk(s.arena.walk, e.x + e.vx * dt, e.z + e.vz * dt, e.radius * 0.8);
+      let p = clampToWalk(s.arena.walk, e.x + e.vx * dt, e.z + e.vz * dt, e.radius * 0.8);
+      if (this.mission0) p = pushOutOfMission0Obstacles(p.x, p.z, e.radius * 0.85);
       e.speedNow = Math.hypot(p.x - e.x, p.z - e.z) / dt;
       e.x = p.x;
       e.z = p.z;
@@ -3529,6 +3550,9 @@ export class GameEngine {
     const arena = buildArena(kind, arenaSeed);
     const start = arena.route[0];
     this.fires = [];
+    for (const spot of mission0BurningSpots()) {
+      this.addFire(spot.x, spot.z, spot.r, 9999, 0, 'molotov');
+    }
     this.flares = [];
     this.sideOp = {
       id,
@@ -3606,6 +3630,9 @@ export class GameEngine {
     const arena = buildArena('mission0', 0);
     const start = arena.route[0];
     this.fires = [];
+    for (const spot of mission0BurningSpots()) {
+      this.addFire(spot.x, spot.z, spot.r, 9999, 0, 'molotov');
+    }
     this.flares = [];
     this.sideOp = {
       id: 'convoy',
@@ -3628,6 +3655,8 @@ export class GameEngine {
       sandbagsPlaced: false,
       copKia: false,
       copTimer: 0,
+      hordeTimer: 0,
+      hordeBlasts: 0,
       extractLeft: null,
       pendingBeat: 'hospital_start',
       waveNum: 0,
@@ -3672,6 +3701,11 @@ export class GameEngine {
     m.pendingBeat = 'riverside_escort';
     this.spawnElapsed = 0;
     this.spawnQueue = MISSION0_WAVES.wave1.map((q) => ({ ...q }));
+    // Opening fuel explosion outside the hospital perimeter for dramatic shock & shake
+    const rx = this.sideOp?.arena.route[0].x ?? 2000;
+    SoundEngine.playExplosion(true);
+    this.agcWhiteoutPulse = 0.55;
+    this.thermalEvents.push({ type: 'explosion', x: rx + 14.5, y: 0.4, z: 22.5, radius: 3.6, heavy: true });
     this.notifyUI(true);
   }
 
@@ -3731,7 +3765,9 @@ export class GameEngine {
           m.copKia = true;
           const cop = this.operators.find((o) => o.id === m.copOpId);
           if (cop) {
-            this.thermalEvents.push({ type: 'explosion', x: cop.x, y: 0.3, z: cop.z, radius: 1.0, heavy: false });
+            SoundEngine.playExplosion(true);
+            this.agcWhiteoutPulse = 0.65;
+            this.thermalEvents.push({ type: 'explosion', x: cop.x, y: 0.3, z: cop.z, radius: 3.5, heavy: true });
             this.operators = this.operators.filter((o) => o.id !== m.copOpId);
           }
           m.copOpId = null;
@@ -3743,19 +3779,32 @@ export class GameEngine {
       if (m.copKia && this.spawnQueue.length === 0 && this.enemies.length === 0) {
         m.stage = 'wave3_miniboss';
         m.waveNum = 3;
+        m.hordeTimer = 0;
+        m.hordeBlasts = 0;
         m.pendingBeat = 'wave3_miniboss';
         this.spawnElapsed = 0;
         this.spawnQueue = MISSION0_WAVES.wave3.map((q) => ({ ...q }));
+        SoundEngine.playExplosion(true);
+        this.agcWhiteoutPulse = 0.85;
+        this.thermalEvents.push({ type: 'explosion', x: s.arena.route[2].x - 10, y: 0.4, z: -26, radius: 7.0, heavy: true });
         this.notifyUI(true);
       }
       return;
     }
 
     if (m.stage === 'wave3_miniboss') {
-      if (this.spawnQueue.length === 0 && this.enemies.length === 0) {
+      m.hordeTimer += dt;
+      if (m.hordeBlasts === 0 && m.hordeTimer >= 3.2) {
+        m.hordeBlasts = 1;
+        SoundEngine.playExplosion(true);
+        this.agcWhiteoutPulse = 0.7;
+        this.thermalEvents.push({ type: 'explosion', x: s.arena.route[2].x + 9, y: 0.4, z: -29, radius: 6.5, heavy: true });
+      }
+      // Massive horde swarms while Bell Huey swoops in -> extract once held for 9s or cleared
+      if (m.hordeTimer >= 9.0 || (this.spawnQueue.length === 0 && this.enemies.length === 0)) {
         m.stage = 'heli_extract';
         m.extractLeft = MISSION0_EXTRACT_SECONDS;
-        this.showRadio('EVAC HELI INBOUND — MOVE TO THE LANDING PAD!');
+        this.showRadio('BELL HUEY ON STATION — BOARD AT THE LANDING PAD NOW!');
         this.notifyUI(true);
       }
       return;
@@ -3763,10 +3812,13 @@ export class GameEngine {
 
     if (m.stage === 'heli_extract') {
       const ex = s.arena.extraction;
-      const inZone = !!ex && !!s.civ && Math.hypot(s.civ.x - ex.x, s.civ.z - ex.z) < 3.5;
+      const inZone = !!ex && !!s.civ && Math.hypot(s.civ.x - ex.x, s.civ.z - ex.z) < 4.5;
       if (inZone && m.extractLeft !== null) {
         m.extractLeft = Math.max(0, m.extractLeft - dt);
         if (m.extractLeft <= 0) {
+          SoundEngine.playExplosion(true);
+          this.agcWhiteoutPulse = 0.95;
+          this.thermalEvents.push({ type: 'explosion', x: ex.x, y: 1.5, z: ex.z - 2, radius: 8.0, heavy: true });
           m.stage = 'done';
           m.pendingBeat = 'heli_crash';
           this.notifyUI(true);

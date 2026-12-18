@@ -20,7 +20,7 @@ export function Mission0Hud({
   return (
     <>
       <div
-        className="fixed top-14 left-1/2 -translate-x-1/2 z-[65] w-[min(94vw,640px)] px-3 py-2.5 border shadow-xl pointer-events-auto"
+        className="fixed top-[68px] left-1/2 -translate-x-1/2 z-[65] w-[min(94vw,640px)] px-3 py-2.5 border shadow-xl pointer-events-auto"
         style={{
           fontFamily: 'var(--font-ui)',
           background: 'rgba(6, 8, 10, 0.92)',
