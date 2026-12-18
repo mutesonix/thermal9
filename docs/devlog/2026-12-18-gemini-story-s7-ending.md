@@ -1,7 +1,7 @@
 # S7 · Campaign Ending Sequence (Podium Choice, Epilogue & Credits)
 - Date: 2026-12-18
 - Agent: gemini
-- Branch / PR: gemini/story-s7-ending · —
+- Branch / PR: gemini/story-s7-ending · #34
 - สรุป (Thai, 1–2 lines for Tawan): เพิ่มลำดับฉากจบหลังพิชิต The Hive (พิธีรับเหรียญ + ตัวเลือก "ยิ้มรับเหรียญ" / "พูดความจริง" แยกผลตามจำนวน `intelFound` + หน้า Credits พร้อมคำชี้แจงเรื่องสมมติ + เพลง Neon Elegy + ช็อตหลังเครดิต "ต้นน้ำ-24")
 
 ## What changed
