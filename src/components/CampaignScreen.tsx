@@ -129,7 +129,7 @@ export function CampaignScreen({
 
   return (
     <Shell>
-      {flat ? <TacMap city={city} camp={camp} sel={sel} onSelect={setSel} /> : <CityMap3D city={city} camp={camp} sel={sel} onSelect={setSel} onFail={() => setFlat(true)} />}
+      {flat ? <TacMap city={city} camp={camp} sel={sel} onSelect={setSel} /> : <CityMap3D city={city} camp={camp} sel={sel} optic={snap.optic} onSelect={setSel} onFail={() => setFlat(true)} />}
 
       {/* top-left: who you are */}
       <div className="absolute left-4 top-4 sm:left-6 sm:top-5 pointer-events-none" style={{ paddingLeft: 'env(safe-area-inset-left)' }}>
@@ -150,7 +150,7 @@ export function CampaignScreen({
       </div>
 
       {/* top-centre: what needs you now */}
-      <div className="absolute left-1/2 -translate-x-1/2 top-4 sm:top-5 flex flex-col items-center gap-2 w-[min(520px,60vw)]">
+      <div className="absolute left-1/2 -translate-x-1/2 top-16 sm:top-5 flex flex-col items-center gap-2 w-[min(520px,88vw)] sm:w-[min(520px,60vw)]">
         {!camp.mission0Done && (
           <div className="flex flex-wrap items-center justify-center gap-2">
             <button

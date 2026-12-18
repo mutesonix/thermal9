@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import type { OpticMode } from '../config/balance';
 import { HAZARDS, zoneBlock, type CampaignState, type City } from '../game/campaign';
 import { GH, GW, MAP_H, MAP_W, buildCityPlan, type CityPlan } from '../game/citymap';
+import { createPsxDitherPass } from '../render/psxDither';
 import { createCityLife, type Side } from './cityMapLife';
 
 /**
@@ -23,12 +25,14 @@ export function CityMap3D({
   city,
   camp,
   sel,
+  optic = 'whot',
   onSelect,
   onFail,
 }: {
   city: City;
   camp: CampaignState;
   sel: number | null;
+  optic?: OpticMode;
   onSelect: (id: number) => void;
   onFail: () => void;
 }) {
@@ -36,9 +40,9 @@ export function CityMap3D({
   const mount = useRef<HTMLDivElement>(null);
   const pinRefs = useRef<(HTMLDivElement | null)[]>([]);
   const stemRefs = useRef<(SVGLineElement | null)[]>([]);
-  const live = useRef({ sel, onSelect });
-  live.current = { sel, onSelect };
-  const api = useRef<{ paint: (sides: Side[], sel: number | null) => void } | null>(null);
+  const live = useRef({ sel, optic, onSelect });
+  live.current = { sel, optic, onSelect };
+  const api = useRef<{ paint: (sides: Side[], sel: number | null) => void; setOptic: (m: OpticMode) => void } | null>(null);
 
   const sides: Side[] = city.zones.map((z) => {
     const s = camp.zones[z.id].status;
@@ -68,6 +72,11 @@ export function CityMap3D({
 
     const scene = new THREE.Scene();
     scene.fog = new THREE.Fog('#050606', 1800, 4200);
+    // Crisp route/border overlay rendered AFTER the PSX low-res dither pass
+    const overlayScene = new THREE.Scene();
+    const usePsx = typeof window === 'undefined' || new URLSearchParams(window.location.search).get('psx') !== '0';
+    const psx = usePsx ? createPsxDitherPass(renderer, { targetHeight: 420 }) : null;
+    psx?.setOptic(live.current.optic);
     const camera = new THREE.PerspectiveCamera(30, 1, 10, 9000);
     scene.add(new THREE.AmbientLight('#ffffff', 0.62));
     const sun = new THREE.DirectionalLight('#dfe8ef', 1.05);
@@ -105,7 +114,7 @@ export function CityMap3D({
     const over = new THREE.Mesh(track(new THREE.PlaneGeometry(MAP_W, MAP_H)), track(new THREE.MeshBasicMaterial({ map: overTex, transparent: true, depthWrite: false })));
     over.rotation.x = -Math.PI / 2;
     over.position.y = 0.4;
-    scene.add(over);
+    overlayScene.add(over);
 
     // buildings: one instanced box, base at y=0, darker at the foot
     const box = track(new THREE.BoxGeometry(1, 1, 1));
@@ -169,6 +178,9 @@ export function CityMap3D({
         if (blds.instanceColor) blds.instanceColor.needsUpdate = true;
         life.setSides(s, selected);
       },
+      setOptic(m) {
+        psx?.setOptic(m);
+      },
     };
 
     // ---- camera rig
@@ -177,6 +189,7 @@ export function CityMap3D({
       rig.w = el.clientWidth || 1;
       rig.h = el.clientHeight || 1;
       renderer.setSize(rig.w, rig.h, false);
+      psx?.resize(rig.w, rig.h);
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
       camera.aspect = rig.w / rig.h;
@@ -292,7 +305,18 @@ export function CityMap3D({
         hiveFx.ring.scale.setScalar(1 + p * 0.25);
       }
       life.update(t, dt, THREE.MathUtils.clamp((1.35 - rig.zoom) / 0.9, 0, 1), !reduce);
-      renderer.render(scene, camera);
+      if (psx) {
+        psx.render(scene, camera, t, overlayScene);
+      } else {
+        const prevAuto = renderer.autoClear;
+        renderer.autoClear = true;
+        renderer.clear();
+        renderer.render(scene, camera);
+        renderer.autoClear = false;
+        renderer.clearDepth();
+        renderer.render(overlayScene, camera);
+        renderer.autoClear = prevAuto;
+      }
       // pins
       for (let i = 0; i < plan.seeds.length; i++) {
         const pin = pinRefs.current[i];
@@ -325,6 +349,7 @@ export function CityMap3D({
       cvs.removeEventListener('pointercancel', onUp);
       cvs.removeEventListener('wheel', onWheel);
       life.dispose();
+      psx?.dispose();
       blds.dispose();
       disposables.forEach((d) => d.dispose());
       renderer.dispose();
@@ -336,6 +361,10 @@ export function CityMap3D({
   useEffect(() => {
     api.current?.paint(sides, sel);
   }, [sig, plan]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    api.current?.setOptic(optic);
+  }, [optic]);
 
   return (
     <div className="absolute inset-0">
