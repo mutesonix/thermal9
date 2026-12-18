@@ -1,0 +1,162 @@
+import type { MusicKey } from './audio';
+import { getCampaign, getCity, rankIndex, saveCampaign, type Archetype, type CampaignState } from './campaign';
+import { STORY_SCENES } from './storyScript';
+
+// ============================================================================
+// Story data model + trigger engine (S1)
+// Pure data + rules, no React. Scripts live in src/game/storyScript.ts (S2).
+// ============================================================================
+
+export type StorySpeaker = 'thana' | 'dao' | 'pakorn' | 'pim' | 'sak' | 'nam' | 'news' | 'narrator';
+
+export interface StoryLine {
+  speaker: StorySpeaker;
+  th: string;
+}
+
+export interface StoryChoice {
+  id: string;
+  th: string;
+}
+
+export type StoryTrigger =
+  | { kind: 'mission0'; beat: string }
+  | { kind: 'rank'; index: number }
+  | { kind: 'intel'; count: number }
+  | { kind: 'firstCapture'; archetype: Archetype }
+  | { kind: 'hive'; phase: 'pre' | 'recon' | 'boss' | 'end' };
+
+export interface StoryScene {
+  id: string;
+  trigger: StoryTrigger;
+  /** image or video path under public/story/ */
+  bg?: string;
+  music?: MusicKey;
+  lines: StoryLine[];
+  choices?: StoryChoice[];
+}
+
+/**
+ * Every trigger required by docs/STORY_PLAN.md (verified by scripts/check-story.ts).
+ */
+export const REQUIRED_STORY_TRIGGERS: readonly StoryTrigger[] = [
+  { kind: 'mission0', beat: 'hospital_start' },
+  { kind: 'mission0', beat: 'riverside_escort' },
+  { kind: 'mission0', beat: 'intersection_sak' },
+  { kind: 'mission0', beat: 'wave2_cop_kia' },
+  { kind: 'mission0', beat: 'wave3_miniboss' },
+  { kind: 'mission0', beat: 'heli_crash' },
+  { kind: 'rank', index: 1 },
+  { kind: 'rank', index: 2 },
+  { kind: 'rank', index: 3 },
+  { kind: 'rank', index: 4 },
+  { kind: 'rank', index: 5 },
+  { kind: 'rank', index: 6 },
+  { kind: 'intel', count: 1 },
+  { kind: 'intel', count: 2 },
+  { kind: 'intel', count: 3 },
+  { kind: 'intel', count: 4 },
+  { kind: 'intel', count: 5 },
+  { kind: 'firstCapture', archetype: 'residential' },
+  { kind: 'firstCapture', archetype: 'market' },
+  { kind: 'firstCapture', archetype: 'industrial' },
+  { kind: 'firstCapture', archetype: 'harbor' },
+  { kind: 'firstCapture', archetype: 'hospital' },
+  { kind: 'firstCapture', archetype: 'downtown' },
+  { kind: 'hive', phase: 'pre' },
+  { kind: 'hive', phase: 'recon' },
+  { kind: 'hive', phase: 'boss' },
+  { kind: 'hive', phase: 'end' },
+];
+
+/** Exact structural match between two StoryTrigger values. */
+export function matchesTrigger(a: StoryTrigger, b: StoryTrigger): boolean {
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case 'mission0':
+      return b.kind === 'mission0' && a.beat === b.beat;
+    case 'rank':
+      return b.kind === 'rank' && a.index === b.index;
+    case 'intel':
+      return b.kind === 'intel' && a.count === b.count;
+    case 'firstCapture':
+      return b.kind === 'firstCapture' && a.archetype === b.archetype;
+    case 'hive':
+      return b.kind === 'hive' && a.phase === b.phase;
+  }
+}
+
+/** All defined story scenes in script order. */
+export function allScenes(): readonly StoryScene[] {
+  return STORY_SCENES;
+}
+
+/** Lookup a single story scene by unique id. */
+export function sceneById(id: string): StoryScene | undefined {
+  return STORY_SCENES.find((s) => s.id === id);
+}
+
+/** All story scenes bound to the given trigger. */
+export function scenesFor(trigger: StoryTrigger): StoryScene[] {
+  return STORY_SCENES.filter((s) => matchesTrigger(s.trigger, trigger));
+}
+
+function seenList(campaign?: CampaignState | null): string[] {
+  const c = campaign ?? getCampaign();
+  if (!c) return [];
+  if (!Array.isArray(c.storySeen)) c.storySeen = [];
+  return c.storySeen;
+}
+
+/** Whether a scene id has already been marked seen in the campaign save. */
+export function isSeen(id: string, campaign?: CampaignState | null): boolean {
+  return seenList(campaign).includes(id);
+}
+
+/** Mark a scene id as seen and persist when operating on the active campaign. */
+export function markSeen(id: string, campaign?: CampaignState | null): void {
+  const active = getCampaign();
+  const target = campaign ?? active;
+  if (!target) return;
+  if (!Array.isArray(target.storySeen)) target.storySeen = [];
+  if (!target.storySeen.includes(id)) {
+    target.storySeen.push(id);
+    if (!campaign || campaign === active) saveCampaign();
+  }
+}
+
+/** All unseen scenes matching a specific trigger. */
+export function unseenScenesFor(trigger: StoryTrigger, campaign?: CampaignState | null): StoryScene[] {
+  const target = campaign ?? getCampaign();
+  return scenesFor(trigger).filter((s) => !isSeen(s.id, target));
+}
+
+function isHubSceneEligible(scene: StoryScene, c: CampaignState): boolean {
+  const t = scene.trigger;
+  switch (t.kind) {
+    case 'rank':
+      return t.index <= Math.max(c.rankPaid, rankIndex(c.xp));
+    case 'intel':
+      return (c.intelFound ?? 0) >= t.count;
+    case 'firstCapture': {
+      const city = getCity();
+      if (!city) return false;
+      return city.zones.some((z) => z.archetype === t.archetype && c.zones[z.id]?.everCaptured === true);
+    }
+    case 'hive':
+      return t.phase === 'end' && c.won === true;
+    case 'mission0':
+      return false;
+  }
+}
+
+/**
+ * Unseen story scenes unlocked by current campaign progression (rank, intel, firstCapture, hive.end).
+ * Mission 0 beats and active-op Hive scenes (pre/recon/boss) are queried directly via scenesFor/unseenScenesFor.
+ */
+export function pendingScenes(campaign?: CampaignState | null): StoryScene[] {
+  const c = campaign ?? getCampaign();
+  if (!c) return [];
+  const seen = new Set(seenList(c));
+  return STORY_SCENES.filter((s) => !seen.has(s.id) && isHubSceneEligible(s, c));
+}
