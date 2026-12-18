@@ -3,7 +3,7 @@ import type { DoctrineId, EnemyTypeId, OpticMode, SoldierClassId } from '../conf
 import { GunSvg } from './weaponSvg';
 import { ATTACHMENT_PHOTOS, MountedGunPhoto } from './mountedGun';
 
-function tintClass(optic: OpticMode): string {
+export function tintClass(optic: OpticMode): string {
   return optic === 'nvg' ? 'optic-tint-nvg' : optic === 'bhot' ? 'optic-tint-bhot' : 'optic-tint-whot';
 }
 

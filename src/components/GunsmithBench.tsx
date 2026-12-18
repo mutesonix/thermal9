@@ -12,10 +12,14 @@ import {
 import type { GameEngine } from '../game/engine';
 import type { UISnapshot, WeaponInstance } from '../game/types';
 import { GunSvg } from '../art/weaponSvg';
+import { GUN_MOUNTS, MountedGunPhoto } from '../art/mountedGun';
+import { WEAPON_PHOTOS, tintClass } from '../art/tacticalSvg';
 
 /**
  * Gunsmith bench (AAA Technical-Poster polish):
- *  - Interactive mount points on GunSvg + slot strip with green occupied indicators
+ *  - The gun's photo with its fitted parts drawn on (art/mountedGun.tsx) and clickable mount points at the
+ *    measured anchors; falls back to the GunSvg illustration when there is no photo
+ *  - Slot strip with green occupied indicators
  *  - Visual Mk slot pips (● ○ ○)
  *  - Semantic color-coded stat & trade-off breakdown for each attachment
  */
@@ -23,6 +27,9 @@ export function GunsmithBench({ snap, engine, weapon }: { snap: UISnapshot; engi
   const def = WEAPON_BY_ID[weapon.baseId];
   const slots = WEAPON_SLOTS[def.category];
   const [slot, setSlot] = useState<AttachmentSlot>(slots[0]);
+  const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
+  const mount = GUN_MOUNTS[weapon.baseId];
+  const usePhoto = failedPhoto !== weapon.baseId && WEAPON_PHOTOS.has(weapon.baseId);
   const active = slots.includes(slot) ? slot : slots[0];
   const mounted = weapon.attachments.find((a) => ATTACHMENT_BY_ID[a]?.slot === active);
   const cap = MK_TIERS[weapon.mk].attachmentSlots;
@@ -62,14 +69,53 @@ export function GunsmithBench({ snap, engine, weapon }: { snap: UISnapshot; engi
           </div>
         </div>
 
-        <GunSvg
-          weaponId={weapon.baseId}
-          optic={snap.optic}
-          attachments={weapon.attachments}
-          className="w-full h-36"
-          onSlot={setSlot}
-          activeSlot={active}
-        />
+        {usePhoto ? (
+          <MountedGunPhoto
+            weaponId={weapon.baseId}
+            attachments={weapon.attachments}
+            className="w-full h-36"
+            imgClassName={snap.optic === 'whot' ? '' : tintClass(snap.optic)}
+            onError={() => setFailedPhoto(weapon.baseId)}
+          >
+            {mount &&
+              slots.map((s) => {
+                const p = mount.slots[s];
+                if (!p) return null;
+                const on = s === active;
+                const filled = weapon.attachments.some((a) => ATTACHMENT_BY_ID[a]?.slot === s);
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setSlot(s)}
+                    title={SLOT_LABELS[s].en}
+                    aria-label={SLOT_LABELS[s].en}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center"
+                    style={{
+                      left: `${p.x * 100}%`,
+                      top: `${p.y * 100}%`,
+                      width: on ? 18 : 14,
+                      height: on ? 18 : 14,
+                      background: filled ? '#f2f2ef' : 'rgba(5,5,5,0.6)',
+                      border: `${on ? 2 : 1.2}px solid ${on ? 'var(--signal-amber)' : '#f2f2ef'}`,
+                      boxShadow: on ? '0 0 0 4px rgba(0,0,0,0.25), 0 0 10px var(--signal-amber)' : '0 0 0 2px rgba(0,0,0,0.35)',
+                    }}
+                  >
+                    <span className="block w-1 h-1" style={{ background: filled ? '#050505' : '#f2f2ef' }} />
+                  </button>
+                );
+              })}
+          </MountedGunPhoto>
+        ) : (
+          <GunSvg
+            weaponId={weapon.baseId}
+            optic={snap.optic}
+            attachments={weapon.attachments}
+            className="w-full h-36"
+            onSlot={setSlot}
+            activeSlot={active}
+          />
+        )}
 
         <div className="flex flex-wrap gap-1 mt-1">
           {slots.map((s) => {
