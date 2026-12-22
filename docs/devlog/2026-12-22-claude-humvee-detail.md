@@ -1,7 +1,7 @@
 # FOB Humvees look like Humvees again in WHOT / BHOT
 - Date: 2026-12-22
 - Agent: claude
-- Branch / PR: claude/project-thread-hy930l · #PRNUM
+- Branch / PR: claude/project-thread-hy930l · #68
 - สรุป: โมเดล Humvee ไม่ได้หาย แต่ลายพื้นผิวในกล้องความร้อนจางจนดูเป็นรถกล่อง ตอนนี้กระจก ประตู กระจังหน้า และลายพรางกลับมาชัดแล้ว
 
 ## What changed
