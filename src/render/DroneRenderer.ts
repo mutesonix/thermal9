@@ -2340,7 +2340,25 @@ export class DroneRenderer {
     oldest.pair.nvg.dispose();
   }
 
-  private psxOpRigs = new Map<number, { h: PsxHumanHandle; yaw: number; gun: THREE.Group; flash: THREE.Mesh; px: number; pz: number }>();
+  private psxOpRigs = new Map<
+    number,
+    {
+      h: PsxHumanHandle;
+      yaw: number;
+      gun: THREE.Group;
+      flash: THREE.Mesh;
+      px: number;
+      pz: number;
+      /** smoothed ground velocity (m/s) measured from the drawn positions */
+      vx: number;
+      vz: number;
+      moving: boolean;
+      backwards: boolean;
+      /** seconds since the clip last changed (no flicker between idle / walk / jog) */
+      hold: number;
+      anim: string;
+    }
+  >();
 
   private syncOperators(dt: number) {
     const activeIds = new Set<number>();
@@ -2369,29 +2387,75 @@ export class DroneRenderer {
           this.reg.bind(flash, flashPair);
           gun.add(slide, grip, flash);
           this.scene.add(gun);
-          p = { h: spawnPsxHuman(`${op.psxModel}.fbx`, `${op.psxModel}.png`, this.reg, pair, 'idle', op.id * 0.37), yaw: op.yaw, gun, flash, px: op.x, pz: op.z };
+          p = {
+            h: spawnPsxHuman(`${op.psxModel}.fbx`, `${op.psxModel}.png`, this.reg, pair, 'idle', op.id * 0.37),
+            yaw: op.yaw,
+            gun,
+            flash,
+            px: op.x,
+            pz: op.z,
+            vx: 0,
+            vz: 0,
+            moving: false,
+            backwards: false,
+            hold: 1,
+            anim: 'idle',
+          };
+          // every PSX model is normalised to one height: give people their own (Thana, ex-army, stands tall)
+          p.h.root.scale.setScalar(op.psxModel === 'Character_03' ? 1.06 : /female/i.test(op.psxModel) ? 0.95 : 1.0 + (op.id % 3) * 0.02);
           this.scene.add(p.h.root);
           this.psxOpRigs.set(op.id, p);
         }
         const alive = (op.hp ?? 1) > 0;
-        let dy = op.yaw - p.yaw;
-        while (dy > Math.PI) dy -= Math.PI * 2;
-        while (dy < -Math.PI) dy += Math.PI * 2;
-        if (alive) p.yaw += dy * (1 - Math.exp(-9 * dt));
-        p.h.root.position.set(op.x, 0, op.z);
-        p.h.root.rotation.y = p.yaw;
-        // backing up while covering Dao: walk the clip backwards; running for the Huey: sprint
-        const vx = op.x - p.px;
-        const vz = op.z - p.pz;
+        // smooth everything the sim hands over frame by frame: its positions jitter (push-outs, formation
+        // slots) and its yaw snaps between targets, which read as twitchy, robotic men
+        const sdt = Math.max(1e-3, dt);
+        const kv = 1 - Math.exp(-7 * sdt);
+        const jump = Math.hypot(op.x - p.px, op.z - p.pz) > 3; // teleport (spawn / join): don't count as running
+        p.vx += ((jump ? 0 : (op.x - p.px) / sdt) - p.vx) * kv;
+        p.vz += ((jump ? 0 : (op.z - p.pz) / sdt) - p.vz) * kv;
         p.px = op.x;
         p.pz = op.z;
-        const mv = op.moveSpeed ?? 0;
-        const backwards = vx * Math.sin(p.yaw) + vz * Math.cos(p.yaw) < -0.0005;
-        if (!alive) p.h.setAnim('death');
-        else if (mv > 0.4) {
-          if (backwards) p.h.setAnim('walk', -Math.max(0.9, mv / 1.3));
-          else p.h.setAnim(mv > 2.6 ? 'sprint' : 'jog', mv > 2.6 ? 1 : Math.max(0.8, mv / 2.4));
-        } else p.h.setAnim('idle');
+        const sp = Math.hypot(p.vx, p.vz);
+        p.hold += dt;
+        if (!p.moving && sp > 0.75) p.moving = true;
+        else if (p.moving && sp < 0.3) p.moving = false;
+        // face the target; while running for the Huey face the run
+        let wantYaw = op.yaw;
+        if (p.moving && op.currentTargetId === null && sp > 2.2) wantYaw = Math.atan2(p.vx, p.vz);
+        let dy = wantYaw - p.yaw;
+        while (dy > Math.PI) dy -= Math.PI * 2;
+        while (dy < -Math.PI) dy += Math.PI * 2;
+        if (alive) p.yaw += THREE.MathUtils.clamp(dy * (1 - Math.exp(-6 * dt)), -4.5 * dt, 4.5 * dt);
+        p.h.root.position.set(op.x, 0, op.z);
+        p.h.root.rotation.y = p.yaw;
+        const fwd = p.vx * Math.sin(p.yaw) + p.vz * Math.cos(p.yaw);
+        const back = p.backwards ? fwd < 0.15 * sp : fwd < -0.45 * sp;
+        let want: string;
+        let rate = 1;
+        if (!alive) want = 'death';
+        else if (!p.moving) want = 'idle';
+        else if (back) {
+          want = 'walk';
+          rate = -THREE.MathUtils.clamp(sp / 1.3, 0.7, 1.6);
+        } else if (sp > 2.8) {
+          want = 'sprint';
+          rate = THREE.MathUtils.clamp(sp / 5.2, 0.8, 1.15);
+        } else if (sp > 1.6) {
+          want = 'jog';
+          rate = THREE.MathUtils.clamp(sp / 2.6, 0.75, 1.2);
+        } else {
+          want = 'walk';
+          rate = THREE.MathUtils.clamp(sp / 1.3, 0.7, 1.4);
+        }
+        if (want !== p.anim && (p.hold > 0.35 || want === 'death')) {
+          p.anim = want;
+          p.hold = 0;
+          p.backwards = back;
+        }
+        if (p.anim === want) p.h.setAnim(want as 'idle', rate);
+        const mv = p.moving ? sp : 0;
+        const backwards = p.backwards;
         // guns up when there is something to shoot or the team is on the move; lowered while waiting
         const ready = alive && (op.currentTargetId !== null || mv > 0.4 || !op.m0Post || this.engine.operators.includes(op));
         p.h.setAim(ready && !(mv > 2.6 && !backwards) ? 1 : 0);
@@ -2692,6 +2756,7 @@ export class DroneRenderer {
         if (s.arena.kind === 'mission0') {
           const daoPair = this.reg.createDualMaterial({ temp: 0.9, nvgColor: 0xd0c2b4, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
           const handle = spawnPsxHuman('Character_Female_02.fbx', 'Character_Female_02.png', this.reg, daoPair, 'idle', 0);
+          handle.root.scale.setScalar(0.93); // a head shorter than Thana (1.06)
           this.scene.add(handle.root);
           civ = { kind: 'psx', handle, dispose: () => handle.dispose() };
         } else {
@@ -2712,6 +2777,7 @@ export class DroneRenderer {
         elapsed: this.elapsed,
         stage: this.engine.getMission0Stage(),
         crashT: this.engine.getMission0CrashT(),
+        camera: this.camera,
         extraction: s.arena.extraction,
         spawnPuff: (mx, my, mz, kind) => {
           if (kind === 'dust') {

@@ -58,12 +58,23 @@ export const MISSION0_INTERSECTION_ALONG = 50;
 
 export const MISSION0_STAGE_OBJECTIVE: Record<Mission0Stage, string> = {
   hospital_start: 'สลับกล้อง Thermal (1/2) แล้วพาดาวออกจากลานจอดรถโรงพยาบาล',
-  riverside_wave1: 'คุ้มกันดาวเดินตามถนนเลียบแม่น้ำกางมุ่งหน้าสู่สี่แยก (Wave 1)',
+  riverside_wave1: 'คุ้มกันดาวเดินตามถนนเลียบแม่น้ำกางมุ่งหน้าสู่สี่แยก',
   intersection_prep: 'พบจ่าศักดิ์ที่สี่แยกรถตำรวจ — วางแนวกระสอบทราย FOB ก่อนรับมือฝูง',
-  wave2_defense: 'ตั้งรับที่สี่แยกรถตำรวจ (Wave 2)',
-  wave3_miniboss: 'ต้านฝูงผู้ติดเชื้อมหาศาลไว้ — ฮ. กู้ภัยกำลังลงจอดที่สี่แยก! (Wave 3)',
+  wave2_defense: 'ตั้งรับที่สี่แยกรถตำรวจ',
+  wave3_miniboss: 'ต้านฝูงผู้ติดเชื้อมหาศาลไว้ — ฮ. กู้ภัยกำลังลงจอดที่สี่แยก!',
   heli_extract: 'ขึ้น ฮ. Bell Huey ที่จุดรับตัวหน้าสี่แยกเพื่อถอนตัว',
   done: 'Mission 0 เสร็จสิ้น',
+};
+
+/** HUD header for each stage: where the escape is (Mission 0 is one continuous run, no wave / day counter) */
+export const MISSION0_STAGE_PLACE: Record<Mission0Stage, string> = {
+  hospital_start: 'ลานจอดรถโรงพยาบาล',
+  riverside_wave1: 'ถนนเลียบแม่น้ำกาง',
+  intersection_prep: 'สี่แยกรถตำรวจ',
+  wave2_defense: 'สี่แยกรถตำรวจ',
+  wave3_miniboss: 'สี่แยกรถตำรวจ',
+  heli_extract: 'จุดรับ ฮ.',
+  done: '',
 };
 
 /** Fixed deterministic waves; Wave 3 spawns a massive terrifying horde (no miniboss) as the Heli descends. */
