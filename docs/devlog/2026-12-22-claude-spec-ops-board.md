@@ -1,7 +1,7 @@
 # Spec-ops mission board you can read by eye
 - Date: 2026-12-22
 - Agent: claude
-- Branch / PR: claude/project-thread-6uzwh3 · —
+- Branch / PR: claude/project-thread-6uzwh3 · #70
 - สรุป: หน้าเข้าภารกิจ spec ops เปลี่ยนจากตัวหนังสือล้วนเป็นภาพแบบ tacmap: แผนที่โฮโลแกรม 3D ของด่านจริงที่กำลังจะไปเล่น มีเส้นทางทีม ทางที่ฝูงเข้า จุดรับตัว และ Juggernaut ขยับให้เห็น พร้อมไอคอนภารกิจ ขั้นตอน 3 ช่อง รูปศัตรู รางวัล / สิ่งที่เสีย และเลือกทีมจากการ์ดรูปทหาร
 
 ## What changed
