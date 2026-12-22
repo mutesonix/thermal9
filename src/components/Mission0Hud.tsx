@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GameEngine } from '../game/engine';
-import { MISSION0_CRASH } from '../game/mission0';
+import { MISSION0_CRASH, MISSION0_STAGE_PLACE } from '../game/mission0';
 import { markSeen, scenesFor } from '../game/story';
 import type { UISnapshot } from '../game/types';
 import { IntroSequence } from './IntroSequence';
@@ -89,7 +89,7 @@ export function Mission0Hud({
         style={{ fontFamily: 'var(--font-ui)', background: 'rgba(6, 8, 10, 0.72)', borderColor: 'rgba(232,163,61,0.55)' }}
       >
         <div className="text-[10px] font-mono tracking-[0.16em]" style={{ color: 'var(--signal-amber)' }}>
-          MISSION 0 {m0.waveNum > 0 ? `· WAVE ${m0.waveNum}/3` : '· คืนแรก'}
+          MISSION 0 · {MISSION0_STAGE_PLACE[m0.stage] || 'คืนแรก'}
         </div>
         <div className="text-[13px] sm:text-[14px] font-medium mt-0.5" style={{ color: 'var(--text-main)' }}>
           {m0.objectiveTh}

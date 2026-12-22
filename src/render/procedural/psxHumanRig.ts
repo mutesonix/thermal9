@@ -13,7 +13,7 @@ import { glbLoader, pairWithOriginal } from '../glbWorld';
 // to the target's local space. Hips height follows the source pelvis, scaled to the model's legs.
 // ============================================================================
 
-export type PsxClipName = 'sprint' | 'jog' | 'walk' | 'idle' | 'death';
+export type PsxClipName = 'sprint' | 'jog' | 'walk' | 'idle' | 'death' | 'roll';
 
 export interface PsxHumanHandle {
   root: THREE.Group;
@@ -24,6 +24,10 @@ export interface PsxHumanHandle {
   setAim: (amount: number) => void;
   /** world position of the right hand after the last update (for a held pistol); false until loaded */
   getHand: (out: THREE.Vector3) => boolean;
+  /** play the current one-shot clip (death / roll) backwards from where it is: lying -> standing up */
+  reverse: (speed: number) => void;
+  /** seconds of a baked clip (0 until loaded) */
+  clipSeconds: (anim: PsxClipName) => number;
   update: (dt: number) => void;
   dispose: () => void;
 }
@@ -97,6 +101,8 @@ const UAL_CLIPS: Record<PsxClipName, RegExp[]> = {
   walk: [/^Walk_Loop$/i, /Walk/i],
   idle: [/^Idle_Loop$/i, /Idle/i],
   death: [/^Death01$/i, /Death/i],
+  // a forward dive-roll: a fleeing civilian trips and tumbles
+  roll: [/^Roll$/i],
 };
 
 const mixamoKey = (name: string) => name.replace(/^mixamorig\d*[:_]?/i, '').toLowerCase();
@@ -261,7 +267,7 @@ function bakeClips(wrapper: THREE.Group, ual: UalLibrary): Partial<Record<PsxCli
     for (let f = 0; f < frames; f++) {
       const t = Math.min(clip.duration, (f / (frames - 1)) * clip.duration);
       times[f] = t;
-      poseSource(ual, clip, key === 'death' ? Math.min(t, clip.duration - 1e-3) : t % clip.duration);
+      poseSource(ual, clip, key === 'death' || key === 'roll' ? Math.min(t, clip.duration - 1e-3) : t % clip.duration);
       for (const b of ordered) {
         const parentW = parentWorldStatic.get(b) ?? world.get(b.parent as THREE.Bone)!;
         let w: THREE.Quaternion;
@@ -369,7 +375,7 @@ export function spawnPsxHuman(
     if (!next) return;
     next.timeScale = speedScale;
     if (next === current) return;
-    if (anim === 'death') {
+    if (anim === 'death' || anim === 'roll') {
       next.setLoop(THREE.LoopOnce, 1);
       next.clampWhenFinished = true;
     }
@@ -491,6 +497,15 @@ export function spawnPsxHuman(
       if (!rig) return false;
       rig.handR.getWorldPosition(out);
       return true;
+    },
+    reverse(speed) {
+      if (!current) return;
+      current.paused = false;
+      current.enabled = true;
+      current.timeScale = -Math.abs(speed);
+    },
+    clipSeconds(anim) {
+      return actions[anim]?.getClip().duration ?? 0;
     },
     update(dt) {
       if (disposed || !mixer) return;
