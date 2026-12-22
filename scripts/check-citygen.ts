@@ -1,10 +1,12 @@
 // Seed sweep for the procedural side-op maps (pattern from the procedural-gen skill):
 // determinism, validity of every map, and the spread of the numbers that matter for pacing.
-// Run: npx tsx scripts/check-citygen.ts [seeds=300]     (exit 1 on any failure)
-import { buildArena, navPath, segmentClear, type ArenaKind, type ArenaLayout } from '../src/game/arena';
+// Run: npx tsx scripts/check-citygen.ts [seeds=300] [street|plaza]     (exit 1 on any failure)
+import { buildCarNav, pushOutOfBoxes } from '../src/game/nav';
+import { buildArena, navPath, pointAlong, segmentClear, type ArenaKind, type ArenaLayout } from '../src/game/arena';
 
 const N = Number(process.argv[2] ?? 300);
-const KINDS: ArenaKind[] = ['street', 'plaza'];
+// optional second argument: check one kind only (the two can run side by side)
+const KINDS: ArenaKind[] = process.argv[3] ? [process.argv[3] as ArenaKind] : ['street', 'plaza'];
 const failures: string[] = [];
 const stats: Record<string, Record<string, number[]>> = {};
 const push = (kind: string, key: string, v: number) => ((stats[kind] ??= {})[key] ??= []).push(v);
@@ -22,6 +24,28 @@ function validate(L: ArenaLayout, tag: string) {
     }
     longest = Math.max(longest, len);
   }
+  // parked cars: the team's lane stays free and every contact can walk from its spawn to the team round them
+  const cars = buildCarNav(L)!;
+  for (let s = 0; s <= L.routeLen; s += 0.5) {
+    const p = pointAlong(L.route, s);
+    const q = pushOutOfBoxes(cars.cars, p.x, p.z, 0.45);
+    if (q.x !== p.x || q.z !== p.z) {
+      failures.push(`${tag}: a car blocks the team's route at ${s.toFixed(0)} m`);
+      break;
+    }
+  }
+  const team = pointAlong(L.route, 0);
+  cars.grid.solve([cars.grid.nearestOpen(team.x, team.z)]);
+  const reach = (what: string, x: number, z: number) => {
+    const c = cars.grid.nearestOpen(x, z);
+    if (c < 0 || cars.grid.dist[c] === Infinity) failures.push(`${tag}: ${what} (${x.toFixed(0)},${z.toFixed(0)}) is cut off by cars`);
+  };
+  for (const sp of L.spawns) {
+    reach('spawn', sp.x, sp.z);
+    reach('mouth', sp.mouth.x, sp.mouth.z);
+  }
+  if (L.extraction) reach('pickup', L.extraction.x, L.extraction.z);
+  for (const n of L.nav!.nodes) reach('street node', n.x, n.z);
   for (const b of L.blocks) {
     if (b.kind !== 'bldg') continue;
     for (const w of L.walk)

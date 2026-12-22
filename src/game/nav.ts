@@ -310,4 +310,148 @@ export class NavField {
     const d = Math.hypot(ax - x, az - z);
     return d < 1e-3 ? null : [(ax - x) / d, (az - z) / d];
   }
+
+  // ---- single paths (A*), for maps too big to keep a whole field fresh as the target moves
+  private g: Float32Array | null = null;
+  private from: Int32Array | null = null;
+  private stamp: Int32Array | null = null;
+  private run = 0;
+
+  /** nearest open cell to a point (-1 = none within `reach` cells) */
+  nearestOpen(x: number, z: number, reach = 6) {
+    const cx = Math.floor((x - this.x0) / this.cell);
+    const cz = Math.floor((z - this.z0) / this.cell);
+    let best = -1;
+    let bd = Infinity;
+    for (let j = Math.max(0, cz - reach); j <= Math.min(this.h - 1, cz + reach); j++)
+      for (let i = Math.max(0, cx - reach); i <= Math.min(this.w - 1, cx + reach); i++) {
+        const n = j * this.w + i;
+        if (!this.open[n]) continue;
+        const d = (this.cellX(n) - x) ** 2 + (this.cellZ(n) - z) ** 2;
+        if (d < bd) {
+          bd = d;
+          best = n;
+        }
+      }
+    return best;
+  }
+
+  /** walkable points from one place to another round everything closed; null = no way there */
+  path(x: number, z: number, tx: number, tz: number): { x: number; z: number }[] | null {
+    const a = this.nearestOpen(x, z);
+    const b = this.nearestOpen(tx, tz);
+    if (a < 0 || b < 0) return null;
+    const { w, h, open, cost, cell } = this;
+    const g = (this.g ??= new Float32Array(w * h));
+    const from = (this.from ??= new Int32Array(w * h));
+    const stamp = (this.stamp ??= new Int32Array(w * h));
+    const run = ++this.run;
+    const bx = b % w;
+    const bz = (b - bx) / w;
+    const est = (cx: number, cz: number) => {
+      const dx = Math.abs(cx - bx);
+      const dz = Math.abs(cz - bz);
+      return (Math.max(dx, dz) + (SQ2 - 1) * Math.min(dx, dz)) * cell;
+    };
+    this.heapK.length = this.heapC.length = 0;
+    stamp[a] = run;
+    g[a] = 0;
+    from[a] = -1;
+    this.push(est(a % w, Math.floor(a / w)), a);
+    let found = false;
+    while (this.heapK.length) {
+      const k = this.heapK[0];
+      const c = this.pop();
+      if (c === b) {
+        found = true;
+        break;
+      }
+      const cx = c % w;
+      const cz = (c - cx) / w;
+      if (k > g[c] + est(cx, cz) + 1e-3) continue;
+      for (const [dx, dz, len] of NB) {
+        const nx = cx + dx;
+        const nz = cz + dz;
+        if (nx < 0 || nz < 0 || nx >= w || nz >= h) continue;
+        const n = nz * w + nx;
+        if (!open[n]) continue;
+        if (dx && dz && (!open[c + dx] || !open[c + dz * w])) continue;
+        const ng = g[c] + len * cell * cost[n];
+        if (stamp[n] === run && ng >= g[n] - 1e-4) continue;
+        stamp[n] = run;
+        g[n] = ng;
+        from[n] = c;
+        this.push(ng + est(nx, nz), n);
+      }
+    }
+    this.heapK.length = this.heapC.length = 0;
+    if (!found) return null;
+    const out: { x: number; z: number }[] = [];
+    for (let c = b; c >= 0; c = from[c]) out.push({ x: this.cellX(c), z: this.cellZ(c) });
+    return out.reverse();
+  }
+}
+
+/** a box on the ground, turned by `rot` (same convention as arena blocks: w across, d along the heading) */
+export interface SolidBox {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  rot?: number;
+}
+
+/** push a body of radius r out of every box it overlaps */
+export function pushOutOfBoxes(boxes: readonly SolidBox[], x: number, z: number, r: number) {
+  let px = x;
+  let pz = z;
+  for (let pass = 0; pass < 2; pass++)
+    for (const b of boxes) {
+      const dx = px - b.x;
+      const dz = pz - b.z;
+      const hw = b.w / 2 + r;
+      const hd = b.d / 2 + r;
+      if (dx * dx + dz * dz > hw * hw + hd * hd) continue;
+      const c = Math.cos(b.rot ?? 0);
+      const s = Math.sin(b.rot ?? 0);
+      let lx = dx * c - dz * s;
+      let lz = dx * s + dz * c;
+      if (Math.abs(lx) >= hw || Math.abs(lz) >= hd) continue;
+      if (hw - Math.abs(lx) < hd - Math.abs(lz)) lx = lx >= 0 ? hw : -hw;
+      else lz = lz >= 0 ? hd : -hd;
+      px = b.x + lx * c + lz * s;
+      pz = b.z - lx * s + lz * c;
+    }
+  return { x: px, z: pz };
+}
+
+/** body radius the car grids are built for; collision never uses more, so whatever the grid calls open can be walked */
+export const CAR_NAV_R = 0.62;
+
+/** Escort / Hunt street maps: the parked cars and the open ground round them (null on maps without a street grid) */
+export function buildCarNav(L: { walk: { x0: number; x1: number; z0: number; z1: number }[]; blocks: (SolidBox & { kind: string })[]; nav?: { nodes: { x: number; z: number }[] } }) {
+  if (!L.nav) return null;
+  const cars: SolidBox[] = L.blocks.filter((b) => b.kind === 'car');
+  const x0 = Math.min(...L.walk.map((r) => r.x0));
+  const z0 = Math.min(...L.walk.map((r) => r.z0));
+  const w = Math.ceil((Math.max(...L.walk.map((r) => r.x1)) - x0) * 2);
+  const h = Math.ceil((Math.max(...L.walk.map((r) => r.z1)) - z0) * 2);
+  const grid = new NavField(x0, z0, w, h);
+  const r = CAR_NAV_R;
+  grid.setOpen((x, z) => {
+    if (!L.walk.some((q) => x >= q.x0 + r && x <= q.x1 - r && z >= q.z0 + r && z <= q.z1 - r)) return false;
+    const p = pushOutOfBoxes(cars, x, z, r);
+    return p.x === x && p.z === z;
+  });
+  // pockets shut in by cars count as closed, so nobody is ever sent into one
+  const total = grid.open.reduce((n, v) => n + v, 0);
+  for (const n of L.nav.nodes) {
+    grid.solve([grid.nearestOpen(n.x, n.z)]);
+    let got = 0;
+    for (const d of grid.dist) if (d < Infinity) got++;
+    if (got < total / 2) continue; // this node is itself in a pocket: start from another one
+    for (let i = 0; i < grid.open.length; i++) if (grid.dist[i] === Infinity) grid.open[i] = 0;
+    break;
+  }
+  return { cars, grid };
 }
