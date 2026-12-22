@@ -80,10 +80,10 @@ export function TopTelemetryBar({
           <span className="text-[9px] tracking-[0.14em] truncate max-w-[140px]" style={{ color: 'var(--text-muted)' }}>
             {snap.campaign
               ? `${snap.campaign.name.toUpperCase()} · ${snap.campaign.kind === 'defend' ? 'DEFEND' : 'RECLAIM'}`
-              : 'WAVE'}
+              : 'DAY'}
           </span>
           <span className="text-[18px] leading-none font-semibold" style={{ color: 'var(--text-main)' }}>
-            {snap.campaign ? `${snap.campaign.waveIndex}/${snap.campaign.waveCount}` : String(snap.wave).padStart(2, '0')}
+            {snap.campaign ? `DAY ${snap.campaign.waveIndex}/${snap.campaign.waveCount}` : String(snap.wave).padStart(2, '0')}
           </span>
         </div>
 
@@ -199,7 +199,7 @@ export function TopTelemetryBar({
           {(snap.optic === 'nvg' || snap.optic === 'cctv') && (
             <span
               className="px-1.5 lg:px-2 py-1 whitespace-nowrap aaa-btn-armed flex items-center"
-              title={snap.optic === 'cctv' ? 'Sensor jammed: CCTV forced this wave' : 'Thermal core depleted: NVG forced this wave'}
+              title={snap.optic === 'cctv' ? 'Sensor jammed: CCTV forced today' : 'Thermal core depleted: NVG forced today'}
             >
               {snap.optic.toUpperCase()} · FORCED
             </span>
