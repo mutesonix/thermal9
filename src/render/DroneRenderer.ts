@@ -41,6 +41,7 @@ import { FX, hex } from './fx/fxPresets';
 import { buildArenaMeshes, buildCivilianRig, type ArenaMeshes } from './procedural/arenaMesh';
 import { createMission0Decor, type Mission0Decor } from './procedural/mission0Decor';
 import { rotorWash } from './fx/rotorWash';
+import { createWispySmokeTextures } from './fx/wispSmoke';
 import { preloadPsxHuman, spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
 import { buildArena, type ArenaKind, type ArenaLayout } from '../game/arena';
 import { loadMission0Layout, mission0LayoutVersion } from '../game/mission0Layout';
@@ -134,6 +135,20 @@ interface SmokePuff {
   life: number;
   maxLife: number;
   baseOpacity: number;
+  /** sprite spin, rad/s */
+  spin?: number;
+  /** steady wind push, m/s² (smoke that leans off and drifts as it climbs) */
+  windX?: number;
+  windZ?: number;
+}
+
+/** extra options for a smoke puff */
+interface PuffOpts {
+  map?: THREE.Texture;
+  rot?: number;
+  spin?: number;
+  windX?: number;
+  windZ?: number;
 }
 
 interface ShockRing {
@@ -380,6 +395,8 @@ export class DroneRenderer {
 
   // Procedural textures
   private smokeTex: THREE.CanvasTexture;
+  /** torn, uneven puffs for smoke that should curl and drift (fx/wispSmoke.ts) */
+  private wispTex: THREE.CanvasTexture[];
   private bloodSplatterTextures: THREE.CanvasTexture[];
   private craterTex: THREE.CanvasTexture;
   private footprintTex: THREE.CanvasTexture;
@@ -468,6 +485,7 @@ export class DroneRenderer {
 
     // Procedural alpha-masked textures for organic splatters, billowing smoke & blast craters
     this.smokeTex = createSoftSmokeTexture();
+    this.wispTex = createWispySmokeTextures();
     this.bloodSplatterTextures = [
       createBloodSplatterTexture(11),
       createBloodSplatterTexture(37),
@@ -2196,7 +2214,8 @@ export class DroneRenderer {
     endScale: number,
     maxLife: number,
     colorHex: number,
-    baseOpacity: number
+    baseOpacity: number,
+    opts?: PuffOpts
   ) {
     // Mission 0's burning street needs room for its smoke columns
     const cap = (this.currentQuality === 'HIGH' ? 200 : 70) * (this.engine.sideOp?.arena.kind === 'mission0' ? 2 : 1);
@@ -2205,12 +2224,17 @@ export class DroneRenderer {
       this.scene.remove(old.sprite);
       old.mat.dispose();
     }
+    // Mission 0 has no round puffs at all: every smoke there is a torn wisp (round 8). Other maps can opt in.
+    if (!opts?.map && this.engine.sideOp?.arena.kind === 'mission0') {
+      opts = { ...opts, map: this.wispTex[Math.floor(Math.random() * this.wispTex.length)], rot: Math.random() * Math.PI * 2, spin: opts?.spin ?? (Math.random() - 0.5) * 0.6 };
+    }
     const mat = new THREE.SpriteMaterial({
-      map: this.smokeTex,
+      map: opts?.map ?? this.smokeTex,
       color: colorHex,
       transparent: true,
       opacity: baseOpacity,
       depthWrite: false,
+      rotation: opts?.rot ?? 0,
     });
     const sprite = new THREE.Sprite(mat);
     sprite.position.set(x, y, z);
@@ -2227,6 +2251,9 @@ export class DroneRenderer {
       life: maxLife,
       maxLife,
       baseOpacity,
+      spin: opts?.spin,
+      windX: opts?.windX,
+      windZ: opts?.windZ,
     });
   }
 
@@ -2957,12 +2984,26 @@ export class DroneRenderer {
         spawnPuff: (mx, my, mz, kind) => {
           if (kind === 'dust') {
             // rotor wash: low, wide, fast-spreading grit
-            this.spawnSmokePuff(mx, my, mz, (Math.random() - 0.5) * 2.4, 0.5 + Math.random() * 0.4, (Math.random() - 0.5) * 2.4, 0.8, 4.2, 1.8, nvg ? 0x4a4a40 : 0x9a9a98, 0.42);
+            // torn wisps too: with the soft round sprite the wash read as floating balls (round 8)
+            this.spawnSmokePuff(mx, my, mz, (Math.random() - 0.5) * 2.4, 0.5 + Math.random() * 0.4, (Math.random() - 0.5) * 2.4, 0.8, 4.2, 1.8, nvg ? 0x4a4a40 : 0x9a9a98, 0.34, {
+              map: this.wispTex[Math.floor(Math.random() * this.wispTex.length)],
+              rot: Math.random() * Math.PI * 2,
+              spin: (Math.random() - 0.5) * 1.2,
+            });
           } else if (kind === 'tower') {
             // the city burning: tall, slow columns leaning off with the wind
             this.spawnSmokePuff(mx, my, mz, 0.7 + (Math.random() - 0.5) * 0.3, 2.4 + Math.random() * 0.8, -0.35, 2.6, 11, 9.5, nvg ? 0x161412 : 0x7c7c7c, 0.42);
           } else if (kind === 'flare') {
-            this.spawnSmokePuff(mx, my, mz, 0.2 + (Math.random() - 0.5) * 0.3, 0.9 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3, 0.18, 1.6, 2.6, nvg ? 0x7a4a44 : 0xd8d8d8, 0.35);
+            // road-flare smoke: a thin dense jet off the stick that curls, widens and leans off on the breeze
+            // as it climbs, torn wisps instead of round puffs (Tawan, round 8)
+            const wisp = this.wispTex[Math.floor(Math.random() * this.wispTex.length)];
+            this.spawnSmokePuff(mx, my, mz, (Math.random() - 0.5) * 0.25, 0.55 + Math.random() * 0.35, (Math.random() - 0.5) * 0.25, 0.22, 3.4 + Math.random() * 1.4, 4.2 + Math.random() * 1.2, nvg ? 0x7a4a44 : 0xd8d8d8, 0.36, {
+              map: wisp,
+              rot: Math.random() * Math.PI * 2,
+              spin: (Math.random() - 0.5) * 0.7,
+              windX: 0.32,
+              windZ: -0.1,
+            });
           } else if (kind === 'plume') {
             this.spawnSmokePuff(mx, my, mz, 0.5 + (Math.random() - 0.5) * 0.3, 2.2 + Math.random() * 0.6, -0.25, 1.2, 6.5, 7.0, nvg ? 0x1a1816 : 0x8c8c8c, 0.5);
           } else {
@@ -3216,6 +3257,9 @@ export class DroneRenderer {
       s.vx *= Math.pow(0.95, dt * 60);
       s.vy *= Math.pow(0.97, dt * 60);
       s.vz *= Math.pow(0.95, dt * 60);
+      if (s.windX) s.vx += s.windX * dt;
+      if (s.windZ) s.vz += s.windZ * dt;
+      if (s.spin) s.mat.rotation += s.spin * dt;
       // a helicopter's downwash pushes smoke, dust and flare smoke about (fx/rotorWash.ts)
       if (rotorWash.active) {
         const w = rotorWash.sample(s.sprite.position.x, s.sprite.position.y, s.sprite.position.z, this.washTmp);
@@ -3552,6 +3596,7 @@ export class DroneRenderer {
     window.removeEventListener('keyup', this.onKeyUpBound);
     dom.removeEventListener('webglcontextlost', this.onContextLostBound);
     this.smokeTex.dispose();
+    for (const t of this.wispTex) t.dispose();
     this.bloodSplatterTextures.forEach((t) => t.dispose());
     this.craterTex.dispose();
     this.footprintTex.dispose();

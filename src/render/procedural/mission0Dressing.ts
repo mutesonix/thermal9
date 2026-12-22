@@ -99,7 +99,8 @@ export function createMission0Dressing(reg: MaterialRegistry, root: THREE.Object
 
   // ------------------------------------------------------------------ utility poles + power lines
   const polePair = reg.createDualMaterial({ temp: 0.24, nvgColor: 0x47463f, noiseScale: 1.2, noiseAmp: 0.05 });
-  const wirePair = reg.createDualMaterial({ temp: 0.42, nvgColor: 0x0c0c0c });
+  // power lines read black (Tawan, round 8): cold against the night sky and the road
+  const wirePair = reg.createDualMaterial({ temp: 0.05, nvgColor: 0x050505 });
   const boxPair = reg.createDualMaterial({ temp: 0.48, nvgColor: 0x3d403a, roughness: 0.6, metalness: 0.4 });
   const J = M0.junctionZ;
   const poles: THREE.Vector3[] = [];
@@ -148,7 +149,7 @@ export function createMission0Dressing(reg: MaterialRegistry, root: THREE.Object
       const ha = POLE_H - 0.7 - s * 0.28 + (R() - 0.5) * 0.1;
       const hb = POLE_H - 0.7 - s * 0.28 + (R() - 0.5) * 0.1;
       const off = (s - strands / 2) * 0.22;
-      wire(new THREE.Vector3(a.x + off, ha, a.z + off * 0.3), new THREE.Vector3(b.x + off, hb, b.z + off * 0.3), 0.5 + R() * 1.4, 0.05 + R() * 0.025);
+      wire(new THREE.Vector3(a.x + off, ha, a.z + off * 0.3), new THREE.Vector3(b.x + off, hb, b.z + off * 0.3), 0.5 + R() * 1.4, 0.022 + R() * 0.012);
     }
   };
   // along each kerb: string every pole to the next one, even across a gap where a pole had to go (round 7:
