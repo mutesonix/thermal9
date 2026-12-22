@@ -1,7 +1,7 @@
 # Thai font: MiSans Thai
 - Date: 2026-12-22
 - Agent: claude
-- Branch / PR: claude/project-thread-xxqrvn · PRNUM
+- Branch / PR: claude/project-thread-xxqrvn · #46
 - สรุป: เปลี่ยนฟอนต์ภาษาไทยทั้งเกมจาก Bai Jamjuree เป็น MiSans Thai (Google Sans Flex ไม่มีตัวอักษรไทย) ไฟล์ฟอนต์อยู่ในเกม ใช้แบบออฟไลน์ได้
 
 ## What changed
