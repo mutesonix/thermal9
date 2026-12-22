@@ -12,6 +12,7 @@ import { SideOpHud, SideOpResultModal, SideOpsModal } from './components/SideOps
 import { TutorialModal } from './components/Tutorial';
 import { ZombieIndex } from './components/ZombieIndex';
 import { EnemyIntelSvg } from './art/tacticalSvg';
+import { Icon } from './art/uiIcons';
 import { ArmoryModal } from './components/ArmoryModal';
 import { FlirHud } from './components/FlirHud';
 import { MainMenu } from './components/MainMenu';
@@ -27,6 +28,8 @@ import { ChapterCard, Mission0Hud } from './components/Mission0Hud';
 import { getCampaign, newCampaign, nextCampaignSeed } from './game/campaign';
 import { slotCampaign } from './game/slots';
 import { warmCityMaps } from './components/CityMap3D';
+import { campaignFobState } from './game/fobState';
+import { fobHoloView } from './render/fob/fobHolo';
 import { UNCHARTED_SEED } from './components/FrontMenu';
 import { OPENED_BY_SWITCH } from './game/slots';
 import { SPEAKER_META, markSeen, prepScene, sceneById, type StoryScene } from './game/story';
@@ -67,6 +70,8 @@ function GameApp() {
 
   const [snap, setSnap] = useState<UISnapshot>(() => engine.getSnapshot());
   const [showArmory, setShowArmory] = useState(false);
+  /** looking over the FOB yard instead of the kill zone (B, prep phase only) */
+  const [baseView, setBaseView] = useState(false);
   const [showBriefing, setShowBriefing] = useState(false);
   const [showSideOps, setShowSideOps] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
@@ -211,6 +216,7 @@ function GameApp() {
         // city maps: this player's campaigns first, then the city a new campaign would get, then the empty-slot backdrop
         .then(() => document.fonts?.ready)
         .then(() => warmCityMaps([getCampaign()?.seed, nextCampaignSeed(), ...[1, 2, 3].map((n) => slotCampaign(n)?.seed), UNCHARTED_SEED].filter((v): v is number => v !== undefined), (done, total) => alive && setLoad((l) => ({ ...l, maps: { done, total } }))))
+        .then(() => fobHoloView()?.warm(campaignFobState()))
         .catch((e) => console.warn('[warmup] failed', e))
         .then(() => alive && setWorldReady(true));
       const fonts = document.fonts?.ready ?? Promise.resolve();
@@ -324,6 +330,14 @@ function GameApp() {
     engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null || previewStory !== null || prepStory !== null || showEnding);
   }, [engine, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode, previewStory, prepStory, showEnding]);
 
+  const canViewBase = snap.phase === 'PREP' && !snap.sideOp && !snap.mission0;
+  useEffect(() => {
+    if (!canViewBase) setBaseView(false);
+  }, [canViewBase]);
+  useEffect(() => {
+    rendererRef.current?.toggleBaseView(baseView && canViewBase);
+  }, [baseView, canViewBase]);
+
   // Global tactical hotkeys
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -350,6 +364,8 @@ function GameApp() {
         engine.toggleGameSpeed();
       } else if (e.key === 'i' || e.key === 'I') {
         if (!compactRef.current) setInspectorOpen((prev) => !prev);
+      } else if (e.key === 'b' || e.key === 'B') {
+        if (engine.phase === 'PREP' && !engine.sideOp) setBaseView((prev) => !prev);
       } else if (e.key === 'Tab') {
         e.preventDefault();
         setShowArmory((prev) => !prev);
@@ -511,6 +527,19 @@ function GameApp() {
           );
         })()}
 
+        {/* prep phase: swing the drone back over the base */}
+        {canViewBase && !menuMode && (
+          <button
+            type="button"
+            onClick={() => setBaseView((v) => !v)}
+            className="tp-chip absolute left-1/2 -translate-x-1/2 top-[64px] z-20 inline-flex items-center gap-1.5"
+            style={{ background: 'rgba(3,3,3,0.72)', color: baseView ? 'var(--signal-amber)' : undefined, borderColor: baseView ? 'var(--signal-amber)' : undefined }}
+            aria-pressed={baseView}
+          >
+            <Icon name={baseView ? 'back' : 'fob'} size={12} /> {baseView ? 'กลับแนวยิง' : 'ดูฐาน'} · B
+          </button>
+        )}
+
         {/* TOC Radio Toast */}
         <div
           className={`absolute bottom-[114px] left-1/2 -translate-x-1/2 z-20 pointer-events-none transition-opacity duration-200 max-w-[92%] ${
@@ -591,7 +620,21 @@ function GameApp() {
       )}
 
       {/* MODALS & OVERLAYS */}
-      {showArmory && <ArmoryModal snap={snap} engine={engine} onClose={() => setShowArmory(false)} />}
+      {showArmory && (
+        <ArmoryModal
+          snap={snap}
+          engine={engine}
+          onClose={() => setShowArmory(false)}
+          onViewBase={
+            snap.phase === 'PREP' && !snap.sideOp
+              ? () => {
+                  setShowArmory(false);
+                  setBaseView(true);
+                }
+              : undefined
+          }
+        />
+      )}
       {showSideOps && <SideOpsModal snap={snap} engine={engine} onClose={() => setShowSideOps(false)} />}
       <SideOpResultModal snap={snap} engine={engine} />
       {showTutorial && <TutorialModal onClose={() => setShowTutorial(false)} />}

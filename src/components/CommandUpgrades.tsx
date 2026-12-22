@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { WEAPON_BY_ID, type OpticMode } from '../config/balance';
+import { campaignFobState, type StructId } from '../game/fobState';
 import {
   buyUpgrade,
   canBuyUpgrade,
@@ -12,149 +13,143 @@ import {
   type Branch,
 } from '../game/meta';
 import { WeaponCardSvg } from '../art/tacticalSvg';
+import { Icon, type IconName } from '../art/uiIcons';
+import { FobHolo } from './FobHolo';
+import { FobUpgradeRow } from './FobUpgradeRow';
 
-const BRANCHES: { id: Branch; th: string }[] = [
-  { id: 'FIREPOWER', th: 'อำนาจการยิง' },
-  { id: 'SUPPORT', th: 'สกิลสนับสนุน' },
-  { id: 'LOGISTICS', th: 'ส่งกำลังบำรุง' },
-  { id: 'FORTIFICATION', th: 'ป้อมปราการ' },
-  { id: 'SQUAD', th: 'กำลังพล' },
+const BRANCHES: { id: Branch; th: string; icon: IconName }[] = [
+  { id: 'FIREPOWER', th: 'อำนาจการยิง', icon: 'dmg' },
+  { id: 'SUPPORT', th: 'สกิลสนับสนุน', icon: 'signal' },
+  { id: 'LOGISTICS', th: 'ส่งกำลังบำรุง', icon: 'logistics' },
+  { id: 'FORTIFICATION', th: 'ป้อมปราการ', icon: 'fob' },
+  { id: 'SQUAD', th: 'กำลังพล', icon: 'squad' },
 ];
+const idsOf = (b: Branch) => UPGRADES.filter((u) => u.branch === b).map((u): StructId => `cmd:${u.id}`);
 
 /**
  * COMMAND UPGRADES (permanent, across runs) + VAULT of recovered tiered weapons.
  * COMMAND MEDALS are earned when a run ends; upgrades apply from the next operation.
+ * Every upgrade is a thing in the FOB yard (render/fob/fobStructures.ts): the hologram shows where it stands
+ * and what the next level adds, the battlefield shows it once bought.
  */
 export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: () => void }) {
   const [, force] = useState(0);
   const [tab, setTab] = useState<'tree' | 'vault'>('tree');
+  const [branch, setBranch] = useState<Branch>('FIREPOWER');
+  const [sel, setSel] = useState<StructId>(idsOf('FIREPOWER')[0]);
   const meta = getMeta();
   const refresh = () => force((n) => n + 1);
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center p-2 lg:p-6" style={{ background: 'rgba(3,3,3,0.92)' }}>
-      <div className="w-full max-w-[1180px] h-[96dvh] lg:h-[86vh] flex flex-col border" style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-panel)' }}>
-        {/* header */}
-        <div className="flex flex-wrap items-end justify-between gap-3 px-4 lg:px-6 py-3 lg:py-4 border-b" style={{ borderColor: 'var(--border-hair)' }}>
-          <div>
-            <div className="text-[10px] tracking-[0.3em]" style={{ color: 'var(--text-muted)' }}>
-              PERMANENT · ACROSS OPERATIONS
-            </div>
-            <div className="text-[22px] tracking-[0.08em]" style={{ fontWeight: 500 }}>
-              COMMAND UPGRADES
-            </div>
-          </div>
-          <div className="flex items-center gap-6 text-[11px] tracking-[0.12em]">
-            <div className="text-right">
-              <div style={{ color: 'var(--text-muted)' }}>★ MEDALS</div>
-              <div className="text-[20px]" style={{ fontWeight: 600 }}>
-                {meta.medals}
+    <div className="fixed inset-0 z-[90] flex p-2 sm:p-4 lg:p-6 tp-fade" style={{ background: '#040404', fontFamily: 'var(--font-ui)' }}>
+      <div className="tp-frame flex-1 min-w-0 flex flex-col border" style={{ borderColor: 'var(--border-strong)', background: 'rgba(6,7,7,0.92)' }}>
+        <header className="shrink-0 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 sm:px-5 py-2.5 border-b" style={{ borderColor: 'var(--border-hair)' }}>
+          <div className="flex items-center gap-3">
+            <Icon name="doctrine" size={22} strokeWidth={1.3} color="var(--signal-amber)" />
+            <div>
+              <div className="tp-head">Command upgrades · อัปเกรดถาวร</div>
+              <div className="text-[11.5px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                อยู่ข้ามทุกปฏิบัติการ มีผลตั้งแต่ปฏิบัติการถัดไป
               </div>
             </div>
-            <div className="text-right" style={{ color: 'var(--text-muted)' }}>
-              RUNS {meta.runs} · BEST DAY {meta.bestWave}
-              <br />
-              LIFETIME MEDALS {meta.lifetimeMedals}
+          </div>
+          <div className="flex items-center gap-5 whitespace-nowrap">
+            <div className="hidden sm:flex gap-5">
+              <Readout label="เล่นไป" value={meta.runs} />
+              <Readout label="วันสูงสุด" value={meta.bestWave} />
             </div>
+            <Readout label="★ เหรียญ" value={meta.medals} amber />
             <div className="flex gap-1">
-              <button className={`px-3 py-1 ${tab === 'tree' ? 'c2-btn-amber' : 'c2-btn'}`} onClick={() => setTab('tree')}>
-                UPGRADES
+              <button type="button" className="tp-chip !py-1.5" data-on={tab === 'tree'} onClick={() => setTab('tree')}>
+                อัปเกรด
               </button>
-              <button className={`px-3 py-1 ${tab === 'vault' ? 'c2-btn-amber' : 'c2-btn'}`} onClick={() => setTab('vault')}>
-                VAULT ({meta.vault.length})
+              <button type="button" className="tp-chip !py-1.5" data-on={tab === 'vault'} onClick={() => setTab('vault')}>
+                คลังปืน {meta.vault.length}
               </button>
-              <button className="c2-btn px-3 py-1" onClick={onBack}>
-                BACK
+              <button type="button" className="tp-chip !py-1.5 inline-flex items-center gap-1" onClick={onBack}>
+                <Icon name="back" size={11} /> กลับ
               </button>
             </div>
           </div>
-        </div>
+        </header>
 
         {tab === 'tree' ? (
-          <div className="flex-1 overflow-auto grid grid-cols-[repeat(6,minmax(200px,1fr))] gap-0">
-            {BRANCHES.map((b) => (
-              <div key={b.id} className="border-r px-4 py-4 flex flex-col gap-2" style={{ borderColor: 'var(--border-hair)' }}>
-                <div className="text-[11px] tracking-[0.2em]" style={{ color: 'var(--text-muted)' }}>
-                  {b.id}
+          <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden aaa-scroll">
+            <FobHolo state={campaignFobState()} focus={sel} ids={idsOf(branch)} onPick={setSel} className="shrink-0 h-[38dvh] lg:h-auto lg:flex-1 !border-0">
+              <div className="absolute left-3 top-2.5 pointer-events-none">
+                <div className="tp-label">FOB Thermal · ผังฐาน</div>
+                <div className="text-[11.5px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                  ลากเพื่อหมุน · ล้อเมาส์เพื่อซูม
                 </div>
-                <div className="text-[11px] -mt-1 mb-1" style={{ color: 'var(--text-dim)' }}>
-                  {b.th}
-                </div>
-                {UPGRADES.filter((u) => u.branch === b.id).map((u) => {
+              </div>
+            </FobHolo>
+            <div className="lg:w-[430px] shrink-0 lg:min-h-0 flex flex-col border-t lg:border-t-0 lg:border-l" style={{ borderColor: 'var(--border-hair)' }}>
+              <nav className="shrink-0 grid grid-cols-5 border-b" style={{ borderColor: 'var(--border-hair)' }} aria-label="สายอัปเกรด">
+                {BRANCHES.map((b) => {
+                  const on = b.id === branch;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => {
+                        setBranch(b.id);
+                        setSel(idsOf(b.id)[0]);
+                      }}
+                      className="flex flex-col items-center gap-1 py-2.5 px-0.5 hover:bg-white/[0.05]"
+                      style={{ color: on ? 'var(--signal-amber)' : 'var(--text-muted)', background: on ? 'var(--signal-amber-bg)' : undefined, boxShadow: on ? 'inset 0 -2px 0 var(--signal-amber)' : undefined }}
+                      aria-pressed={on}
+                    >
+                      <Icon name={b.icon} size={18} strokeWidth={1.4} />
+                      <span className="text-[11px] leading-tight text-center">{b.th}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+              <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto aaa-scroll p-3 flex flex-col gap-2" key={branch}>
+                {UPGRADES.filter((u) => u.branch === branch).map((u) => {
                   const cur = lvl(u.id);
                   const c = canBuyUpgrade(u.id);
-                  const locked = !!u.requires && lvl(u.requires.id) < u.requires.level;
+                  const need = u.requires && lvl(u.requires.id) < u.requires.level ? UPGRADES.find((x) => x.id === u.requires!.id) : null;
+                  const id: StructId = `cmd:${u.id}`;
                   return (
-                    <div
+                    <FobUpgradeRow
                       key={u.id}
-                      className="border p-2.5 flex flex-col gap-1.5"
-                      style={{
-                        borderColor: cur > 0 ? 'var(--accent-amber)' : 'var(--border-hair)',
-                        opacity: locked ? 0.45 : 1,
-                        marginLeft: u.requires ? 10 : 0,
-                      }}
-                    >
-                      <div className="flex justify-between items-baseline gap-2">
-                        <div className="text-[12px] tracking-[0.08em]" style={{ fontWeight: 500 }}>
-                          {u.name}
-                        </div>
-                        <div className="text-[10px] tracking-[0.1em]" style={{ color: 'var(--text-muted)' }}>
-                          {cur}/{u.maxLevel}
-                        </div>
-                      </div>
-                      <div className="text-[10px]" style={{ color: 'var(--text-dim)' }}>
-                        {u.th}
-                      </div>
-                      {/* pips */}
-                      <div className="flex gap-1">
-                        {Array.from({ length: u.maxLevel }, (_, i) => (
-                          <div key={i} className="h-1 flex-1" style={{ background: i < cur ? 'var(--accent-amber)' : 'var(--border-strong)' }} />
-                        ))}
-                      </div>
-                      <div className="text-[10px] tracking-[0.06em]" style={{ color: 'var(--text-muted)' }}>
-                        {cur > 0 ? `NOW: ${u.effect(cur)}` : 'NOT ACQUIRED'}
-                        {cur < u.maxLevel && (
-                          <>
-                            <br />
-                            NEXT: {u.effect(cur + 1)}
-                          </>
-                        )}
-                      </div>
-                      {cur < u.maxLevel ? (
-                        <button
-                          disabled={!c.ok}
-                          onClick={() => buyUpgrade(u.id) && refresh()}
-                          className={`py-1 text-[10px] tracking-[0.12em] ${c.ok ? 'c2-btn-amber' : 'c2-btn'}`}
-                        >
-                          {locked ? c.reason : `${c.cost} ★ MEDAL${c.cost > 1 ? 'S' : ''}`}
-                        </button>
-                      ) : (
-                        <div className="text-[10px] tracking-[0.15em] text-center py-1" style={{ color: 'var(--text-muted)' }}>
-                          MAXED
-                        </div>
-                      )}
-                    </div>
+                      icon={BRANCHES.find((b) => b.id === branch)!.icon}
+                      name={u.name}
+                      th={u.th}
+                      level={cur}
+                      max={u.maxLevel}
+                      now={cur > 0 ? u.effect(cur) : 'ยังไม่มี'}
+                      next={cur < u.maxLevel ? u.effect(cur + 1) : null}
+                      price={c.cost}
+                      unit="★"
+                      block={c.ok ? null : need ? `ต้องมี ${need.th} ${u.requires!.level}` : 'เหรียญไม่พอ'}
+                      adds={cur < u.maxLevel}
+                      on={sel === id}
+                      onPick={() => setSel(id)}
+                      onBuy={() => buyUpgrade(u.id) && refresh()}
+                    />
                   );
                 })}
               </div>
-            ))}
+            </div>
           </div>
         ) : (
-          <div className="flex-1 overflow-auto p-5">
-            <div className="text-[11px] tracking-[0.1em] mb-3" style={{ color: 'var(--text-muted)' }}>
-              RECOVERED WEAPONS DROP ONLY ON CLEARING DAY 05 AND DAY 10. THEY ARE KEPT FOREVER AND ISSUED TO STORAGE AT THE START OF EVERY OPERATION.
+          <div className="flex-1 min-h-0 overflow-auto aaa-scroll p-5">
+            <div className="text-[12px] mb-3" style={{ color: 'var(--text-muted)' }}>
+              ปืนมีระดับได้จากการผ่านวันที่ 5 และ 10 เท่านั้น เก็บไว้ถาวรและแจกเข้าคลังทุกครั้งที่เริ่มปฏิบัติการ
             </div>
             {meta.vault.length === 0 && (
               <div className="text-[12px]" style={{ color: 'var(--text-dim)' }}>
-                VAULT EMPTY — CLEAR DAY 05 TO RECOVER YOUR FIRST TIERED WEAPON
+                คลังยังว่าง ผ่านวันที่ 5 เพื่อเก็บปืนมีระดับกระบอกแรก
               </div>
             )}
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               {meta.vault.map((v) => {
                 const def = WEAPON_BY_ID[v.baseId];
                 const t = WEAPON_TIERS[v.tier];
                 return (
-                  <div key={v.uid} className="border p-3 flex flex-col gap-1.5" style={{ borderColor: 'var(--border-hair)' }}>
+                  <div key={v.uid} className="tp-item p-3 flex flex-col gap-1.5">
                     <div className="flex justify-between items-center">
                       <span className="tier-chip" data-tier={v.tier}>
                         {t.code} {t.name}
@@ -177,7 +172,7 @@ export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: (
                         refresh();
                       }}
                     >
-                      DISCARD
+                      ทิ้ง
                     </button>
                   </div>
                 );
@@ -186,18 +181,30 @@ export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: (
           </div>
         )}
 
-        <div className="flex justify-between items-center px-6 py-3 border-t text-[10px] tracking-[0.12em]" style={{ borderColor: 'var(--border-hair)', color: 'var(--text-dim)' }}>
-          <span>★ COMMAND MEDALS = 1 PER 5 DAYS HELD + 1 PER BOSS + 1 PER 150 KILLS · EARNED WHEN AN OPERATION ENDS · APPLIES FROM THE NEXT OPERATION</span>
+        <footer className="shrink-0 flex flex-wrap justify-between items-center gap-2 px-3 sm:px-5 py-2 border-t text-[11.5px]" style={{ borderColor: 'var(--border-hair)', color: 'var(--text-dim)' }}>
+          <span>★ ได้ 1 เหรียญต่อ 5 วันที่รอด · บอส 1 ตัว · 150 คิล · รับตอนจบปฏิบัติการ</span>
           <button
-            className="c2-btn px-3 py-1"
+            type="button"
+            className="tp-chip"
             onClick={() => {
               refundAll();
               refresh();
             }}
           >
-            RESPEC (FULL REFUND)
+            คืนเหรียญทั้งหมด
           </button>
-        </div>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+function Readout({ label, value, amber }: { label: string; value: number; amber?: boolean }) {
+  return (
+    <div className="text-right">
+      <div className="tp-label">{label}</div>
+      <div className="tp-num text-[22px]" style={{ color: amber ? 'var(--signal-amber)' : undefined }}>
+        {value}
       </div>
     </div>
   );

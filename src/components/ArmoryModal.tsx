@@ -30,19 +30,22 @@ import { Icon, type IconName } from '../art/uiIcons';
 import { GunsmithBench } from './GunsmithBench';
 import { GunsmithScreen } from './GunsmithScreen';
 import { LoadoutBoard } from './LoadoutBoard';
-import { FobLogistics, SpecialistPanel } from './FobPanels';
+import { FobUpgradeBoard } from './FobUpgradeBoard';
+import { AmmoStock, SpecialistPanel } from './FobPanels';
 
 /**
  * ARMORY — AAA 3-pillar technical-poster layout:
  *  01 SQUAD & GEAR   : Loadout (drag/swap/equip + weapon storage) | Mod Storage (parts in inventory)
  *  02 QUARTERMASTER  : Weapons (Salvage + 1-click Quick-Equip banner) | Attachments (Parts + Buyable/Loot toggle)
- *  03 FOB COMMAND    : Logistics & Ordnance (Upgrades, Ammo, Wall, Repair, Grenades) | Specialists
+ *  03 FOB COMMAND    : Logistics & Ordnance (FOB hologram + upgrades, Ammo, Repair, Grenades) | Specialists
  *  Inspector (right) : Always-on GunsmithBench, Merge Mk.I->III, Equip/Dismantle
  */
 interface ArmoryModalProps {
   snap: UISnapshot;
   engine: GameEngine;
   onClose: () => void;
+  /** close the armory and look over the base with the drone */
+  onViewBase?: () => void;
 }
 
 type Section = 'SQUAD' | 'SHOP' | 'FOB';
@@ -55,7 +58,7 @@ const SLOTS: (AttachmentSlot | 'ALL')[] = ['ALL', 'optic', 'muzzle', 'rail', 'un
 
 const pad = (n: number, w = 2) => String(Math.max(0, Math.floor(n))).padStart(w, '0');
 
-export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose }) => {
+export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose, onViewBase }) => {
   const [section, setSection] = useState<Section>('SQUAD');
   const [squadSub, setSquadSub] = useState<SquadSub>('LOADOUT');
   const [shopSub, setShopSub] = useState<ShopSub>('WEAPONS');
@@ -96,7 +99,6 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
 
   const recruitCost = ECONOMY.recruitCost(snap.operators.length);
   const repairCost = ECONOMY.repairCost(snap.wave);
-  const wallCost = ECONOMY.wallUpgradeCost(snap.wallLevel);
   const canRepair =
     snap.phase === 'PREP' &&
     snap.repairsThisWave < ECONOMY.MAX_REPAIRS_PER_WAVE &&
@@ -161,7 +163,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[216px_minmax(0,1fr)_346px]">
+        <div className={`flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 ${section === 'FOB' ? 'lg:grid-cols-[216px_minmax(0,1fr)]' : 'lg:grid-cols-[216px_minmax(0,1fr)_346px]'}`}>
           {/* ── Left rail: 3 Clear Pillars ──────────────────────────────── */}
           <nav
             className="border-b lg:border-b-0 lg:border-r flex lg:flex-col overflow-x-auto lg:overflow-visible lg:py-3 sticky top-0 lg:static z-10 h-[74px] min-h-[74px] lg:h-auto lg:min-h-0"
@@ -588,22 +590,12 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
 
                 {fobSub === 'LOGISTICS' ? (
                   <>
-                    <FobLogistics snap={snap} engine={engine} />
-                    <div className="mt-4 tp-label mb-1.5 flex items-center gap-1.5"><Icon name="fob" size={12} /> Wall &amp; repairs</div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button onClick={() => engine.upgradeWall()} disabled={snap.scrap < wallCost} className="tp-item tp-reveal p-4 flex flex-col gap-2">
-                        <span className="tp-label">Hesco wall</span>
-                        <span className="tp-num text-[44px]">LV{snap.wallLevel}</span>
-                        <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                          +{ECONOMY.WALL_UPGRADE_HP} max HP · ลวดหนามหน่วงศัตรู
-                        </span>
-                        <span className="text-[11px] tracking-[0.1em]" style={{ color: snap.scrap >= wallCost ? 'var(--signal-amber)' : undefined }}>
-                          UPGRADE · {wallCost} SALVAGE
-                        </span>
-                      </button>
+                    <FobUpgradeBoard snap={snap} engine={engine} onViewBase={onViewBase} />
+                    <div className="mt-3 grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_280px] gap-2">
+                      <AmmoStock snap={snap} engine={engine} />
                       <button onClick={() => engine.repairFob()} disabled={!canRepair} className="tp-item tp-reveal p-4 flex flex-col gap-2" style={{ ['--i' as string]: 1 }}>
                         <span className="tp-label">
-                          Repair {snap.repairsThisWave}/{ECONOMY.MAX_REPAIRS_PER_WAVE}
+                          ซ่อมฐาน {snap.repairsThisWave}/{ECONOMY.MAX_REPAIRS_PER_WAVE}
                         </span>
                         <span className="tp-num text-[44px]">{Math.round((snap.baseHp / Math.max(1, snap.baseMaxHp)) * 100)}%</span>
                         <div className="tp-bar">
@@ -646,6 +638,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
           </main>
 
           {/* ── Inspector / gunsmith ─────────────────────────────────────── */}
+          {section !== 'FOB' && (
           <aside
             ref={inspectorRef}
             className="border-t lg:border-t-0 lg:border-l lg:overflow-y-auto aaa-scroll px-4 py-4"
@@ -748,6 +741,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                 );
               })()}
           </aside>
+          )}
         </div>
       </div>
       {gunsmithUid && <GunsmithScreen snap={snap} engine={engine} weaponUid={gunsmithUid} onClose={closeGunsmith} />}

@@ -2,85 +2,47 @@ import React from 'react';
 import { CLASSES, CLASS_STYLE, classSkillsFor, type SoldierClassId } from '../config/balance';
 import {
   AMMO,
-  FOB_UPGRADES,
-  FOB_UPGRADE_ORDER,
   MINES,
   SPECIALIST_RULES,
   TURRETS,
   TURRET_ORDER,
-  fobNextCost,
-  fobValue,
   type MineTier,
 } from '../config/fob';
 import type { GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { ClassIcon } from '../art/classIcon';
 
-/** FOB upgrades (barracks / ammo bunker / ordnance locker) + the ammo crate */
-export const FobLogistics: React.FC<{ snap: UISnapshot; engine: GameEngine }> = ({ snap, engine }) => {
+/** The squad's ammunition stock and the ammo crate */
+export const AmmoStock: React.FC<{ snap: UISnapshot; engine: GameEngine }> = ({ snap, engine }) => {
   const ammoPct = Math.min(100, (snap.ammoStock / Math.max(1, snap.ammoCap)) * 100);
   return (
-    <>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        {FOB_UPGRADE_ORDER.map((id, i) => {
-          const def = FOB_UPGRADES[id];
-          const lv = snap.fobLevels[id];
-          const cost = fobNextCost(id, lv);
-          const now = fobValue(id, lv);
-          const next = cost !== null ? fobValue(id, lv + 1) : null;
-          return (
-            <button
-              key={id}
-              onClick={() => engine.upgradeFob(id)}
-              disabled={cost === null || snap.scrap < cost}
-              className="tp-item tp-reveal p-3 flex flex-col gap-1 text-left"
-              style={{ ['--i' as string]: i }}
-            >
-              <span className="tp-label">{def.name}</span>
-              <span className="flex items-baseline gap-2">
-                <span className="tp-num text-[36px]">LV{lv}</span>
-                <span className="text-[13px]">
-                  {now} {def.unit}
-                  {next !== null && <span style={{ color: 'var(--text-dim)' }}> → {next}</span>}
-                </span>
-              </span>
-              <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                {def.th}
-              </span>
-              <span className="text-[11px] tracking-[0.1em]">{cost === null ? 'MAX LEVEL' : `UPGRADE · ${cost} SALVAGE`}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="mt-2 tp-item p-3 flex flex-wrap items-center gap-3">
-        <div className="flex-1 min-w-[180px]">
-          <div className="tp-label">Ammunition · แม็กสำรองของทั้งหมู่</div>
-          <div className="flex items-baseline gap-2">
-            <span className="tp-num text-[32px]" style={{ color: snap.ammoStock < 6 ? 'var(--accent-crimson)' : undefined }}>
-              {Math.floor(snap.ammoStock)}
-            </span>
-            <span className="text-[13px]" style={{ color: 'var(--text-dim)' }}>
-              / {snap.ammoCap} แม็ก
-            </span>
-          </div>
-          <div className="tp-bar mt-1">
-            <i style={{ width: `${ammoPct}%`, background: snap.ammoStock < 6 ? 'var(--accent-crimson)' : undefined }} />
-          </div>
-          <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
-            ทุกการรีโหลดใช้แม็กจากคลัง (LMG 2 · Rifle 1 · SMG ¾ · Pistol ½) · จบวันได้ฟรี +{AMMO.WAVE_RESUPPLY} · หมดคลัง = รีโหลดช้าลง ×
-            {AMMO.DRY_RELOAD_MULT}
-          </div>
+    <div className="tp-item p-3 flex flex-wrap items-center gap-3">
+      <div className="flex-1 min-w-[180px]">
+        <div className="tp-label">Ammunition · แม็กสำรองของทั้งหมู่</div>
+        <div className="flex items-baseline gap-2">
+          <span className="tp-num text-[32px]" style={{ color: snap.ammoStock < 6 ? 'var(--accent-crimson)' : undefined }}>
+            {Math.floor(snap.ammoStock)}
+          </span>
+          <span className="text-[13px]" style={{ color: 'var(--text-dim)' }}>
+            / {snap.ammoCap} แม็ก
+          </span>
         </div>
-        <button
-          onClick={() => engine.buyAmmo()}
-          disabled={snap.scrap < AMMO.CRATE_COST || snap.ammoStock >= snap.ammoCap - 0.01 || !!engine.sideOp}
-          className="c2-btn-amber px-4 py-2 text-[12px] tracking-[0.1em] disabled:opacity-35"
-        >
-          {snap.ammoStock >= snap.ammoCap - 0.01 ? 'BUNKER FULL' : `+${AMMO.CRATE_MAGS} MAGS · ${AMMO.CRATE_COST} SALVAGE`}
-        </button>
+        <div className="tp-bar mt-1">
+          <i style={{ width: `${ammoPct}%`, background: snap.ammoStock < 6 ? 'var(--accent-crimson)' : undefined }} />
+        </div>
+        <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+          ทุกการรีโหลดใช้แม็กจากคลัง (LMG 2 · Rifle 1 · SMG ¾ · Pistol ½) · จบวันได้ฟรี +{AMMO.WAVE_RESUPPLY} · หมดคลัง = รีโหลดช้าลง ×
+          {AMMO.DRY_RELOAD_MULT}
+        </div>
       </div>
-    </>
+      <button
+        onClick={() => engine.buyAmmo()}
+        disabled={snap.scrap < AMMO.CRATE_COST || snap.ammoStock >= snap.ammoCap - 0.01 || !!engine.sideOp}
+        className="c2-btn-amber px-4 py-2 text-[12px] tracking-[0.1em] disabled:opacity-35"
+      >
+        {snap.ammoStock >= snap.ammoCap - 0.01 ? 'BUNKER FULL' : `+${AMMO.CRATE_MAGS} MAGS · ${AMMO.CRATE_COST} SALVAGE`}
+      </button>
+    </div>
   );
 };
 
