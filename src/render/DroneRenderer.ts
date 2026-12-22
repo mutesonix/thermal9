@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { HeavyInfected } from './heavyInfected';
+import { DebrisField } from './fx/debris';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -342,6 +344,9 @@ export class DroneRenderer {
   private bossRigs = new Map<number, BossRig>();
   private zombieHorde: ZombieHordeInstancedRenderer;
   private glbZombies: GlbZombieHorde;
+  /** Tyrant / Juggernaut / Plated, and the armour that breaks off them */
+  private heavies: HeavyInfected;
+  private debris: DebrisField;
   private soldierKit = new GlbSoldierKit();
   private glbVehicles: GlbVehicles;
   private glbAircraft: GlbAircraft;
@@ -680,6 +685,38 @@ export class DroneRenderer {
     // GLB drop-in assets (zombies / city / vehicles / forest); each falls back silently
     this.glbZombies = new GlbZombieHorde(this.reg);
     this.scene.add(this.glbZombies.group);
+    this.debris = new DebrisField(
+      (m) => this.reg.bind(m, m.userData.pair as DualMaterialPair),
+      (m) => this.reg.unbind(m),
+      this.isSoftwareGl || IS_PHONE ? 70 : 220,
+      (x, z, speed) => {
+        if (speed > 4 && Math.random() < 0.25) this.dust(x, z, 0.25);
+      }
+    );
+    this.scene.add(this.debris.group);
+    this.heavies = new HeavyInfected(this.reg, this.debris, {
+      step: (kind, x, z) => {
+        if (kind === 'ARMR') return;
+        this.dust(x, z, kind === 'TYR' ? 0.9 : 0.45);
+        if (kind === 'TYR') this.shakeMag = Math.max(this.shakeMag, 0.12);
+      },
+      crack: (kind, p) => {
+        const nvg = this.currentOptic === 'nvg';
+        const k = kind === 'TYR' ? 1.5 : 0.8;
+        for (let i = 0; i < 2; i++)
+          this.spawnSmokePuff(p.x, p.y, p.z, (Math.random() - 0.5) * 1.6, 0.3 + Math.random() * 0.6, (Math.random() - 0.5) * 1.6, 0.25 * k, 1.1 * k, 0.7, nvg ? 0x5a6158 : 0xb4b4b4, 0.34);
+      },
+      thud: (kind, x, z) => {
+        const k = kind === 'TYR' ? 2.2 : kind === 'JUG' ? 1.3 : 0.5;
+        for (let i = 0; i < 6; i++) this.dust(x + (Math.random() - 0.5) * k * 2, z + (Math.random() - 0.2) * k * 2, k);
+        if (kind !== 'ARMR') this.shakeMag = Math.max(this.shakeMag, kind === 'TYR' ? 0.7 : 0.35);
+      },
+      vent: (p, charging) => {
+        const nvg = this.currentOptic === 'nvg';
+        this.spawnSmokePuff(p.x, p.y, p.z, (Math.random() - 0.5) * 0.3, charging ? 2.6 : 1.3, -0.3, charging ? 0.34 : 0.2, charging ? 1.5 : 0.95, charging ? 0.8 : 1.1, nvg ? 0x6f8a6d : 0xffffff, charging ? 0.6 : 0.36);
+      },
+    });
+    this.scene.add(this.heavies.group);
     this.glbVehicles = new GlbVehicles(this.reg);
     this.glbAircraft = new GlbAircraft(this.reg);
     this.scene.add(this.glbAircraft.group);
@@ -946,6 +983,7 @@ export class DroneRenderer {
         if (p?.tents) this.envHandles.tent.forEach((m) => (m.visible = false));
         return p;
       }),
+      soft(this.heavies.load(), 'large infected'),
     ]);
     const { city, forest } = ground;
     if (this.disposed) return;
@@ -1088,7 +1126,9 @@ export class DroneRenderer {
       });
       await step('fob field', async () => {
         this.syncOperators(0);
-        this.glbZombies.fillPool(this.isSoftwareGl || IS_PHONE ? 30 : 90);
+        this.glbZombies.fillPool(this.isSoftwareGl || IS_PHONE ? 30 : 90, this.isSoftwareGl || IS_PHONE ? 2 : 8);
+        this.heavies.fillPool(this.isSoftwareGl || IS_PHONE ? { TYR: 1, JUG: 1, ARMR: 2 } : { TYR: 1, JUG: 3, ARMR: 10 });
+        for (const m of this.heavies.swatches()) bench.add(m);
         // things the game only builds when they first appear
         for (const type of ['TYR', 'JUG'] as const) bench.add(createBossRigV2(type, this.modelMats, this.reg).root);
         for (const type of ['MG', 'ROCKET']) bench.add(this.buildTurretRig(type).root);
@@ -1958,6 +1998,7 @@ export class DroneRenderer {
 
   private spawnExplosionFx(ev: ThermalEvent, isNvg: boolean) {
     const baseRadius = ev.radius ?? 5.0;
+    this.debris.blast(ev.x, 0, ev.z, baseRadius);
     const heavy = !!ev.heavy;
     const variant = ev.variant ?? (baseRadius < 4.5 ? 'grenade' : heavy ? (Math.random() < 0.5 ? 'cluster' : 'he') : Math.random() < 0.3 ? 'cluster' : 'he');
     // FX presets (public/fx/presets.json, tuned in the FX Editor): multipliers, 1 = shipped look
@@ -2355,6 +2396,7 @@ export class DroneRenderer {
         maxLife: 5.0,
       });
     } else if (ev.type === 'blood') {
+      this.heavies.hit(ev.x, ev.z, ev.dirX ?? 0, ev.dirZ ?? 0);
       const dx = ev.dirX ?? 0;
       const dz = ev.dirZ ?? -1;
       const dropCount = ev.isCrit ? 10 : 5;
@@ -2428,6 +2470,11 @@ export class DroneRenderer {
         0x101411
       );
     } else if (ev.type === 'corpse') {
+      this.glbZombies.dropGear(ev.enemyId, ev.dirX ?? 0, ev.dirZ ?? -1, this.debris);
+      if (this.heavies.die(ev.enemyId, ev.dirX ?? 0, ev.dirZ ?? -1)) {
+        this.spawnBloodPool(ev.x, ev.z, ev.enemyType === 'TYR' ? 2.6 : ev.enemyType === 'JUG' ? 1.5 : 1.1, ev.dirX ?? 0, ev.dirZ ?? -1);
+        return;
+      }
       const scale = ev.enemyType === 'TYR' ? 2.35 : ev.enemyType === 'JUG' ? 1.52 : 1.0;
       this.spawnCoolingCorpse(ev.x, ev.z, scale, ev.dirX ?? 0, ev.dirZ ?? -1, !!ev.isCrit);
     } else if (ev.type === 'explosion') {
@@ -2530,10 +2577,20 @@ export class DroneRenderer {
       deathRig,
     });
 
-    // Organic dark blood pool spreading under the collapsed body
+    this.spawnBloodPool(x, z, scale, dirX, dirZ);
+  }
+
+  /** Organic dark blood pool spreading under a collapsed body */
+  private spawnBloodPool(x: number, z: number, scale: number, dirX: number, dirZ: number) {
     const splatTex = this.bloodSplatterTextures[Math.floor(Math.random() * this.bloodSplatterTextures.length)];
     const poolAngle = Math.atan2(dirX, dirZ);
     this.spawnCoolingDecal(x + dirX * 0.35, z + dirZ * 0.35, 1.55 * scale, 0.86, 0.30, 32, splatTex, poolAngle, 0x141a15);
+  }
+
+  /** a low puff of road dust */
+  private dust(x: number, z: number, size: number) {
+    const nvg = this.currentOptic === 'nvg';
+    this.spawnSmokePuff(x, 0.12, z, (Math.random() - 0.5) * 0.9, 0.25 + Math.random() * 0.25, (Math.random() - 0.5) * 0.9, 0.3 * size, 1.5 * size, 1.0, nvg ? 0x4a5048 : 0x8c8c8c, 0.26);
   }
 
   private removeOldestDecal() {
@@ -3064,12 +3121,14 @@ export class DroneRenderer {
     const animDt = this.engine.pausedByModal ? 0 : this.lastRealDt * this.engine.gameSpeed;
     const glbCap = this.currentQuality === 'LOW' || this.isSoftwareGl ? 30 : 90;
     const glbIds = this.glbZombies.sync(this.engine.enemies, animDt, glbCap);
+    this.heavies.sync(this.engine.enemies, animDt, glbIds);
+    this.debris.update(animDt);
     this.zombieHorde.sync(this.engine.enemies, glbIds);
     this.glbAircraft.update(this.lastRealDt);
 
     const activeBossIds = new Set<number>();
     for (const e of this.engine.enemies) {
-      if (!e.isBoss && !e.isMiniBoss) continue;
+      if ((!e.isBoss && !e.isMiniBoss) || glbIds.has(e.id)) continue; // the capsule bodies are only a fallback for a missing model
       activeBossIds.add(e.id);
       let rig = this.bossRigs.get(e.id);
       if (!rig) {

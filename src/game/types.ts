@@ -248,6 +248,8 @@ export interface ThermalEvent {
   radius?: number;
   heavy?: boolean;
   enemyType?: EnemyTypeId;
+  /** corpse: which contact died */
+  enemyId?: number;
   suppressed?: boolean;
   isCrit?: boolean;
   /** explosion look (renderer picks one from radius/heavy when unset) */
