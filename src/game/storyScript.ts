@@ -4,9 +4,9 @@ import type { StoryLine, StoryMood, StoryScene } from './story';
  * THERMAL story script (Thai). Plot and reveal order: docs/STORY_PLAN.md + the story doc.
  *
  * Writing rules (Tawan, 2026-12-22): read like a realistic film script. People talk the way they would in
- * that moment, coarse words (กู / มึง) are fine between soldiers. No line describes a sound or narrates the
+ * that moment. No กู / มึง (Tawan, 2026-12-22: reads unnatural); drop pronouns where spoken Thai would. No line describes a sound or narrates the
  * action ("เสียงใบพัด…", "ฮ. กำลังลดระดับ…"): the picture and the audio carry that, the dialogue never does.
- * Registers: Thana ↔ Sak กู/มึง (old unit); Thana ↔ Dao พี่/ดาว; Pakorn always polite (ท่าน/ผม);
+ * Registers: Sak → Thana ผม/ผู้พัน, Thana → Sak ผม/นาย or his name (old unit); Thana ↔ Dao พี่/ดาว; Pakorn always polite (ท่าน/ผม);
  * Pim ฉัน/คุณ, short and careful; Nam only a few child words.
  */
 
@@ -56,10 +56,10 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'radio',
     subject: 'M0 · แยกรถตำรวจ',
     lines: [
-      S('laugh', 'เชี่ย ผู้พัน! ยังไม่ตายอีกเหรอวะ'),
-      T('neutral', 'ศักดิ์? มึงมาทำอะไรตรงนี้'),
+      S('laugh', 'ผู้พัน! ยังไม่ตายอีกเหรอเนี่ย'),
+      T('neutral', 'ศักดิ์? มาทำอะไรแถวนี้'),
       S('laugh', 'ผมอยู่โรงพักนี้มาสามปีแล้วผู้พัน ไม่เคยแวะมาหากันสักครั้ง'),
-      T('command', 'ไว้ค่อยด่า นี่ดาว เมียกู ฝากดูด้วย'),
+      T('command', 'เรื่องนั้นไว้ค่อยว่ากัน นี่ดาว เมียผม ฝากดูให้ด้วย'),
       S('neutral', 'สวัสดีครับพี่ดาว เข้าไปนั่งหลังรถคันนี้ครับ อย่าโผล่หัวขึ้นมา'),
       T('command', 'กระสอบทรายมีเท่าไหร่ขนมาให้หมด ปิดซอยซ้ายขวา ให้มันมาได้ทางเดียวคือถนนหลัก'),
       S('worried', 'วิทยุบอก ฮ. จะมารับในสิบนาที'),
@@ -339,7 +339,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
       S('laugh', 'ผู้พัน กินข้าวยัง เสบียงมีแต่มาม่ากับปลากระป๋อง'),
       T('neutral', 'กินได้ก็กิน'),
       S('laugh', 'ออกจากกองทัพไปหกปี ผู้พันพูดน้อยลงกว่าเดิมอีกนะ'),
-      T('faint_smile', 'มึงพูดเยอะขึ้น'),
+      T('faint_smile', 'แต่นายพูดเยอะขึ้นนะ'),
     ],
   },
   {
@@ -349,7 +349,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     lines: [
       NEWS('ศบฟ. ขอความร่วมมือประชาชนงดใช้น้ำจากแม่น้ำเจ้าพระยาชั่วคราว ให้รับน้ำดื่มได้ที่จุดแจกของรัฐ'),
       S('neutral', 'จุดแจกน้ำแถวสะพานมีคนต่อแถวตั้งแต่ตีสี่ ผู้พัน'),
-      T('neutral', 'มึงไปดูมาแล้ว?'),
+      T('neutral', 'ไปดูมาแล้วเหรอ'),
       S('worried', 'ไปมา คนแก่เป็นลมไปสองคน น้ำหมดก่อนเที่ยง'),
     ],
   },
@@ -359,7 +359,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     subject: 'FOB · หลังเที่ยงคืน',
     lines: [
       S('worried', 'ผมไปบอกเมียเปี๊ยกมาแล้ว เขาไม่ร้องเลยผู้พัน ถามคำเดียวว่าศพอยู่ไหน'),
-      T('neutral', 'มึงตอบว่าไง'),
+      T('neutral', 'แล้วบอกเขาว่าไง'),
       S('worried', 'บอกว่าเผาแล้ว โกหกเขาไป'),
       T('grief', 'โกหกถูกแล้ว'),
     ],
@@ -370,7 +370,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     subject: 'FOB · ก่อนออกงาน',
     lines: [
       S('neutral', 'พี่ดาวป่วยเป็นอะไรเหรอผู้พัน ตอนนั้นผู้พันลาออกกะทันหันมาก'),
-      T('worried', 'หมอว่าเป็นที่เลือด ดาวไม่ค่อยเล่า ไปหาหมอคนเดียวตลอด ไม่ยอมให้กูไปด้วย'),
+      T('worried', 'หมอว่าเป็นที่เลือด ดาวไม่ค่อยเล่า ไปหาหมอคนเดียวตลอด ไม่ยอมให้ผมไปด้วย'),
       S('neutral', 'แปลกนะ'),
       T('neutral', 'อะไรแปลก'),
       S('worried', 'ไม่มีอะไรครับ'),
@@ -474,7 +474,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     lines: [
       P('neutral', 'ทุกหน่วยพร้อมแล้วครับท่านนายพล ติดตัวส่งสัญญาณเสร็จแจ้งผมทันที'),
       S('determined', 'ผู้พัน ถ้าเจอพี่ดาว ผมแบกเอง'),
-      T('command', 'ถ้าเจอดาว มึงพาเธอออกไปเลย ไม่ต้องรอกู'),
+      T('command', 'ถ้าเจอดาว พาเธอออกไปเลย ไม่ต้องรอผม'),
       S('determined', 'ไม่มีทาง ออกพร้อมกัน'),
     ],
   },
