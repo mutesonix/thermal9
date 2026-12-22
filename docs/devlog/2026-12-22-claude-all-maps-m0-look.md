@@ -10,6 +10,7 @@
 - New street kit: Mission 0's vehicles, furniture and crates baked into instanced pieces, shared by all maps.
 - Side ops (Salvage, Escort, Hunt, Black Site): M0 vehicles in the layout's own car spots, some burning; power lines, lamps, traffic lights, shop signs and awnings, bins, crates, rooftop tanks / antennas / huts, cracks, stains, paper litter, drifting fog, flying paper, steam, smoke columns. Black Site also gets corrugated containers, a chain-link fence, storage yards and a truck park.
 - FOB map: M0 vehicles on the old wreck spots plus a few on the shoulder, power lines, lamps, bus stops, shopfronts, rooftops, M0's road and footpath surface, fog, steam and smoke.
+- Power lines are black on every map, as Tawan asked for Mission 0 (PR #61).
 - Smoke on every map uses the torn wisps from PR #61. The round smoke sprite is gone.
 - The FOB map's old crack / skid / puddle decals were lighter than the road and looked like chalk. They are now darker than it.
 - Side-op ground is as dark as Mission 0's road.

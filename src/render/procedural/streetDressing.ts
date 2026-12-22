@@ -236,7 +236,7 @@ export function addRooftops(B: DressingBuilder, roofs: Roof[], R: () => number) 
 /** poles with cross arms and transformers, strung together with sagging bundles; `across` = extra spans over the street */
 export function addPowerLines(B: DressingBuilder, rows: { x: number; z: number; yaw: number }[][], across: [THREE.Vector3, THREE.Vector3][], R: () => number, poleH = POLE_H) {
   const pole = B.pair('pole', { temp: 0.24, nvgColor: 0x47463f, noiseScale: 1.2, noiseAmp: 0.05 });
-  const wirePair = B.pair('wire', { temp: 0.42, nvgColor: 0x0c0c0c });
+  const wirePair = B.pair('wire', { temp: 0.05, nvgColor: 0x050505 });
   const trafo = B.pair('trafo', { temp: 0.48, nvgColor: 0x3d403a, roughness: 0.6, metalness: 0.4 });
   const all = rows.flat();
   B.instances(new THREE.CylinderGeometry(0.1, 0.15, poleH, 7).translate(0, poleH / 2, 0), pole, all.map((p) => [p.x, 0, p.z, 0, 1, 1, 1]), true);

@@ -227,7 +227,7 @@ export function buildSceneDressing(scene: THREE.Scene, reg: MaterialRegistry, se
 
   // ---------------------------------------------------------------- street lights + power lines
   const poleMat = reg.createDualMaterial({ temp: 0.24, nvgColor: 0x3a3e3a, metalness: 0.6 });
-  const wireMat = reg.createDualMaterial({ temp: 0.22, nvgColor: 0x1e201e });
+  const wireMat = reg.createDualMaterial({ temp: 0.05, nvgColor: 0x050505 });
   const poleGeo = new THREE.CylinderGeometry(0.08, 0.13, 8.5, 8);
   poleGeo.translate(0, 4.25, 0);
   const armGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.6, 6);

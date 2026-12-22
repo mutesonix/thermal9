@@ -5,7 +5,7 @@
 - Agent: claude · Branch: `claude/project-thread-jbpjrp`
 
 ## Changes
-- `mission0Dressing.ts`: wire radius 0.022–0.034 m (round 7 was 0.05–0.075; Tawan: too thick).
+- `mission0Dressing.ts`: wire radius 0.022–0.034 m (round 7 was 0.05–0.075; Tawan: too thick). Wires are black now (temp 0.05, NVG 0x050505; Tawan: "สายไฟสีดำ").
 - `cityKit.ts`: asphalt base temp 0.19 → 0.135 and a darker NVG colour (Tawan: the road read too light). This is the shared city-kit asphalt, so side-op streets get the same darker road, in line with bringing every map to the Mission 0 look.
 - New `src/render/fx/wispSmoke.ts`: four procedural torn smoke sprites. Each is fractal noise cut by a lopsided soft union of lobes, faded well inside the square so no edge shows.
 - `DroneRenderer.spawnSmokePuff` takes optional `{ map, rot, spin, windX, windZ }`. Puffs can spin and drift on a steady wind.
