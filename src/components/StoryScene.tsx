@@ -175,13 +175,24 @@ export function StorySceneOverlay({
     if (!scene.choices?.length) onDone();
   }, [isComplete, graphemes.length, isLastLine, scene.choices, onDone]);
 
+  // Skipping a scene that ends in a choice goes to the choice: it is never picked for the player
+  const skip = useCallback(() => {
+    if (!scene.choices?.length) {
+      onDone();
+      return;
+    }
+    const last = Math.max(0, scene.lines.length - 1);
+    if (lineIdx !== last) setLineIdx(last);
+    else setCharCount(graphemes.length);
+  }, [scene, lineIdx, graphemes.length, onDone]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopImmediatePropagation();
-        onDone();
+        skip();
       } else if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -191,7 +202,7 @@ export function StorySceneOverlay({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [advance, hasChoices, onDone]);
+  }, [advance, hasChoices, skip]);
 
   const visibleText = graphemes.slice(0, charCount).join('');
   const showFullCutscene = delivery === 'cutscene';
@@ -235,7 +246,7 @@ export function StorySceneOverlay({
               className="tp-chip pointer-events-auto"
               onClick={(e) => {
                 e.stopPropagation();
-                onDone();
+                skip();
               }}
             >
               ESC · SKIP

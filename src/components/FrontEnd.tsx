@@ -37,6 +37,7 @@ export function FrontEnd({
   onContinueEndless,
   onNewEndless,
   onIntro,
+  onEnding,
 }: {
   view: FrontView;
   setView: (v: FrontView) => void;
@@ -50,6 +51,8 @@ export function FrontEnd({
   onContinueEndless: (slot: 'auto' | 'manual') => void;
   onNewEndless: () => void;
   onIntro: () => void;
+  /** the podium scene opens the whole ending: choice, epilogue, credits, post-credit */
+  onEnding: () => void;
 }) {
   const [overlay, setOverlay] = useState<null | 'upgrades' | 'tutorial' | 'intel' | 'comms' | 'settings'>(null);
   const [activeStory, setActiveStory] = useState<StoryScene | null>(null);
@@ -110,7 +113,7 @@ export function FrontEnd({
             worldReady={worldReady}
             optic={snap.optic}
             openOverlay={setOverlay}
-            onPlayStory={(s) => setActiveStory(s)}
+            onPlayStory={(s) => (s.id === 'hive_end_podium' ? onEnding() : setActiveStory(s))}
             onCampaignMap={onCampaignMap}
             onStartMission0={onStartMission0}
             onContinueEndless={onContinueEndless}

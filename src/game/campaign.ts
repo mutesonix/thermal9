@@ -173,6 +173,8 @@ export interface CampaignState {
   mission0Done?: boolean;
   /** Whether Sgt. Sak survived Mission 0 and joined the roster */
   sakRecruited?: boolean;
+  /** S7: Final campaign ending outcome recorded after podium choice */
+  endingOutcome?: import('./ending').EndingOutcome;
 }
 
 // ---------------------------------------------------------------- ranks
@@ -594,6 +596,14 @@ export function newCampaign(seed = takeSeed()): CampaignState {
   };
   saveCampaign();
   return cache;
+}
+
+/** Record the player's S7 campaign ending branch */
+export function recordEnding(outcome: import('./ending').EndingOutcome) {
+  const c = getCampaign();
+  if (!c) return;
+  c.endingOutcome = outcome;
+  saveCampaign();
 }
 
 export function abandonCampaign() {

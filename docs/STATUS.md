@@ -56,3 +56,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-e4rd35 | claude | #52 | Loading screen: preload every asset, prebuild Mission 0, warm all shaders before the menu | open |
 | claude/project-thread-22q5f6 | claude | #56 | Browser build held to 60 fps (PC app uncapped) | open |
 | claude/project-thread-vrtai4 | claude | — | Thana is the commander only: out of the campaign squad (old saves converted), Sak stays | open |
+| gemini/story-s7-ending | gemini | #34 | S7: Podium choice ending, intel-branched epilogue, credits & post-credit | merged via claude/project-thread-a4eace |

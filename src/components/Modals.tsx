@@ -12,6 +12,7 @@ import {
 } from '../config/balance';
 import { ClassIcon } from '../art/classIcon';
 import { getRankDef, runBalanceSelfTest } from '../game/combat';
+import { getCampaign } from '../game/campaign';
 import type { GameEngine } from '../game/engine';
 import type { SelfTestResultRow, UISnapshot } from '../game/types';
 import { DoctrineBadgeSvg, OperatorPortraitSvg, WeaponCardSvg } from '../art/tacticalSvg';
@@ -376,15 +377,17 @@ export const BriefingModal: React.FC<{ onClose: (autoStart: boolean) => void }> 
 // ============================================================================
 // 4. GAME OVER MODAL
 // ============================================================================
-export const GameOverModal: React.FC<{ snap: UISnapshot; engine: GameEngine; onUpgrades?: () => void; onCampaign?: () => void }> = ({
+export const GameOverModal: React.FC<{ snap: UISnapshot; engine: GameEngine; onUpgrades?: () => void; onCampaign?: () => void; onEnding?: () => void }> = ({
   snap,
   engine,
   onUpgrades,
   onCampaign,
+  onEnding,
 }) => {
   if (snap.phase !== 'GAMEOVER') return null;
   const rep = snap.campaignReport;
   if (rep) {
+    const showEnding = rep.campaignWon && !!onEnding && !getCampaign()?.endingOutcome;
     // OPERATION RECLAIM after-action: what the op changed on the city map
     const tone = rep.won ? 'var(--text-main)' : 'var(--accent-crimson)';
     return (
@@ -421,7 +424,12 @@ export const GameOverModal: React.FC<{ snap: UISnapshot; engine: GameEngine; onU
               </dt>
             </div>
           </dl>
-          <button onClick={onCampaign} className="w-full mt-5 py-3 border text-[13px] hover:bg-white hover:text-black" style={{ borderColor: 'var(--border-strong)' }}>
+          {showEnding && (
+            <button onClick={onEnding} className="w-full mt-5 py-3 aaa-btn-amber text-[13px] tracking-[0.12em]">
+              ดำเนินเรื่องต่อ · พิธีรับเหรียญ (ENDING) ▶
+            </button>
+          )}
+          <button onClick={onCampaign} className={`w-full ${showEnding ? 'mt-2.5' : 'mt-5'} py-3 border text-[13px] hover:bg-white hover:text-black`} style={{ borderColor: 'var(--border-strong)' }}>
             กลับแผนที่เมือง
           </button>
         </div>
