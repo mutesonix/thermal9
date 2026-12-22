@@ -123,6 +123,82 @@ def spike(bone, a, d, L, r, k=0.02, bend=(0, 0, 0)):
     return o
 
 
+def scute(bone, c, R, w, L, t, keel=0.0):
+    """One horny scale lying on the skin. R columns: across, along (free tip at +Y), out of the skin. w, L: half sizes."""
+    c, R = V(*c), np.asarray(R, F)
+
+    def fn(p):
+        q = (p - c) @ R
+        x, y, z = np.abs(q[..., 0]), q[..., 1] / L, q[..., 2]
+        half = w * np.sqrt(np.clip(1 - np.minimum(y, 0) ** 2, 0, 1)) * (1 - np.clip(y, 0, 1.2) ** 3.6)
+        edge = np.maximum((x - half) * .8, (np.abs(y) - 1) * L * .7)
+        ridge = keel * np.clip(1 - x / (w * .32), 0, 1) * np.clip(1.1 - np.abs(y - .1), 0, 1)
+        dome = t * (1 - .55 * (x / w) ** 2) + ridge
+        return smax(edge, np.maximum((z - dome) * .85, -z - t), .012)
+
+    m = max(w, L) * 1.1 + t + keel
+    o = Prim(fn, c - m, c + m, bone, 0)
+    o.scale = (c, R, w, L, t, keel)
+    return o
+
+
+def grow_scales(g, D, v, n, region, flow, w, L, t, keel=0.0, seed=1, lift=6.0):
+    """Cover the skin inside `region` with rows of overlapping scales whose tips point along `flow`."""
+    if not w:  # bare thick hide
+        return []
+    r = np.random.default_rng(seed)
+    flow = V(*flow) / np.linalg.norm(flow)
+    side = np.cross(V(0, 0, 1) if abs(flow[2]) < .8 else V(0, 1, 0), flow)
+    ok = np.min([q.fn(v) for q in region], 0) < 0
+    v, n = v[ok], n[ok]
+    ok = g.sample(D, v + n * .05) > .03  # not down in a crease
+    v, n = v[ok], n[ok]
+    if not len(v):
+        return []
+    c = v.mean(0)
+    # walk round the limb: rows across the flow, half a scale of offset every second row
+    row = (v @ flow) / (L * .98)
+    k = np.round(row)
+    q = v - c
+    ang = np.arctan2(q @ np.cross(flow, side), q @ side)
+    near = np.abs(row - k) < .16
+    out = []
+    pts = np.zeros((0, 3), F)
+
+    def put(i):
+        nonlocal pts
+        m = np.linalg.norm(v - v[i], axis=1) < w * .8
+        z = n[m].mean(0)
+        z = z / np.linalg.norm(z)
+        y = flow - z * (flow @ z)
+        if np.linalg.norm(y) < .2:  # facing along the flow: fan out from the middle
+            y = v[i] - c - z * ((v[i] - c) @ z)
+        y = y / max(np.linalg.norm(y), 1e-6)
+        x = np.cross(y, z)
+        # tip lifted off the skin so the next row tucks under it
+        B = np.stack([x, y, z], 1).astype(F) @ rot(lift + r.uniform(-3, 5), r.uniform(-4, 4), r.uniform(-7, 7))
+        s = r.uniform(.88, 1.12)
+        out.append(scute(region[0].bone, v[i] + z * t * .5, B, w * s, L * s * 1.05, t, keel * s))
+        pts = np.concatenate([pts, v[i:i + 1]])
+
+    for a in np.unique(k):
+        ids = np.flatnonzero(near & (k == a))
+        ids = ids[np.argsort(ang[ids])]
+        skip = (a % 2) * w * .85
+        start = None
+        for i in ids:
+            start = v[i] if start is None else start
+            if np.linalg.norm(v[i] - start) < skip:
+                continue
+            skip = 0
+            if not len(pts) or np.linalg.norm(pts - v[i], axis=1).min() > min(w * 1.42, L * .95):
+                put(i)
+    for i in r.permutation(len(v))[:4000]:  # bald spots
+        if not len(pts) or np.linalg.norm(pts - v[i], axis=1).min() > max(w, L) * 1.25:
+            put(i)
+    return out
+
+
 def both(*prims):
     out = []
     for p in prims:

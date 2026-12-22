@@ -853,7 +853,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
   ARMR: {
     id: 'ARMR',
     name: 'Plated Infected',
-    thaiName: 'ผู้ติดเชื้อสวมเกราะหนัก',
+    thaiName: 'ผู้ติดเชื้อเกล็ดหนา',
     hp: 650,
     armor: 60,
     speed: 1.0,
@@ -864,7 +864,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     radius: 0.9,
     partsDropChance: 0.35,
     minPen: 55,
-    desc: 'เกราะแผ่นเต็มตัว กระสุน PEN < 55 สะท้อน (ดาเมจ ×0.12) · ต้องใช้กระสุน AP, 7.62, 6.8 หรือ .50',
+    desc: 'ผิวหนังกลายเป็นเกล็ดแข็ง กระสุน PEN < 55 สะท้อน (ดาเมจ ×0.12) · ต้องใช้กระสุน AP, 7.62, 6.8 หรือ .50',
   },
   BROOD: {
     id: 'BROOD',
@@ -941,7 +941,7 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     chargeSpeedMult: 2.0,
     chargeDuration: 4.0,
     isMiniBoss: true,
-    desc: 'มินิบอสเกราะหนา 60 · เลือดต่ำกว่า 50% พุ่งชาร์จความเร็ว ×2 นาน 4 วิ',
+    desc: 'มินิบอสหนังหนาและเกล็ดแข็ง เกราะ 60 · เลือดต่ำกว่า 50% พุ่งชาร์จความเร็ว ×2 นาน 4 วิ',
   },
   TYR: {
     id: 'TYR',

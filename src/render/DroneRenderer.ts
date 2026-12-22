@@ -711,9 +711,9 @@ export class DroneRenderer {
         for (let i = 0; i < 6; i++) this.dust(x + (Math.random() - 0.5) * k * 2, z + (Math.random() - 0.2) * k * 2, k);
         if (kind !== 'ARMR') this.shakeMag = Math.max(this.shakeMag, kind === 'TYR' ? 0.7 : 0.35);
       },
-      vent: (p, charging) => {
+      breath: (p, charging) => {
         const nvg = this.currentOptic === 'nvg';
-        this.spawnSmokePuff(p.x, p.y, p.z, (Math.random() - 0.5) * 0.3, charging ? 2.6 : 1.3, -0.3, charging ? 0.34 : 0.2, charging ? 1.5 : 0.95, charging ? 0.8 : 1.1, nvg ? 0x6f8a6d : 0xffffff, charging ? 0.6 : 0.36);
+        this.spawnSmokePuff(p.x, p.y, p.z, (Math.random() - 0.5) * 0.4, 0.5, charging ? 1.4 : 0.6, 0.14, charging ? 0.9 : 0.6, charging ? 0.7 : 0.9, nvg ? 0x6f8a6d : 0xe8e8e8, charging ? 0.38 : 0.2);
       },
     });
     this.scene.add(this.heavies.group);

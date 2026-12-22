@@ -22,6 +22,10 @@ Each file holds a skinned `body`, a skinned `armor` mesh, and a `shards` mesh. T
 says which plate or shard a vertex belongs to; the root's extras list the plates (bone, centre) and which plate each shard came from.
 The colour texture is the heat picture: the thermal shader shows it as is.
 
+Armour is part of the animal, never sci-fi kit (Tawan's call; Riot shields and helmets are the exception). `pad()` / `pair()` in
+`creatures.py` describe one breakable patch: where it sits, which way the scale tips point, scale size. `grow_scales` lays the rows,
+`hide` colours horn and leather, and a patch breaks between its scales.
+
 ## Movement
 
 No clips. Bones rest unrotated, so poses are plain rotations. Feet are placed with two-bone IK and a step is as long as the

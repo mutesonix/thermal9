@@ -10,7 +10,7 @@ import type { DebrisField, ShardShape } from './fx/debris';
 // Models come from tools/infected (sculpted, baked, skinned). All bones rest unrotated in the creature's own axes
 // (+Y up, faces +Z, left hand +X), so the poses below are plain rotations. The walk is computed, not a clip: feet
 // are planted with two-bone IK and travel exactly as far as the body does.
-// Armour is one skinned mesh made of plates; a plate that breaks is cut out of it and its shards go to DebrisField.
+// Armour is hide and scales grown out of the body: one skinned mesh made of plates; a plate that breaks is cut out of it and its shards go to DebrisField.
 // ============================================================================
 
 export type HeavyKind = 'TYR' | 'JUG' | 'ARMR';
@@ -154,7 +154,7 @@ export class HeavyRig {
   public readonly root = new THREE.Group();
   public readonly pair: DualMaterialPair;
   public yaw = 0;
-  public ventTimer = 0;
+  public breathTimer = 0;
   private bones: Record<string, THREE.Bone> = {};
   private rest: Record<string, THREE.Vector3> = {};
   private legs = {} as Record<Side, Leg>;
@@ -450,13 +450,10 @@ export class HeavyRig {
     onBreak?.(at);
   }
 
-  /** world position of the two thruster stacks (Juggernaut) */
-  public vents(out: [THREE.Vector3, THREE.Vector3]) {
-    out[0].set(0.29, 1.97, -0.46);
-    out[1].set(-0.29, 1.97, -0.46);
-    this.frame('chest');
-    out[0].applyMatrix4(m1);
-    out[1].applyMatrix4(m1);
+  /** world position just in front of the mouth */
+  public mouth(out: THREE.Vector3) {
+    this.frame('head');
+    out.set(0, 1.62, 0.56).applyMatrix4(m1);
   }
 
   // ---------------------------------------------------------------- bones
@@ -505,8 +502,8 @@ export interface HeavyHooks {
   crack?: (kind: HeavyKind, at: THREE.Vector3) => void;
   /** the body hits the ground */
   thud?: (kind: HeavyKind, x: number, z: number) => void;
-  /** hot exhaust from the Juggernaut's stacks */
-  vent?: (at: THREE.Vector3, charging: boolean) => void;
+  /** hot breath from the Juggernaut's mouth */
+  breath?: (at: THREE.Vector3, charging: boolean) => void;
 }
 
 export class HeavyInfected {
@@ -516,7 +513,7 @@ export class HeavyInfected {
   private free: Partial<Record<HeavyKind, HeavyRig[]>> = {};
   private dead: { rig: HeavyRig; age: number }[] = [];
   private seen = new Set<number>();
-  private ventAt: [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(), new THREE.Vector3()];
+  private mouthAt = new THREE.Vector3();
 
   constructor(
     private reg: MaterialRegistry,
@@ -635,14 +632,14 @@ export class HeavyInfected {
       const r = rig;
       r.pose(e, dt, (x, z) => this.hooks.step?.(r.kind, x, z));
       r.wear(e, this.debris, (p) => this.hooks.crack?.(r.kind, p));
-      if (r.kind === 'JUG' && this.hooks.vent && dt > 0) {
-        r.ventTimer -= dt;
-        if (r.ventTimer <= 0) {
+      if (r.kind === 'JUG' && this.hooks.breath && dt > 0) {
+        r.breathTimer -= dt;
+        if (r.breathTimer <= 0) {
           const charging = e.chargeTimer > 0;
-          r.ventTimer = charging ? 0.09 : 0.3;
+          r.breathTimer = charging ? 0.22 : 2.4;
           r.root.updateMatrixWorld(true);
-          r.vents(this.ventAt);
-          for (const p of this.ventAt) this.hooks.vent(p, charging);
+          r.mouth(this.mouthAt);
+          this.hooks.breath(this.mouthAt, charging);
         }
       }
     }

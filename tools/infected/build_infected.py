@@ -55,6 +55,32 @@ def metal(g, D, p, n, base=.17):
     return np.maximum(v, .05) * (.45 + .55 * a)
 
 
+def hide(g, D, p, n, scales, base=.25):
+    """horn and thick skin: growth rings and worn tips on the scales, wrinkled leather between them"""
+    best, id_ = np.full(len(p), 9, F), np.zeros(len(p), int)
+    x, y = np.zeros(len(p), F), np.zeros(len(p), F)
+    for i, q in enumerate(scales):
+        c, R, w, L, *_ = q.scale
+        d = q.fn(p)
+        m = d < best
+        l = (p[m] - c) @ R
+        best[m], id_[m], x[m], y[m] = d[m], i, l[:, 0] / w, l[:, 1] / L
+    on = step(.012, .003, best)
+    tone = np.random.default_rng(len(scales)).random(max(1, len(scales)))[id_]
+    k, a = curv(g, D, p, n, .010), ao(g, D, p, n)
+    r = np.sqrt(x * x + (y + .75) ** 2 * .55)
+    rings = np.sin(r * 34 + 5 * fbm(p, 14, 2))
+    grain = noise(p * V(1, 1, 1) + tone[:, None] * 9, 70) - .5
+    horn = base + .13 * (tone - .5) + .035 * rings + .17 * step(.35, 1.0, np.maximum(y, np.abs(x) * .9)) - .06 * step(.1, -.8, y) + .16 * np.maximum(k, 0) + .12 * (fbm(p, 16, 3) - .5) + .05 * grain
+    horn = horn - .10 * step(.74, .78, noise(p + 3, 24)) * step(.5, .62, fbm(p + 8, 7, 2))  # chips and gouges
+    d1, _ = cells(p, .020, 4, .5)
+    d2, _ = cells(p, .075, 9, .6)
+    leather = base + .06 - .10 * np.exp(-(d1 / .0022) ** 2) - .08 * np.exp(-(d2 / .004) ** 2) + .10 * (fbm(p, 12) - .5) + .10 * k
+    v = leather * (1 - on) + horn * on + .05 * n[:, 1]
+    bump = (1 - on) * (.005 * step(0, .012, d2) + .0015 * step(0, .005, d1) - .003)  # pebbled like a rhino
+    return np.clip(np.maximum(v, .05) * (.20 + .80 * a), 0, 1), p + n * bump[:, None]
+
+
 def join(parts):
     vs, fs, off = [], [], 0
     keys = parts[0].keys() - {'v', 'f'}
@@ -84,10 +110,20 @@ def sub(g, sl, Q):
     return ((v - 1 + [s.start for s in sl]) * g.vox + g.lo).astype(F), f
 
 
-def fracture(g, sl, Q, n, seed):
-    """break one solid into n closed, jagged pieces (a warped Voronoi split)"""
+def fracture(g, sl, Q, n, seed, scales=()):
+    """break one solid into n closed pieces: between its scales, or a warped Voronoi split when it has none"""
     r = np.random.default_rng(seed)
     P = g.pts(sl)
+    if len(scales) > 1:
+        C_ = np.array([q.scale[0] for q in scales])
+        n = min(n, len(scales))
+        s = [int(r.integers(len(C_)))]
+        while len(s) < n:
+            s.append(int(np.min([np.linalg.norm(C_ - C_[i], axis=1) for i in s], 0).argmax()))
+        own = np.argmin([np.linalg.norm(C_ - C_[i], axis=1) for i in s], 0)
+        w = (fbm(P.reshape(-1, 3), 22, 2) - .5).reshape(P.shape[:3]) * .03
+        d = np.stack([np.min([q.fn(P) for q, o in zip(scales, own) if o == i], 0) + w * (1 if i % 2 else -1) for i in range(n)])
+        return pieces(g, sl, Q, d)
     ins = P[Q < 0]
     c = [ins[r.integers(len(ins))]]
     while len(c) < n:  # spread the seeds, with some luck in it so sizes differ
@@ -95,10 +131,13 @@ def fracture(g, sl, Q, n, seed):
         d = np.min([np.linalg.norm(t - q, axis=1) for q in c], 0)
         c.append(t[np.argmax(d * r.uniform(.45, 1, 12))])
     w = np.stack([fbm(P.reshape(-1, 3) + k, 11, 3) - .5 for k in (1, 6, 12)], -1).reshape(P.shape) * .085
-    d = np.stack([np.linalg.norm(P + w - q, axis=-1) for q in c])
+    return pieces(g, sl, Q, np.stack([np.linalg.norm(P + w - q, axis=-1) for q in c]))
+
+
+def pieces(g, sl, Q, d):
     o = np.sort(d, 0)
     out = []
-    for i in range(n):
+    for i in range(len(d)):
         e = np.where(d[i] == o[0], o[0] - o[1], d[i] - o[0]) * .5
         S = np.maximum(Q, e)
         if (S < 0).sum() > 25:
@@ -113,7 +152,7 @@ class Armour:
         self.g, self.idx, self.shade = g, {b: i for i, b in enumerate(bones)}, shade
         self.plates, self.shards, self.info, self.sinfo = [], [], [], []
 
-    def add(self, S, prims, size=.0011, lo=3, hi=9, k=None):
+    def add(self, S, prims, size=.0011, lo=3, hi=9, k=None, scales=()):
         for sl, Q in split(self.g, S):
             v, f = sub(self.g, sl, Q)
             if not len(f):
@@ -133,7 +172,7 @@ class Armour:
             vol = (Q < 0).sum() * self.g.vox ** 3
             n = k or int(np.clip(2 + vol / size, lo, hi))
             self.info.append(dict(bone=[b for b, i in self.idx.items() if i == bone][0], c=[round(float(x), 4) for x in c]))
-            for T, v, f in fracture(self.g, sl, Q, n, pid * 31 + 5) if n > 1 else []:
+            for T, v, f in fracture(self.g, sl, Q, n, pid * 31 + 5, [q for q in scales if self.g.sample(S, q.scale[0][None])[0] < .01 and q.fn(v).min() < .004]) if n > 1 else []:
                 lum, glow, v2 = self.shade(v, S, pid)
                 inside = step(-self.g.vox * .4, -self.g.vox * 1.3, self.g.sample(S, v))
                 raw = self.raw + .22 * (fbm(v, 60, 2) - .5)
@@ -192,96 +231,67 @@ def sculpt_creature(c, vox):
         wj, ww = weights(c['body'], v, bones)
         body = dict(v=v2, f=f, lum=lum, glow=glow, wj=wj, ww=ww, piece=np.zeros(len(v)))
 
-        # carapace: one slab per shape, its horns grow out of it
-        def rock(v, S, pid):
-            n = g.normals(S, v)
-            d1, r1 = cells(v, .17, 11, .4)
-            d2, _ = cells(v, .05, 12, .4)
-            v2 = v + n * ((r1 - .5) * .026 - .020 * np.exp(-(d1 / .008) ** 2) - .005 * np.exp(-(d2 / .004) ** 2) + .012 * (fbm(v, 20, 3) - .5))[:, None]
-            gl = np.exp(-(d1 / .006) ** 2) * step(.52, .64, fbm(v + 5, 4, 2)) * .85
-            lum = (.27 + .12 * (r1 - .5) + .11 * curv(g, S, v, n) + .16 * (fbm(v, 12) - .5) + .07 * n[:, 1]) * (.4 + .6 * ao(g, np.minimum(D, S), v, n))
-            lum = lum * (1 - .5 * np.exp(-(d1 / .007) ** 2)) * (1 - .25 * np.exp(-(d2 / .003) ** 2)) + gl * .7
-            return np.clip(lum, 0, 1), gl, v2
-
-        A = Armour(g, bones, rock)
-        A.raw = .46
-        for i, q in enumerate(c['plates']):
-            S = g.shell(D, [q], *c['shell'], k=.03)
-            mine = [h for h in c['horns'] if np.argmin([p.fn(h.root[None])[0] for p in c['plates']]) == i]
-            if mine:
-                S = smin(S, smax(g.union(mine), -(D + c['shell'][0] * -1), .01), .03)
-            A.add(S, [q], size=.0022, lo=4, hi=11)
+        A = grow_armour(g, D, v, n, bones, c)
         return [('body', body), ('armor', join(A.plates))], ('shards', join(A.shards)), A
 
-    # armoured humans: suit / skin and fixed kit, then the plates
-    jug = c['name'] == 'juggernaut'
-    under = D
-    solids = []
-    for shapes, t in c['armor']:
-        cutl = g.union(shapes)
-        if t == 'collar':
-            s = smax(cutl, -g.union([tube('chest', (0, 1.55, .02), (0, 1.90, .11), .175)]), .012)
-        else:
-            s = smax(smax(under - t[1], t[0] - under, .010), cutl, .014)
-            if c['rivets'] and shapes[0].bone == 'chest':
-                s = np.minimum(s, np.maximum(np.maximum(np.abs(s) - .010, g.union(c['rivets'])), -s - .004))
-        solids.append((s, shapes))
-    hx, hcut = c['helm']
-    X = g.union(hx)
-    H = smax(smax(X, -(X + .022), .004), -g.union(hcut), .008)
-    H = np.minimum(H, smax(g.union(c['ridge']), -(X + .02), .004))
-    solids.append((H, hx))
-    fixed = g.union(c['solids'])
-    every = np.minimum(under, fixed)
-    for s, _ in solids:
-        every = np.minimum(every, s)
-    parts = []
-    v, f = g.mesh(under)
-    n = g.normals(under, v)
-    lum = flesh(g, under, v, n, c, .10 if not jug else .06) * (.45 + .55 * ao(g, np.minimum(under, fixed), v, n))
-    if jug:  # quilted undersuit
-        d, _ = cells(v, .05, 3, .15)
-        lum = lum * (1 - .22 * np.exp(-(d / .003) ** 2))
-    else:  # torn trousers
+    # Juggernaut and Plated: a hot body with hide and horn growing out of it
+    hc = np.array(c['joints']['headc'])
+    if c['mouth']:
+        D = smax(D, -g.union(c['mouth']), .012)
+    D = np.minimum(D, g.union(c['teeth']))
+    v, f = g.mesh(D)
+    n = g.normals(D, v)
+    a = ao(g, D, v, n)
+    lum = flesh(g, D, v, n, c, c['skin'])
+    d, _ = cells(v, .024, 3, .5)  # leathery grain
+    lum = lum * (1 - .20 * np.exp(-(d / .0022) ** 2))
+    if c.get('trousers'):
         leg = step(.99, .93, v[:, 1] + .05 * (fbm(v, 7, 2) - .5))
         fold = fbm(v * V(1, .35, 1), 16, 3)
-        lum = lum * (1 - leg) + leg * (.24 - .08 * (v[:, 1] < .10) + .22 * (fold - .5)) * (.4 + .6 * ao(g, every, v, n))
+        lum = lum * (1 - leg) + leg * (.24 - .08 * (v[:, 1] < .10) + .22 * (fold - .5)) * (.4 + .6 * a)
     glow = np.zeros(len(v), F)
-    for _, q, r in c['glow']:
-        glow = np.maximum(glow, step(1.25, .7, np.linalg.norm((v - V(*q)) / V(*r), axis=1)))
-    if not jug:
-        d, _ = cells(v, .11, 8, .5)
-        glow = np.maximum(glow, .55 * np.exp(-(d / .004) ** 2) * step(.52, .66, fbm(v + 3, 4, 2)) * step(.98, 1.05, v[:, 1]))
-    lum = np.clip(lum + glow * .8, 0, 1)
+    for q, r in c['eyes']:
+        glow = np.maximum(glow, step(r, r * .4, np.linalg.norm(v - (hc + V(*q)), axis=1)))
+    q, r = c['throat']
+    glow = np.maximum(glow, .7 * step(1.2, .5, np.linalg.norm((v - (hc + V(*q))) / V(*r), axis=1)) * step(.75, .35, a))
+    d, _ = cells(v, .11, 8, .5)
+    glow = np.maximum(glow, .5 * np.exp(-(d / .004) ** 2) * step(.54, .68, fbm(v + 3, 4, 2)) * step(.98, 1.05, v[:, 1]))
+    tooth = np.min([q.fn(v) for q in c['teeth']], 0) < .004
+    lum = np.clip(np.where(tooth, .60, lum + glow * .8), 0, 1)
     wj, ww = weights(c['body'], v, bones)
-    parts.append(dict(v=v, f=f, lum=lum, glow=glow, wj=wj, ww=ww))
-    v, f = g.mesh(fixed)
-    n = g.normals(fixed, v)
-    lum = metal(g, np.minimum(under, fixed), v, n)
-    glow = np.zeros(len(v), F)
-    if c['slats']:
-        hot = np.min([q.fn(v) for q in c['slats']], 0)
-        a, b = V(.20, 1.46, -.37), V(.29, 1.94, -.46)
-        m = v.copy()
-        m[:, 0] = np.abs(m[:, 0])
-        u = (b - a) / np.linalg.norm(b - a)
-        y = (m - a) @ u
-        rad = np.linalg.norm(m - a - y[:, None] * u, axis=1)
-        glow = np.maximum(step(.004, -.001, hot), step(.078, .068, rad) * step(.10, .2, y)) * (rad < .13)
-        glow = np.maximum(glow, .35 * step(.24, .5, y) * (rad < .11))
-    wj, ww = rigid(c['solids'], v)
-    parts.append(dict(v=v, f=f, lum=np.clip(lum + glow * .85, 0, 1), glow=glow, wj=wj, ww=ww))
-    body = join(parts)
-    body['piece'] = np.zeros(len(body['v']))
-
-    def plate(v, S, pid):
-        n = g.normals(S, v)
-        return np.clip(metal(g, every, v, n, .165 + .035 * ((pid * 7) % 5 - 2) / 2), 0, 1), np.zeros(len(v), F), v
-
-    A = Armour(g, bones, plate)
-    for s, shapes in solids:
-        A.add(s, shapes, size=.0009 if jug else .0004, lo=2, hi=7 if jug else 5)
+    body = dict(v=v, f=f, lum=lum, glow=glow, wj=wj, ww=ww, piece=np.zeros(len(v)))
+    A = grow_armour(g, D, v, n, bones, c)
     return [('body', body), ('armor', join(A.plates))], ('shards', join(A.shards)), A
+
+
+def grow_armour(g, D, v, n, bones, c):
+    """hide plates: a pad of thick skin with rows of scales on it and the horns that root there"""
+    grown = []
+    roots = [p['pad'] for p in c['armor']]
+    for i, p in enumerate(c['armor']):
+        pad = p['pad']
+        sc = grow_scales(g, D, v, n, pad, p['flow'], p['w'], p['L'], p['t'], p.get('keel', 0), i * 7 + 3, p.get('lift', 6))
+        t0, t1 = p.get('skin', (-.010, .016))
+        S = g.shell(D, pad, t0, t1, k=.02)
+        if sc:
+            S = smin(S, smax(g.union(sc), t0 - D, .006), .008)
+        mine = [h for h in c['horns'] if np.argmin([min(q.fn(h.root[None])[0] for q in r) for r in roots]) == i]
+        if mine:
+            S = smin(S, smax(g.union(mine), t0 - D, .01), .03)
+        grown.append((S, pad, sc))
+    every = D
+    for S, _, _ in grown:
+        every = np.minimum(every, S)
+    A = Armour(g, bones, None)
+    A.raw = .44
+    for S, pad, sc in grown:
+        def shade(v, S_, pid, sc=sc):
+            n = g.normals(S_, v)
+            lum, v = hide(g, every, v, n, sc, c.get('tone', .25))
+            return lum, np.zeros(len(v), F), v
+        A.shade = shade
+        A.add(S, pad, size=c['chunk'], lo=3, hi=9, scales=sc)
+    return A
 
 
 def sculpt_part(name, c, vox):
