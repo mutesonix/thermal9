@@ -425,33 +425,57 @@ export function pushOutOfBoxes(boxes: readonly SolidBox[], x: number, z: number,
   return { x: px, z: pz };
 }
 
-/** body radius the car grids are built for; collision never uses more, so whatever the grid calls open can be walked */
+/** body radius the side-op grids are built for; collision never uses more, so whatever the grid calls open can be walked */
 export const CAR_NAV_R = 0.62;
+/** same for a Juggernaut, so its shoulders stay out of the walls */
+export const BIG_NAV_R = 1.15;
 
-/** Escort / Hunt street maps: the parked cars and the open ground round them (null on maps without a street grid) */
-export function buildCarNav(L: { walk: { x0: number; x1: number; z0: number; z1: number }[]; blocks: (SolidBox & { kind: string })[]; nav?: { nodes: { x: number; z: number }[] } }) {
-  if (!L.nav) return null;
-  const cars: SolidBox[] = L.blocks.filter((b) => b.kind === 'car');
+/** scenery on the side-op maps that infected have to walk round (cones, bollards and rubble are stepped over) */
+export const SOLID_KINDS: ReadonlySet<string> = new Set(['car', 'container', 'shed', 'dumpster', 'crate', 'barrel', 'planter', 'jersey', 'fountain']);
+
+interface WalkRect {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
+const RING = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)] as const);
+
+/**
+ * A round body stands wholly on the walkable union. (Shrinking every rectangle by the body's radius instead
+ * tears the union apart wherever two of them only just overlap, such as the joints of an alley: bodies were
+ * held at that seam against a wall that is not there.)
+ */
+export function bodyFits(walk: readonly WalkRect[], x: number, z: number, r: number) {
+  const inside = (px: number, pz: number) => walk.some((w) => px >= w.x0 && px <= w.x1 && pz >= w.z0 && pz <= w.z1);
+  return inside(x, z) && RING.every(([c, s]) => inside(x + c * r, z + s * r));
+}
+
+/** Side-op maps: the scenery that blocks infected and the open ground round it, for normal and for big bodies */
+export function buildCarNav(L: { walk: WalkRect[]; route: { x: number; z: number }[]; blocks: (SolidBox & { kind: string })[]; nav?: { nodes: { x: number; z: number }[] } }) {
+  const cars: SolidBox[] = L.blocks.filter((b) => SOLID_KINDS.has(b.kind));
   const x0 = Math.min(...L.walk.map((r) => r.x0));
   const z0 = Math.min(...L.walk.map((r) => r.z0));
   const w = Math.ceil((Math.max(...L.walk.map((r) => r.x1)) - x0) * 2);
   const h = Math.ceil((Math.max(...L.walk.map((r) => r.z1)) - z0) * 2);
-  const grid = new NavField(x0, z0, w, h);
-  const r = CAR_NAV_R;
-  grid.setOpen((x, z) => {
-    if (!L.walk.some((q) => x >= q.x0 + r && x <= q.x1 - r && z >= q.z0 + r && z <= q.z1 - r)) return false;
-    const p = pushOutOfBoxes(cars, x, z, r);
-    return p.x === x && p.z === z;
-  });
-  // pockets shut in by cars count as closed, so nobody is ever sent into one
-  const total = grid.open.reduce((n, v) => n + v, 0);
-  for (const n of L.nav.nodes) {
-    grid.solve([grid.nearestOpen(n.x, n.z)]);
-    let got = 0;
-    for (const d of grid.dist) if (d < Infinity) got++;
-    if (got < total / 2) continue; // this node is itself in a pocket: start from another one
-    for (let i = 0; i < grid.open.length; i++) if (grid.dist[i] === Infinity) grid.open[i] = 0;
-    break;
-  }
-  return { cars, grid };
+  const make = (r: number) => {
+    const grid = new NavField(x0, z0, w, h);
+    grid.setOpen((x, z) => {
+      if (!bodyFits(L.walk, x, z, r)) return false;
+      const p = pushOutOfBoxes(cars, x, z, r);
+      return p.x === x && p.z === z;
+    });
+    // pockets shut in by scenery count as closed, so nobody is ever sent into one
+    const total = grid.open.reduce((n, v) => n + v, 0);
+    for (const n of [...(L.nav?.nodes ?? []), ...L.route]) {
+      grid.solve([grid.nearestOpen(n.x, n.z)]);
+      let got = 0;
+      for (const d of grid.dist) if (d < Infinity) got++;
+      if (got < total / 2) continue; // this node is itself in a pocket: start from another one
+      for (let i = 0; i < grid.open.length; i++) if (grid.dist[i] === Infinity) grid.open[i] = 0;
+      break;
+    }
+    return grid;
+  };
+  return { cars, grid: make(CAR_NAV_R), big: make(BIG_NAV_R) };
 }

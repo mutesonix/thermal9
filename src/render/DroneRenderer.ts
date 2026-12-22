@@ -1911,6 +1911,7 @@ export class DroneRenderer {
   private fireballs!: FireballSystem;
   private smokeTrails!: SmokeTrailSystem;
   private cameraSnap = false;
+  private readonly droneViewProj = new THREE.Matrix4();
   private opWalkPhase = new Map<number, number>();
   private tracerFrames = new Map<number, number>();
 
@@ -3501,6 +3502,12 @@ export class DroneRenderer {
 
     this.camera.position.set(camX, camY, camZ);
     this.camera.lookAt(this.targetX + shakeX * 0.5, 0, this.targetZ + shakeY * 0.5);
+    if (so) {
+      // side ops bring contacts in where the player cannot see them
+      this.camera.updateMatrixWorld();
+      this.droneViewProj.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+      this.engine.setDroneView(this.droneViewProj.elements, camX, camY, camZ);
+    }
 
     // Sharp round the look point: on the FOB map that covers the wall and the ground in front of it
     this.camera.getWorldDirection(_viewDir);
