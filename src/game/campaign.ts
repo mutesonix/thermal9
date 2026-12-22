@@ -167,6 +167,8 @@ export interface CampaignState {
   storySeen: string[];
   /** Number of intel missions succeeded (drives intel story triggers & ending check) */
   intelFound: number;
+  /** Campaign days fought so far, across all districts (drives the 'day' story conversations) */
+  daysStarted?: number;
   /** Whether Mission 0 tutorial has been completed or skipped on this campaign */
   mission0Done?: boolean;
   /** Whether Sgt. Sak survived Mission 0 and joined the roster */
@@ -520,6 +522,14 @@ export function getCity(): City | null {
   if (!c) return null;
   if (!cityCache || cityCache.seed !== c.seed) cityCache = generateCity(c.seed);
   return cityCache;
+}
+
+/** A campaign day (wave) has started: count it for the between-day conversations */
+export function noteCampaignDay() {
+  const c = getCampaign();
+  if (!c) return;
+  c.daysStarted = (c.daysStarted ?? 0) + 1;
+  saveCampaign();
 }
 
 export function saveCampaign() {
