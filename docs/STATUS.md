@@ -7,6 +7,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | procedural-city | claude | #1 | Procedural downtown maps for Escort and Hunt side ops | open |
 | claude/project-thread-8bricg | claude | #41 | Wave counter shown as days (one wave = one day), text only | open |
 | campaign-reclaim | claude | #2 | OPERATION RECLAIM campaign (reclaim districts, missions, ranks) | open |
+| claude/project-thread-nefgx7 | claude | #49 | Fullscreen / windowed + window size settings (PC app and browser) | open |
 | claude/fob-base-build | claude | #15 | FOB base building in the campaign (dig, rooms, power, adjacency) | merged |
 | claude-gamedev-skills | claude | #3 | Gamedev agent skills for Claude Code | open |
 | agent-rules | claude | #4 | AGENTS.md rules, devlog, docs for multi-agent work | open |
@@ -44,6 +45,6 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-jbpjrp (r5) | claude | — | Mission 0 visual pass toward Tawan's target frame: spiked ribbed tentacles, glowing craters with heaved slabs, cracks, power lines, sandbags, rooftop clutter, signs, elevated rail | open |
 | claude/project-thread-w70x8p | claude | #38 | Standalone FX Editor (explosion / fire / smoke) + shared presets JSON the game loads | open |
 | claude/project-thread-754sa9 | claude | #36 | Player picks only WHOT/BHOT; NVG/CCTV forced by special nights (BLACKOUT, new JAMMED) | open |
-| claude/project-thread-nefgx7 | claude | #49 | Fullscreen / windowed + window size settings (PC app and browser) | open |
+| claude/project-thread-8wht5s | claude | #47 | Story script rewrite (film-style) + between-day conversations | open |
 | claude/project-thread-yboc8m | claude | #45 | Story character portraits with expressions in dialogue, comms inbox and Hive callouts | open |
 | claude/project-thread-xxqrvn | claude | #46 | Thai UI font changed from Bai Jamjuree to MiSans Thai (shipped locally) | open |
