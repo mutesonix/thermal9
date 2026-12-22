@@ -22,8 +22,28 @@ export const SPEAKER_META: Record<StorySpeaker, { code: string; name: string; ro
   narrator: { code: 'ISR-LOG', name: 'บันทึกปฏิบัติการ', role: 'ระบบโดรน MQ-9', accent: '#9CA3AF' },
 };
 
+/** Expressions that exist as art: public/assets/story/<speaker>-<mood>.webp (scripts/crop-story-portraits.py). */
+export const PORTRAIT_MOODS = {
+  thana: ['neutral', 'command', 'worried', 'rage', 'grief', 'faint_smile'],
+  dao: ['neutral', 'warm', 'afraid', 'hiding', 'sorry', 'resolve'],
+  sak: ['neutral', 'laugh', 'shout', 'shocked', 'worried', 'determined'],
+  pakorn: ['neutral', 'kind', 'concerned', 'cold', 'annoyed', 'triumph'],
+  pim: ['neutral', 'whisper', 'guilt', 'panic', 'urgent', 'relief'],
+} as const satisfies Partial<Record<StorySpeaker, readonly string[]>>;
+
+export type StoryMood = (typeof PORTRAIT_MOODS)[keyof typeof PORTRAIT_MOODS][number];
+
+/** Portrait image for a line, or null for speakers without a face (nam, news, narrator). */
+export function storyPortraitUrl(speaker: StorySpeaker, mood: StoryMood = 'neutral'): string | null {
+  const moods: readonly string[] | undefined = (PORTRAIT_MOODS as Partial<Record<StorySpeaker, readonly string[]>>)[speaker];
+  if (!moods) return null;
+  return `/assets/story/${speaker}-${moods.includes(mood) ? mood : 'neutral'}.webp`;
+}
+
 export interface StoryLine {
   speaker: StorySpeaker;
+  /** Expression on the portrait; must be one of PORTRAIT_MOODS[speaker]. Default: neutral. */
+  mood?: StoryMood;
   th: string;
 }
 

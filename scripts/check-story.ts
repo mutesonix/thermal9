@@ -1,5 +1,6 @@
 // Story data & trigger engine verification (S1).
 //   npx tsx scripts/check-story.ts
+import { existsSync } from 'node:fs';
 import { MUSIC_FILES } from '../src/game/audio';
 import { REQUIRED_STORY_TRIGGERS, type StorySpeaker } from '../src/game/story';
 
@@ -41,6 +42,11 @@ for (const scene of STORY_SCENES) {
   for (const line of scene.lines) {
     assert(VALID_SPEAKERS.has(line.speaker), `scene ${scene.id} invalid speaker: ${String(line.speaker)}`);
     assert(typeof line.th === 'string' && line.th.trim().length > 0, `scene ${scene.id} has empty line`);
+    if (line.mood !== undefined) {
+      const url = S.storyPortraitUrl(line.speaker, line.mood);
+      assert(!!url?.endsWith(`-${line.mood}.webp`), `scene ${scene.id}: ${line.speaker} has no "${line.mood}" portrait`);
+      assert(!url || existsSync(`public${url}`), `scene ${scene.id}: missing file public${url}`);
+    }
   }
   if (scene.music !== undefined) {
     assert(scene.music in MUSIC_FILES, `scene ${scene.id} invalid music key: ${scene.music}`);
