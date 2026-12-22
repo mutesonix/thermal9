@@ -3,6 +3,7 @@ import type { DroneRenderer } from '../render/DroneRenderer';
 import { GRENADES, type GameEngine } from '../game/engine';
 import { SUPPORTS } from '../config/balance';
 import { MINES } from '../config/fob';
+import { frameDue } from '../frameCap';
 
 /**
  * Round 26 (Tawan): the aim point for skills / grenades / the laser, drawn as thin HUD lock
@@ -61,8 +62,9 @@ export function TargetDesignator({
       return { x0, y0, x1, y1, cx, cy };
     };
 
-    const loop = () => {
+    const loop = (ts: number) => {
       raf = requestAnimationFrame(loop);
+      if (!frameDue(ts)) return;
       const r = rendererRef.current;
       if (!r || !aimG.current) return;
       // keep the symbology inside the sensor picture (big strips would spill onto the side panels)

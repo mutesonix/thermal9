@@ -9,6 +9,7 @@ import { GLASS_MIN_H, createGlassMaterial, createGridPlane, createHoloPass, sync
 import { gpuIdle, nextPaint, pinPrograms, withEverythingVisible } from '../render/warmup';
 import { IS_TOUCH } from '../game/device';
 import { createCityLife, type Side } from './cityMapLife';
+import { frameDue } from '../frameCap';
 
 /**
  * The campaign tacmap as a real city: a tilted 3D plan generated from the campaign seed (src/game/citymap.ts).
@@ -508,9 +509,9 @@ function createMapView(renderer: THREE.WebGLRenderer, city: City): MapView {
       stem.setAttribute('y2', py.toFixed(1));
     }
   };
-  const frame = () => {
+  const frame = (ts: number) => {
     raf = requestAnimationFrame(frame);
-    draw();
+    if (frameDue(ts)) draw();
   };
 
   const stop = () => {
@@ -546,7 +547,8 @@ function createMapView(renderer: THREE.WebGLRenderer, city: City): MapView {
       cvs.addEventListener('pointerup', onUp);
       cvs.addEventListener('pointercancel', onUp);
       cvs.addEventListener('wheel', onWheel, { passive: false });
-      frame();
+      draw();
+      raf = requestAnimationFrame(frame);
     },
     /** with `el`: only if it is still that screen's (another screen may have taken the map over already) */
     detach(el) {

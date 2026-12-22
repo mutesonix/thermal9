@@ -53,4 +53,5 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-yboc8m | claude | #45 | Story character portraits with expressions in dialogue, comms inbox and Hive callouts | open |
 | claude/project-thread-xxqrvn | claude | #46 | Thai UI font changed from Bai Jamjuree to MiSans Thai (shipped locally) | open |
 | claude/project-thread-e4rd35 | claude | #52 | Loading screen: preload every asset, prebuild Mission 0, warm all shaders before the menu | open |
+| claude/project-thread-22q5f6 | claude | #56 | Browser build held to 60 fps (PC app uncapped) | open |
 | claude/project-thread-vrtai4 | claude | — | Thana is the commander only: out of the campaign squad (old saves converted), Sak stays | open |

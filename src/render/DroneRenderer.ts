@@ -65,6 +65,7 @@ import {
 import { IS_PHONE, LITE_RENDER } from '../game/device';
 import { GlbSoldierKit, driveSoldier } from './glbSoldier';
 import { MaterialRegistry, NvgPostShader, SUN_OFFSET, THERMAL_FLASH, THERMAL_HAZE, ThermalPostShader, type DualMaterialPair } from './thermalShaders';
+import { frameDue } from '../frameCap';
 
 /**
  * GTAO renders the whole scene into its own depth/normal buffer with an override material, so smoke
@@ -1463,7 +1464,10 @@ export class DroneRenderer {
     if (this.isSoftwareGl) {
       this.afterDraw(() => this.tick());
     } else {
-      this.frameId = requestAnimationFrame(() => this.tick());
+      this.frameId = requestAnimationFrame((ts) => {
+        if (frameDue(ts)) this.tick();
+        else this.scheduleNextFrame();
+      });
     }
   }
 
