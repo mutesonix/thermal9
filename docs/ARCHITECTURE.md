@@ -23,6 +23,7 @@ drone goes back to `engine.playerOptic`, which is also what the save keeps.
 | `src/game/engine.ts` | Main game state and loop: waves, squad, enemies, grenades, fire zones, save data, night conditions |
 | `src/game/combat.ts` | Weapon stats, hit chance, armor, DPS/TTK, balance self-test |
 | `src/game/arena.ts`, `nav.ts` | Arena layouts (alley/street/plaza/compound) and walkable areas / pathing |
+| Days (player-facing) | One wave is shown to the player as one day ("DAY 05", วันที่ 5). Code, balance, unlocks and saves still use `wave`; UI and radio text print `engine.dayLabel()`, which counts from 1 inside a campaign district. Mission 0 shows no wave or day counter |
 | `src/game/sideops.ts` | Side operations (Escort, Hunt …). Endless: optional, one per break. Campaign: the district's missions are compulsory, scheduled by `missionDue` in campaign.ts (after wave 1 + before the boss wave, Hive recon after wave 2); `engine.startNextWave` refuses to deploy while one is due |
 | `src/game/meta.ts` | Meta progression: upgrade tree, weapon tiers, vault (saved locally) |
 | `src/game/audio.ts` | `SoundEngine` |
@@ -38,6 +39,7 @@ drone goes back to `engine.playerOptic`, which is also what the save keeps.
 | `src/render/fx/fxPresets.ts` + `public/fx/presets.json` | Explosion / fire / smoke tuning as data (multipliers, 1 = shipped look, + colours). `main.tsx` loads the JSON at boot; a localStorage override from the FX Editor wins in that browser; `DroneRenderer.spawnExplosionFx` / `spawnBlastClouds` / `syncFires` and `SmokeTrailSystem` read `FX` each time they spawn. See `docs/FX_EDITOR.md` |
 | `fx-editor.html` + `src/fxeditor/` | Standalone FX Editor (not part of the game UI): sliders + live preview in the game's own `DroneRenderer`; saves to `public/fx/presets.json` via the dev-server endpoint `/__fx/save` (vite.config.ts) or to this browser. Launch: `START_FX_EDITOR.bat` |
 | `src/components/` | React UI: main menu, HUD (`FlirHud`, `hud/TopTelemetryBar`, `hud/SquadDock`, `hud/UnitInspectorDrawer`, `hud/CommandDeck`), armory, gunsmith, loadout, side ops, FOB, dev panel, accounts |
+| `src/fonts.css` + `public/fonts/misans-thai/` | Thai UI font (MiSans Thai variable, shipped locally, imported by `index.css` and the FX Editor). Latin text is Switzer (CDN, `index.html`); both are in `--font-ui`. The MiSans licence requires the credit line in `src/game/credits.ts` |
 | `src/styles/aaa-hud.css` | Full-bleed viewport shell, semantic signal tokens, floating C2 docks, cooldown curtains, drawer transitions |
 | `src/account.ts` | Client for the Worker API (sign-in, cloud save) |
 | `src/game/slots.ts` | 3 profile save slots per player: live `thermal9.*` keys = active slot, others parked as `thermal9.slot.<n>` JSON; switching parks/unparks and reloads; synced to cloud with the other keys |

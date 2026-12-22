@@ -1,10 +1,13 @@
 ﻿@import "tailwindcss";
+@import "./fonts.css";
 
 /* Light, airy instrument typography: Tailwind's bold/semibold map to Switzer medium weights */
 @theme {
   --font-weight-bold: 500;
   --font-weight-semibold: 450;
   --font-weight-medium: 400;
+  /* Tailwind's default mono stack, with Thai glyphs from the game font instead of a system fallback */
+  --font-mono: 'MiSans Thai', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
 }
 
 /*
@@ -14,7 +17,7 @@
  * (Variable names keep "amber" for compatibility; the value is now white.)
  */
 :root {
-  --font-ui: 'Switzer', 'Bai Jamjuree', system-ui, sans-serif;
+  --font-ui: 'Switzer', 'MiSans Thai', system-ui, sans-serif;
   --bg-void: #050505;
   --bg-panel: #0a0a0a;
   --bg-card: #0d0d0d;
