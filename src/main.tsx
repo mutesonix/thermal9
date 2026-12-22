@@ -3,14 +3,14 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import './styles/aaa-hud.css';
-import { registerServiceWorker } from './pwa';
+import { watchForUpdates } from './pwa';
 import { initDisplay } from './display';
 import { loadFxPresets } from './render/fx/fxPresets';
 import { bootAccount, type BootState } from './account';
 import { LoginScreen } from './components/AccountScreens';
 import { DesktopUpdateWidget } from './components/UpdateButton';
 
-registerServiceWorker();
+watchForUpdates();
 // fullscreen / windowed: saved mode in the PC app, F11 + Alt+Enter everywhere
 initDisplay();
 // explosion / fire / smoke tuning from public/fx/presets.json (+ FX Editor test values in this browser)

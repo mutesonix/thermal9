@@ -40,7 +40,10 @@ import { SmokeTrailSystem } from './fx/smokeTrails';
 import { FX, hex } from './fx/fxPresets';
 import { buildArenaMeshes, buildCivilianRig, type ArenaMeshes } from './procedural/arenaMesh';
 import { createMission0Decor, type Mission0Decor } from './procedural/mission0Decor';
-import { spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
+import { preloadPsxHuman, spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
+import { buildArena, type ArenaKind, type ArenaLayout } from '../game/arena';
+import { loadMission0Layout, mission0LayoutVersion } from '../game/mission0Layout';
+import { collectMaterials, gpuIdle, loadersIdle, materialSwatches, nextPaint, pinPrograms, withEverythingVisible } from './warmup';
 import { getCityKit, loadCityKit } from './procedural/cityKit';
 import { Cell } from './siteMask';
 import {
@@ -450,9 +453,14 @@ export class DroneRenderer {
   private onKeyUpBound: (e: KeyboardEvent) => void;
   private onContextLostBound: (e: Event) => void;
 
-  constructor(container: HTMLElement, engine: GameEngine) {
+  /**
+   * `assets`: resolves when the model files are downloaded; the world is built after that, and the owner then
+   * calls warmUp() behind its loading screen. Without it (FX editor) the renderer loads and warms on its own.
+   */
+  constructor(container: HTMLElement, engine: GameEngine, private assets?: Promise<void>) {
     this.container = container;
     this.engine = engine;
+    this.warming = !!assets;
     this.isSoftwareGl = detectSoftwareWebGL();
 
     // Procedural alpha-masked textures for organic splatters, billowing smoke & blast craters
@@ -791,9 +799,9 @@ export class DroneRenderer {
     this.applyOpticState(this.engine.optic);
     this.handleResize();
     // Pre-link the NVG (lit) shader set once the GLB world is in, so the first switch to NVG doesn't hitch
-    void this.worldReady.then(() => this.prewarmOptic(this.currentOptic === 'nvg' ? 'whot' : 'nvg'));
+    if (!this.assets) void this.worldReady.then(() => this.prewarmOptic(this.currentOptic === 'nvg' ? 'whot' : 'nvg'));
 
-    if (!this.isSoftwareGl) {
+    if (!this.isSoftwareGl && !this.assets) {
       this.renderer.compile(this.scene, this.camera);
     }
 
@@ -884,6 +892,7 @@ export class DroneRenderer {
   }
 
   private async loadGlbWorld() {
+    if (this.assets) await this.assets;
     // Each asset fails soft on its own so one bad file never blocks the others
     const soft = <T,>(p: Promise<T>, what: string) => {
       this.loadTotal++;
@@ -949,8 +958,8 @@ export class DroneRenderer {
     if (import.meta.env.DEV) {
       (window as unknown as Record<string, unknown>).__thermal = { scene: this.scene, camera: this.camera, renderer: this.renderer, r: this };
     }
-    // Pre-compile every new material now (behind the loading screen) instead of hitching mid-wave
-    if (!this.isSoftwareGl) {
+    // Pre-compile every new material now instead of hitching mid-wave (with a loading screen, warmUp() does it)
+    if (!this.isSoftwareGl && !this.assets) {
       try {
         await this.renderer.compileAsync(this.scene, this.camera);
       } catch {
@@ -996,6 +1005,147 @@ export class DroneRenderer {
     this.goalYawRad = DEFAULT_YAW_RAD;
     this.goalPitchDeg = DEFAULT_PITCH_DEG;
     this.goalZoomMult = DEFAULT_ZOOM_MULT;
+  }
+
+  // ---------------------------------------------------------------- warm-up behind the loading screen
+  /** true while a loading screen covers the canvas: no frames are drawn behind it, all power goes to loading */
+  private warming = false;
+  /** the player chose not to wait (dead connection): draw now and drop the warm-up steps that are left */
+  public skipWarmUp() {
+    this.warming = false;
+    this.warmSkipped = true;
+  }
+  private warmSkipped = false;
+  /** Mission 0's scene, built and uploaded during loading, waiting for the mission to start */
+  private warmMission0: { view: NonNullable<DroneRenderer['arenaView']>; objects: THREE.Object3D[]; layout: number } | null = null;
+
+  /**
+   * Build and draw once, off screen, everything a fight can show: the FOB field, all infected / boss / turret
+   * bodies, every effect material, Mission 0 and one side-op map of each kind, in both sensor pipelines.
+   * After this no shader has to link and no big texture has to upload while the player is in control.
+   */
+  public async warmUp(characters: readonly string[], onStep: (done: number, total: number) => void) {
+    const scene = this.scene;
+    const sideOps: ArenaKind[] = ['alley', 'street', 'plaza', 'compound'];
+    const total = 5 + sideOps.length;
+    let done = 0;
+    // each step fails soft: a warm-up problem may cost a hitch later, never the game
+    const step = async (what: string, fn: () => void | Promise<void>) => {
+      if (this.disposed || this.warmSkipped) return;
+      onStep(done, total);
+      await nextPaint();
+      const t0 = performance.now();
+      try {
+        await fn();
+      } catch (e) {
+        console.warn(`[warmup] ${what} skipped`, e);
+      }
+      console.info(`[warmup] ${what}: ${Math.round(performance.now() - t0)} ms, ${this.renderer.info.programs?.length ?? 0} programs`);
+      onStep(++done, total);
+    };
+    /** build something into the scene and return the objects it added */
+    const added = <T,>(build: () => T): [T, THREE.Object3D[]] => {
+      const before = new Set(scene.children);
+      const out = build();
+      return [out, scene.children.filter((o) => !before.has(o))];
+    };
+    const optics: OpticMode[] = ['whot', 'nvg'];
+
+    const nDecals = this.decals.length;
+    const bench = new THREE.Group();
+    let dropSwatches = () => {};
+    try {
+      await step('characters', async () => {
+        await Promise.all([loadMission0Layout(), loadCityKit(), ...characters.map(preloadPsxHuman)]);
+      });
+      await step('mission 0 scene', async () => {
+        // phones: too little memory to hold a second scene
+        if (IS_PHONE) return;
+        const idle = loadersIdle();
+        const [view, objects] = added(() => this.buildArenaView(buildArena('mission0', 0), true));
+        await idle;
+        for (const o of objects) scene.remove(o);
+        this.warmMission0 = { view, objects, layout: mission0LayoutVersion() };
+      });
+      await step('fob field', async () => {
+        this.syncOperators(0);
+        this.glbZombies.fillPool(this.isSoftwareGl || IS_PHONE ? 30 : 90);
+        // things the game only builds when they first appear
+        for (const type of ['TYR', 'JUG'] as const) bench.add(createBossRigV2(type, this.modelMats, this.reg).root);
+        for (const type of ['MG', 'ROCKET']) bench.add(this.buildTurretRig(type).root);
+        if (!this.rain) this.buildRain();
+        this.rain!.visible = false;
+        this.spawnCoolingDecal(0, -20, 1, 0.7, 0.2, 30, this.craterTex, 0, 0x14130f);
+        this.spawnCoolingCorpse(0, -20, 1, 0, 1, false);
+        const swatches = materialSwatches([...collectMaterials(this), new THREE.SpriteMaterial({ map: this.smokeTex, transparent: true, depthWrite: false })]);
+        dropSwatches = swatches.dispose;
+        bench.add(swatches.group);
+        scene.add(bench);
+        // real explosions: their shock rings, debris and smoke ribbons are only built when one goes off
+        for (const o of optics) {
+          this.applyOpticState(o);
+          for (const variant of ['grenade', 'he', 'cluster', 'thermo'] as const)
+            this.spawnExplosionFx({ type: 'explosion', x: 0, y: 0.3, z: -25, radius: 5, heavy: true, variant }, o === 'nvg');
+          for (let i = 0; i < 3; i++) this.syncParticlesAndDecals(0.03);
+          await this.warmFrame(o);
+        }
+        // let them burn out (at 20 fps of game time) so nothing is left on the field
+        for (let i = 0; i < 400; i++) this.syncParticlesAndDecals(0.05);
+      });
+      // the rest is drawn together with the field: infected and effects need their shaders under those lights too
+      await step('mission 0 shaders', async () => {
+        const m0 = this.warmMission0;
+        if (!m0) return;
+        scene.add(...m0.objects);
+        try {
+          await this.warmFrame('whot');
+        } finally {
+          for (const o of m0.objects) scene.remove(o);
+        }
+      });
+      for (const kind of sideOps) {
+        await step(`side op ${kind}`, async () => {
+          const [view, objects] = added(() => this.buildArenaView(buildArena(kind, 1), true));
+          try {
+            for (const o of optics) await this.warmFrame(o, objects);
+          } finally {
+            view.meshes.dispose();
+            view.civ?.dispose();
+            for (const o of objects) scene.remove(o);
+          }
+        });
+      }
+      await step('clean up', () => undefined);
+    } finally {
+      dropSwatches();
+      bench.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) this.reg.unbind(o as THREE.Mesh);
+      });
+      scene.remove(bench);
+      while (this.decals.length > nDecals) this.removeOldestDecal();
+      this.applyOpticState(this.engine.optic);
+      this.warming = false;
+    }
+  }
+
+  /** One real frame through a sensor's whole post chain (the loading screen covers it), nothing hidden or culled */
+  private async warmFrame(mode: OpticMode, only?: readonly THREE.Object3D[]) {
+    if (this.isSoftwareGl || this.disposed) return;
+    const r = this.renderer;
+    const comp = mode === 'nvg' ? this.nvgComposer : this.thermalComposer;
+    this.applyOpticState(mode);
+    await withEverythingVisible(this.scene, async () => {
+      // link in parallel first (the page stays alive), against the buffer the real frames are drawn into
+      const prev = r.getRenderTarget();
+      r.setRenderTarget(comp.readBuffer);
+      const linked = r.compileAsync(this.scene, this.camera);
+      r.setRenderTarget(prev);
+      await linked;
+      // then the real draw: catches what compile() cannot know (shadow and AO variants) and uploads textures
+      comp.render(0);
+    }, only);
+    pinPrograms(r);
+    await gpuIdle(r);
   }
 
   private prewarmOptic(mode: OpticMode) {
@@ -1344,7 +1494,7 @@ export class DroneRenderer {
 
   private tick() {
     if (this.disposed) return;
-    if (this.suspended) {
+    if (this.suspended || this.warming) {
       this.lastTime = performance.now();
       this.frameId = window.setTimeout(() => this.tick(), 200) as unknown as number;
       return;
@@ -2731,6 +2881,27 @@ export class DroneRenderer {
   } | null = null;
   private extractionSmoke = 0;
 
+  private buildArenaView(arena: ArenaLayout, withCiv: boolean): NonNullable<DroneRenderer['arenaView']> {
+    const meshes = buildArenaMeshes(arena, this.reg, getCityKit());
+    this.scene.add(meshes.group);
+    let civ: NonNullable<DroneRenderer['arenaView']>['civ'] = null;
+    if (withCiv) {
+      if (arena.kind === 'mission0') {
+        const daoPair = this.reg.createDualMaterial({ temp: 0.9, nvgColor: 0xd0c2b4, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
+        const handle = spawnPsxHuman('Character_Female_02.fbx', 'Character_Female_02.png', this.reg, daoPair, 'idle', 0);
+        handle.root.scale.setScalar(0.93); // a head shorter than Thana (1.06)
+        this.scene.add(handle.root);
+        civ = { kind: 'psx', handle, dispose: () => handle.dispose() };
+      } else {
+        const rig = buildCivilianRig(this.reg);
+        this.scene.add(rig.root);
+        civ = { kind: 'box', rig, dispose: () => rig.dispose() };
+      }
+    }
+    const decor = arena.kind === 'mission0' ? createMission0Decor(this.reg, this.scene) : null;
+    return { seed: arena.seed, kind: arena.kind, meshes, civ, decor, kit: !!getCityKit() };
+  }
+
   private syncArena(dt: number) {
     const s = this.engine.sideOp;
     const seed = s ? s.arena.seed : -1;
@@ -2746,27 +2917,14 @@ export class DroneRenderer {
     }
     if (!s) return;
     if (!this.arenaView) {
-      const meshes = buildArenaMeshes(s.arena, this.reg, getCityKit());
-      this.scene.add(meshes.group);
-      let civ:
-        | { kind: 'psx'; handle: PsxHumanHandle; dispose: () => void }
-        | { kind: 'box'; rig: ReturnType<typeof buildCivilianRig>; dispose: () => void }
-        | null = null;
-      if (s.civ) {
-        if (s.arena.kind === 'mission0') {
-          const daoPair = this.reg.createDualMaterial({ temp: 0.9, nvgColor: 0xd0c2b4, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
-          const handle = spawnPsxHuman('Character_Female_02.fbx', 'Character_Female_02.png', this.reg, daoPair, 'idle', 0);
-          handle.root.scale.setScalar(0.93); // a head shorter than Thana (1.06)
-          this.scene.add(handle.root);
-          civ = { kind: 'psx', handle, dispose: () => handle.dispose() };
-        } else {
-          const rig = buildCivilianRig(this.reg);
-          this.scene.add(rig.root);
-          civ = { kind: 'box', rig, dispose: () => rig.dispose() };
-        }
-      }
-      const decor = s.arena.kind === 'mission0' ? createMission0Decor(this.reg, this.scene) : null;
-      this.arenaView = { seed, kind, meshes, civ, decor, kit: !!getCityKit() };
+      const warm = this.warmMission0;
+      if (kind === 'mission0' && warm && warm.layout === mission0LayoutVersion()) {
+        // built behind the loading screen: just put it on stage
+        this.warmMission0 = null;
+        this.scene.add(...warm.objects);
+        this.arenaView = warm.view;
+        this.arenaView.seed = seed;
+      } else this.arenaView = this.buildArenaView(s.arena, !!s.civ);
       this.cameraSnap = true;
     }
     const decor = this.arenaView.decor;

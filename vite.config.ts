@@ -31,6 +31,28 @@ export default defineConfig((): UserConfig => {
     plugins: [
       react(),
       tailwindcss(),
+      // The loading screen downloads every file the game uses. This lists them from public/ at build time
+      // (src/preload.ts imports it), so new models / pictures / sounds are preloaded without touching code.
+      {
+        name: 'asset-manifest',
+        resolveId: (id: string) => (id === 'virtual:asset-manifest' ? '\0asset-manifest' : undefined),
+        load(id: string) {
+          if (id !== '\0asset-manifest') return;
+          const root = path.resolve(__dirname, 'public');
+          const list: [string, number][] = [];
+          const walk = (dir: string) => {
+            for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+              const p = path.join(dir, e.name);
+              const url = '/' + path.relative(root, p).split(path.sep).join('/');
+              if (url === '/assets/aistudio') continue; // design reference, not shipped
+              if (e.isDirectory()) walk(p);
+              else if (/\.(glb|fbx|png|jpe?g|webp|svg|mp3|wav|ogg|mp4)$/i.test(e.name)) list.push([url, fs.statSync(p).size]);
+            }
+          };
+          for (const dir of ['models', 'assets', 'brand', 'intro']) if (fs.existsSync(path.join(root, dir))) walk(path.join(root, dir));
+          return `export default ${JSON.stringify(list)}`;
+        },
+      },
       // FX Editor (fx-editor.html): on the dev server, "Save to game file" writes public/fx/presets.json,
       // the shared preset file the game loads. Dev only: the hosted build has no write endpoint.
       {
