@@ -412,19 +412,15 @@ function GameApp() {
         {/* Gunship / ISR FLIR symbology (atmospheric layer + high-priority armed cue) */}
         {snap.mission0?.stage !== 'done' && <FlirHud snap={snap} rendererRef={rendererRef} />}
 
-        {/* Active Boss HP Banner with Enemy Intel SVG (positioned clear of TopTelemetryBar) */}
+        {/* Active Boss HP Banner with Enemy Intel SVG (clear of the top strip) */}
+        {/* one column under the top strip, so a boss inside a side op never covers the mission panel */}
+        <div className="absolute left-1/2 -translate-x-1/2 z-20 w-[min(520px,92vw)] flex flex-col gap-1.5" style={{ top: (compact ? 54 : 68) + (snap.armedSupport ? 56 : 0) }}>
         {snap.activeBoss && (
-          <div
-            className="aaa-dock-strong absolute left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-lg px-3 py-1.5 flex flex-col gap-1.5"
-            style={{
-              top: snap.armedSupport ? 116 : 60,
-              borderColor: 'var(--signal-danger)',
-            }}
-          >
+          <div className="hud-panel px-3 py-2 flex flex-col gap-1.5" style={{ borderColor: 'var(--signal-danger)' }}>
             <div className="flex items-center gap-2.5">
               <EnemyIntelSvg type={snap.activeBoss.type} optic={snap.optic} className="w-10 h-10" />
               <div className="flex-1 min-w-0">
-                <div className="flex justify-between items-center text-[11px] font-mono-tech mb-1 gap-2">
+                <div className="flex justify-between items-center text-[12.5px] mb-1.5 gap-2">
                   <span className="font-semibold tracking-wider truncate flex items-center gap-1.5" style={{ color: 'var(--signal-danger)' }}>
                     {snap.activeBoss.storyTag && (
                       <span
@@ -435,7 +431,7 @@ function GameApp() {
                       </span>
                     )}
                     <span className="truncate">
-                      HVT · {snap.activeBoss.name} (ARMOR {snap.activeBoss.armor})
+                      {snap.activeBoss.name} · เกราะ {snap.activeBoss.armor}
                     </span>
                   </span>
                   <span className="font-semibold shrink-0">
@@ -455,7 +451,7 @@ function GameApp() {
             </div>
 
             {snap.hiveBoss && (
-              <div className="pt-1 border-t flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono-tech" style={{ borderColor: 'var(--border-hair)' }}>
+              <div className="pt-1 border-t flex flex-wrap items-center justify-between gap-2 text-[11.5px]" style={{ borderColor: 'var(--border-hair)' }}>
                 <span style={{ color: snap.hiveBoss.weakPointOpen ? 'var(--signal-amber)' : 'var(--text-main)' }}>
                   {snap.hiveBoss.phaseLabelTh}
                 </span>
@@ -487,6 +483,8 @@ function GameApp() {
             )}
           </div>
         )}
+        {!snap.mission0 && <SideOpHud snap={snap} engine={engine} compact={compact} />}
+        </div>
 
         {/* Non-blocking Hive boss phase radio callout (S6) */}
         {snap.hiveBoss?.activeSceneId && !menuMode && !snap.mission0 && (() => {
@@ -495,7 +493,7 @@ function GameApp() {
           if (!hs || !line) return null;
           const meta = SPEAKER_META[line.speaker];
           return (
-            <div className="absolute bottom-[148px] left-1/2 -translate-x-1/2 z-20 pointer-events-none w-[min(92vw,520px)]">
+            <div className="absolute bottom-[190px] left-1/2 -translate-x-1/2 z-20 pointer-events-none w-[min(92vw,520px)]">
               <div className="border p-2.5 flex items-center gap-3 shadow-xl" style={{ background: 'rgba(6,8,10,0.92)', borderColor: meta.accent }}>
                 <StoryPortrait speaker={line.speaker} mood={line.mood} size={52} />
                 <div className="min-w-0 flex-1">
@@ -513,19 +511,18 @@ function GameApp() {
 
         {/* TOC Radio Toast */}
         <div
-          className={`absolute bottom-[114px] left-1/2 -translate-x-1/2 z-20 pointer-events-none transition-opacity duration-200 max-w-[92%] ${
+          className={`absolute bottom-[150px] left-1/2 -translate-x-1/2 z-[27] pointer-events-none transition-opacity duration-200 max-w-[92%] ${
             radioVisible && snap.mission0?.stage !== 'done' ? 'opacity-100' : 'opacity-0'
           }`}
         >
           <div
-            className="px-3 py-1 text-xs font-mono-tech whitespace-nowrap overflow-hidden text-ellipsis"
-            style={{ background: 'rgba(5,5,5,0.78)', borderLeft: '2px solid var(--signal-amber)', color: 'var(--text-main)' }}
+            className="px-3 py-1.5 text-[12.5px] whitespace-nowrap overflow-hidden text-ellipsis"
+            style={{ background: 'var(--hud-bg)', borderLeft: '2px solid var(--signal-amber)', color: 'var(--text-main)' }}
           >
             TOC // {snap.radioMessage}
           </div>
         </div>
         {!snap.mission0 && <LootFeed feed={snap.lootFeed} />}
-        {!snap.mission0 && <SideOpHud snap={snap} engine={engine} />}
       </main>
 
       {/* FLOATING C2 HUD DOCKS (hidden in Mission 0: it has its own minimal HUD) */}
@@ -543,7 +540,6 @@ function GameApp() {
           onOpenIntel={() => setShowIntel(true)}
           onOpenTutorial={() => setShowTutorial(true)}
           onOpenMenu={() => setMenuMode('pause')}
-          compact={compact}
         />
 
         <SquadDock
@@ -631,7 +627,8 @@ function GameApp() {
       <SelectionTracker
         engine={engine}
         rendererRef={rendererRef}
-        hidden={!!menuMode || showArmory || showBriefing || !!snap.mission0 || (compact && drawer !== 'squad')}
+        hidden={!!menuMode || showArmory || showBriefing || !!snap.mission0}
+        leader={!compact || drawer === 'squad'}
       />
       <TargetDesignator engine={engine} rendererRef={rendererRef} hidden={!!menuMode || showArmory || showBriefing} />
       {!booted && <LoadingScreen state={load} onSkip={() => {

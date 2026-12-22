@@ -1,9 +1,13 @@
-import { CLASSES, CLASS_STYLE, ECONOMY } from '../../config/balance';
+import { CLASSES, CLASS_STYLE, DOCTRINE_BY_ID, ECONOMY } from '../../config/balance';
 import { computeEffectiveWeaponStats, getRankDef, getXpProgress } from '../../game/combat';
 import type { GameEngine } from '../../game/engine';
-import type { UISnapshot } from '../../game/types';
-import { ClassTag } from '../../art/classIcon';
+import type { OperatorEntity, UISnapshot } from '../../game/types';
+import { ClassIcon } from '../../art/classIcon';
+import { Icon } from '../../art/uiIcons';
 import { OperatorPortraitSvg } from '../../art/tacticalSvg';
+import { EffectChip, HudBar, HudHead } from './bits';
+import { soldierName } from './soldierName';
+import { soldierEffects, soldierHealth, squadEffects } from './soldierStatus';
 
 interface SquadDockProps {
   snap: UISnapshot;
@@ -15,207 +19,160 @@ interface SquadDockProps {
 }
 
 /**
- * Floating Left Squad Dock:
- *  - Preserves `data-op-card={op.id}` for SelectionTracker leader lines.
- *  - Surfaces actionable micro-badges: ▲ PROMO (amber pulse), ! ผิดสาย (crimson), UNARMED, WIA/ACID.
- *  - Slides cleanly as a drawer on touch/compact screens.
+ * Roster panel, hanging off the top strip:
+ *  - one card per soldier: name, rank, health, ammo and whatever is acting on them right now
+ *  - effects on the whole squad are listed once, above the cards
+ *  - keeps `data-op-card={op.id}` for SelectionTracker's leader line
  */
-export function SquadDock({
-  snap,
-  engine,
-  compact,
-  drawerOpen,
-  onSelectOperator,
-  onOpenArmory,
-}: SquadDockProps) {
+export function SquadDock({ snap, engine, compact, drawerOpen, onSelectOperator, onOpenArmory }: SquadDockProps) {
   const recruitCost = ECONOMY.recruitCost(snap.operators.length);
-  const canRecruit = snap.operators.length < snap.squadCap && snap.scrap >= recruitCost;
+  const full = snap.operators.length >= snap.squadCap;
+  const canRecruit = !full && snap.scrap >= recruitCost;
+  // doctrines never run out: one chip here, spelled out in the dossier
+  const squadFx = squadEffects(snap, engine).filter((fx) => !fx.id.startsWith('doc-'));
+  if (snap.doctrines.length) {
+    squadFx.push({
+      id: 'doctrines',
+      icon: 'doctrine',
+      label: 'หลักนิยม',
+      detail: snap.doctrines.map((d) => DOCTRINE_BY_ID[d]?.thaiName ?? d).join(', '),
+      tone: 'buff',
+      value: `×${snap.doctrines.length}`,
+    });
+  }
 
   return (
     <aside
       data-drawer="left"
       data-open={drawerOpen}
-      className={
-        compact
-          ? 'c2-surface border-r flex flex-col overflow-hidden z-46'
-          : 'aaa-dock absolute left-2 top-[54px] bottom-[68px] w-[228px] z-20 flex flex-col overflow-hidden'
-      }
+      className={compact ? 'c2-surface border-r flex flex-col overflow-hidden z-46' : 'hud-panel hud-side left-[8px] w-[264px] z-20'}
     >
-      <div
-        className="px-2.5 py-1.5 border-b flex items-center justify-between shrink-0"
-        style={{ borderColor: 'var(--border-hair)', background: 'rgba(4,5,5,0.65)' }}
-      >
-        <span className="text-[10.5px] font-mono-tech font-semibold tracking-[0.14em]" style={{ color: 'var(--text-muted)' }}>
-          SQUAD · กำลังพล
-        </span>
-        <span className="text-[10.5px] font-mono-tech font-semibold" style={{ color: 'var(--text-main)' }}>
-          {snap.operators.length}/{snap.squadCap}
-        </span>
+      <HudHead icon="squad" title="SQUAD · กำลังพล" right={`${snap.operators.length}/${snap.squadCap}`} />
+
+      {squadFx.length > 0 && (
+        <div className="px-2.5 py-2 border-b shrink-0 flex flex-wrap gap-1 items-center" style={{ borderColor: 'var(--border-hair)' }}>
+          <span className="hud-label mr-0.5">ทั้งหมู่</span>
+          {squadFx.map((fx) => (
+            <EffectChip key={fx.id} fx={fx} />
+          ))}
+        </div>
+      )}
+
+      <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll flex flex-col">
+        {snap.operators.map((op) => (
+          <SoldierCard key={op.id} op={op} snap={snap} selected={op.id === snap.selectedOperatorId} onSelect={() => onSelectOperator(op.id)} onOpenArmory={onOpenArmory} />
+        ))}
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll p-1.5 flex flex-col gap-1.5">
-        {snap.operators.map((op) => {
-          const isSelected = op.id === snap.selectedOperatorId;
-          const rank = getRankDef(op.level);
-          const cls = CLASSES[op.unitClass];
-          const xpProg = getXpProgress(op.level, op.xp);
-          const canPromo = op.level < 7 && xpProg.canFieldPromote && snap.scrap >= xpProg.promoCost;
-          const st = op.weapon
-            ? computeEffectiveWeaponStats(op.weapon, op, snap.doctrines, snap.fireDisciplineTimer > 0)
-            : null;
-          const ammoPct = st
-            ? op.reloading > 0
-              ? (1 - op.reloading / Math.max(0.1, op.reloadDuration)) * 100
-              : (op.ammo / Math.max(1, st.mag)) * 100
-            : 0;
-          const lowMag = !!st && op.reloading <= 0 && ammoPct <= 25;
-          const isPenalty = st?.proficiency === 'PENALTY';
-
-          return (
-            <div
-              key={op.id}
-              data-op-card={op.id}
-              onClick={() => onSelectOperator(op.id)}
-              className="p-1.5 border cursor-pointer transition-colors flex gap-2 text-xs relative"
-              style={{
-                backgroundColor: isSelected ? 'rgba(28, 30, 30, 0.92)' : 'rgba(12, 13, 13, 0.78)',
-                borderColor: isSelected
-                  ? 'var(--signal-amber)'
-                  : canPromo
-                  ? 'var(--signal-amber-border)'
-                  : 'var(--border-hair)',
-                boxShadow: `inset 3px 0 0 ${CLASS_STYLE[op.unitClass].accent}`,
-              }}
-            >
-              <OperatorPortraitSvg
-                seed={op.portraitSeed}
-                level={op.level}
-                unitClass={op.unitClass}
-                optic={snap.optic}
-                className="w-[46px] h-[46px] shrink-0"
-              />
-
-              <div className="flex-1 min-w-0 flex flex-col justify-between gap-0.5">
-                <div className="flex justify-between items-center font-mono-tech gap-1">
-                  <span className="text-[11px] font-semibold truncate">
-                    <span style={{ color: 'var(--signal-amber)' }}>{rank.code}</span> {op.callsign.split(' ')[0]}
-                    {op.pendingPromotion && (
-                      <span className="ml-1 tp-pulse" title="เลื่อนขั้นแล้ว · เลือกคลาส/perk หลังจบวัน" style={{ color: 'var(--signal-amber)' }}>
-                        ▲
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-[9.5px] shrink-0">
-                    <ClassTag cls={op.unitClass} label={`${cls.shortTag} ${op.level}`} size={10} />
-                  </span>
-                </div>
-
-                {st ? (
-                  <>
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
-                        {st.name}
-                      </span>
-                      {canPromo && (
-                        <span
-                          className="aaa-pulse-amber px-1 text-[8.5px] font-mono-tech font-semibold shrink-0"
-                          style={{ background: 'var(--signal-amber)', color: 'var(--signal-amber-ink)' }}
-                          title="พร้อมเลื่อนยศ — คลิกเพื่อดู Unit Inspector"
-                        >
-                          ▲ PROMO
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="w-full h-1 bg-black border" style={{ borderColor: 'var(--border-hair)' }}>
-                      <div
-                        className="h-full transition-[width] duration-75"
-                        style={{
-                          width: `${Math.max(0, Math.min(100, ammoPct))}%`,
-                          backgroundColor:
-                            op.reloading > 0
-                              ? 'var(--signal-amber)'
-                              : lowMag
-                              ? 'var(--signal-danger)'
-                              : 'var(--text-main)',
-                        }}
-                      />
-                    </div>
-
-                    <div className="flex justify-between items-center text-[9.5px] font-mono-tech gap-1">
-                      <span style={{ color: op.reloading > 0 ? 'var(--signal-amber)' : 'var(--text-dim)' }}>
-                        {op.reloading > 0 ? 'RELOAD' : `${op.ammo}/${st.mag}`}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        {isPenalty && (
-                          <span
-                            className="px-1 text-[8.5px] font-semibold"
-                            style={{ background: 'var(--signal-danger-bg)', color: 'var(--signal-danger)' }}
-                            title="ถือปืนนอกสาย (-15 HIT)"
-                          >
-                            ! ผิดสาย
-                          </span>
-                        )}
-                        {op.wounded && (
-                          <span
-                            className="px-1 text-[8.5px] font-semibold"
-                            style={{ background: 'var(--signal-danger-bg)', color: 'var(--signal-danger)' }}
-                          >
-                            WIA
-                          </span>
-                        )}
-                        {op.acidDebuffTimer > 0 && (
-                          <span
-                            className="px-1 text-[8.5px] font-semibold"
-                            style={{ background: 'var(--signal-danger-bg)', color: 'var(--signal-danger)' }}
-                          >
-                            ACID
-                          </span>
-                        )}
-                        <span
-                          className="font-semibold"
-                          style={{
-                            color: op.currentHitPct < 45 ? 'var(--signal-danger)' : 'var(--text-main)',
-                          }}
-                        >
-                          {op.currentHitPct}%
-                        </span>
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenArmory();
-                    }}
-                    className="mt-1 px-1.5 py-0.5 text-[9.5px] font-mono-tech font-semibold text-left aaa-btn-danger"
-                  >
-                    UNARMED · EQUIP ▶
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <div
-        className="p-1.5 border-t shrink-0"
-        style={{ borderColor: 'var(--border-hair)', background: 'rgba(4,5,5,0.75)' }}
-      >
+      {!snap.sideOp && (
         <button
           onClick={() => engine.recruitOperator()}
           disabled={!canRecruit}
-          className={`w-full py-1.5 px-2 text-[10.5px] font-mono-tech font-semibold ${
-            canRecruit && snap.phase === 'PREP' ? 'aaa-btn-amber' : 'aaa-btn'
-          }`}
+          className="hud-key shrink-0 h-[36px] w-full disabled:opacity-60"
+          data-on={canRecruit && snap.phase === 'PREP'}
+          style={{ boxShadow: 'none', borderRight: 0, borderTop: '1px solid var(--border-hair)' }}
         >
-          {snap.operators.length >= snap.squadCap
-            ? `BARRACKS FULL (${snap.squadCap})`
-            : `+ RECRUIT PVT (${recruitCost})`}
+          <Icon name="recruit" size={14} />
+          {full ? `ที่พักเต็ม ${snap.squadCap} นาย` : `รับทหารใหม่ · ${recruitCost} SALVAGE`}
         </button>
-      </div>
+      )}
     </aside>
+  );
+}
+
+function SoldierCard({
+  op,
+  snap,
+  selected,
+  onSelect,
+  onOpenArmory,
+}: {
+  op: OperatorEntity;
+  snap: UISnapshot;
+  selected: boolean;
+  onSelect: () => void;
+  onOpenArmory: () => void;
+}) {
+  const { name, tag } = soldierName(op.callsign);
+  const rank = getRankDef(op.level);
+  const xp = getXpProgress(op.level, op.xp);
+  const canPromo = op.level < 7 && xp.canFieldPromote && snap.scrap >= xp.promoCost;
+  const st = op.weapon ? computeEffectiveWeaponStats(op.weapon, op, snap.doctrines, snap.fireDisciplineTimer > 0) : null;
+  const hp = soldierHealth(op, !!snap.sideOp);
+  const fx = soldierEffects(op, snap, st);
+  const reloading = op.reloading > 0;
+  const ammoPct = !st ? 0 : reloading ? (1 - op.reloading / Math.max(0.1, op.reloadDuration)) * 100 : (op.ammo / Math.max(1, st.mag)) * 100;
+  const ammoColor = reloading ? 'var(--signal-amber)' : ammoPct <= 25 ? 'var(--signal-danger)' : 'var(--text-main)';
+
+  return (
+    <div
+      data-op-card={op.id}
+      data-on={selected}
+      className="hud-card"
+      role="button"
+      tabIndex={0}
+      onClick={onSelect}
+      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && onSelect()}
+      title={tag ? `${tag} · ${name}` : name}
+    >
+      <OperatorPortraitSvg seed={op.portraitSeed} level={op.level} unitClass={op.unitClass} optic={snap.optic} className="w-[46px] h-[58px] shrink-0" />
+
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center justify-between gap-2 leading-[1.45]">
+          <span className="text-[13.5px] truncate" style={{ fontWeight: 500 }}>
+            {name}
+          </span>
+          <span className="shrink-0 flex items-center gap-1.5 text-[11px]" title={`${rank.title} · ${CLASSES[op.unitClass].thaiName}`}>
+            {(op.pendingPromotion || canPromo) && (
+              <span className={op.pendingPromotion ? 'tp-pulse' : undefined} style={{ color: 'var(--signal-amber)' }} title={op.pendingPromotion ? 'เลื่อนขั้นแล้ว · เลือกคลาส/perk หลังจบวัน' : 'พร้อมเลื่อนยศ'}>
+                ▲
+              </span>
+            )}
+            <span style={{ color: 'var(--text-muted)' }}>{rank.code}</span>
+            <ClassIcon cls={op.unitClass} size={15} color={CLASS_STYLE[op.unitClass].accent} />
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 mt-0.5" aria-label={`พลังชีวิต ${hp.text}`}>
+          <Icon name="hp" size={11} color={hp.color} strokeWidth={2.2} />
+          <HudBar pct={hp.pct} color={hp.color} height={6} />
+          <span className="w-[24px] text-right text-[11.5px] leading-none tabular-nums" style={{ color: hp.critical ? hp.color : 'var(--text-main)' }}>
+            {hp.text}
+          </span>
+        </div>
+
+        {st ? (
+          <>
+            <div className="flex items-baseline justify-between gap-2 mt-1 text-[11px] leading-[1.35]">
+              <span className="truncate" style={{ color: 'var(--text-muted)' }}>
+                {st.name}
+              </span>
+              <span className="shrink-0 tabular-nums" style={{ color: ammoColor }}>
+                {reloading ? `รีโหลด ${op.reloading.toFixed(1)}s` : `${op.ammo}/${st.mag}`}
+              </span>
+            </div>
+            <HudBar pct={ammoPct} color={ammoColor} height={2} style={{ marginTop: 2 }} />
+          </>
+        ) : (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenArmory();
+            }}
+            className="mt-1 w-full px-1.5 py-0.5 text-[11px] text-left aaa-btn-danger"
+          >
+            ไม่มีอาวุธ · จ่ายปืน ▶
+          </button>
+        )}
+
+        {fx.length > 0 && (
+          <div className="flex flex-wrap gap-1 mt-1.5">
+            {fx.map((f) => (
+              <EffectChip key={f.id} fx={f} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

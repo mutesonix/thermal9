@@ -5,12 +5,18 @@ import {
   CLASS_STYLE,
   MK_TIERS,
   SOLDIER_PERKS,
+  classSkillsFor,
   type TargetPriority,
 } from '../../config/balance';
+import { ClassIcon } from '../../art/classIcon';
+import { Icon } from '../../art/uiIcons';
 import { computeEffectiveWeaponStats, getRankDef, getXpProgress } from '../../game/combat';
 import type { GameEngine } from '../../game/engine';
 import type { OperatorEntity, UISnapshot } from '../../game/types';
 import { OperatorPortraitSvg, WeaponCardSvg } from '../../art/tacticalSvg';
+import { EffectRow, HudBar, HudHead } from './bits';
+import { soldierName } from './soldierName';
+import { soldierActivity, soldierEffects, soldierHealth, squadEffects } from './soldierStatus';
 
 interface UnitInspectorDrawerProps {
   snap: UISnapshot;
@@ -23,49 +29,41 @@ interface UnitInspectorDrawerProps {
   onOpenArmory: () => void;
 }
 
+const PRIORITIES: { id: TargetPriority; label: string }[] = [
+  { id: 'CLOSEST', label: 'ใกล้สุด' },
+  { id: 'STRONGEST', label: 'อึดสุด' },
+  { id: 'FASTEST', label: 'เร็วสุด' },
+];
+
 /**
- * Collapsible Floating Right Unit Dossier Drawer:
- *  - Auto-collapses when wave combat starts so the 3D kill-zone is wide open.
- *  - Re-open via `[I]`, clicking any operator in SquadDock, or clicking the slim right-edge pill.
+ * Soldier dossier on the right: who it is, health, everything acting on them with numbers and time left,
+ * then weapon, orders and skills. Collapses when a day starts so the kill-zone stays open; [I], a roster
+ * card or the tab on the right edge opens it again.
  */
-export function UnitInspectorDrawer({
-  snap,
-  engine,
-  operator,
-  open,
-  compact,
-  onOpen,
-  onClose,
-  onOpenArmory,
-}: UnitInspectorDrawerProps) {
+export function UnitInspectorDrawer({ snap, engine, operator, open, compact, onOpen, onClose, onOpenArmory }: UnitInspectorDrawerProps) {
   if (!operator) return null;
 
+  const { name, tag } = soldierName(operator.callsign);
   const rank = getRankDef(operator.level);
   const cls = CLASSES[operator.unitClass];
-  const classAccent = CLASS_STYLE[operator.unitClass].accent;
-  const xpProg = getXpProgress(operator.level, operator.xp);
+  const accent = CLASS_STYLE[operator.unitClass].accent;
+  const xp = getXpProgress(operator.level, operator.xp);
   const isMaxRank = operator.level >= 7;
-  const st = operator.weapon
-    ? computeEffectiveWeaponStats(operator.weapon, operator, snap.doctrines, snap.fireDisciplineTimer > 0)
-    : null;
-  const canPayPromo = !isMaxRank && xpProg.canFieldPromote && snap.scrap >= xpProg.promoCost;
+  const st = operator.weapon ? computeEffectiveWeaponStats(operator.weapon, operator, snap.doctrines, snap.fireDisciplineTimer > 0) : null;
+  const canPayPromo = !isMaxRank && xp.canFieldPromote && snap.scrap >= xp.promoCost;
+  const hp = soldierHealth(operator, !!snap.sideOp);
+  const doing = soldierActivity(operator, snap);
+  const effects = [...soldierEffects(operator, snap, st), ...squadEffects(snap, engine)];
+  const skills = classSkillsFor(operator.unitClass).filter((s) => operator.level >= s.level);
+  const perks = SOLDIER_PERKS.filter((p) => operator.perks.includes(p.id));
 
   return (
     <>
-      {/* Slim right-edge reopen pill when drawer is collapsed on desktop */}
       {!compact && !open && (
-        <button
-          onClick={onOpen}
-          className="aaa-dock absolute right-2 top-[54px] z-[26] px-2.5 py-1.5 flex items-center gap-2 text-[10.5px] font-mono-tech aaa-btn"
-          title="Open Unit Dossier (I)"
-        >
-          {canPayPromo && (
-            <span
-              className="w-2 h-2 aaa-pulse-amber"
-              style={{ background: 'var(--signal-amber)' }}
-            />
-          )}
-          <span className="font-semibold">{operator.callsign.split(' ')[0]}</span>
+        <button onClick={onOpen} className="hud-panel hud-key absolute right-[8px] top-[59px] h-[34px] z-[26]" style={{ color: 'var(--text-main)' }} title="เปิดข้อมูลทหาร (I)">
+          {canPayPromo && <span className="w-2 h-2 aaa-pulse-amber" style={{ background: 'var(--signal-amber)' }} />}
+          <Icon name="soldier" size={14} color="var(--signal-amber)" />
+          <span>{name}</span>
           <span className="aaa-keycap">I</span>
         </button>
       )}
@@ -73,285 +71,186 @@ export function UnitInspectorDrawer({
       <aside
         data-drawer="right"
         data-open={open}
-        className={
-          compact
-            ? 'c2-surface border-l flex flex-col overflow-hidden z-46'
-            : 'aaa-dock-strong aaa-inspector-drawer absolute right-2 top-[54px] bottom-[68px] w-[274px] z-[26] flex flex-col overflow-hidden'
-        }
+        className={compact ? 'c2-surface border-l flex flex-col overflow-hidden z-46' : 'hud-panel hud-side aaa-inspector-drawer right-[8px] w-[296px] z-[26]'}
       >
-        <div
-          className="px-2.5 py-1.5 border-b flex items-center justify-between shrink-0"
-          style={{ borderColor: 'var(--border-hair)', background: 'rgba(4,5,5,0.65)' }}
-        >
-          <span className="text-[10.5px] font-mono-tech font-semibold tracking-[0.14em]" style={{ color: 'var(--text-muted)' }}>
-            UNIT DOSSIER · หน่วยรบ
-          </span>
-          <button
-            onClick={onClose}
-            className="aaa-btn px-1.5 py-0.5 text-[10px] font-mono-tech flex items-center gap-1"
-            title="Collapse Unit Dossier (I)"
-          >
+        <HudHead icon="soldier" title="SOLDIER · ข้อมูลทหาร">
+          <button onClick={onClose} className="flex items-center gap-1.5 text-[13px] hover:text-white" style={{ color: 'var(--text-muted)' }} title="ปิดข้อมูลทหาร (I)" aria-label="ปิดข้อมูลทหาร">
             {!compact && <span className="aaa-keycap">I</span>}
-            <span>×</span>
+            <Icon name="close" size={12} />
           </button>
-        </div>
+        </HudHead>
 
-        <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll p-2.5 text-xs flex flex-col gap-2">
-          {/* Soldier Dossier Card */}
-          <div
-            className="p-2 border flex gap-2.5"
-            style={{
-              borderColor: 'var(--border-hair)',
-              background: 'rgba(13, 14, 14, 0.85)',
-              boxShadow: `inset 3px 0 0 ${classAccent}`,
-            }}
-          >
-            <OperatorPortraitSvg
-              seed={operator.portraitSeed}
-              level={operator.level}
-              unitClass={operator.unitClass}
-              optic={snap.optic}
-              className="w-[82px] h-[64px] shrink-0"
-            />
-            <div className="flex-1 min-w-0">
-              <div className="flex justify-between items-center font-mono-tech">
-                <span className="text-[10px] font-semibold" style={{ color: 'var(--signal-amber)' }}>
-                  {rank.code} · LV.{operator.level}/7
-                </span>
-                <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                  {operator.kills} KILLS
-                </span>
+        <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll">
+          {/* who */}
+          <div className="hud-section">
+            <div className="flex gap-3">
+              <OperatorPortraitSvg seed={operator.portraitSeed} level={operator.level} unitClass={operator.unitClass} optic={snap.optic} className="w-[76px] h-[92px] shrink-0" />
+              <div className="flex-1 min-w-0">
+                {tag && <div className="hud-mono">{tag}</div>}
+                <div className="text-[18px] leading-[1.4] truncate" title={name}>
+                  {name}
+                </div>
+                <div className="text-[11.5px] leading-[1.5]" style={{ color: 'var(--text-muted)' }}>
+                  <span style={{ color: 'var(--signal-amber)' }}>{rank.code}</span> · {rank.title}
+                </div>
+                <div className="text-[11.5px] leading-[1.5] flex items-center gap-1.5" style={{ color: accent }}>
+                  <ClassIcon cls={operator.unitClass} size={13} />
+                  <span className="truncate">{cls.thaiName}</span>
+                </div>
               </div>
-              <div className="font-semibold text-[13px] mt-0.5 truncate">{operator.callsign}</div>
-              <div className="text-[10.5px] truncate" style={{ color: classAccent }}>
-                {cls.thaiName}
-              </div>
+            </div>
 
-              {/* XP Bar with 50% Field Promotion notch */}
-              <div className="relative mt-1.5 w-full h-1.5 bg-black border" style={{ borderColor: 'var(--border-hair)' }}>
-                <div
-                  className="h-full transition-[width] duration-200"
-                  style={{ width: `${xpProg.pct}%`, backgroundColor: 'var(--signal-amber)' }}
-                />
-                {!isMaxRank && (
-                  <div
-                    className="absolute top-0 bottom-0 left-1/2 w-px"
-                    style={{ background: 'rgba(255,255,255,0.35)' }}
-                    title="เกณฑ์ 50% สำหรับ Field Promotion"
-                  />
-                )}
-              </div>
-              <div className="flex justify-between text-[9px] font-mono-tech mt-0.5" style={{ color: 'var(--text-dim)' }}>
-                <span>XP {operator.xp}</span>
-                <span>{isMaxRank ? 'MAX' : `${Math.round(xpProg.pct)}%`}</span>
-              </div>
+            <div className="flex items-baseline justify-between mt-2.5 text-[11.5px]">
+              <span style={{ color: 'var(--text-muted)' }}>พลังชีวิต</span>
+              <span className="tabular-nums" style={{ color: hp.color }}>
+                {operator.wounded && !snap.sideOp ? 'บาดเจ็บ' : `${hp.text} / 100`}
+              </span>
+            </div>
+            <HudBar pct={hp.pct} color={hp.color} height={8} style={{ marginTop: 3 }} />
+
+            <div className="flex items-baseline justify-between mt-2 text-[11.5px]">
+              <span style={{ color: doing.color }}>{doing.text}</span>
+              <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                ฆ่าแล้ว <span style={{ color: 'var(--text-main)' }}>{operator.kills}</span>
+              </span>
             </div>
           </div>
 
-          {/* Field Promotion CTA */}
-          <button
-            onClick={() => engine.fieldPromoteOperator(operator.id)}
-            disabled={!canPayPromo}
-            className={`w-full py-1.5 px-2.5 text-left ${canPayPromo ? 'aaa-btn-amber aaa-pulse-amber' : 'aaa-btn'}`}
-          >
-            <div className="flex justify-between items-center text-[10.5px] font-mono-tech font-semibold">
-              <span>{isMaxRank ? 'MAX RANK (CPT)' : '▲ FIELD PROMOTION'}</span>
-              <span>{isMaxRank ? '' : `${xpProg.promoCost} SALV`}</span>
-            </div>
-            <div className="text-[9.5px] mt-0.5" style={{ color: canPayPromo ? 'rgba(8,8,7,0.78)' : 'var(--text-muted)' }}>
-              {isMaxRank
-                ? 'ยศสูงสุดแล้ว'
-                : xpProg.canFieldPromote
-                ? operator.level === 1
-                  ? 'พร้อมเลื่อนเป็น PFC เพื่อเลือกสายอาชีพ'
-                  : 'พร้อมเลื่อนยศทันที'
-                : 'สะสม XP ≥ 50% เพื่อเร่งเลื่อนยศ'}
-            </div>
-          </button>
-
-          {/* Equipped Weapon Card */}
-          {operator.weapon && st ? (
-            <div
-              className="p-2 border space-y-1.5"
-              style={{ borderColor: 'var(--border-hair)', background: 'rgba(13, 14, 14, 0.85)' }}
-            >
-              <div className="flex justify-between items-center text-[9.5px] font-mono-tech" style={{ color: 'var(--text-muted)' }}>
-                <span>
-                  {st.category} · {st.caliber}
-                </span>
-                <span style={{ color: 'var(--signal-amber)' }}>Mk.{MK_TIERS[st.mk].roman}</span>
-              </div>
-
-              <WeaponCardSvg
-                weaponId={operator.weapon.baseId}
-                optic={snap.optic}
-                attachments={operator.weapon.attachments}
-                className="w-full h-11"
-              />
-
-              <div className="flex items-center justify-between gap-2">
-                <div className="font-semibold text-[12px] truncate">{st.name}</div>
-                <button
-                  onClick={onOpenArmory}
-                  className="aaa-btn px-1.5 py-0.5 text-[9.5px] font-mono-tech shrink-0"
-                  title="เปิด Armory & Gunsmith (TAB)"
-                >
-                  GEAR <span className="aaa-keycap">TAB</span>
-                </button>
-              </div>
-
-              <div
-                className="px-1.5 py-0.5 border text-[9.5px] font-mono-tech font-semibold"
-                style={{
-                  color:
-                    st.proficiency === 'PENALTY'
-                      ? 'var(--signal-danger)'
-                      : st.proficiency === 'OPTIMAL'
-                      ? 'var(--signal-ok)'
-                      : 'var(--text-muted)',
-                  borderColor:
-                    st.proficiency === 'PENALTY'
-                      ? 'var(--signal-danger)'
-                      : st.proficiency === 'OPTIMAL'
-                      ? 'rgba(121, 184, 133, 0.45)'
-                      : 'var(--border-hair)',
-                  background:
-                    st.proficiency === 'PENALTY'
-                      ? 'var(--signal-danger-bg)'
-                      : st.proficiency === 'OPTIMAL'
-                      ? 'var(--signal-ok-bg)'
-                      : 'transparent',
-                }}
-              >
-                {st.proficiencyLabel}
-              </div>
-
-              <div
-                className="grid grid-cols-3 gap-x-2 gap-y-1 text-[10px] font-mono-tech pt-1.5 border-t"
-                style={{ borderColor: 'var(--border-hair)' }}
-              >
-                <div>
-                  <span style={{ color: 'var(--text-dim)' }}>HIT </span>
-                  <strong
-                    style={{
-                      color: operator.currentHitPct < 45 ? 'var(--signal-danger)' : 'var(--signal-amber)',
-                    }}
-                  >
-                    {operator.currentHitPct}%
-                  </strong>
-                </div>
-                <div>
-                  <span style={{ color: 'var(--text-dim)' }}>DMG </span>
-                  <strong>
-                    {st.dmgPerPellet}
-                    {st.pellets > 1 ? `×${st.pellets}` : ''}
-                  </strong>
-                </div>
-                <div>
-                  <span style={{ color: 'var(--text-dim)' }}>PEN </span>
-                  <strong>{st.pen}</strong>
-                </div>
-                <div>
-                  <span style={{ color: 'var(--text-dim)' }}>RNG </span>
-                  <strong>{st.range}m</strong>
-                </div>
-                <div>
-                  <span style={{ color: 'var(--text-dim)' }}>RPM </span>
-                  <strong>{st.rpm}</strong>
-                </div>
-                <div>
-                  <span style={{ color: 'var(--text-dim)' }}>CRIT </span>
-                  <strong>{st.critPct}%</strong>
-                </div>
-              </div>
-
-              {operator.weapon.attachments.length > 0 && (
-                <div
-                  className="pt-1 border-t text-[9.5px] font-mono-tech flex flex-wrap gap-1"
-                  style={{ borderColor: 'var(--border-hair)' }}
-                >
-                  {operator.weapon.attachments.map((aid) => (
-                    <span
-                      key={aid}
-                      className="px-1.5 py-0.5 border truncate max-w-full"
-                      style={{ borderColor: 'var(--border-hair)', color: 'var(--text-muted)' }}
-                    >
-                      + {ATTACHMENT_BY_ID[aid]?.name ?? aid}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : (
-            <button onClick={onOpenArmory} className="p-2.5 aaa-btn-danger text-left text-[11px] font-mono-tech">
-              <div className="font-semibold">UNARMED · ไม่ได้ติดตั้งอาวุธ</div>
-              <div className="text-[10px] mt-0.5 opacity-85">กดเพื่อเปิดคลังแสง [TAB] จ่ายอาวุธ</div>
-            </button>
-          )}
-
-          {/* Target Priority */}
-          <div
-            className="p-2 border space-y-1"
-            style={{ borderColor: 'var(--border-hair)', background: 'rgba(13, 14, 14, 0.85)' }}
-          >
-            <div className="text-[9.5px] font-mono-tech tracking-[0.12em]" style={{ color: 'var(--text-muted)' }}>
-              TARGET PRIORITY · เป้าหมาย
-            </div>
-            <div className="grid grid-cols-3 gap-1 text-[10px] font-mono-tech">
-              {(
-                [
-                  { id: 'CLOSEST', label: 'NEAR', th: 'ใกล้สุด' },
-                  { id: 'STRONGEST', label: 'HEAVY', th: 'อึดสุด' },
-                  { id: 'FASTEST', label: 'FAST', th: 'เร็วสุด' },
-                ] as { id: TargetPriority; label: string; th: string }[]
-              ).map((m) => {
-                const active = operator.targetMode === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    onClick={() => engine.setOperatorPriority(operator.id, m.id)}
-                    className={`py-1 flex flex-col items-center leading-tight ${active ? 'aaa-btn-amber' : 'aaa-btn'}`}
-                  >
-                    <span className="font-semibold">{m.label}</span>
-                    <span className="text-[8.5px] opacity-75">{m.th}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Soldier Perks */}
-          <div className="space-y-1 mt-auto">
-            <div className="text-[9.5px] font-mono-tech tracking-[0.12em]" style={{ color: 'var(--text-muted)' }}>
-              PERKS ({operator.perks.length}/{CAPS.MAX_PERKS})
-            </div>
-            {operator.perks.length > 0 ? (
+          {/* effects */}
+          <div className="hud-section">
+            <SectionTitle right={effects.length ? String(effects.length) : undefined}>สถานะและบัฟ</SectionTitle>
+            {effects.length ? (
               <div className="flex flex-col gap-1">
-                {operator.perks.map((pid) => {
-                  const p = SOLDIER_PERKS.find((x) => x.id === pid);
-                  return p ? (
-                    <div
-                      key={pid}
-                      className="text-[10px] font-mono-tech px-1.5 py-1 border"
-                      style={{
-                        borderColor: 'var(--signal-amber-border)',
-                        background: 'var(--signal-amber-bg)',
-                        color: 'var(--signal-amber)',
-                      }}
-                    >
-                      {p.name} · <span style={{ color: 'var(--text-muted)' }}>{p.thaiName}</span>
-                    </div>
-                  ) : null;
-                })}
+                {effects.map((fx) => (
+                  <EffectRow key={fx.id} fx={fx} />
+                ))}
               </div>
             ) : (
-              <div className="text-[10px] font-mono-tech" style={{ color: 'var(--text-dim)' }}>
-                ปลดล็อกที่ยศ CPL / SSG / CPT
+              <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+                ปกติ ไม่มีบัฟหรือดีบัฟ
+              </div>
+            )}
+          </div>
+
+          {/* weapon */}
+          <div className="hud-section">
+            {operator.weapon && st ? (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[13px] truncate" style={{ fontWeight: 500 }}>
+                      {st.name}
+                    </div>
+                    <div className="hud-mono">
+                      {st.caliber} · Mk.{MK_TIERS[st.mk].roman}
+                    </div>
+                  </div>
+                  <button onClick={onOpenArmory} className="aaa-btn px-2 py-1 text-[11px] shrink-0 flex items-center gap-1.5" title="เปิด Armory และ Gunsmith (TAB)">
+                    แต่งปืน <span className="aaa-keycap">TAB</span>
+                  </button>
+                </div>
+                <WeaponCardSvg weaponId={operator.weapon.baseId} optic={snap.optic} attachments={operator.weapon.attachments} className="w-full h-12 my-1.5" />
+                <div className="grid grid-cols-3 gap-px" style={{ background: 'var(--border-hair)' }}>
+                  <Stat label="แม่นยำ" value={`${operator.currentHitPct}%`} color={operator.currentHitPct < 45 ? 'var(--signal-danger)' : 'var(--signal-amber)'} />
+                  <Stat label="ดาเมจ" value={`${st.dmgPerPellet}${st.pellets > 1 ? `×${st.pellets}` : ''}`} />
+                  <Stat label="เจาะเกราะ" value={st.pen} />
+                  <Stat label="ระยะ" value={`${st.range} ม.`} />
+                  <Stat label="นัด/นาที" value={st.rpm} />
+                  <Stat label="คริติคอล" value={`${st.critPct}%`} />
+                </div>
+                {st.proficiency === 'OPTIMAL' && (
+                  <div className="text-[11px] mt-1.5" style={{ color: 'var(--signal-ok)' }}>
+                    ปืนตรงสาย ได้โบนัสคลาสเต็ม
+                  </div>
+                )}
+                {operator.weapon.attachments.length > 0 && (
+                  <div className="text-[11px] mt-1 leading-[1.5]" style={{ color: 'var(--text-muted)' }}>
+                    {operator.weapon.attachments.map((aid) => ATTACHMENT_BY_ID[aid]?.name ?? aid).join(' · ')}
+                  </div>
+                )}
+              </>
+            ) : (
+              <button onClick={onOpenArmory} className="w-full p-2.5 aaa-btn-danger text-left text-[12px]">
+                ไม่มีอาวุธ · กดเพื่อเปิดคลังแสง <span className="aaa-keycap">TAB</span>
+              </button>
+            )}
+          </div>
+
+          {/* orders */}
+          <div className="hud-section">
+            <SectionTitle>เลือกยิงเป้า</SectionTitle>
+            <div className="grid grid-cols-3 border" style={{ borderColor: 'var(--border-hair)' }}>
+              {PRIORITIES.map((m) => (
+                <button key={m.id} onClick={() => engine.setOperatorPriority(operator.id, m.id)} className="hud-key h-[30px]" data-on={operator.targetMode === m.id}>
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* rank + skills */}
+          <div className="p-2.5">
+            <SectionTitle right={isMaxRank ? 'MAX' : `XP ${Math.round(xp.pct)}%`}>ยศและสกิล</SectionTitle>
+            <HudBar pct={xp.pct} color="var(--signal-amber)" height={3} />
+            {!isMaxRank && (
+              <button
+                onClick={() => engine.fieldPromoteOperator(operator.id)}
+                disabled={!canPayPromo}
+                className={`w-full mt-2 px-2.5 py-1.5 flex items-center justify-between text-[12px] ${canPayPromo ? 'aaa-btn-amber aaa-pulse-amber' : 'aaa-btn !opacity-60'}`}
+              >
+                <span>{xp.canFieldPromote ? '▲ เลื่อนยศทันที' : 'เลื่อนยศได้เมื่อ XP ถึง 50%'}</span>
+                <span className="tabular-nums">{xp.promoCost} SALVAGE</span>
+              </button>
+            )}
+            <ul className="mt-2 flex flex-col gap-1.5">
+              {skills.map((s) => (
+                <Skill key={s.id} name={s.name} th={s.th} color={accent} />
+              ))}
+              {perks.map((p) => (
+                <Skill key={p.id} name={p.name} th={p.desc} color="var(--signal-amber)" />
+              ))}
+            </ul>
+            {perks.length < CAPS.MAX_PERKS && (
+              <div className="text-[11px] mt-2" style={{ color: 'var(--text-dim)' }}>
+                PERK {perks.length}/{CAPS.MAX_PERKS} · เลือกเพิ่มที่ยศ CPL, SSG, CPT
               </div>
             )}
           </div>
         </div>
       </aside>
     </>
+  );
+}
+
+function SectionTitle({ children, right }: { children: string; right?: string }) {
+  return (
+    <div className="flex items-baseline justify-between mb-1.5 text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+      <span>{children}</span>
+      {right && <span className="hud-mono">{right}</span>}
+    </div>
+  );
+}
+
+function Stat({ label, value, color }: { label: string; value: string | number; color?: string }) {
+  return (
+    <div className="px-2 py-1.5" style={{ background: 'var(--bg-panel)' }}>
+      <div className="text-[14px] leading-tight tabular-nums" style={{ color: color ?? 'var(--text-main)' }}>
+        {value}
+      </div>
+      <div className="text-[10.5px] leading-[1.4]" style={{ color: 'var(--text-muted)' }}>
+        {label}
+      </div>
+    </div>
+  );
+}
+
+function Skill({ name, th, color }: { name: string; th: string; color: string }) {
+  return (
+    <li className="pl-2.5 leading-[1.5]" style={{ boxShadow: `inset 2px 0 0 ${color}` }}>
+      <div className="text-[11.5px]">{name}</div>
+      <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+        {th}
+      </div>
+    </li>
   );
 }

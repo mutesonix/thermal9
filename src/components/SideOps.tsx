@@ -1,3 +1,4 @@
+import { soldierName } from './hud/soldierName';
 import { useEffect, useState } from 'react';
 import { ATTACHMENT_BY_ID, ATTACHMENT_TIERS, TIER_ORDER, WEAPON_BY_ID } from '../config/balance';
 import type { GameEngine } from '../game/engine';
@@ -228,31 +229,31 @@ export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engi
 }
 
 /** Live op panel (top centre): clock / convoy, team HP, haul by loot class, withdraw */
-export function SideOpHud({ snap, engine }: { snap: UISnapshot; engine: GameEngine }) {
+export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine: GameEngine; compact: boolean }) {
   const [confirm, setConfirm] = useState(false);
   const s = snap.sideOp;
   if (!s) return null;
   const def = opView(snap, s.id);
   const counts = TIER_ORDER.map((t) => [t, s.haul.filter((h) => h.tier === t).length] as const).filter(([, n]) => n > 0);
   return (
-    <div className="absolute left-1/2 -translate-x-1/2 top-[64px] z-30 w-[min(520px,92vw)] border tp-fade" style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.82)', fontFamily: 'var(--font-ui)' }}>
+    <div className="hud-panel tp-fade">
       <div className="px-3 py-2 flex items-center gap-3 border-b" style={{ borderColor: 'var(--border-hair)' }}>
         <span className="tp-display text-[26px]">{def.code}</span>
         <div className="flex-1 min-w-0">
-          <div className="text-[12px] tracking-[0.14em]">{def.name.toUpperCase()}</div>
-          <div className="tp-label truncate">{def.objective}</div>
+          <div className="text-[13px] tracking-[0.08em]">{def.name.toUpperCase()}</div>
+          <div className="text-[11.5px] leading-[1.5] truncate" style={{ color: 'var(--text-muted)' }}>{def.objective}</div>
         </div>
         {s.timeLeft !== null ? (
           <div className="text-right">
             <div className="tp-num text-[26px] leading-none" style={{ color: s.timeLeft < 15 ? 'var(--accent-crimson)' : undefined }}>
               {Math.floor(s.timeLeft / 60)}:{pad(Math.ceil(s.timeLeft) % 60)}
             </div>
-            <div className="tp-label">EXFIL</div>
+            <div className="hud-label">เวลาถอนตัว</div>
           </div>
         ) : (
           <div className="text-right">
             <div className="tp-num text-[26px] leading-none">{pad(s.hostiles)}</div>
-            <div className="tp-label">Hostiles</div>
+            <div className="hud-label">ผู้ติดเชื้อ</div>
           </div>
         )}
       </div>
@@ -266,43 +267,46 @@ export function SideOpHud({ snap, engine }: { snap: UISnapshot; engine: GameEngi
       )}
       {s.progress !== null && (
         <div className="px-3 pt-2">
-          <div className="flex justify-between tp-label">
-            <span>{s.id === 'convoy' ? 'TO PICKUP' : 'ALLEY SWEPT'}</span>
+          <div className="flex justify-between hud-label">
+            <span>{s.id === 'convoy' ? 'ระยะถึงจุดรับ' : 'เคลียร์ซอยแล้ว'}</span>
             <span>{Math.round(s.progress * 100)}%</span>
           </div>
-          <div className="h-[3px] mt-1" style={{ background: 'var(--border-hair)' }}>
+          <div className="h-[5px] mt-1" style={{ background: 'rgba(255,255,255,0.13)' }}>
             <div className="h-full" style={{ width: `${s.progress * 100}%`, background: 'var(--text-dim, #9a9a9a)' }} />
           </div>
         </div>
       )}
       {s.convoyHp !== null && (
         <div className="px-3 pt-2">
-          <div className="flex justify-between tp-label">
-            <span>VIP</span>
+          <div className="flex justify-between hud-label">
+            <span>พลเรือน</span>
             <span>{Math.round((s.convoyHp / s.convoyMaxHp) * 100)}%</span>
           </div>
-          <div className="h-[3px] mt-1" style={{ background: 'var(--border-hair)' }}>
+          <div className="h-[5px] mt-1" style={{ background: 'rgba(255,255,255,0.13)' }}>
             <div className="h-full" style={{ width: `${(s.convoyHp / s.convoyMaxHp) * 100}%`, background: s.convoyHp < s.convoyMaxHp * 0.35 ? 'var(--accent-crimson)' : 'var(--text-main)' }} />
           </div>
         </div>
       )}
+      {/* on a PC the roster panel already shows the team's health */}
+      {(compact || s.kia.length > 0) && (
       <div className="px-3 py-2 grid grid-cols-3 gap-2">
-        {s.team.map((t) => (
+        {compact && s.team.map((t) => (
           <div key={t.id} className="min-w-0">
-            <div className="text-[10.5px] truncate">{t.callsign.split(' ')[0]}</div>
-            <div className="h-[3px] mt-1" style={{ background: 'var(--border-hair)' }}>
-              <div className="h-full" style={{ width: `${t.hp}%`, background: t.hp < SIDE_OP_RULES.WOUND_PCT ? 'var(--accent-crimson)' : 'var(--text-main)' }} />
+            <div className="text-[11.5px] truncate">{soldierName(t.callsign).short}</div>
+            <div className="h-[5px] mt-1" style={{ background: 'rgba(255,255,255,0.13)' }}>
+              <div className="h-full" style={{ width: `${t.hp}%`, background: t.hp < SIDE_OP_RULES.WOUND_PCT ? 'var(--accent-crimson)' : 'var(--signal-ok)' }} />
             </div>
           </div>
         ))}
         {s.kia.map((k) => (
-          <div key={k} className="min-w-0 text-[10.5px] truncate" style={{ color: 'var(--accent-crimson)' }}>
-            ✕ {k.split(' ')[0]} KIA
+          <div key={k} className="min-w-0 text-[11.5px] truncate" style={{ color: 'var(--accent-crimson)' }}>
+            ✕ {soldierName(k).short} KIA
           </div>
         ))}
       </div>
+      )}
       <div className="px-3 py-2 border-t flex items-center gap-2 flex-wrap" style={{ borderColor: 'var(--border-hair)' }}>
-        <span className="tp-label">HAUL</span>
+        <span className="hud-label">ของที่เก็บได้</span>
         {counts.length === 0 && <span className="text-[11px]" style={{ color: 'var(--text-dim)' }}>—</span>}
         {counts.map(([t, n]) => (
           <span key={t} className="text-[11px] tracking-[0.08em]" style={{ color: ATTACHMENT_TIERS[t].color }}>
@@ -315,7 +319,7 @@ export function SideOpHud({ snap, engine }: { snap: UISnapshot; engine: GameEngi
           onClick={() => (confirm ? engine.withdrawSideOp() : setConfirm(true))}
           onMouseLeave={() => setConfirm(false)}
         >
-          {confirm ? (snap.sideOp?.mission ? 'CONFIRM · นับว่าภารกิจล้มเหลว' : 'CONFIRM · เก็บได้ครึ่งเดียว') : 'WITHDRAW'}
+          {confirm ? (snap.sideOp?.mission ? 'ยืนยัน · นับว่าภารกิจล้มเหลว' : 'ยืนยัน · เก็บได้ครึ่งเดียว') : 'ถอนตัว'}
         </button>
       </div>
     </div>
