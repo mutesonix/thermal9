@@ -1,7 +1,7 @@
 # Battle HUD in the tacpad look, with health, names and buffs
 - Date: 2026-12-22
 - Agent: claude
-- Branch / PR: claude/project-thread-j4n9pl
+- Branch / PR: claude/project-thread-j4n9pl · #69
 - สรุป: HUD ในสนามรบเป็นกรอบเดียวแบบ tacpad · การ์ดทหารบอกชื่อ เลือด กระสุน และบัฟ/ดีบัฟพร้อมเวลาที่เหลือ · มีแถบเลือดกับชื่อใต้ตัวทหารทุกคนในสนาม
 
 ## What changed

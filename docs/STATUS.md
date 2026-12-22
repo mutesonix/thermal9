@@ -66,4 +66,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | gemini/story-s7-ending | gemini | #34 | S7: Podium choice ending, intel-branched epilogue, credits & post-credit | merged via claude/project-thread-a4eace |
 | claude/project-thread-hpv7a4 | claude | #62 | Side ops: infected never appear on camera or cut through scenery, difficulty climbs by day | open |
 | claude/project-thread-owaqn7 | claude | #64 | Filmic depth of field with a FILMIC / OFF setting (on top of #63) | open |
-| claude/project-thread-j4n9pl | claude | — | Battle HUD in the tacpad look: soldier health, name, buffs on cards, in the dossier and under each soldier | open |
+| claude/project-thread-j4n9pl | claude | #69 | Battle HUD in the tacpad look: soldier health, name, buffs on cards, in the dossier and under each soldier | open |
