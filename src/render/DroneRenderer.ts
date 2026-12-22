@@ -1,11 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { AfterimagePass } from 'three/addons/postprocessing/AfterimagePass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { WAVE_CONFIG, WEAPON_BY_ID, type FovMode, type OpticMode, type QualityMode } from '../config/balance';
 import { SoundEngine } from '../game/audio';
@@ -13,6 +11,8 @@ import { computeEffectiveWeaponStats } from '../game/combat';
 import { FLARE_BURN, FLARE_RISE, flareRadius, type GameEngine } from '../game/engine';
 import { FlameSystem } from './fx/flames';
 import { FireFlipbook } from './fx/fireFlipbook';
+import { FilmicDofPass, SceneDepthPass } from './fx/filmicDof';
+import { depthOfFieldOn, onDepthOfField } from '../lens';
 import { SIDE_OP_RULES } from '../game/sideops';
 import { MISSION0_CRASH } from '../game/mission0';
 import type { ThermalEvent } from '../game/types';
@@ -285,6 +285,7 @@ const MOTION_TRAIL_DAMP = 0.62;
 const _tmpVec = new THREE.Vector3();
 const _upAxis = new THREE.Vector3(0, 1, 0);
 const _projVec = new THREE.Vector3();
+const _viewDir = new THREE.Vector3();
 
 // Default tactical gimbal framing: shows ALL soldiers + FOB barricades at bottom & 68m of highway kill-zone!
 // Locked sensor framing (Tawan's chosen shot): oblique ~34° look over the FOB wall down the
@@ -293,6 +294,10 @@ const DEFAULT_TARGET_X = 1.5;
 const DEFAULT_TARGET_Z = -14;
 const DEFAULT_YAW_RAD = 0.57;
 const DEFAULT_PITCH_DEG = 34;
+/** Depth of field: fully sharp within this share of the focus distance, both ways */
+const SHARP_BAND = 0.17;
+/** Side ops look down steeply: the street is nearly flat to the lens, so a tighter band only softens the rooftops */
+const SHARP_BAND_SIDE_OP = 0.09;
 /** side ops look down steeply into the alleys */
 const SIDE_OP_PITCH_DEG = 68;
 const DEFAULT_ZOOM_MULT = 0.7;
@@ -315,11 +320,12 @@ export class DroneRenderer {
   private thermalRT: THREE.WebGLRenderTarget;
   private thermalComposer: EffectComposer;
   private thermalPostPass: ShaderPass;
-  private thermalDof: BokehPass;
+  private thermalDof: FilmicDofPass;
+  private offDofSetting: () => void;
   private thermalAo: GTAOPass | null = null;
   private nvgAo: GTAOPass | null = null;
   private dressing: DressingHandles;
-  private nvgDof: BokehPass;
+  private nvgDof: FilmicDofPass;
   private nvgComposer: EffectComposer;
   private nvgBloomPass: UnrealBloomPass;
   private nvgPostPass: ShaderPass;
@@ -714,9 +720,11 @@ export class DroneRenderer {
       samples: this.isSoftwareGl || IS_PHONE ? 0 : LITE_RENDER ? 2 : 4, // MSAA: clean silhouettes instead of stair-stepped edges
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
+      depthTexture: new THREE.DepthTexture(640, 512, THREE.UnsignedIntType), // read by the depth of field
     });
     this.thermalComposer = new EffectComposer(this.renderer, this.thermalRT);
-    this.thermalComposer.addPass(new RenderPass(this.scene, this.camera));
+    const thermalScene = new SceneDepthPass(this.scene, this.camera);
+    this.thermalComposer.addPass(thermalScene);
     // round 19: ground-truth ambient occlusion (contact shading in corners, under cars, along walls); HIGH only
     if (!this.isSoftwareGl && !IS_PHONE) {
       this.thermalAo = new GTAOPass(this.scene, this.camera, 640, 512);
@@ -725,13 +733,14 @@ export class DroneRenderer {
       aoSkipTransparent(this.thermalAo);
       this.thermalComposer.addPass(this.thermalAo);
     }
-    // Telephoto depth of field: the look point is sharp, the near wall edge and the far avenue soften
-    this.thermalDof = new BokehPass(this.scene, this.camera, { focus: 80, aperture: 0.00011, maxblur: 0.0045 });
+    // Filmic depth of field: the look point is sharp, the near wall edge and the far avenue melt into bokeh
+    this.thermalDof = new FilmicDofPass(thermalScene, this.camera, 640, 512);
     this.thermalComposer.addPass(this.thermalDof);
     // Drone-video persistence: hot movers leave a faint, fast-fading smear (applied to the heat image,
     // before the palette / grain pass, so the sensor noise itself stays crisp)
     this.thermalComposer.addPass(new AfterimagePass(MOTION_TRAIL_DAMP));
     this.thermalPostPass = new ShaderPass(ThermalPostShader);
+    this.thermalPostPass.uniforms.tCoc.value = this.thermalDof.cocTexture;
     this.thermalComposer.addPass(this.thermalPostPass);
 
     // NVG renders at the same low 640x512 sensor resolution as FLIR (soft intensified-tube look, cheap)
@@ -739,9 +748,11 @@ export class DroneRenderer {
       samples: this.isSoftwareGl || IS_PHONE ? 0 : 2,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
+      depthTexture: new THREE.DepthTexture(640, 512, THREE.UnsignedIntType),
     });
     this.nvgComposer = new EffectComposer(this.renderer, nvgRT);
-    this.nvgComposer.addPass(new RenderPass(this.scene, this.camera));
+    const nvgScene = new SceneDepthPass(this.scene, this.camera);
+    this.nvgComposer.addPass(nvgScene);
     if (!this.isSoftwareGl && !IS_PHONE) {
       this.nvgAo = new GTAOPass(this.scene, this.camera, 640, 512);
       this.nvgAo.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.5, thickness: 2.0, scale: 1.0, samples: 12 });
@@ -749,7 +760,7 @@ export class DroneRenderer {
       aoSkipTransparent(this.nvgAo);
       this.nvgComposer.addPass(this.nvgAo);
     }
-    this.nvgDof = new BokehPass(this.scene, this.camera, { focus: 80, aperture: 0.00011, maxblur: 0.004 });
+    this.nvgDof = new FilmicDofPass(nvgScene, this.camera, 640, 512);
     this.nvgComposer.addPass(this.nvgDof);
     this.nvgBloomPass = new UnrealBloomPass(
       new THREE.Vector2(320, 256),
@@ -761,6 +772,9 @@ export class DroneRenderer {
     this.nvgComposer.addPass(new AfterimagePass(MOTION_TRAIL_DAMP));
     this.nvgPostPass = new ShaderPass(NvgPostShader);
     this.nvgComposer.addPass(this.nvgPostPass);
+
+    this.offDofSetting = onDepthOfField(() => this.applyQualityState(this.currentQuality));
+    this.applyQualityState(this.engine.quality); // also applies the saved depth of field choice
 
     // Bind events (including RMB Pan, Shift+RMB / MMB Orbit, Wheel Zoom, WASD Pan)
     this.onResizeBound = () => this.handleResize();
@@ -1287,11 +1301,10 @@ export class DroneRenderer {
     this.renderer.shadowMap.enabled = high;
     this.moonLight.castShadow = high;
     this.nvgBloomPass.enabled = high;
-    this.thermalDof.enabled = high;
     if (this.thermalAo) this.thermalAo.enabled = high;
     if (this.nvgAo) this.nvgAo.enabled = high;
-    // NVG DoF re-renders the whole scene into a depth buffer every frame; invisible on a soft tube image
-    this.nvgDof.enabled = false;
+    this.thermalDof.enabled = this.nvgDof.enabled = high && depthOfFieldOn();
+    this.thermalPostPass.uniforms.uDof.value = this.thermalDof.enabled ? 1 : 0;
 
     // Both presets keep the 640x512 uncooled-sensor look (soft, compressed downlink feel);
     // HIGH adds real-time shadows, bloom and depth of field on top.
@@ -3444,6 +3457,7 @@ export class DroneRenderer {
     this.goalZoomMult = THREE.MathUtils.clamp(this.goalZoomMult, ZOOM_MIN, ZOOM_MAX);
 
     // Smooth exponential damping for stabilized drone gimbal (a map change cuts straight over)
+    const cut = this.cameraSnap;
     if (this.cameraSnap) {
       this.cameraSnap = false;
       this.targetX = this.goalTargetX;
@@ -3488,14 +3502,20 @@ export class DroneRenderer {
     this.camera.position.set(camX, camY, camZ);
     this.camera.lookAt(this.targetX + shakeX * 0.5, 0, this.targetZ + shakeY * 0.5);
 
-    // Focus the DoF on the look point (slant range); narrower FOV = shallower depth of field
-    const focus = this.camera.position.distanceTo(_projVec.set(this.targetX, 0, this.targetZ));
-    // gentle: ~±25 m around the look point stays crisp, the foreground wall and far avenue soften
-    const aperture = 0.00011 * (34 / this.currentFov);
-    for (const dof of [this.thermalDof, this.nvgDof]) {
-      (dof.uniforms as Record<string, { value: number }>).focus.value = focus;
-      (dof.uniforms as Record<string, { value: number }>).aperture.value = aperture;
+    // Sharp round the look point: on the FOB map that covers the wall and the ground in front of it
+    this.camera.getWorldDirection(_viewDir);
+    const viewDepth = (x: number, z: number) => _projVec.set(x, 0, z).sub(this.camera.position).dot(_viewDir);
+    const focus = viewDepth(this.targetX, this.targetZ);
+    const band = so && !isM0Cam ? SHARP_BAND_SIDE_OP : SHARP_BAND;
+    let sharpNear = focus * (1 - band);
+    let sharpFar = focus * (1 + band);
+    // while the player holds the IR mark, the sharp range reaches out to what is being marked; the squad stays in it
+    if (this.engine.laserActive) {
+      const mark = viewDepth(this.engine.laserWorldX, this.engine.laserWorldZ);
+      sharpNear = Math.min(sharpNear, mark * 0.95);
+      sharpFar = Math.max(sharpFar, mark * 1.05);
     }
+    for (const dof of [this.thermalDof, this.nvgDof]) dof.pullFocus(sharpNear, sharpFar, dt, cut);
 
     // Keep the sun's shadow map centred on what the sensor is looking at (snapped to texels to avoid shimmer)
     const texel = (62 * 2) / 4096;
@@ -3568,6 +3588,9 @@ export class DroneRenderer {
 
   public dispose() {
     this.disposed = true;
+    this.offDofSetting();
+    this.thermalDof.dispose();
+    this.nvgDof.dispose();
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
     const dom = this.renderer.domElement;

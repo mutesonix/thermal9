@@ -63,3 +63,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | gemini/story-s7-ending | gemini | #34 | S7: Podium choice ending, intel-branched epilogue, credits & post-credit | merged via claude/project-thread-a4eace |
 | claude/project-thread-cqv2hb | claude | — | Black shadow wedges on the ground in WHOT/BHOT (stale explosion-light shadow) | open |
 | claude/project-thread-xugokf | claude | #63 | Mission 0's cars, litter, wires, fog and smoke on every side-op map and the FOB map (on top of #60 and #61) | open |
+| claude/project-thread-owaqn7 | claude | — | Filmic depth of field with a FILMIC / OFF setting (on top of #63) | open |

@@ -304,6 +304,8 @@ export const ThermalPostShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     uResolution: { value: new THREE.Vector2(640, 512) },
+    tCoc: { value: null as THREE.Texture | null }, // depth of field: how blurred each pixel is (screen heights)
+    uDof: { value: 0.0 }, // 1 = depth of field is on
     uJpeg: { value: 1.0 }, // downlink compression artefacts (8x8 blocking + quantisation)
     uTime: { value: 0 },
     uInvert: { value: 0.0 }, // 0 = WHOT, 1 = BHOT
@@ -329,6 +331,8 @@ export const ThermalPostShader = {
     uniform float uWhiteout;
     uniform float uZoomPixel;
     uniform float uJpeg;
+    uniform sampler2D tCoc;
+    uniform float uDof;
     varying vec2 vUv;
 
     float rand(vec2 co) {
@@ -347,7 +351,9 @@ export const ThermalPostShader = {
       // per-block random quantiser like a varying bitrate
       float q = mix(60.0, 110.0, rand(floor(px / 8.0) + 3.1));
       float blocked = mix(val, m, 0.55 * flatness);
-      return mix(val, floor(blocked * q + 0.5) / q, uJpeg);
+      // the blocks would chop up smooth out-of-focus areas, so they fade out there
+      float soft = uDof * smoothstep(0.002, 0.007, abs(texture2D(tCoc, uv).r));
+      return mix(val, floor(blocked * q + 0.5) / q, uJpeg * (1.0 - soft));
     }
 
     void main() {

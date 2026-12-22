@@ -1,23 +1,34 @@
 import type { ReactNode } from 'react';
+import { setDepthOfField, useDepthOfField } from '../lens';
 import { setFullscreen, setWindowSize, useDisplay } from '../display';
 
 /**
- * Fullscreen / windowed rows for both settings panels (front-end hub and in-game menu).
+ * Depth of field and fullscreen / windowed rows for both settings panels (front-end hub and in-game menu).
  * `cell` = the in-game menu's tp-cell grid rows; `row` = the hub settings modal's hairline rows (as VolumeSliders).
  */
 export function DisplaySettings({ variant }: { variant: 'row' | 'cell' }) {
   const d = useDisplay();
-  if (!d.supported) return null;
+  const dof = useDepthOfField();
   return (
     <>
-      <Line variant={variant} label="Display" th="หน้าจอ · F11">
-        <Chip on={d.fullscreen} onClick={() => void setFullscreen(true)}>
-          FULLSCREEN
+      <Line variant={variant} label="Depth of field" th="ชัดตื้น · RENDER HIGH">
+        <Chip on={dof} onClick={() => setDepthOfField(true)}>
+          FILMIC
         </Chip>
-        <Chip on={!d.fullscreen} onClick={() => void setFullscreen(false)}>
-          WINDOWED
+        <Chip on={!dof} onClick={() => setDepthOfField(false)}>
+          OFF
         </Chip>
       </Line>
+      {d.supported && (
+        <Line variant={variant} label="Display" th="หน้าจอ · F11">
+          <Chip on={d.fullscreen} onClick={() => void setFullscreen(true)}>
+            FULLSCREEN
+          </Chip>
+          <Chip on={!d.fullscreen} onClick={() => void setFullscreen(false)}>
+            WINDOWED
+          </Chip>
+        </Line>
+      )}
       {d.desktop && !d.fullscreen && (
         <Line variant={variant} label="Window" th="ขนาดหน้าต่าง">
           {d.presets.map((p) => (
