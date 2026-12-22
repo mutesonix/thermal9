@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-22
 - **Agent:** claude
-- **Branch / PR:** claude/project-thread-smgold / PR_LINK
+- **Branch / PR:** claude/project-thread-smgold / #73
 
 ## สรุป
 
