@@ -1,4 +1,5 @@
 import { CLASSES, CLASS_STYLE, DOCTRINE_BY_ID, ECONOMY } from '../../config/balance';
+import { MEDKIT } from '../../config/fob';
 import { computeEffectiveWeaponStats, getRankDef, getXpProgress } from '../../game/combat';
 import type { GameEngine } from '../../game/engine';
 import type { OperatorEntity, UISnapshot } from '../../game/types';
@@ -60,7 +61,7 @@ export function SquadDock({ snap, engine, compact, drawerOpen, onSelectOperator,
 
       <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll flex flex-col">
         {snap.operators.map((op) => (
-          <SoldierCard key={op.id} op={op} snap={snap} selected={op.id === snap.selectedOperatorId} onSelect={() => onSelectOperator(op.id)} onOpenArmory={onOpenArmory} />
+          <SoldierCard key={op.id} op={op} snap={snap} engine={engine} selected={op.id === snap.selectedOperatorId} onSelect={() => onSelectOperator(op.id)} onOpenArmory={onOpenArmory} />
         ))}
       </div>
 
@@ -83,12 +84,14 @@ export function SquadDock({ snap, engine, compact, drawerOpen, onSelectOperator,
 function SoldierCard({
   op,
   snap,
+  engine,
   selected,
   onSelect,
   onOpenArmory,
 }: {
   op: OperatorEntity;
   snap: UISnapshot;
+  engine: GameEngine;
   selected: boolean;
   onSelect: () => void;
   onOpenArmory: () => void;
@@ -100,6 +103,8 @@ function SoldierCard({
   const st = op.weapon ? computeEffectiveWeaponStats(op.weapon, op, snap.doctrines, snap.fireDisciplineTimer > 0) : null;
   const hp = soldierHealth(op, !!snap.sideOp);
   const fx = soldierEffects(op, snap, st);
+  // hurt on a side op, or sitting the day out at the FOB (no kits there: the button leads to the shop)
+  const canPatch = snap.sideOp ? !engine.medkitBlock(op.id) && hp.pct < 80 : !!op.wounded && snap.phase === 'PREP';
   const reloading = op.reloading > 0;
   const ammoPct = !st ? 0 : reloading ? (1 - op.reloading / Math.max(0.1, op.reloadDuration)) * 100 : (op.ammo / Math.max(1, st.mag)) * 100;
   const ammoColor = reloading ? 'var(--signal-amber)' : ammoPct <= 25 ? 'var(--signal-danger)' : 'var(--text-main)';
@@ -162,6 +167,22 @@ function SoldierCard({
             className="mt-1 w-full px-1.5 py-0.5 text-[11px] text-left aaa-btn-danger"
           >
             ไม่มีอาวุธ · จ่ายปืน ▶
+          </button>
+        )}
+
+        {canPatch && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              if (snap.medkits > 0) engine.useMedkit(op.id);
+              else onOpenArmory();
+            }}
+            className="mt-1.5 w-full px-1.5 py-0.5 text-[11px] flex items-center gap-1.5 aaa-btn"
+            style={{ color: 'var(--signal-ok)' }}
+            title={snap.sideOp ? `ฟื้น +${MEDKIT.HEAL} HP ใน ${MEDKIT.TIME} วิ ระหว่างนั้นยิงไม่ได้` : 'หายบาดเจ็บทันที ออกรบวันถัดไปได้'}
+          >
+            <Icon name="medkit" size={12} />
+            {snap.medkits > 0 ? `ใช้ medkit (เหลือ ${snap.medkits})` : 'ซื้อ medkit ที่ ARMORY'}
           </button>
         )}
 

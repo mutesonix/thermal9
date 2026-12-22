@@ -2760,7 +2760,8 @@ export class DroneRenderer {
           x: op.x,
           z: op.z,
           yaw: rig.currentYaw,
-          reloading: isReloading,
+          // hands busy with a dressing read like the reload at drone height
+          reloading: isReloading || (!!op.treating && op.treating.left < op.treating.total),
           fired: op.muzzleFlash > 0,
           hp: op.hp,
           handgun: cat === 'HANDGUN',

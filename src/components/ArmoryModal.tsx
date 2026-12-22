@@ -19,7 +19,7 @@ import {
   type AttachmentSlot,
   type WeaponCategory,
 } from '../config/balance';
-import { SPECIALIST_RULES } from '../config/fob';
+import { SPECIALIST_ORDER, specialistUnlock } from '../config/fob';
 import { computeEffectiveWeaponStats, getRankDef, isWeaponProficient } from '../game/combat';
 import { GRENADES, type GameEngine } from '../game/engine';
 import { WEAPON_TIERS } from '../game/meta';
@@ -107,7 +107,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
   const buyForOp = buyForId != null ? snap.operators.find((o) => o.id === buyForId) ?? null : null;
   const nadeCount = snap.grenades.frag + snap.grenades.flash + snap.grenades.stun + snap.grenades.flare + snap.grenades.molotov;
   const unlockedWeaponsCount = WEAPONS.filter((w) => engine.weaponUnlocked(w.unlockWave)).length;
-  const specialistsLocked = snap.wave < SPECIALIST_RULES.UNLOCK_WAVE;
+  const specialistsLocked = SPECIALIST_ORDER.every((cls) => snap.wave < specialistUnlock(cls));
 
   const sections: { id: Section; no: string; icon: IconName; label: string; th: string; count: string; alert?: boolean }[] = [
     { id: 'SQUAD', no: '01', icon: 'squad', label: 'Squad & gear', th: 'กำลังพล · คลังปืน/ชุดแต่ง', count: `${snap.operators.length}/${snap.squadCap}`, alert: unarmed > 0 },
@@ -581,7 +581,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                       LOGISTICS &amp; ORDNANCE
                     </SubTab>
                     <SubTab icon="specialist" on={fobSub === 'SPECIALISTS'} onClick={() => setFobSub('SPECIALISTS')}>
-                      SPECIALISTS {specialistsLocked ? `(D${engine.dayLabel(SPECIALIST_RULES.UNLOCK_WAVE)})` : ''}
+                      SPECIALISTS {specialistsLocked && <Icon name="lock" size={11} />}
                     </SubTab>
                   </div>
                 </SectionHead>

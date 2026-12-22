@@ -1,20 +1,26 @@
 import React from 'react';
-import { CLASSES, CLASS_STYLE, classSkillsFor, type SoldierClassId } from '../config/balance';
+import { CLASSES, CLASS_STYLE, RANKS, SPECIALIST_FROM, classSkillsFor, hasClassSkill, type SoldierClassId } from '../config/balance';
 import {
   AMMO,
   FOB_UPGRADES,
   FOB_UPGRADE_ORDER,
+  MEDIC,
+  MEDKIT,
   MINES,
+  SPECIALIST_ORDER,
   SPECIALIST_RULES,
   TURRETS,
   TURRET_ORDER,
   fobNextCost,
   fobValue,
+  specialistMinLevel,
+  specialistUnlock,
   type MineTier,
 } from '../config/fob';
 import type { GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { ClassIcon } from '../art/classIcon';
+import { Icon } from '../art/uiIcons';
 
 /** FOB upgrades (barracks / ammo bunker / ordnance locker) + the ammo crate */
 export const FobLogistics: React.FC<{ snap: UISnapshot; engine: GameEngine }> = ({ snap, engine }) => {
@@ -80,30 +86,79 @@ export const FobLogistics: React.FC<{ snap: UISnapshot; engine: GameEngine }> = 
           {snap.ammoStock >= snap.ammoCap - 0.01 ? 'BUNKER FULL' : `+${AMMO.CRATE_MAGS} MAGS · ${AMMO.CRATE_COST} SALVAGE`}
         </button>
       </div>
+
+      <MedkitStore snap={snap} engine={engine} />
     </>
+  );
+};
+
+/** Medkits: bought from day 1, used on side ops or to get a wounded soldier back on the line */
+const MedkitStore: React.FC<{ snap: UISnapshot; engine: GameEngine }> = ({ snap, engine }) => {
+  const wounded = snap.sideOp ? [] : snap.operators.filter((o) => o.wounded);
+  return (
+    <div className="mt-2 tp-item p-3 flex flex-wrap items-center gap-3">
+      <Icon name="medkit" size={34} color="var(--signal-ok)" strokeWidth={1.3} />
+      <div className="flex-1 min-w-[180px]">
+        <div className="tp-label">Medkit · ชุดปฐมพยาบาล</div>
+        <div className="flex items-baseline gap-2">
+          <span className="tp-num text-[32px]">{snap.medkits}</span>
+          <span className="text-[13px]" style={{ color: 'var(--text-dim)' }}>
+            / {MEDKIT.CAP} ชุด
+          </span>
+        </div>
+        <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+          ในภารกิจ: กด X หรือปุ่มบนการ์ดทหาร ฟื้น +{MEDKIT.HEAL} HP ใน {MEDKIT.TIME} วิ (ยิงไม่ได้ระหว่างทำแผล) พกได้ {MEDKIT.PER_OP} ชุดต่อภารกิจ · ที่ฐาน: คนบาดเจ็บหายทันที ไม่ต้องพัก
+        </div>
+        {wounded.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mt-2">
+            {wounded.map((o) => (
+              <button key={o.id} onClick={() => engine.useMedkit(o.id)} disabled={!!engine.medkitBlock(o.id)} className="tp-chip disabled:opacity-35" style={{ color: 'var(--signal-ok)' }}>
+                รักษา {o.callsign}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <button
+        onClick={() => engine.buyMedkit()}
+        disabled={snap.scrap < MEDKIT.COST || snap.medkits >= MEDKIT.CAP || !!engine.sideOp}
+        className="c2-btn-amber px-4 py-2 text-[12px] tracking-[0.1em] disabled:opacity-35"
+      >
+        {snap.medkits >= MEDKIT.CAP ? 'STORE FULL' : `+1 MEDKIT · ${MEDKIT.COST} SALVAGE`}
+      </button>
+    </div>
   );
 };
 
 /** Late-game specialists: retraining, engineer turret builds, demo minefield */
 export const SpecialistPanel: React.FC<{ snap: UISnapshot; engine: GameEngine }> = ({ snap, engine }) => {
-  const locked = snap.wave < SPECIALIST_RULES.UNLOCK_WAVE;
+  const isLocked = (cls: SoldierClassId) => snap.wave < specialistUnlock(cls);
   const engineers = snap.operators.filter((o) => o.unitClass === 'ENGINEER');
   const demos = snap.operators.filter((o) => o.unitClass === 'DEMO');
-  const candidates = snap.operators.filter((o) => o.unitClass === 'GUNNER' || o.unitClass === 'BREACHER');
+  const medics = snap.operators.filter((o) => o.unitClass === 'MEDIC');
+  const targetOf = (from: SoldierClassId) => SPECIALIST_ORDER.find((cls) => SPECIALIST_FROM[cls] === from);
+  const candidates = snap.operators.filter((o) => {
+    const to = targetOf(o.unitClass);
+    return !!to && !isLocked(to);
+  });
 
   return (
     <div className="mt-5">
       <div className="tp-label mb-1.5">
-        Specialists · หน่วยพิเศษ {locked ? `(ปลดหลังผ่านวันที่ ${engine.dayLabel(SPECIALIST_RULES.UNLOCK_WAVE - 1)})` : ''}
+        Specialists · หน่วยพิเศษ
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        {(['ENGINEER', 'DEMO'] as SoldierClassId[]).map((cls) => (
-          <div key={cls} className="tp-item p-3" style={{ boxShadow: `inset 0 2px 0 ${CLASS_STYLE[cls].accent}`, opacity: locked ? 0.6 : 1 }}>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        {SPECIALIST_ORDER.map((cls) => (
+          <div key={cls} className="tp-item p-3" style={{ boxShadow: `inset 0 2px 0 ${CLASS_STYLE[cls].accent}`, opacity: isLocked(cls) ? 0.6 : 1 }}>
             <div className="flex items-center gap-2">
               <ClassIcon cls={cls} size={20} />
               <span className="text-[13px] font-bold" style={{ color: CLASS_STYLE[cls].accent }}>
                 {CLASSES[cls].name}
               </span>
+            </div>
+            <div className="text-[11px] mt-1 flex items-center gap-1">
+              {isLocked(cls) && <Icon name="lock" size={11} />}
+              {isLocked(cls) ? engine.unlockText(specialistUnlock(cls)) : `ฝึกจาก ${CLASSES[SPECIALIST_FROM[cls]!].name} ยศ ${RANKS[specialistMinLevel(cls) - 1].code}+`}
             </div>
             <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
               {CLASSES[cls].thaiName} · {CLASSES[cls].desc}
@@ -120,14 +175,14 @@ export const SpecialistPanel: React.FC<{ snap: UISnapshot; engine: GameEngine }>
         ))}
       </div>
 
-      {!locked && candidates.length > 0 && (
+      {candidates.length > 0 && (
         <div className="mt-2 tp-item p-3">
           <div className="tp-label mb-1">
-            Retrain · ต้องยศ SSG (LV.{SPECIALIST_RULES.MIN_LEVEL})+ · {SPECIALIST_RULES.RETRAIN_COST} SALVAGE
+            Retrain · ฝึกเป็นหน่วยพิเศษ · {SPECIALIST_RULES.RETRAIN_COST} SALVAGE
           </div>
           <div className="flex flex-col gap-1.5">
             {candidates.map((op) => {
-              const to: SoldierClassId = op.unitClass === 'GUNNER' ? 'ENGINEER' : 'DEMO';
+              const to = targetOf(op.unitClass)!;
               const block = engine.retrainBlock(op.id, to);
               return (
                 <div key={op.id} className="flex items-center gap-2 text-[12px]">
@@ -148,6 +203,21 @@ export const SpecialistPanel: React.FC<{ snap: UISnapshot; engine: GameEngine }>
               );
             })}
           </div>
+        </div>
+      )}
+
+      {medics.length > 0 && (
+        <div className="mt-2 tp-item p-3">
+          <div className="tp-label mb-1">Medics · หน่วยแพทย์ (พาไปภารกิจเพื่อให้ทำแผลให้ทีม)</div>
+          {medics.map((op) => (
+            <div key={op.id} className="text-[12px]" style={{ color: CLASS_STYLE.MEDIC.accent }}>
+              {op.callsign} · {op.wounded ? 'บาดเจ็บ' : 'พร้อม'}
+              <span style={{ color: 'var(--text-muted)' }}>
+                {' '}
+                · ทำแผลได้ {MEDIC.CHARGES} ครั้งต่อภารกิจ (+{MEDIC.HEAL} HP) · {hasClassSkill(op, 'aid_station') ? 'รักษาคนบาดเจ็บฟรีหลังภารกิจ' : 'ถึง LV.5 จะรักษาคนบาดเจ็บฟรีหลังภารกิจ'}
+              </span>
+            </div>
+          ))}
         </div>
       )}
 

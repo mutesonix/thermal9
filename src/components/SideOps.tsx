@@ -192,9 +192,14 @@ export function SideOpResultModal({ snap, engine }: { snap: UISnapshot; engine: 
               KIA (ถาวร): {r.kia.join(', ')}
             </div>
           )}
+          {r.treated.length > 0 && (
+            <div className="text-[11.5px]" style={{ color: 'var(--signal-ok)' }}>
+              medic รักษาให้แล้ว ไม่ต้องพัก: {r.treated.join(', ')}
+            </div>
+          )}
           {r.wounded.length > 0 && (
             <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
-              บาดเจ็บ พัก 1 วัน: {r.wounded.join(', ')}
+              บาดเจ็บ พัก 1 วัน: {r.wounded.join(', ')} · ใช้ medkit ให้หายทันทีได้
             </div>
           )}
         </div>

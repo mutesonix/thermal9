@@ -224,4 +224,6 @@ export interface SideOpResult {
   vaultWeapon: { baseId: string; tier: 1 | 2 | 3 } | null;
   kia: string[];
   wounded: string[];
+  /** badly hurt, but a medic at the FOB had them back on their feet (AID STATION) */
+  treated: string[];
 }

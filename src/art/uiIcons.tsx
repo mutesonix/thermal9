@@ -51,6 +51,7 @@ export type IconName =
   | 'flare'
   | 'molotov'
   | 'mine'
+  | 'medkit'
   | `slot-${AttachmentSlot}`
   | 'slot-stock'
   | `cat-${WeaponCategory}`;
@@ -352,6 +353,13 @@ const P: Record<string, React.ReactNode> = {
     <>
       <path d="M3 18 H21 L18.5 12 H5.5 Z" />
       <path d="M9.5 12 V9.5 H14.5 V12 M12 9.5 V5" />
+    </>
+  ),
+  medkit: (
+    <>
+      <path d="M3 8 H21 V20 H3 Z" />
+      <path d="M8.5 8 V4.5 H15.5 V8" />
+      <path d="M12 10.8 V17.2 M8.8 14 H15.2" />
     </>
   ),
   // attachment slots

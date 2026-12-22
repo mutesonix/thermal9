@@ -6,6 +6,7 @@ import { OperatorPortraitSvg, tintClass } from '../art/tacticalSvg';
 import { Icon } from '../art/uiIcons';
 import { ENEMIES, WEAPON_BY_ID, type EnemyTypeId } from '../config/balance';
 import { CAMPAIGN_RULES, HAZARDS, MISSIONS, type ZoneMission } from '../game/campaign';
+import { MEDKIT } from '../config/fob';
 import type { GameEngine } from '../game/engine';
 import { SIDE_OP_ORDER, SIDE_OP_RULES, buildSideOpQueue, sideOpSalvage, type SideOpId } from '../game/sideops';
 import type { UISnapshot } from '../game/types';
@@ -386,14 +387,15 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                   const on = slot >= 0;
                   const heavy = !!op.weapon && heavyLauncher(op.weapon.baseId);
                   const can = fit(op);
+                  const patch = !engine.medkitBlock(op.id);
                   const full = !on && team.length >= def.maxTeam;
-                  const why = op.wounded ? 'บาดเจ็บ พัก 1 วัน' : !op.weapon ? 'ไม่มีปืน' : heavy ? 'เปลี่ยนปืนก่อน' : null;
+                  const why = op.wounded ? (patch ? `แตะ: ใช้ medkit (${snap.medkits})` : 'บาดเจ็บ พัก 1 วัน') : !op.weapon ? 'ไม่มีปืน' : heavy ? 'เปลี่ยนปืนก่อน' : null;
                   return (
                     <button
                       key={op.id}
                       type="button"
-                      disabled={!can}
-                      onClick={() => toggle(op.id)}
+                      disabled={!can && !patch}
+                      onClick={() => (patch ? engine.useMedkit(op.id) : toggle(op.id))}
                       aria-pressed={on}
                       className="relative shrink-0 w-[196px] h-[92px] flex border text-left overflow-hidden transition-colors hover:bg-white/[0.05] disabled:hover:bg-transparent"
                       style={{ borderColor: on ? AMBER : 'var(--border-hair)', background: on ? 'var(--signal-amber-bg)' : 'rgba(10,10,10,0.9)', opacity: full ? 0.55 : 1 }}
@@ -412,8 +414,8 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                           <ClassIcon cls={op.unitClass} size={14} /> LV {op.level}
                         </span>
                         {why ? (
-                          <span className="mt-auto text-[11px] flex items-center gap-1" style={{ color: RED }}>
-                            <Icon name={op.wounded ? 'hp' : 'gun'} size={14} /> {why}
+                          <span className="mt-auto text-[11px] flex items-center gap-1" style={{ color: patch ? 'var(--signal-ok)' : RED }}>
+                            <Icon name={patch ? 'medkit' : op.wounded ? 'hp' : 'gun'} size={14} /> {why}
                           </span>
                         ) : (
                           <span className="mt-auto block">
@@ -440,6 +442,20 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                   <OpGlyph id={mission ?? sel} size={38} strokeWidth={2} />
                   <span className="text-[17px] tracking-[0.06em]">ออกปฏิบัติการ</span>
                 </button>
+                <div className="flex items-center gap-2 mt-2 text-[12px]">
+                  <Icon name="medkit" size={16} color="var(--signal-ok)" />
+                  <span className="flex-1" title={`ในภารกิจกด X เพื่อทำแผล +${MEDKIT.HEAL} HP`}>
+                    พก medkit {Math.min(MEDKIT.PER_OP, snap.medkits)}/{MEDKIT.PER_OP}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => engine.buyMedkit()}
+                    disabled={snap.scrap < MEDKIT.COST || snap.medkits >= MEDKIT.CAP}
+                    className="tp-chip !px-2 disabled:opacity-35"
+                  >
+                    {snap.medkits >= MEDKIT.CAP ? 'เต็มคลัง' : `+1 · ${MEDKIT.COST} SALVAGE`}
+                  </button>
+                </div>
                 {(block || team.length === 0) && (
                   <div className="flex items-center gap-1.5 mt-1.5 text-[12px]" style={{ color: 'var(--text-muted)' }}>
                     <Icon name="lock" size={13} /> {block ?? 'เลือกทหารอย่างน้อย 1 คน'}

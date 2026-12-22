@@ -18,7 +18,7 @@ export const PORTRAIT_VARIANTS = 3;
 export function portraitUrl(unitClass: SoldierClassId, seed: number) {
   const v = (Math.abs(Math.floor(seed)) % PORTRAIT_VARIANTS) + 1;
   // specialists keep the portrait of the class they retrained from
-  const base = unitClass === 'ENGINEER' ? 'GUNNER' : unitClass === 'DEMO' ? 'BREACHER' : unitClass;
+  const base = unitClass === 'ENGINEER' ? 'GUNNER' : unitClass === 'DEMO' ? 'BREACHER' : unitClass === 'MEDIC' ? 'RIFLEMAN' : unitClass;
   return `/assets/operators/${base}-${v}.jpg`;
 }
 

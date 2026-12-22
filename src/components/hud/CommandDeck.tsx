@@ -1,5 +1,5 @@
 import { ECONOMY, SUPPORTS } from '../../config/balance';
-import { MINES } from '../../config/fob';
+import { MEDKIT, MINES } from '../../config/fob';
 import { GRENADES, type GameEngine } from '../../game/engine';
 import type { UISnapshot } from '../../game/types';
 import { Icon, type IconName } from '../../art/uiIcons';
@@ -159,6 +159,20 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
         />
 
         <div className="w-[5px] shrink-0 border-r" style={{ borderColor: 'var(--border-hair)' }} />
+
+        {/* First aid: the worst-hurt soldier on a side op, a wounded one at the FOB */}
+        {(!!snap.sideOp || (snap.phase === 'PREP' && (snap.medkits > 0 || snap.operators.some((o) => o.wounded)))) && !snap.mission0 && (
+          <SupportTile
+            hotkey="X"
+            icon="medkit"
+            label="MEDKIT"
+            armed={false}
+            disabled={!engine.medkitPatient()}
+            onClick={() => engine.useMedkit()}
+            sub={`×${snap.medkits}`}
+            title={snap.sideOp ? `ทำแผลคนที่เลือดน้อยสุด +${MEDKIT.HEAL} HP` : 'รักษาทหารที่บาดเจ็บให้กลับมารบได้ทันที'}
+          />
+        )}
 
         {/* Smart Ordnance Rack: only show owned grenades / unlocked mines */}
         {hasOrdnance ? (

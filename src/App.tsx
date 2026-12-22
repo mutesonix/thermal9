@@ -348,6 +348,7 @@ function GameApp() {
       else if (e.key === 'k' || e.key === 'K') engine.armGrenade('flare');
       else if (e.key === 'l' || e.key === 'L') engine.armGrenade('molotov');
       else if (e.key === 'n' || e.key === 'N') engine.armSupport('napalm');
+      else if ((e.key === 'x' || e.key === 'X') && !engine.pausedByModal) engine.useMedkit();
       else if (e.key === ' ') {
         e.preventDefault();
         engine.toggleGameSpeed();

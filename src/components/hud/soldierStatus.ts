@@ -1,4 +1,4 @@
-import { AMMO } from '../../config/fob';
+import { AMMO, MEDIC } from '../../config/fob';
 import { DOCTRINE_BY_ID, ENEMIES, OFF_CLASS_PENALTY, SUPPORTS, hasClassSkill } from '../../config/balance';
 import type { IconName } from '../../art/uiIcons';
 import type { ComputedWeaponStats } from '../../game/combat';
@@ -47,7 +47,18 @@ export function soldierEffects(op: OperatorEntity, snap: UISnapshot, st: Compute
       total: ENEMIES.SPIT.spitDebuffDuration ?? 5,
     });
   }
-  if (op.wounded) out.push({ id: 'wounded', icon: 'hp', label: 'บาดเจ็บ', detail: 'พักรักษาตัว ไม่ออกรบวันถัดไป', tone: 'debuff' });
+  if (op.wounded) out.push({ id: 'wounded', icon: 'hp', label: 'บาดเจ็บ', detail: 'พักรักษาตัว ไม่ออกรบวันถัดไป · ใช้ medkit ให้หายทันที', tone: 'debuff' });
+  if (snap.sideOp) {
+    const carer = snap.operators.find((o) => o.treating?.patientId === op.id);
+    const t = carer?.treating;
+    if (t && t.left < t.total) {
+      out.push({ id: 'treated', icon: 'medkit', label: 'กำลังทำแผล', detail: `ฟื้น +${t.heal} HP ใน ${t.total} วิ`, tone: 'buff', left: t.left, total: t.total });
+    }
+    if (hasClassSkill(op, 'field_medic')) {
+      const n = op.aidLeft ?? 0;
+      out.push({ id: 'aidbag', icon: 'medkit', label: 'กระเป๋ายา', detail: `ทำแผลให้เพื่อนที่เลือดต่ำกว่า ${MEDIC.BELOW_HP} ได้อีก ${n} ครั้ง (ครั้งละ +${MEDIC.HEAL} HP)`, tone: 'info', value: `×${n}` });
+    }
+  }
   if (st?.proficiency === 'PENALTY') {
     out.push({
       id: 'offclass',
@@ -113,6 +124,9 @@ export function squadEffects(snap: UISnapshot, engine: GameEngine): StatusEffect
       value: `HIT ${signed(-wx.hitPenalty)}`,
     });
   }
+  if (snap.operators.some((o) => hasClassSkill(o, 'decon') && !(o.wounded && !snap.sideOp))) {
+    out.push({ id: 'decon', icon: 'medkit', label: 'ล้างพิษ', detail: 'มี medic: พิษกรดหายเร็วขึ้น 2 เท่า', tone: 'buff', value: '×2' });
+  }
   if (snap.ammoStock < 1) {
     out.push({ id: 'dry', icon: 'slot-magazine', label: 'แม็กหมดคลัง', detail: `รีโหลดช้าลง ${AMMO.DRY_RELOAD_MULT} เท่า · ซื้อลังกระสุนใน ARMORY`, tone: 'debuff', value: `×${AMMO.DRY_RELOAD_MULT}` });
   }
@@ -150,6 +164,10 @@ export function soldierHealth(op: OperatorEntity, inSideOp: boolean): SoldierHea
 export function soldierActivity(op: OperatorEntity, snap: UISnapshot): { text: string; color: string } {
   if (op.wounded && !snap.sideOp) return { text: 'พักรักษาตัว', color: 'var(--signal-danger)' };
   if (!op.weapon) return { text: 'ไม่มีอาวุธ', color: 'var(--signal-danger)' };
+  if (op.treating) {
+    const self = op.treating.patientId === op.id;
+    return { text: self ? 'ทำแผลตัวเอง' : op.treating.left < op.treating.total ? 'ทำแผลให้เพื่อน' : 'วิ่งไปหาคนเจ็บ', color: 'var(--signal-ok)' };
+  }
   if (op.reloading > 0) return { text: `เปลี่ยนแม็ก ${op.reloading.toFixed(1)} วิ`, color: 'var(--signal-amber)' };
   if ((op.throwing ?? 0) > 0) return { text: 'ขว้างระเบิด', color: 'var(--signal-amber)' };
   if (snap.sideOp && op.noFire) return { text: 'กำลังเคลื่อนที่', color: 'var(--text-main)' };

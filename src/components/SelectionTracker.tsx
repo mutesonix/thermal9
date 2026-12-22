@@ -71,14 +71,14 @@ export function SelectionTracker({
         bar.setAttribute('x', String(-PLATE_W / 2));
         bar.setAttribute('width', String((PLATE_W * hp.pct) / 100));
         bar.setAttribute('fill', hp.color);
-        const label = soldierName(o.callsign).short;
+        const label = (o.unitClass === 'MEDIC' ? '✚ ' : '') + soldierName(o.callsign).short;
         const w = Math.max(PLATE_W, label.length * 6.5);
         const free = !named.some((n) => Math.abs(n.x - p!.x) < (n.w + w) / 2 + 4 && Math.abs(n.y - p!.y) < 20)
           && !spots.some((n) => n !== s && Math.abs(n.p!.x - p!.x) < (PLATE_W + w) / 2 && n.p!.y > p!.y && n.p!.y - p!.y < 24);
         // the selected soldier already has the full tag beside the track box
         text.style.display = free && !(leader && o.id === engine.selectedOperatorId) ? '' : 'none';
         if (free) named.push({ x: p!.x, y: p!.y, w });
-        const note = o.wounded && !engine.sideOp ? ' · บาดเจ็บ' : o.acidDebuffTimer > 0 ? ' · พิษ' : o.reloading > 0 ? ' · รีโหลด' : '';
+        const note = o.wounded && !engine.sideOp ? ' · บาดเจ็บ' : o.treating ? ' · ทำแผล' : o.acidDebuffTimer > 0 ? ' · พิษ' : o.reloading > 0 ? ' · รีโหลด' : '';
         if (text.textContent !== label + note) text.textContent = label + note;
       }
       const op = leader ? engine.operators.find((o) => o.id === engine.selectedOperatorId) : undefined;

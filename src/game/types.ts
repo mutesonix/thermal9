@@ -69,6 +69,11 @@ export interface OperatorEntity {
   adrenaline?: number;
   /** BREACHER 'second wind' already used on this side op */
   secondWindUsed?: boolean;
+  /** side ops: treating someone (patientId may be this soldier); `left` counts down once they are in reach */
+  treating?: { patientId: number; left: number; total: number; heal: number; wait: number; kit: boolean } | null;
+  /** MEDIC: treatments left in the aid bag this side op, and the pause before the next one (s) */
+  aidLeft?: number;
+  aidRest?: number;
   /** side ops: ground speed this tick (drives the walk cycle) and "bounding, not shooting" */
   moveSpeed?: number;
   noFire?: boolean;
@@ -347,6 +352,8 @@ export interface UISnapshot {
   ammoStock: number;
   ammoCap: number;
   grenadeCap: number;
+  /** medkits in the FOB store; during a side op, how many the team may still use */
+  medkits: number;
   turrets: TurretEntity[];
   mines: MineEntity[];
   mineCap: number;
