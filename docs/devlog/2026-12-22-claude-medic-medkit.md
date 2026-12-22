@@ -1,7 +1,7 @@
 # Medkits and the Combat Medic
 - Date: 2026-12-22
 - Agent: claude
-- Branch / PR: claude/project-thread-hqo543 · (on top of #69 and #70)
+- Branch / PR: claude/project-thread-hqo543 · #72 (on top of #69 and #70)
 - สรุป: ซื้อ medkit ได้ตั้งแต่วันแรก ใช้ทำแผลในภารกิจหรือรักษาคนบาดเจ็บที่ฐาน · ช่วงหลัง (วันที่ 9) ฝึก Rifleman ยศ SGT เป็น Medic ที่วิ่งไปทำแผลให้เพื่อนเอง
 
 ## What changed
