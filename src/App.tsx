@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameEngine } from './game/engine';
-import { SoundEngine, soundsDownloaded, prefetchMusic, type MusicKey } from './game/audio';
+import { SoundEngine, type MusicKey } from './game/audio';
+import { PSX_CHARACTERS, startPreload } from './preload';
 import type { UISnapshot } from './game/types';
 import { DroneRenderer } from './render/DroneRenderer';
 import { IS_TOUCH } from './game/device';
-import { LoadingScreen, type LoadState } from './components/LoadingScreen';
+import { LoadingScreen, INITIAL_LOAD, type LoadState } from './components/LoadingScreen';
+import { startServiceWorker } from './pwa';
 import { LootFeed } from './components/LootFeed';
 import { SideOpHud, SideOpResultModal, SideOpsModal } from './components/SideOps';
 import { TutorialModal } from './components/Tutorial';
@@ -128,7 +130,7 @@ function GameApp() {
     }
     return introSeen() ? 'title' : 'full';
   });
-  const [load, setLoad] = useState<LoadState>({ world: { done: 0, total: 0, label: '' }, sound: { done: 0, total: 0 }, fonts: false });
+  const [load, setLoad] = useState<LoadState>(INITIAL_LOAD);
   useEffect(() => {
     const mq = window.matchMedia(compactQuery);
     const on = () => setCompact(IS_TOUCH && mq.matches);
@@ -166,26 +168,41 @@ function GameApp() {
   // Subscribe UI to engine snapshots & mount WebGL canvas once
   useEffect(() => {
     const unsub = engine.subscribe((nextSnap) => setSnap(nextSnap));
-    let unsubLoad: (() => void) | undefined;
+    const unsubLoad: (() => void)[] = [];
     let alive = true;
     if (canvasMountRef.current && !rendererRef.current) {
-      const r = new DroneRenderer(canvasMountRef.current, engine);
+      const preload = startPreload();
+      const r = new DroneRenderer(canvasMountRef.current, engine, preload.models);
       rendererRef.current = r;
-      unsubLoad = r.onLoadProgress((world) => setLoad((l) => ({ ...l, world })));
-      // Hold the menu until the whole world, every sound file and the fonts are in
-      // The menus open as soon as sound + fonts are in; the battlefield keeps loading behind them
-      // (Operations in the base waits for it)
-      void r.worldReady.then(() => alive && setWorldReady(true));
-      void Promise.all([
-        soundsDownloaded((done, total) => setLoad((l) => ({ ...l, sound: { done, total } }))),
-        (document.fonts?.ready ?? Promise.resolve()).then(() => setLoad((l) => ({ ...l, fonts: true }))),
-      ]).then(() => {
-        if (alive) window.setTimeout(() => setBooted(true), 350);
+      // download chunks arrive hundreds of times a second: refresh the bar ten times a second at most
+      let assetTimer = 0;
+      unsubLoad.push(
+        preload.onProgress((assets) => {
+          if (assetTimer) return;
+          assetTimer = window.setTimeout(() => {
+            assetTimer = 0;
+            setLoad((l) => ({ ...l, assets: { models: { ...assets.models }, images: { ...assets.images }, sound: { ...assets.sound } } }));
+          }, 100);
+        }),
+        () => window.clearTimeout(assetTimer),
+        r.onLoadProgress((world) => setLoad((l) => ({ ...l, world })))
+      );
+      // The menu opens only when everything is in: every file, the battlefield, Mission 0 and all shaders,
+      // so nothing is left to load (and stutter) once the player is in control
+      const world = r.worldReady
+        .then(() => r.warmUp(PSX_CHARACTERS, (done, total) => alive && setLoad((l) => ({ ...l, warm: { done, total } }))))
+        .catch((e) => console.warn('[warmup] failed', e))
+        .then(() => alive && setWorldReady(true));
+      const fonts = document.fonts?.ready ?? Promise.resolve();
+      void Promise.all([world, preload.all, fonts]).then(() => {
+        if (!alive) return;
+        setLoad((l) => ({ ...l, ready: true }));
+        window.setTimeout(() => alive && setBooted(true), 700);
       });
     }
     return () => {
       alive = false;
-      unsubLoad?.();
+      unsubLoad.forEach((off) => off());
       unsub();
       if (rendererRef.current) {
         rendererRef.current.dispose();
@@ -254,8 +271,9 @@ function GameApp() {
       window.removeEventListener('keydown', unlock);
     };
   }, [music, inFront, intro]);
+  // the offline copy is written after the game is in, so it never competes with the loading screen for bandwidth
   useEffect(() => {
-    if (booted) prefetchMusic(['mainTheme', 'elegy', 'base', 'planning', 'boss', 'bossMajor']);
+    if (booted) startServiceWorker();
   }, [booted]);
 
   const mission0UrlRan = useRef(false);
@@ -579,7 +597,10 @@ function GameApp() {
         hidden={!!menuMode || showArmory || showBriefing || !!snap.mission0 || (compact && drawer !== 'squad')}
       />
       <TargetDesignator engine={engine} rendererRef={rendererRef} hidden={!!menuMode || showArmory || showBriefing} />
-      {!booted && <LoadingScreen state={load} />}
+      {!booted && <LoadingScreen state={load} onSkip={() => {
+        rendererRef.current?.skipWarmUp();
+        setBooted(true);
+      }} />}
       {booted && intro && <IntroSequence key={intro} titleOnly={intro === 'title'} onStage={setIntroStage} onDone={() => setIntro(null)} />}
       {booted && !menuMode && snap.campaign && <CampaignCoach snap={snap} engine={engine} paused={showArmory || showSideOps || showBriefing} />}
       {booted && menuMode === 'campaign' && (

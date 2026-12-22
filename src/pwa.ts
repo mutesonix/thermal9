@@ -1,6 +1,16 @@
 import { APP_BUILD } from './version';
 import { isTauriDesktop } from './updater';
 
+let reg: ServiceWorkerRegistration | undefined;
+/** Called when the loading screen closes: the worker then copies the files the game just downloaded */
+export function startServiceWorker() {
+  if (!import.meta.env.PROD || isTauriDesktop() || !('serviceWorker' in navigator)) return;
+  navigator.serviceWorker
+    .register('/sw.js')
+    .then((r) => (reg = r))
+    .catch((err) => console.warn('[pwa] service worker failed', err));
+}
+
 /**
  * Offline support for the hosted build (Cloudflare). Only registered in production builds:
  * the dev server (localhost / Tailscale) must never be cached, or edits would not show up.
@@ -9,21 +19,8 @@ import { isTauriDesktop } from './updater';
  * /version.json (never cached) and, when a newer deploy is live, asks the service worker to update
  * and shows a tap-to-reload bar.
  */
-export function registerServiceWorker() {
+export function watchForUpdates() {
   if (!import.meta.env.PROD || isTauriDesktop()) return;
-  let reg: ServiceWorkerRegistration | undefined;
-  const go = () => {
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker
-        .register('/sw.js')
-        .then((r) => (reg = r))
-        .catch((err) => console.warn('[pwa] service worker failed', err));
-    }
-  };
-  // the 3D scene can hold the load event back for a long time: don't wait for it
-  if (document.readyState === 'complete') go();
-  else window.addEventListener('load', go, { once: true });
-
   let shown = false;
   const check = async () => {
     if (shown || !navigator.onLine) return;

@@ -12,10 +12,12 @@ const PRECACHE = __PRECACHE__;
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE).then(async (cache) => {
+      // 'no-cache' asks the server if the browser's copy is still current, so files the loading screen just
+      // downloaded are not sent twice and a new deploy still replaces changed ones
       // one by one so a single failed file does not abort the whole install
       for (const url of PRECACHE) {
         try {
-          await cache.add(new Request(url, { cache: 'reload' }));
+          await cache.add(new Request(url, { cache: 'no-cache' }));
         } catch (e) {
           /* skip */
         }

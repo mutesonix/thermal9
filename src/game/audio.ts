@@ -144,9 +144,13 @@ function musicUrl(key: MusicKey): Promise<string | null> {
   }
   return p;
 }
-/** Start downloading soundtrack files in the background (the main theme first) */
-export function prefetchMusic(keys: MusicKey[] = Object.keys(MUSIC_FILES) as MusicKey[]) {
-  void keys.reduce<Promise<unknown>>((chain, k) => chain.then(() => musicUrl(k)), Promise.resolve());
+/** Download the whole soundtrack, one file at a time (the main theme first); used by the loading screen */
+export async function musicDownloaded(onEach?: (done: number, total: number) => void): Promise<void> {
+  const keys = Object.keys(MUSIC_FILES) as MusicKey[];
+  for (let i = 0; i < keys.length; i++) {
+    await musicUrl(keys[i]);
+    onEach?.(i + 1, keys.length);
+  }
 }
 
 // Start downloading every sample as soon as the page loads (no AudioContext needed for that), so
