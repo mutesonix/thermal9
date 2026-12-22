@@ -57,7 +57,7 @@ import {
   type TurretId,
 } from '../config/fob';
 import { LITE_RENDER } from './device';
-import { NavField, NavGrid, type Alley } from './nav';
+import { CAR_NAV_R, NavField, NavGrid, buildCarNav, pushOutOfBoxes, type Alley } from './nav';
 import { SoundEngine } from './audio';
 import {
   addToVault,
@@ -816,6 +816,37 @@ export class GameEngine {
 
   /** Mission 0: walking distance to the team / to the VIP round the cars, refreshed as they move */
   private chaseFields: { layout: number; arena: ArenaLayout; team: NavField; civ: NavField; teamKey: string; civKey: string } | null = null;
+
+  /** Escort / Hunt: parked cars and the open ground round them (null on the other maps) */
+  private carNav: ReturnType<typeof buildCarNav> = null;
+
+  /** where to walk right now to get to (gx, gz): the point itself, or the next corner of the way round a car */
+  private roundCars(e: EnemyEntity, gx: number, gz: number, dt: number): { x: number; z: number } {
+    const grid = this.carNav?.grid;
+    if (!grid || (e.carGhost ?? 0) > 0) return { x: gx, z: gz };
+    e.detourCd = Math.max(0, (e.detourCd ?? 0) - dt);
+    if (grid.clearLine(e.x, e.z, gx, gz)) {
+      e.detour = undefined;
+      return { x: gx, z: gz };
+    }
+    const next = () => {
+      const way = e.detour;
+      if (!way?.length) return null;
+      // cut to the furthest point ahead that can be walked to in a straight line
+      let k = -1;
+      for (let i = 0; i < way.length && grid.clearLine(e.x, e.z, way[i].x, way[i].z); i++) k = i;
+      if (k > 0) way.splice(0, k);
+      if (way.length === 1 && Math.hypot(way[0].x - e.x, way[0].z - e.z) < 0.4) return null;
+      return k < 0 && e.detourCd === 0 ? null : way[0];
+    };
+    let p = next();
+    if (!p && e.detourCd === 0) {
+      e.detourCd = 0.3;
+      e.detour = grid.path(e.x, e.z, gx, gz) ?? undefined;
+      p = next();
+    }
+    return p ?? { x: gx, z: gz };
+  }
 
   private chaseField(onCiv: boolean): NavField | null {
     const s = this.sideOp;
@@ -1842,7 +1873,10 @@ export class GameEngine {
     let gz = tz;
     if (e.route && e.route.length) {
       const wp = e.route[0];
-      if (Math.hypot(wp.x - e.x, wp.z - e.z) < 1.4 || dist < 6) e.route.shift();
+      const wd = Math.hypot(wp.x - e.x, wp.z - e.z);
+      // (a waypoint under a parked car counts as reached from beside it)
+      const grid = this.carNav?.grid;
+      if (wd < 1.4 || dist < 6 || (grid && wd < 3.6 && !grid.open[grid.at(wp.x, wp.z)])) e.route.shift();
       else {
         gx = wp.x;
         gz = wp.z;
@@ -1877,8 +1911,9 @@ export class GameEngine {
       if (e.suppressionTimer > 0 && isRunnerType(e.type)) spd *= 1 - CLASSES.GUNNER.runnerSlowPct / 100;
       if (e.slowTimer && e.slowTimer > 0) spd *= 0.4;
       if (isRunnerType(e.type)) spd *= this.runnerGait(e, dt);
-      let dx = gx - e.x;
-      let dz = gz - e.z;
+      const to = this.roundCars(e, gx, gz, dt);
+      let dx = to.x - e.x;
+      let dz = to.z - e.z;
       // a car in the way: take the way round it that leads to the target (and forget a waypoint behind a car)
       const field = this.chaseField(onCiv);
       if (field && !field.clearLine(e.x, e.z, gx, gz)) {
@@ -1900,7 +1935,19 @@ export class GameEngine {
       }
       let p = clampToWalk(s.arena.walk, e.x + e.vx * dt, e.z + e.vz * dt, e.radius * 0.8);
       if (this.mission0) p = pushOutOfMission0Obstacles(p.x, p.z, e.radius * 0.85);
+      if (this.carNav) {
+        if (e.carGhost && e.carGhost > 0) e.carGhost -= dt;
+        else p = pushOutOfBoxes(this.carNav.cars, p.x, p.z, Math.min(CAR_NAV_R, e.radius * 0.85));
+      }
       e.speedNow = Math.hypot(p.x - e.x, p.z - e.z) / dt;
+      if (this.carNav) {
+        // last resort, so an op can never hang on one contact: pinned for 2 s -> it climbs over
+        e.stuckT = e.speedNow < spd * 0.2 ? (e.stuckT ?? 0) + dt : 0;
+        if (e.stuckT > 2) {
+          e.stuckT = 0;
+          e.carGhost = 1.5;
+        }
+      }
       if (this.mission0) {
         // still wedged after a few seconds, well away from the team: it quietly drops out (never on camera)
         e.stuckT = e.speedNow < spd * 0.2 ? (e.stuckT ?? 0) + dt : 0;
@@ -3718,6 +3765,7 @@ export class GameEngine {
     // campaign: the district's own seed, so a mission map belongs to its district
     const arenaSeed = this.campaign ? (this.campaign.mapSeed ^ (SIDE_OP_ORDER.indexOf(id) + 1) * 0x9e3779b1) >>> 0 : (Math.random() * 1e9) >>> 0;
     const arena = buildArena(kind, arenaSeed);
+    this.carNav = buildCarNav(arena);
     const start = arena.route[0];
     this.fires = [];
     this.flares = [];
@@ -3797,6 +3845,7 @@ export class GameEngine {
     this.selectedOperatorId = thana.id;
 
     const arena = buildArena('mission0', 0);
+    this.carNav = null; // Mission 0 has its own cars (chaseField)
     const start = arena.route[0];
     this.fires = [];
     // burning wrecks / rooftops: flames only (no damage), standing on the roof of the wreck
