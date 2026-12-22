@@ -276,6 +276,8 @@ export interface WaveDebriefRow {
 }
 export interface WaveDebrief {
   wave: number;
+  /** day number as shown to the player (engine.dayLabel) */
+  day: string;
   salvage: number;
   parts: number;
   sharedXp: number;

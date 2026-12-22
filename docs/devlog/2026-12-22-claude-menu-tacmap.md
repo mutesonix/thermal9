@@ -1,7 +1,7 @@
 # Main menu + save slots in the tacmap look, no sign-in page
 - Date: 2026-12-22
 - Agent: claude
-- Branch / PR: claude/project-thread-aznfej
+- Branch / PR: claude/project-thread-aznfej · #50
 - สรุป: หน้าเลือกเซฟและเมนูหลักเปลี่ยนเป็นหน้าตาเดียวกับ tacpad/tacmap มีแผนที่เมือง 3D ของเซฟนั้นอยู่ข้างๆ · ตัดหน้าล็อกอินก่อนเข้าเกมออก (เปิดกลับได้ที่ `LOGIN_GATE` ใน src/account.ts) · เซฟเดิมในบัญชียังอยู่ เข้าได้จากปุ่ม SIGN IN ท้ายเมนู
 
 ## What changed
@@ -17,6 +17,6 @@
 ## Tested
 - bun run lint ✔ · bun run build ✔ · headless Chrome with a mocked /api: first visit, slot select/switch/rename, delete confirmation stays locked until DELETE is typed, sign in, expired session, back out of sign-in, sign out. Desktop and phone portrait. Alone on main and together with #43.
 ## Open issues / next steps
-- The monochrome map comes from #43; before it merges the menu shows the current map colours.
+- The monochrome map is from #43 (merged).
 - No live Worker was used in the test. Guest progress is not merged into an account.
-- `SaveSlots.tsx` is now only referenced by the pause menu's unused title mode; left in place because #41 edits it.
+- `SaveSlots.tsx` is now only referenced by the pause menu's unused title mode; left in place to keep this PR small.

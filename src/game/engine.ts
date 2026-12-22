@@ -117,6 +117,7 @@ import {
   recordMissionFailed,
   missionDue,
   nextMissionWave,
+  noteCampaignDay,
   takePendingRewards,
   type CampaignOp,
   type OpReport,
@@ -271,7 +272,7 @@ export const NIGHTS: Record<NightCondition, { code: string; name: string; th: st
   FOG: { code: 'FOG', name: 'GROUND FOG', th: 'หมอกลง ระยะตรวจจับความร้อนเหลือ ~40 ม. · HIT -6' },
   RAIN: { code: 'RAIN', name: 'HEAVY RAIN', th: 'ฝนตกหนัก คอนทราสต์ความร้อนต่ำ · HIT -8 · ระยะ ~70 ม.' },
   BLACKOUT: { code: 'BATT', name: 'THERMAL CORE FAILING', th: 'แบตกล้องความร้อนใกล้หมด หมดแล้วถูกบังคับใช้ NVG' },
-  JAMMED: { code: 'JAM', name: 'SENSOR JAMMED', th: 'กล้องความร้อนถูกรบกวน เหลือแค่ CCTV ทั้ง wave · ยิงพลุส่องเป้า' },
+  JAMMED: { code: 'JAM', name: 'SENSOR JAMMED', th: 'กล้องความร้อนถูกรบกวน เหลือแค่ CCTV ทั้งวัน · ยิงพลุส่องเป้า' },
 };
 
 /** Modes the player can pick (Tawan 2026-12-18). NVG and CCTV are only ever forced by a special night. */
@@ -760,7 +761,7 @@ export class GameEngine {
   /** DEV: drop the current fight and launch wave n right now with a chosen theme ('AUTO' = normal roll) */
   public devPreviewWave(n: number, theme: string) {
     if (this.sideOp) {
-      this.showRadio('DEV: WAVE PREVIEW NOT AVAILABLE IN A SIDE OP');
+      this.showRadio('DEV: DAY PREVIEW NOT AVAILABLE IN A SIDE OP');
       return;
     }
     if (this.phase !== 'PREP' && this.phase !== 'COMBAT') return;
@@ -797,11 +798,11 @@ export class GameEngine {
   /** between waves only: the next DEPLOY starts wave n */
   public devSetWave(n: number) {
     if (this.phase !== 'PREP') {
-      this.showRadio('DEV: SET WAVE ONLY BETWEEN WAVES');
+      this.showRadio('DEV: SET DAY ONLY BETWEEN DAYS');
       return;
     }
     this.wave = Math.max(1, Math.min(60, Math.round(n)));
-    this.showRadio(`DEV: NEXT WAVE = ${this.wave}`);
+    this.showRadio(`DEV: NEXT DAY = ${this.wave}`);
     this.notifyUI(true);
   }
 
@@ -834,8 +835,8 @@ export class GameEngine {
     if (forced) {
       this.showRadio(
         forced === 'cctv'
-          ? 'SENSOR JAMMED — CCTV ONLY UNTIL THE WAVE IS CLEARED. FIRE FLARES TO LIGHT TARGETS.'
-          : 'THERMAL CORE DEPLETED — NVG ONLY UNTIL THE WAVE IS CLEARED.'
+          ? 'SENSOR JAMMED — CCTV ONLY UNTIL THE DAY IS CLEARED. FIRE FLARES TO LIGHT TARGETS.'
+          : 'THERMAL CORE DEPLETED — NVG ONLY UNTIL THE DAY IS CLEARED.'
       );
       SoundEngine.playClick(300);
       return;
@@ -964,7 +965,7 @@ export class GameEngine {
           return;
         }
         if (this.wave < SUPPORTS.NAPALM.unlockWave && !this.devNoCooldown) {
-          this.showRadio(`NAPALM UNAVAILABLE UNTIL WAVE ${SUPPORTS.NAPALM.unlockWave}`);
+          this.showRadio(`NAPALM UNAVAILABLE UNTIL DAY ${this.dayLabel(SUPPORTS.NAPALM.unlockWave)}`);
           this.notifyUI(true);
           return;
         }
@@ -983,12 +984,12 @@ export class GameEngine {
     if (this.armedSupport !== type) {
       const cost = type === 'mortar' ? SUPPORTS.MORTAR.cost : SUPPORTS.A10.cost;
       if (type === 'a10' && this.wave < SUPPORTS.A10.unlockWave && !this.devNoCooldown) {
-        this.showRadio(`HAWG FLIGHT UNAVAILABLE UNTIL WAVE ${SUPPORTS.A10.unlockWave}`);
+        this.showRadio(`HAWG FLIGHT UNAVAILABLE UNTIL DAY ${this.dayLabel(SUPPORTS.A10.unlockWave)}`);
         this.notifyUI(true);
         return;
       }
       if (type === 'a10' && this.a10SortiesThisWave >= this.skillStats().a10PerWave) {
-        this.showRadio('HAWG-11 WINCHESTER — NO MORE SORTIES THIS WAVE');
+        this.showRadio('HAWG-11 WINCHESTER — NO MORE SORTIES TODAY');
         this.notifyUI(true);
         return;
       }
@@ -1341,6 +1342,7 @@ export class GameEngine {
     }
     SoundEngine.init();
     SoundEngine.playWaveStart();
+    if (this.campaign && !this.sideOp && !this.mission0) noteCampaignDay();
 
     this.phase = 'COMBAT';
     this.waveTotalXp = 0;
@@ -1451,11 +1453,11 @@ export class GameEngine {
         BROOD: 'BROOD NIGHT — PREGNANT INFECTED, KILL THEM FAR OUT!',
         SWARM: 'SWARM — THEY ARE POURING OUT OF EVERY ALLEY, HOLD THE LINE!',
       };
-      if (theme) this.showRadio(`WAVE ${String(w).padStart(2, '0')} · ${themeMsg[theme]}`);
+      if (theme) this.showRadio(`DAY ${this.dayLabel(w)} · ${themeMsg[theme]}`);
       else this.showRadio(
         this.night === 'CLEAR'
-          ? `WAVE ${String(w).padStart(2, '0')} CONTACTS ENTERING KILL-ZONE — WEAPONS FREE.`
-          : `WAVE ${String(w).padStart(2, '0')} · ${NIGHTS[this.night].name} — ${NIGHTS[this.night].th}`
+          ? `DAY ${this.dayLabel(w)} CONTACTS ENTERING KILL-ZONE — WEAPONS FREE.`
+          : `DAY ${this.dayLabel(w)} · ${NIGHTS[this.night].name} — ${NIGHTS[this.night].th}`
       );
     }
 
@@ -3255,7 +3257,7 @@ export class GameEngine {
     const op = this.operators.find((o) => o.id === opId);
     if (!op) return 'ไม่พบทหาร';
     if (SPECIALIST_FROM[cls] !== op.unitClass) return `ต้องเป็น ${CLASSES[SPECIALIST_FROM[cls]!].name}`;
-    if (this.wave < SPECIALIST_RULES.UNLOCK_WAVE) return `ปลดหลังผ่าน WAVE ${SPECIALIST_RULES.UNLOCK_WAVE - 1}`;
+    if (this.wave < SPECIALIST_RULES.UNLOCK_WAVE) return `ปลดหลังผ่านวันที่ ${this.dayLabel(SPECIALIST_RULES.UNLOCK_WAVE - 1)}`;
     if (op.level < SPECIALIST_RULES.MIN_LEVEL) return 'ต้องยศ SSG (LV.5) ขึ้นไป';
     if (this.scrap < SPECIALIST_RULES.RETRAIN_COST) return `ต้องใช้ ${SPECIALIST_RULES.RETRAIN_COST} SALVAGE`;
     if (this.phase !== 'PREP') return 'ทำได้ช่วงพักเท่านั้น';
@@ -3292,7 +3294,7 @@ export class GameEngine {
     const waves = Math.max(1, def.waves - (hasClassSkill(op, 'rapid_build') ? 1 : 0));
     op.build = { turret, wavesLeft: waves };
     SoundEngine.playUpgrade();
-    this.showRadio(`${op.callsign.split(' ')[0]}: BUILDING ${def.name.toUpperCase()} — READY IN ${waves} WAVE${waves > 1 ? 'S' : ''}`);
+    this.showRadio(`${op.callsign.split(' ')[0]}: BUILDING ${def.name.toUpperCase()} — READY IN ${waves} DAY${waves > 1 ? 'S' : ''}`);
     this.notifyUI(true);
   }
 
@@ -3538,6 +3540,7 @@ export class GameEngine {
     const drop = this.lastTierDrop;
     this.pendingDebrief = {
       wave: this.wave,
+      day: this.dayLabel(),
       salvage: clearSalvage,
       parts: 1,
       sharedXp,
@@ -3563,8 +3566,8 @@ export class GameEngine {
     this.waveClearing = false;
     this.showRadio(
       drop
-        ? `WAVE ${String(this.wave).padStart(2, '0')} CLEARED! RECOVERED ${WEAPON_TIERS[drop.tier].code} ${WEAPON_TIERS[drop.tier].name} ${WEAPON_BY_ID[drop.baseId]?.name} — PERMANENT (VAULT)`
-        : `WAVE ${String(this.wave).padStart(2, '0')} CLEARED! +${clearSalvage} SALVAGE, +1 PARTS, +${sharedXp} XP, +${dropped.join(' / ')}`
+        ? `DAY ${this.dayLabel()} CLEARED! RECOVERED ${WEAPON_TIERS[drop.tier].code} ${WEAPON_TIERS[drop.tier].name} ${WEAPON_BY_ID[drop.baseId]?.name} — PERMANENT (VAULT)`
+        : `DAY ${this.dayLabel()} CLEARED! +${clearSalvage} SALVAGE, +1 PARTS, +${sharedXp} XP, +${dropped.join(' / ')}`
     );
     if (this.campaign && this.wave >= this.campaign.finalWave) {
       // last wave of the district: it is ours (settled in advanceFrame once any airdrop is claimed)
@@ -3584,7 +3587,7 @@ export class GameEngine {
   /** Why an op can't be launched right now (null = it can) */
   public sideOpBlock(id: SideOpId): string | null {
     const def = SIDE_OPS[id];
-    if (this.phase !== 'PREP' || this.sideOp) return 'ช่วงพักระหว่าง wave เท่านั้น';
+    if (this.phase !== 'PREP' || this.sideOp) return 'ช่วงพักระหว่างวันเท่านั้น';
     if (this.pendingAirdrop || this.pendingPromotionModal || this.pendingDebrief) return 'ปิดหน้าต่างที่ค้างอยู่ก่อน';
     if (this.campaignWonPending) return 'เขตนี้ยึดได้แล้ว';
     if (this.campaign) {
@@ -3592,13 +3595,13 @@ export class GameEngine {
       if (!this.campaignMissionFor(id)) return this.campaign.kind === 'defend' ? 'ช่วงป้องกันเขตไม่มีภารกิจย่อย' : 'ไม่มีภารกิจนี้ในเขตนี้ (หรือทำไปแล้ว)';
       if (!missionDue(this.campaign, this.wave)) {
         const at = nextMissionWave(this.campaign);
-        return at !== null ? `ภารกิจถัดไปเปิดในช่วงพักก่อน wave ${at - this.campaign.firstWave + 1}` : 'ไม่มีภารกิจเหลือในเขตนี้';
+        return at !== null ? `ภารกิจถัดไปเปิดในช่วงพักก่อนวันที่ ${at - this.campaign.firstWave + 1}` : 'ไม่มีภารกิจเหลือในเขตนี้';
       }
     } else {
-      if (this.wave < def.unlockWave) return `ปลดล็อกหลังเคลียร์ wave ${def.unlockWave - 1}`;
+      if (this.wave < def.unlockWave) return `ปลดล็อกหลังเคลียร์วันที่ ${def.unlockWave - 1}`;
       if (this.sideOpUsedThisBreak) return 'ช่วงพักนี้ออกภารกิจไปแล้ว (1 ครั้งต่อช่วงพัก)';
       if (id === 'salvage' && this.salvageRunsLeft <= 0) return `ใช้ครบ ${SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN} ครั้งในเกมนี้แล้ว`;
-      if (id === 'blacksite' && !blackSiteReady()) return 'วันนี้บุกไปแล้ว กลับมาใหม่พรุ่งนี้';
+      if (id === 'blacksite' && !blackSiteReady()) return 'บุกได้วันละครั้งตามวันจริง (ไม่ใช่วันในเกม) กลับมาใหม่พรุ่งนี้';
     }
     if (!this.operators.some((o) => o.weapon && !o.wounded)) return 'ไม่มีทหารที่พร้อมรบ';
     if (!this.operators.some((o) => o.weapon && !o.wounded && !heavyLauncherOnly(o.weapon.baseId))) return 'launcher เข้า spec ops ได้แค่ M79: เปลี่ยนปืนก่อน';
@@ -4079,7 +4082,7 @@ export class GameEngine {
         // this.wave is the next wave to deploy: always leave at least that one
         op.finalWave = Math.max(this.wave, op.finalWave - 1);
         op.weakPoint = true;
-        campaignNote = `NEST LOCATED: ${op.finalWave - this.wave + 1} WAVE(S) LEFT · BOSS WEAK POINT +25% DMG`;
+        campaignNote = `NEST LOCATED: ${op.finalWave - this.wave + 1} DAY(S) LEFT · BOSS WEAK POINT +25% DMG`;
       } else if (s.mission === 'demo') {
         op.countMult *= 0.8;
         campaignNote = 'AMMO DUMP DESTROYED: -20% CONTACTS';
@@ -4093,7 +4096,7 @@ export class GameEngine {
       (op.missionsFailed ??= []).push(s.mission);
       if (s.mission === 'demo') {
         op.bossCountMult = (op.bossCountMult ?? 1) * CAMPAIGN_RULES.FAILED_DEMO_BOSS_MULT;
-        campaignNote = 'MISSION FAILED: NEST WAVE +20% CONTACTS';
+        campaignNote = 'MISSION FAILED: BOSS DAY +20% CONTACTS';
       } else if (s.mission === 'intel') campaignNote = 'MISSION FAILED: NEST WEAK POINT UNKNOWN';
       else if (s.mission === 'rescue') campaignNote = 'MISSION FAILED: NO RECRUIT';
       else campaignNote = 'MISSION FAILED';
@@ -4253,12 +4256,12 @@ export class GameEngine {
     if (this.campaign) {
       // campaign: auto and manual both write the op checkpoint ("เล่นต่อ" on the city map resumes from it)
       checkpointOp(this.campaign, data);
-      if (slot === 'manual') this.showRadio(`OPERATION SAVED — ${this.campaign.name.toUpperCase()} WAVE ${String(this.wave).padStart(2, '0')}`);
+      if (slot === 'manual') this.showRadio(`OPERATION SAVED — ${this.campaign.name.toUpperCase()} DAY ${this.dayLabel()}`);
       return true;
     }
     try {
       localStorage.setItem(GameEngine.SAVE_PREFIX + slot, JSON.stringify(data));
-      if (slot === 'manual') this.showRadio(`OPERATION SAVED — WAVE ${String(this.wave).padStart(2, '0')}`);
+      if (slot === 'manual') this.showRadio(`OPERATION SAVED — DAY ${this.dayLabel()}`);
       return true;
     } catch {
       this.showRadio('SAVE FAILED — BROWSER STORAGE UNAVAILABLE');
@@ -4319,7 +4322,7 @@ export class GameEngine {
     }
     this.resetGame();
     this.applySaveData(data);
-    this.showRadio(`OPERATION RESUMED — WAVE ${String(this.wave).padStart(2, '0')} READY`);
+    this.showRadio(`OPERATION RESUMED — DAY ${this.dayLabel()} READY`);
     this.notifyUI(true);
     return true;
   }
@@ -4405,10 +4408,18 @@ export class GameEngine {
     beginOp(op);
     this.saveGame('auto');
     this.repositionOperators();
-    const what = op.kind === 'defend' ? 'HOLD THE DISTRICT' : `CLEAR ${op.finalWave - op.firstWave + 1} WAVES, KILL THE NEST BOSS`;
+    const what = op.kind === 'defend' ? 'HOLD THE DISTRICT' : `CLEAR ${op.finalWave - op.firstWave + 1} DAYS, KILL THE NEST BOSS`;
     this.showRadio(`OPERATION RECLAIM // ${op.name.toUpperCase()} — ${what}${granted.length ? ` · ${granted.join(' / ')}` : ''}`);
     this.notifyUI(true);
     return true;
+  }
+
+  /**
+   * The day number shown to the player: one wave = one day. A campaign district counts its own days from 1
+   * (matching DAY 1/3 in the HUD); `wave` itself stays the difficulty level behind balance, unlocks and saves.
+   */
+  public dayLabel(wave = this.wave) {
+    return String(this.campaign ? wave - this.campaign.firstWave + 1 : wave).padStart(2, '0');
   }
 
   /** pick an interrupted op back up from its last wave-clear checkpoint */
@@ -4424,7 +4435,7 @@ export class GameEngine {
     this.campaign = { ...a.op, missions: [...a.op.missions], missionsDone: [...a.op.missionsDone], kia: [...kia] };
     if (!this.operators.length) this.addCampaignRecruit();
     if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
-    this.showRadio(`OPERATION RECLAIM // ${a.op.name.toUpperCase()} RESUMED — WAVE ${String(this.wave).padStart(2, '0')} READY`);
+    this.showRadio(`OPERATION RECLAIM // ${a.op.name.toUpperCase()} RESUMED — DAY ${this.dayLabel()} READY`);
     this.notifyUI(true);
     return true;
   }
@@ -4880,11 +4891,11 @@ export class GameEngine {
 
   public repairFob() {
     if (this.phase !== 'PREP') {
-      this.showRadio('FOB REPAIRS ONLY ALLOWED BETWEEN WAVES (PREP).');
+      this.showRadio('FOB REPAIRS ONLY ALLOWED BETWEEN DAYS (PREP).');
       return;
     }
     if (this.repairsThisWave >= ECONOMY.MAX_REPAIRS_PER_WAVE) {
-      this.showRadio('MAX 2 FOB REPAIRS PER WAVE REACHED.');
+      this.showRadio('MAX 2 FOB REPAIRS PER DAY REACHED.');
       return;
     }
     if (this.baseHp >= this.baseMaxHp) return;

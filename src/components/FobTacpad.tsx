@@ -360,10 +360,11 @@ function MapPane({
         </div>
       </div>
       <div className="absolute right-3 top-3 pointer-events-none hidden sm:flex flex-col gap-1 items-end font-mono text-[9.5px] tracking-[0.1em]" style={{ color: 'var(--text-muted)' }}>
-        <Legend col={FRIEND} label="FRIENDLY" />
-        <Legend col="#d9906c" label="CONTESTED" />
-        <Legend col="var(--accent-crimson)" label="HOSTILE" />
-        <Legend col="#3a3b3c" label="NO INTEL" />
+        {/* the map is monochrome: who holds a district reads as brightness */}
+        <Legend col="#f2f2ef" label="FRIENDLY" />
+        <Legend col="#b0b0ae" label="CONTESTED" />
+        <Legend col="#6e6e6c" label="HOSTILE" />
+        <Legend col="#2a2a2a" label="NO INTEL" />
       </div>
 
       {/* bottom: the district picked on the preview + open the full map */}
@@ -448,11 +449,11 @@ function SectorPane({
 }) {
   return (
     <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll p-3 sm:p-4 flex flex-col">
-      <PaneHead icon="wave" title="Sector Holdout · แนวตั้งรับ" note="ตั้งรับไม่สิ้นสุด · ฝูงจะหนาขึ้นทุก wave" />
+      <PaneHead icon="wave" title="Sector Holdout · แนวตั้งรับ" note="ตั้งรับไม่สิ้นสุด · ฝูงจะหนาขึ้นทุกวัน" />
       <FobSkyline base={null} rank={0} rankCount={COMMANDER_RANKS.length} />
       <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="tp-label">Best wave</div>
+          <div className="tp-label">Best day</div>
           <div className="tp-num text-[64px]" style={{ color: AMBER }}>
             {pad(bestWave)}
           </div>
@@ -460,7 +461,7 @@ function SectorPane({
         <div className="flex flex-wrap gap-2">
           {latest && (
             <button type="button" disabled={!worldReady} className="aaa-btn-amber px-5 py-2.5 text-[12px] tracking-[0.12em] disabled:opacity-40" onClick={onContinue}>
-              CONTINUE · WAVE {pad(latest.wave)} ▶
+              CONTINUE · DAY {pad(latest.wave)} ▶
             </button>
           )}
           <button
@@ -487,7 +488,7 @@ function SectorPane({
 function SquadPane({ roster, sakRecruited }: { roster: Operator[]; sakRecruited: boolean }) {
   return (
     <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll p-3 sm:p-4">
-      <PaneHead icon="squad" title={`Squad · ${roster.length} นาย`} note="จัดปืนและแต่งปืนได้ที่ FOB ในสนาม ช่วงพักก่อนแต่ละ wave" />
+      <PaneHead icon="squad" title={`Squad · ${roster.length} นาย`} note="จัดปืนและแต่งปืนได้ที่ FOB ในสนาม ช่วงพักก่อนแต่ละวัน" />
       {roster.length === 0 ? (
         <Empty>{sakRecruited ? 'ทีมจะขึ้นที่นี่หลังออกรบครั้งแรก' : 'ยังไม่มีทีม · ทีมเริ่มต้นจะพร้อมเมื่อออกรบครั้งแรก'}</Empty>
       ) : (
@@ -656,10 +657,10 @@ function EndlessTasking({ latest, bestWave, medals, onUpgrades }: { latest: { wa
           HOLD THE LINE
         </div>
         <div className="text-[14px] mt-0.5" style={{ fontWeight: 500 }}>
-          {latest ? `เล่นต่อ wave ${pad(latest.wave)}` : 'เริ่มรอบตั้งรับใหม่'}
+          {latest ? `เล่นต่อวันที่ ${pad(latest.wave)}` : 'เริ่มรอบตั้งรับใหม่'}
         </div>
         <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          ทำลายสถิติ wave {pad(bestWave)}
+          ทำลายสถิติวันที่ {pad(bestWave)}
         </div>
       </div>
       <button type="button" onClick={onUpgrades} className="mt-2 w-full border px-3 py-2 text-left hover:bg-white/[0.04]" style={{ borderColor: 'var(--border-hair)' }}>
@@ -755,7 +756,7 @@ function Readouts({ mode, camp, city, medals, bestWave }: { mode: 'campaign' | '
           { label: 'Medals', v: pad(medals), accent: AMBER },
         ]
       : [
-          { label: 'Best wave', v: pad(bestWave) },
+          { label: 'Best day', v: pad(bestWave) },
           { label: 'Medals', v: pad(medals), accent: AMBER },
         ];
   return (

@@ -22,7 +22,7 @@ const GRENADE_KEYS = [
 /**
  * Phase-Aware Bottom Tactical Command Deck:
  *  Left  : Fire Support (Q/E/N) + Squad Orders (R/F) with visual cooldown curtains + Smart Ordnance Rack
- *  Right : Armory (TAB) + Contextual PREP actions (Repair only if damaged, Side Ops if >= W2, Deploy Wave CTA)
+ *  Right : Armory (TAB) + Contextual PREP actions (Repair only if damaged, Side Ops if >= W2, Start Day CTA)
  *          or clean COMBAT status readout.
  */
 export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: CommandDeckProps) {
@@ -93,7 +93,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           onClick={() => engine.armSupport('a10')}
           sub={
             snap.wave < SUPPORTS.A10.unlockWave && !engine.devNoCooldown
-              ? `W${SUPPORTS.A10.unlockWave}`
+              ? `D${engine.dayLabel(SUPPORTS.A10.unlockWave)}`
               : snap.a10SortiesLeft <= 0
               ? 'EMPTY'
               : snap.cooldowns.a10 > 0
@@ -117,7 +117,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           onClick={() => engine.armSupport('napalm')}
           sub={
             snap.wave < SUPPORTS.NAPALM.unlockWave && !engine.devNoCooldown
-              ? `W${SUPPORTS.NAPALM.unlockWave}`
+              ? `D${engine.dayLabel(SUPPORTS.NAPALM.unlockWave)}`
               : snap.cooldowns.napalm > 0
               ? `CD ${snap.cooldowns.napalm.toFixed(0)}s`
               : `${SUPPORTS.NAPALM.cost} SALV`
@@ -264,7 +264,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
             ? due
               ? 'บังคับ · ออกเลย'
               : camp.nextMissionWave !== null
-              ? `ถัดไปก่อน W${camp.nextMissionWave - camp.firstWave + 1}`
+              ? `ถัดไปก่อนวันที่ ${camp.nextMissionWave - camp.firstWave + 1}`
               : 'ครบแล้ว'
             : snap.sideOpUsedThisBreak
             ? 'USED'
@@ -291,7 +291,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
             <button
               onClick={onOpenSideOps}
               className="px-4 py-2 text-[11.5px] sm:text-[12.5px] tracking-[0.1em] whitespace-nowrap font-semibold aaa-btn-danger"
-              title="แคมเปญ: ต้องออกภารกิจของเขตก่อน จึงจะส่ง wave ถัดไปได้"
+              title="แคมเปญ: ต้องออกภารกิจของเขตก่อน จึงจะเริ่มวันถัดไปได้"
             >
               MISSION FIRST ▶
             </button>
@@ -303,10 +303,10 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
             }`}
           >
             {isMajorBossNext
-              ? `BOSS WAVE ${String(snap.wave).padStart(2, '0')} ▶`
+              ? `BOSS DAY ${engine.dayLabel(snap.wave)} ▶`
               : isMiniBossNext
-              ? `MINI-BOSS ${String(snap.wave).padStart(2, '0')} ▶`
-              : `DEPLOY WAVE ${String(snap.wave).padStart(2, '0')} ▶`}
+              ? `MINI-BOSS ${engine.dayLabel(snap.wave)} ▶`
+              : `START DAY ${engine.dayLabel(snap.wave)} ▶`}
           </button>
           )
         ) : (

@@ -5,6 +5,7 @@ import { HAZARDS, zoneBlock, type CampaignState, type City } from '../game/campa
 import { GH, GW, MAP_H, MAP_W, buildCityPlan, type CityPlan } from '../game/citymap';
 import { createOutskirts } from './cityMapOutskirts';
 import { createPsxDitherPass } from '../render/psxDither';
+import { GLASS_MIN_H, createGlassMaterial, createGridPlane, createHoloPass, syncGlassFog } from '../render/holoMap';
 import { createCityLife, type Side } from './cityMapLife';
 
 /**
@@ -12,10 +13,12 @@ import { createCityLife, type Side } from './cityMapLife';
  * Ground texture = streets, blocks, river, parks; overlay texture = district control, borders, front line and
  * the attack route; extruded buildings tinted by who holds the district; HTML pins float above each district.
  * Drag to pan, wheel / pinch to zoom, click a district or its pin to select it.
+ * Look (Tawan, 2026-12-22): monochrome hologram, glass towers, thin white lines, labels on the ground,
+ * tilt-shift focus + grain (src/render/holoMap.ts). ?psx=1 restores the older PSX dither look.
  */
-const FRIEND = '#7fb6d9';
+const FRIEND = '#f2f2ef';
 const HOSTILE = '#c4554f';
-const ROUTE = '#ff7a2f';
+const ROUTE = '#ffffff';
 const TEX_W = 2048;
 const TEX_H = Math.round((TEX_W * MAP_H) / MAP_W);
 const K = TEX_W / MAP_W;
@@ -69,19 +72,21 @@ export function CityMap3D({
       return;
     }
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    renderer.setClearColor('#050606');
+    renderer.setClearColor('#030303');
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     el.appendChild(renderer.domElement);
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.touchAction = 'none';
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.Fog('#050606', 1800, 4200);
-    // Crisp route/border overlay rendered AFTER the PSX low-res dither pass
+    scene.fog = new THREE.Fog('#030303', 1800, 4200);
+    // route/border/label overlay: drawn on top of the world, inside the same post pass
     const overlayScene = new THREE.Scene();
-    const usePsx = typeof window === 'undefined' || new URLSearchParams(window.location.search).get('psx') !== '0';
+    const usePsx = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('psx') === '1';
     const psx = usePsx ? createPsxDitherPass(renderer, { targetHeight: 420 }) : null;
     psx?.setOptic(live.current.optic);
+    const holo = usePsx ? null : createHoloPass(renderer);
+    holo?.setInvert(live.current.optic === 'bhot');
     const camera = new THREE.PerspectiveCamera(30, 1, 10, 9000);
     scene.add(new THREE.AmbientLight('#ffffff', 0.62));
     const sun = new THREE.DirectionalLight('#dfe8ef', 1.05);
@@ -96,12 +101,16 @@ export function CityMap3D({
     gridTex.wrapS = gridTex.wrapT = THREE.RepeatWrapping;
     gridTex.repeat.set(60, 60);
     gridTex.colorSpace = THREE.SRGBColorSpace;
-    const outskirts = new THREE.Mesh(track(new THREE.PlaneGeometry(12000, 12000)), track(new THREE.MeshBasicMaterial({ map: gridTex })));
+    const outskirts = new THREE.Mesh(track(new THREE.PlaneGeometry(12000, 12000)), track(new THREE.MeshBasicMaterial({ map: gridTex, color: '#777' })));
     outskirts.rotation.x = -Math.PI / 2;
     outskirts.position.y = -0.6;
     scene.add(outskirts);
     // the city carries on past the 9 districts and sinks into fog (cityMapOutskirts.ts)
-    createOutskirts(scene, overlayScene, plan, city.seed, track);
+    const outer = createOutskirts(scene, overlayScene, plan, city.seed, track);
+    const outskirtsGlass = outer.glass;
+    // thin tactical grid over everything (city and outskirts), 60 map units a cell
+    const grid = createGridPlane(12000, 60, track);
+    scene.add(grid);
 
     // city ground
     const baseTex = track(new THREE.CanvasTexture(drawBase(plan, city)));
@@ -134,17 +143,34 @@ export function CityMap3D({
     }
     box.setAttribute('color', new THREE.BufferAttribute(cols, 3));
     const bMat = track(new THREE.MeshLambertMaterial({ vertexColors: true }));
-    const blds = new THREE.InstancedMesh(box, bMat, plan.buildings.length);
+    // low blocks are solid grey; towers are glass with glowing edges (holoMap.ts). PSX look keeps all solid.
+    const glassMat = track(createGlassMaterial());
+    const isGlass = (h: number) => !psx && h >= GLASS_MIN_H;
+    const slot = plan.buildings.map((b) => isGlass(b.h));
+    const nGlass = slot.filter(Boolean).length;
+    const blds = new THREE.InstancedMesh(box, bMat, Math.max(1, plan.buildings.length - nGlass));
+    const glass = new THREE.InstancedMesh(box, glassMat, Math.max(1, nGlass));
+    blds.count = plan.buildings.length - nGlass;
+    glass.count = nGlass;
+    const idx: number[] = [];
     const m4 = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
+    let nl = 0;
+    let ng = 0;
+    const grey = new THREE.Color('#555');
     plan.buildings.forEach((b, i) => {
       q.setFromAxisAngle(up, -b.rot);
       m4.compose(new THREE.Vector3(b.x - MAP_W / 2, 0, b.y - MAP_H / 2), q, new THREE.Vector3(b.w, b.h, b.d));
-      blds.setMatrixAt(i, m4);
-      blds.setColorAt(i, new THREE.Color('#555'));
+      const mesh = slot[i] ? glass : blds;
+      const k = slot[i] ? ng++ : nl++;
+      idx[i] = k;
+      mesh.setMatrixAt(k, m4);
+      mesh.setColorAt(k, grey);
     });
     scene.add(blds);
+    glass.renderOrder = 3;
+    scene.add(glass);
 
     // light beams on the FOB and the Hive (the two places the story turns on)
     const beam = (zone: number, color: string, h: number) => {
@@ -165,28 +191,35 @@ export function CityMap3D({
     // ambient life: convoys, overwatch drone, heat signatures, fire/smoke, flood ripples, FOB lights (cityMapLife.ts)
     const life = createCityLife(scene, plan, city, track);
 
-    const tint: Record<Side, THREE.Color> = {
-      friend: new THREE.Color('#9cc6de'),
-      contested: new THREE.Color('#d9906c'),
-      enemy: new THREE.Color('#6d6462'),
-      fog: new THREE.Color('#2b2c2d'),
+    // monochrome: who holds a district reads as brightness (held = bright, no intel = nearly black)
+    const tint: Record<Side, THREE.Color> = psx
+      ? { friend: new THREE.Color('#9cc6de'), contested: new THREE.Color('#d9906c'), enemy: new THREE.Color('#6d6462'), fog: new THREE.Color('#2b2c2d') }
+      : { friend: new THREE.Color('#d4d4d2'), contested: new THREE.Color('#b0b0ae'), enemy: new THREE.Color('#8c8c8a'), fog: new THREE.Color('#3c3c3c') };
+    const glassTint: Record<Side, THREE.Color> = {
+      friend: new THREE.Color(1, 1, 1),
+      contested: new THREE.Color(0.85, 0.85, 0.85),
+      enemy: new THREE.Color(0.6, 0.6, 0.6),
+      fog: new THREE.Color(0.22, 0.22, 0.22),
     };
-    const hiveTint = new THREE.Color('#b54a44');
+    const hiveTint = new THREE.Color(psx ? '#b54a44' : '#5a5a5a');
     const tmp = new THREE.Color();
     api.current = {
       paint(s, selected) {
         drawOverlay(overCanvas, plan, city, s, selected);
         overTex.needsUpdate = true;
         plan.buildings.forEach((b, i) => {
-          tmp.copy(b.zone === city.hiveId && s[b.zone] !== 'friend' ? hiveTint : tint[s[b.zone]]);
+          const hive = b.zone === city.hiveId && s[b.zone] !== 'friend';
+          tmp.copy(slot[i] ? glassTint[s[b.zone]] : hive ? hiveTint : tint[s[b.zone]]);
           if (b.zone === selected) tmp.multiplyScalar(1.3);
-          blds.setColorAt(i, tmp);
+          (slot[i] ? glass : blds).setColorAt(idx[i], tmp);
         });
         if (blds.instanceColor) blds.instanceColor.needsUpdate = true;
+        if (glass.instanceColor) glass.instanceColor.needsUpdate = true;
         life.setSides(s, selected);
       },
       setOptic(m) {
         psx?.setOptic(m);
+        holo?.setInvert(m === 'bhot');
       },
     };
 
@@ -197,6 +230,7 @@ export function CityMap3D({
       rig.h = el.clientHeight || 1;
       renderer.setSize(rig.w, rig.h, false);
       psx?.resize(rig.w, rig.h);
+      holo?.resize(rig.w, rig.h);
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
       camera.aspect = rig.w / rig.h;
@@ -314,6 +348,15 @@ export function CityMap3D({
       life.update(t, dt, THREE.MathUtils.clamp((1.35 - rig.zoom) / 0.9, 0, 1), !reduce);
       if (psx) {
         psx.render(scene, camera, t, overlayScene);
+      } else if (holo) {
+        syncGlassFog([glassMat, grid.material, ...outskirtsGlass], scene.fog as THREE.Fog, t);
+        // keep the selected district in the sharp band of the tilt-shift
+        if (s !== null) {
+          const [fx, fy] = plan.seeds[s];
+          v.set(fx - MAP_W / 2, 0, fy - MAP_H / 2).project(camera);
+          holo.setFocus(THREE.MathUtils.clamp(v.y * 0.5 + 0.5, 0.25, 0.75));
+        } else holo.setFocus(0.5);
+        holo.render(scene, camera, t, overlayScene);
       } else {
         const prevAuto = renderer.autoClear;
         renderer.autoClear = true;
@@ -357,6 +400,9 @@ export function CityMap3D({
       cvs.removeEventListener('wheel', onWheel);
       life.dispose();
       psx?.dispose();
+      holo?.dispose();
+      glass.dispose();
+      outer.dispose();
       blds.dispose();
       disposables.forEach((d) => d.dispose());
       renderer.dispose();
@@ -390,7 +436,7 @@ export function CityMap3D({
             ref={(n) => {
               stemRefs.current[z.id] = n;
             }}
-            stroke={sides[z.id] === 'friend' ? FRIEND : sides[z.id] === 'fog' ? 'rgba(196,85,79,0.35)' : HOSTILE}
+            stroke={sides[z.id] === 'friend' ? FRIEND : sides[z.id] === 'fog' ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.5)'}
             strokeOpacity={sel === z.id ? 0.95 : 0.6}
             strokeWidth={sel === z.id ? 1.5 : 1}
           />
@@ -439,7 +485,7 @@ function Pin({
   onClick: () => void;
 }) {
   const ours = side === 'friend' || side === 'contested';
-  const col = side === 'friend' ? FRIEND : HOSTILE;
+  const col = side === 'friend' ? FRIEND : side === 'fog' ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.75)';
   return (
     <div ref={ref} className="absolute left-0 top-0 will-change-transform" style={{ visibility: 'hidden' }}>
       <button
@@ -449,11 +495,9 @@ function Pin({
         aria-label={`${name}, ${side === 'friend' ? 'ฝ่ายเรา' : side === 'contested' ? 'ถูกตีกลับ' : 'ศัตรู'}`}
         aria-pressed={on}
       >
-        <span className="text-[14px] leading-tight whitespace-nowrap px-1.5" style={{ color: on ? '#fff' : 'var(--text-main)', fontWeight: on ? 600 : 450, textShadow: '0 1px 3px #000, 0 0 8px #000' }}>
-          {name}
-        </span>
+        {/* the district name lies on the ground (overlay); the pin only carries warnings */}
         {note && (
-          <span className="text-[12px] leading-tight whitespace-nowrap" style={{ color: side === 'contested' ? HOSTILE : '#e08a63', textShadow: '0 1px 3px #000' }}>
+          <span className="font-mono text-[10.5px] tracking-[0.08em] leading-tight whitespace-nowrap px-1" style={{ color: side === 'contested' ? HOSTILE : 'rgba(255,255,255,0.8)', textShadow: '0 1px 3px #000' }}>
             {note}
           </span>
         )}
@@ -461,20 +505,20 @@ function Pin({
           {!ours && tier >= 1 && tier <= 4 && Array.from({ length: tier }, (_, k) => <circle key={k} cx={-(tier - 1) * 4 + k * 8} cy={-19} r={2.4} fill={col} />)}
           {ours ? (
             <>
-              <rect x={-17} y={-11} width={34} height={22} fill="rgba(5,6,6,0.85)" stroke={col} strokeWidth="2" />
+              <rect x={-15} y={-10} width={30} height={20} fill="rgba(3,3,3,0.7)" stroke={col} strokeWidth="1.4" />
               {lz ? (
                 <text x={0} y={4.5} textAnchor="middle" fill={col} fontSize="11" fontWeight="600">
                   HQ
                 </text>
               ) : (
-                <path d="M-17 -11L17 11M17 -11L-17 11" stroke={col} strokeWidth="1.5" />
+                <path d="M-15 -10L15 10M15 -10L-15 10" stroke={col} strokeWidth="1" />
               )}
               {side === 'contested' && <rect x={-21} y={-15} width={42} height={30} fill="none" stroke={HOSTILE} strokeWidth="2" className="rc-pulse" />}
             </>
           ) : (
             <>
-              <path d="M0 -15L15 0L0 15L-15 0Z" fill={hive ? 'rgba(196,85,79,0.45)' : 'rgba(5,6,6,0.85)'} stroke={col} strokeWidth="2" />
-              {hive ? <circle r={4} fill={col} /> : <path d="M-7 -7L7 7M7 -7L-7 7" stroke={col} strokeWidth="1.5" />}
+              <path d="M0 -13L13 0L0 13L-13 0Z" fill="rgba(3,3,3,0.7)" stroke={col} strokeWidth="1.4" />
+              {hive ? <circle r={3.5} fill={HOSTILE} /> : <path d="M-6 -6L6 6M6 -6L-6 6" stroke={col} strokeWidth="1" />}
             </>
           )}
           {on && <path d="M-22 -14v-6h6M22 -14v-6h-6M-22 14v6h6M22 14v6h-6" fill="none" stroke="#fff" strokeWidth="1.5" />}
@@ -615,11 +659,12 @@ function drawBase(plan: CityPlan, city: City) {
 }
 
 const RGBA: Record<Side, [number, number, number, number]> = {
-  friend: [127, 182, 217, 40],
-  contested: [217, 120, 90, 46],
-  enemy: [196, 85, 79, 20],
-  fog: [0, 0, 0, 130],
+  friend: [255, 255, 255, 10],
+  contested: [255, 255, 255, 6],
+  enemy: [0, 0, 0, 0],
+  fog: [0, 0, 0, 120],
 };
+const UI_FONT = () => (typeof document !== 'undefined' && getComputedStyle(document.body).fontFamily) || 'sans-serif';
 
 function drawOverlay(c: HTMLCanvasElement, plan: CityPlan, city: City, sides: Side[], sel: number | null) {
   const g = c.getContext('2d')!;
@@ -663,10 +708,73 @@ function drawOverlay(c: HTMLCanvasElement, plan: CityPlan, city: City, sides: Si
   const front = plan.borders.filter((s) => isOurs(s.z0) !== isOurs(s.z1));
   const friendly = plan.borders.filter((s) => isOurs(s.z0) && isOurs(s.z1));
   const hostile = plan.borders.filter((s) => !isOurs(s.z0) && !isOurs(s.z1));
-  stroke(hostile, 'rgba(196,85,79,0.32)', 1.6);
-  stroke(friendly, 'rgba(127,182,217,0.4)', 1.6);
-  stroke(front, FRIEND, 4, 14);
-  if (sel !== null) stroke(plan.borders.filter((s) => s.z0 === sel || s.z1 === sel), 'rgba(255,255,255,0.9)', 2.6, 8);
+  g.setLineDash([6, 8]);
+  stroke(hostile, 'rgba(255,255,255,0.18)', 1.2);
+  g.setLineDash([]);
+  stroke(friendly, 'rgba(255,255,255,0.3)', 1.2);
+  stroke(front, 'rgba(255,255,255,0.95)', 2.2, 10);
+  if (sel !== null) stroke(plan.borders.filter((s) => s.z0 === sel || s.z1 === sel), 'rgba(255,255,255,0.9)', 1.8, 6);
+
+  // range rings around the FOB and the picked district, a ringed square marker on the target
+  const ring = (cx: number, cy: number, r: number, a: number, ticks = 0) => {
+    g.strokeStyle = `rgba(255,255,255,${a})`;
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.arc(cx * K, cy * K, r * K, 0, Math.PI * 2);
+    g.stroke();
+    for (let k = 0; k < ticks; k++) {
+      const an = (k / ticks) * Math.PI * 2;
+      const r0 = r * K - (k % 3 === 0 ? 10 : 5);
+      g.beginPath();
+      g.moveTo(cx * K + Math.cos(an) * r0, cy * K + Math.sin(an) * r0);
+      g.lineTo(cx * K + Math.cos(an) * r * K, cy * K + Math.sin(an) * r * K);
+      g.stroke();
+    }
+  };
+  const [lx, ly] = plan.seeds[city.lzId];
+  ring(lx, ly, 150, 0.35, 36);
+  ring(lx, ly, 260, 0.16);
+  if (sel !== null) {
+    const [sx, sy] = plan.seeds[sel];
+    ring(sx, sy, 120, 0.7, 48);
+    g.strokeStyle = 'rgba(255,255,255,0.95)';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(sx * K, sy * K, 15 * K, 0, Math.PI * 2);
+    g.stroke();
+    g.strokeRect((sx - 7) * K, (sy - 7) * K, 14 * K, 14 * K);
+    g.fillStyle = 'rgba(255,255,255,0.9)';
+    g.fillRect((sx - 2.5) * K, (sy - 2.5) * K, 5 * K, 5 * K);
+    // leader line from the FOB to the target, kinked like a plotted bearing
+    if (sel !== city.lzId) {
+      g.strokeStyle = 'rgba(255,255,255,0.55)';
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(lx * K, ly * K);
+      g.lineTo((lx + (sx - lx) * 0.55) * K, ly * K);
+      g.lineTo((sx - 15) * K, sy * K);
+      g.stroke();
+    }
+  }
+
+  // district names lying flat on the ground (with a grid code), like a plotted chart
+  const font = UI_FONT();
+  g.textAlign = 'left';
+  g.textBaseline = 'alphabetic';
+  for (const z of city.zones) {
+    const [zx, zy] = plan.seeds[z.id];
+    const side = sides[z.id];
+    const a = side === 'fog' ? 0.35 : z.id === sel ? 1 : side === 'friend' ? 0.85 : 0.6;
+    const x = (zx + 22) * K;
+    const y = (zy - 20) * K;
+    g.fillStyle = `rgba(255,255,255,${a})`;
+    g.font = `300 ${Math.round(30 * K)}px ${font}`;
+    g.fillText(z.name.toUpperCase(), x, y);
+    g.font = `500 ${Math.round(11 * K)}px ui-monospace, monospace`;
+    g.fillStyle = `rgba(255,255,255,${a * 0.7})`;
+    const code = `${String.fromCharCode(65 + z.gx)}${z.gy + 1}-${z.tier}`;
+    g.fillText(`${code}   ${Math.round(zx)}.${Math.round(zy)}`, x, y - 34 * K);
+  }
 
   // attack route: from the held district next to the target, along the arterial
   if (sel !== null && sides[sel] !== 'friend') {
@@ -675,12 +783,12 @@ function drawOverlay(c: HTMLCanvasElement, plan: CityPlan, city: City, sides: Si
     for (const n of from) {
       const pts = plan.arterials.get(`${Math.min(n, sel)}-${Math.max(n, sel)}`);
       if (!pts) continue;
-      const col = sides[sel] === 'contested' ? HOSTILE : ROUTE;
+      const col = ROUTE;
       polyline(g, pts);
       g.strokeStyle = col;
-      g.lineWidth = 5;
+      g.lineWidth = 2.4;
       g.shadowColor = col;
-      g.shadowBlur = 18;
+      g.shadowBlur = 10;
       g.stroke();
       g.shadowBlur = 0;
       // arrowhead at the target end

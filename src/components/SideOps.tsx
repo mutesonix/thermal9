@@ -59,7 +59,7 @@ export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engi
               <div className="tp-head mt-1">{c ? 'District missions' : 'Side ops board'}</div>
               <div className="tp-label mt-0.5">
                 {c
-                  ? 'ภารกิจบังคับของเขต: หลัง wave 1 และก่อน wave บอส ต้องออกก่อนจึงส่ง wave ถัดไปได้ · ทหารที่ตายจะตายถาวร'
+                  ? 'ภารกิจบังคับของเขต: หลังวันที่ 1 และก่อนวันบอส ต้องออกก่อนจึงเริ่มวันถัดไปได้ · ทหารที่ตายจะตายถาวร'
                   : 'ภารกิจเสริมหาของ ไม่บังคับ 1 ครั้งต่อช่วงพัก · ทหารที่ตายในภารกิจจะตายถาวร'}
               </div>
             </div>
@@ -118,7 +118,7 @@ export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engi
             <div className="hidden lg:block mt-auto px-4 pt-4 tp-label leading-relaxed">
               {c ? 'ภารกิจบังคับ · ถอนตัวได้ แต่นับว่าล้มเหลว (เสียรางวัล + บทลงโทษ)' : '1 ภารกิจต่อช่วงพัก (ไม่บังคับ) · ถอนตัวได้ เก็บของได้ครึ่งเดียว'}
               <br />
-              HP ต่ำกว่า {SIDE_OP_RULES.WOUND_PCT}% = บาดเจ็บ พัก 1 wave
+              HP ต่ำกว่า {SIDE_OP_RULES.WOUND_PCT}% = บาดเจ็บ พัก 1 วัน
             </div>
           </nav>
 
@@ -188,7 +188,7 @@ export function SideOpsModal({ snap, engine, onClose }: { snap: UISnapshot; engi
                         <span className="block tp-label truncate">
                           LV{op.level} · {w?.name ?? 'UNARMED'}
                           {op.weapon?.tier ? ` · ${WEAPON_TIERS[op.weapon.tier].code}` : ''}
-                          {op.wounded ? ' · WIA (พัก 1 wave)' : ''}
+                          {op.wounded ? ' · WIA (พัก 1 วัน)' : ''}
                           {heavy ? ' · เปลี่ยนปืนก่อน (launcher เข้าได้แค่ M79)' : ''}
                         </span>
                       </span>
@@ -395,7 +395,7 @@ export function SideOpResultModal({ snap, engine }: { snap: UISnapshot; engine: 
           )}
           {r.wounded.length > 0 && (
             <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
-              บาดเจ็บ พัก 1 wave: {r.wounded.join(', ')}
+              บาดเจ็บ พัก 1 วัน: {r.wounded.join(', ')}
             </div>
           )}
         </div>

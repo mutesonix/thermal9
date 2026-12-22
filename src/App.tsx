@@ -19,11 +19,11 @@ import { IntroSequence, introSeen } from './components/IntroSequence';
 import { CampaignCoach } from './components/CampaignCoach';
 import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
-import { StoryPortraitMockup, StorySceneOverlay } from './components/StoryScene';
+import { StoryPortrait, StorySceneOverlay } from './components/StoryScene';
 import { ChapterCard, Mission0Hud } from './components/Mission0Hud';
 import { getCampaign, newCampaign } from './game/campaign';
 import { OPENED_BY_SWITCH } from './game/slots';
-import { SPEAKER_META, sceneById, type StoryScene } from './game/story';
+import { SPEAKER_META, markSeen, prepScene, sceneById, type StoryScene } from './game/story';
 import { AirdropModal, BriefingModal, DebugOverlay, DebriefModal, GameOverModal, PromotionModal } from './components/Modals';
 import { ModelLab } from './lab/ModelLab';
 import { CityLab } from './lab/CityLab';
@@ -271,9 +271,17 @@ function GameApp() {
   }, [booted, worldReady, startMission0]);
 
   // Sync modal pause flag to engine
+  // Between-day conversations + Hive pre/recon scenes: shown in the campaign prep break before deploying
+  const [storyTick, setStoryTick] = useState(0);
+  const prepStory: StoryScene | null =
+    snap.campaign && snap.phase === 'PREP' && !snap.sideOp && !snap.mission0 && !menuMode && !previewStory && !snap.pendingDebrief && !snap.pendingAirdrop && !snap.pendingPromotionModal && !showArmory && !showSideOps && !showBriefing
+      ? prepScene(snap.campaign)
+      : null;
+  void storyTick;
+
   useEffect(() => {
-    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null || previewStory !== null);
-  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode, previewStory]);
+    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null || previewStory !== null || prepStory !== null);
+  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode, previewStory, prepStory]);
 
   // Global tactical hotkeys
   useEffect(() => {
@@ -448,7 +456,7 @@ function GameApp() {
           return (
             <div className="absolute bottom-[148px] left-1/2 -translate-x-1/2 z-20 pointer-events-none w-[min(92vw,520px)]">
               <div className="border p-2.5 flex items-center gap-3 shadow-xl" style={{ background: 'rgba(6,8,10,0.92)', borderColor: meta.accent }}>
-                <StoryPortraitMockup speaker={line.speaker} size={52} />
+                <StoryPortrait speaker={line.speaker} mood={line.mood} size={52} />
                 <div className="min-w-0 flex-1">
                   <div className="text-[11px] font-mono-tech" style={{ color: meta.accent }}>
                     {meta.name} · {hs.subject ?? 'HIVE'}
@@ -673,6 +681,16 @@ function GameApp() {
         </div>
       )}
       {previewStory && <StorySceneOverlay scene={previewStory} onDone={() => setPreviewStory(null)} />}
+      {prepStory && (
+        <StorySceneOverlay
+          key={prepStory.id}
+          scene={prepStory}
+          onDone={() => {
+            markSeen(prepStory.id);
+            setStoryTick((t) => t + 1);
+          }}
+        />
+      )}
       {chapterCard && (
         <ChapterCard
           onCovered={startMission0}

@@ -164,7 +164,7 @@ export const CLASSES: Record<SoldierClassId, SoldierClassDef> = {
     penBonus: 10,
     reloadModPct: -15,
     runnerSlowPct: 10,
-    desc: 'สร้างป้อมปืนอัตโนมัติได้ (2-5 wave ต่อป้อม) · ถนัด LMG & AR',
+    desc: 'สร้างป้อมปืนอัตโนมัติได้ (2-5 วันต่อป้อม) · ถนัด LMG & AR',
   },
   DEMO: {
     id: 'DEMO',
@@ -272,7 +272,7 @@ export const CLASS_SKILLS: readonly ClassSkillDef[] = [
   // ---- round 16: three more per class (CPL / SSG / CPT), each class plays differently
   { id: 'mag_discipline', cls: 'RIFLEMAN', name: 'MAG DISCIPLINE', th: '25% ของนัดที่ยิงไม่เสียกระสุน', level: 3 },
   { id: 'close_support', cls: 'RIFLEMAN', name: 'CLOSE SUPPORT', th: 'ดาเมจ +20% ใส่ศัตรูที่เข้ามาใกล้แนวทหารไม่เกิน 25 ม.', level: 5 },
-  { id: 'adrenaline', cls: 'RIFLEMAN', name: 'ADRENALINE', th: 'ทุกการฆ่า RPM +2% สะสมถึง +20% (รีเซ็ตทุก wave)', level: 7 },
+  { id: 'adrenaline', cls: 'RIFLEMAN', name: 'ADRENALINE', th: 'ทุกการฆ่า RPM +2% สะสมถึง +20% (รีเซ็ตทุกวัน)', level: 7 },
   { id: 'spotter', cls: 'MARKSMAN', name: 'SPOTTER', th: 'เป้าที่ยิงโดนถูกมาร์ก ทั้งหมู่ทำดาเมจเพิ่ม 3 วิ', level: 3 },
   { id: 'headhunter', cls: 'MARKSMAN', name: 'HEADHUNTER', th: 'ดาเมจ +35% ใส่มินิบอสและบอส', level: 5 },
   { id: 'overwatch', cls: 'MARKSMAN', name: 'OVERWATCH', th: 'โอกาสคริติคอล +20%', level: 7 },
@@ -282,9 +282,9 @@ export const CLASS_SKILLS: readonly ClassSkillDef[] = [
   { id: 'scavenger', cls: 'BREACHER', name: 'SCAVENGER', th: 'ฆ่าในระยะ 14 ม. เก็บกระสุนคืนคลัง', level: 3 },
   { id: 'breach_bang', cls: 'BREACHER', name: 'BREACH & BANG', th: 'ยิงโดนในระยะ 10 ม. มีโอกาส 20% ทำให้เป้ามึนหยุดนิ่ง', level: 5 },
   { id: 'second_wind', cls: 'BREACHER', name: 'SECOND WIND', th: 'Side op: เลือดต่ำกว่า 30% ฟื้น 40 HP ทันที (ครั้งเดียว)', level: 7 },
-  { id: 'field_repair', cls: 'ENGINEER', name: 'FIELD REPAIR', th: 'จบ wave ซ่อม FOB ให้ฟรี +60 HP', level: 5 },
+  { id: 'field_repair', cls: 'ENGINEER', name: 'FIELD REPAIR', th: 'จบวันซ่อม FOB ให้ฟรี +60 HP', level: 5 },
   { id: 'overclock', cls: 'ENGINEER', name: 'OVERCLOCK', th: 'ป้อมปืนทั้งหมดยิงเร็วขึ้น 25%', level: 6 },
-  { id: 'rapid_build', cls: 'ENGINEER', name: 'RAPID BUILD', th: 'สร้างป้อมเสร็จเร็วขึ้น 1 wave', level: 7 },
+  { id: 'rapid_build', cls: 'ENGINEER', name: 'RAPID BUILD', th: 'สร้างป้อมเสร็จเร็วขึ้น 1 วัน', level: 7 },
   { id: 'shaped_charge', cls: 'DEMO', name: 'SHAPED CHARGE', th: 'กับระเบิดแรงขึ้น 30%', level: 5 },
   { id: 'chain_reaction', cls: 'DEMO', name: 'CHAIN REACTION', th: 'ตัวที่รอดจากแรงระเบิดมึนหยุดนิ่ง 1.5 วิ', level: 6 },
   { id: 'extra_charges', cls: 'DEMO', name: 'EXTRA CHARGES', th: 'วางกับระเบิดได้เพิ่มอีก 2 ลูก', level: 7 },
@@ -392,7 +392,7 @@ export const WEAPONS: readonly WeaponDef[] = [
   { id: 'SR25', name: 'KAC SR-25 ECC', category: 'SNIPER', caliber: '7.62x51mm', rarity: 'custom', dmg: 110, pellets: 1, rpm: 180, burst: 1, pause: 0.35, mag: 20, reload: 2.8, acc: 68, pen: 60, range: 75, cost: 550, unlockWave: 3, spreadRad: 0.012, desc: 'ไรเฟิล DMR ระยะกลาง-ไกล เจาะเกราะ SWAT ได้ดีมาก' },
   { id: 'M82', name: 'Barrett M82A1 .50', category: 'SNIPER', caliber: '.50 BMG APIT', rarity: 'proto', dmg: 420, pellets: 1, rpm: 60, burst: 1, pause: 0.60, mag: 10, reload: 3.8, acc: 64, pen: 95, range: 110, cost: 1400, unlockWave: 9, spreadRad: 0.008, desc: 'ไรเฟิลต่อต้านยุทโธปกรณ์ .50 BMG พิชิตบอสตั้งแต่ปากทาง' },
   { id: 'M249', name: 'FN M249 SAW Para', category: 'LMG', caliber: '5.56mm Belt', rarity: 'custom', dmg: 40, pellets: 1, rpm: 800, burst: 6, pause: 0.55, mag: 100, reload: 6.0, acc: 48, pen: 38, range: 50, cost: 700, unlockWave: 4, spreadRad: 0.058, desc: 'ปืนกลเบาบรรจุ 100 นัด ยิงชุดยาวกดดันฝูงซอมบี้' },
-  { id: 'RPK', name: 'RPK-74M Squad LMG', category: 'LMG', caliber: '5.45x39mm', rarity: 'milspec', dmg: 38, pellets: 1, rpm: 600, burst: 5, pause: 0.5, mag: 45, reload: 3.6, acc: 50, pen: 40, range: 48, cost: 300, unlockWave: 2, spreadRad: 0.05, desc: 'ปืนกลเบาราคาประหยัด แม็กยาว 45 นัด รีโหลดเร็วกว่าปืนกลสายพาน ใช้ได้ตั้งแต่ wave แรก' },
+  { id: 'RPK', name: 'RPK-74M Squad LMG', category: 'LMG', caliber: '5.45x39mm', rarity: 'milspec', dmg: 38, pellets: 1, rpm: 600, burst: 5, pause: 0.5, mag: 45, reload: 3.6, acc: 50, pen: 40, range: 48, cost: 300, unlockWave: 2, spreadRad: 0.05, desc: 'ปืนกลเบาราคาประหยัด แม็กยาว 45 นัด รีโหลดเร็วกว่าปืนกลสายพาน ใช้ได้ตั้งแต่วันแรก' },
   { id: 'PKM', name: 'PKM Pecheneg 7.62', category: 'LMG', caliber: '7.62x54mmR', rarity: 'tier1', dmg: 54, pellets: 1, rpm: 650, burst: 5, pause: 0.55, mag: 100, reload: 6.5, acc: 46, pen: 55, range: 55, cost: 1000, unlockWave: 7, spreadRad: 0.055, desc: 'ปืนกลขนาดหนัก 7.62mm แรงปะทะและเจาะเกราะสูง' },
   { id: 'M2', name: 'Browning M2HB .50', category: 'LMG', caliber: '.50 BMG M33', rarity: 'proto', dmg: 130, pellets: 1, rpm: 500, burst: 5, pause: 0.70, mag: 100, reload: 9.0, acc: 42, pen: 90, range: 80, cost: 2200, unlockWave: 12, isEmplacement: true, spreadRad: 0.048, desc: 'ปืนกลหนักติดฐานกลางบังเกอร์ (1 กระบอก, ต้องใช้ MG ยศ SGT+)' },
   // ---- Launchers (round 14): loot-only, rare. Explosive rounds burst on impact (splash radius).
