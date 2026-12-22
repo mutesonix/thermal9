@@ -10,6 +10,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { ArenaLayout, Block, Rect } from '../../game/arena';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { surfaceTexture } from './cityKit';
+import { addContainerTops, addFacadeDetail, addGableDetail, addGroundDetail, addRoofDetail, skin, type Face } from './streetDetail';
 import { createAtmosphere, type AtmosphereFrame } from './streetAtmosphere';
 import { instanceStreetPieces, type StreetKit, type StreetPiece, type StreetPlacement } from './streetKit';
 
@@ -158,9 +159,11 @@ export interface Roof {
 /** water tanks on legs, antennas, dishes, stair heads, pipe runs and rusty tin covers */
 export function addRooftops(B: DressingBuilder, roofs: Roof[], R: () => number) {
   const metal = B.pair('pole', { temp: 0.24, nvgColor: 0x47463f, noiseScale: 1.2, noiseAmp: 0.05 });
-  const tank = B.pair('tank', { temp: 0.26, nvgColor: 0x6a6c66, noiseScale: 1.5, noiseAmp: 0.04 });
-  const hut = B.pair('hut', { temp: 0.22, nvgColor: 0x575b53, noiseScale: 0.4, noiseAmp: 0.07, solar: 0.05 });
-  const tin = B.pair('tin', { temp: 0.2, nvgColor: 0x4a443a, noiseScale: 1.8, noiseAmp: 0.1, solar: 0.07 });
+  const tank = B.pair('tank', { temp: 0.2, nvgColor: 0x4a4c46, noiseScale: 1.5, noiseAmp: 0.09 });
+  const hut = B.pair('hut', { temp: 0.17, nvgColor: 0x575b53, noiseScale: 0.4, noiseAmp: 0.07, solar: 0.05 });
+  const tin = B.pair('tin', { temp: 0.14, nvgColor: 0x4a443a, noiseScale: 1.8, noiseAmp: 0.1, solar: 0.07 });
+  skin(hut, 'wall_plaster_grime', 3.5, 0.3, 0.75).thermal.uniforms.uTopCool.value = 0.05;
+  skin(tin, 'metal_rust', 2.3, 0.3, 0.52);
   const tanks: number[][] = [];
   const legs: number[][] = [];
   const masts: number[][] = [];
@@ -201,6 +204,9 @@ export function addRooftops(B: DressingBuilder, roofs: Roof[], R: () => number) 
       const p = at(1);
       if (p.y === null) continue;
       const alongX = R() < 0.5;
+      // stepped roofs: a run that would hang in the air is left out
+      const ends = [-0.38, 0, 0.38].map((t) => (alongX ? b.y(b.x + t * b.w, p.z) : b.y(p.x, b.z + t * b.d)));
+      if (ends.some((e) => e === null || Math.abs(e - p.y!) > 0.25)) continue;
       pipes.push([alongX ? b.x : p.x, p.y + 0.18, alongX ? p.z : b.z, 0, alongX ? b.w * 0.8 : 0.16, 0.16, alongX ? 0.16 : b.d * 0.8]);
     }
     // a corrugated lean-to someone built up there
@@ -228,7 +234,7 @@ export function addRooftops(B: DressingBuilder, roofs: Roof[], R: () => number) 
   B.instances(new THREE.CylinderGeometry(0.03, 0.05, 1, 4).translate(0, 0.5, 0), metal, masts);
   B.instances(new THREE.SphereGeometry(0.45, 10, 5, 0, Math.PI * 2, 0, Math.PI * 0.35), tank, dishes);
   B.instances(box, hut, huts, true);
-  B.instances(box, metal, pipes);
+  B.instances(box, B.pair('pipe', { temp: 0.17, nvgColor: 0x3a3b35, noiseScale: 1.2, noiseAmp: 0.08 }), pipes);
   B.instances(box, tin, covers, true);
   B.instances(box, tin, ribs);
 }
@@ -290,7 +296,7 @@ export function addShopfronts(B: DressingBuilder, faces: [number, number, number
     }
   }
   B.instances(new THREE.BoxGeometry(1, 1, 0.12), B.pair('sign', { temp: 0.33, nvgColor: 0x2e322d, noiseScale: 2, noiseAmp: 0.08, solar: 0.06 }), signs, true);
-  B.instances(new THREE.BoxGeometry(1, 0.06, 1.2), B.pair('awning', { temp: 0.21, nvgColor: 0x3a3b35, noiseScale: 2.4, noiseAmp: 0.06 }), awnings, true);
+  B.instances(new THREE.BoxGeometry(1, 0.06, 1.2), skin(B.pair('awning', { temp: 0.17, nvgColor: 0x3a3b35, noiseScale: 2.4, noiseAmp: 0.08 }), 'metal_rust', 1.9, 0.32, 0.52), awnings, true);
 }
 
 /** street lamps (pole at the spot, arm along yaw) with hot heads */
@@ -372,13 +378,13 @@ function addYard(B: DressingBuilder, L: ArenaLayout, kit: StreetKit, placed: Str
   }
   const geo = containerGeometry();
   boxes.forEach((list, i) => {
-    const pair = B.pair(`container${i}`, { temp: [0.17, 0.21, 0.26][i], nvgColor: [0x2d3a2f, 0x4a3a30, 0x4c5054][i], roughness: 0.7, metalness: 0.4, noiseScale: 0.6, noiseAmp: 0.05, solar: 0.06 });
-    pair.thermal.uniforms.uDetailMap.value = surfaceTexture('metal_rust');
-    pair.thermal.uniforms.uDetailAmp.value = 0.22;
-    pair.thermal.uniforms.uDetailMid.value = 0.52;
-    pair.thermal.uniforms.uDetailWorld.value = 2.5;
+    const pair = B.pair(`container${i}`, { temp: [0.12, 0.16, 0.2][i], nvgColor: [0x2d3a2f, 0x4a3a30, 0x4c5054][i], roughness: 0.7, metalness: 0.4, noiseScale: 0.6, noiseAmp: 0.05, solar: 0.06 });
+    skin(pair, 'metal_rust', 2.5, 0.26, 0.52);
     B.instances(geo, pair, list, true);
   });
+  const stacks = boxes.flat();
+  const tops = stacks.filter((a) => !stacks.some((b) => b[1] > a[1] + 1 && Math.hypot(a[0] - b[0], a[2] - b[2]) < 1));
+  addContainerTops(B, tops.map(([x, y, z, yaw, sx, sy, sz]) => [x, y + 2.58 * sy, z, yaw, 2.28 * sx, 5.88 * sz]), R);
   if (!panels.length) return;
   const steel = B.pair('fence', { temp: 0.24, nvgColor: 0x50554e, roughness: 0.6, metalness: 0.5 });
   const box = new THREE.BoxGeometry(1, 1, 1);
@@ -400,6 +406,9 @@ export function buildArenaDressing(L: ArenaLayout, reg: MaterialRegistry, kit: S
   const blds = L.blocks.filter((b) => b.kind === 'bldg' && !b.rot);
   const inWalk = (x: number, z: number, pad = 0) => L.walk.some((w) => inRect(w, x, z, pad));
   const inBuilding = (x: number, z: number, pad = 0) => blds.some((b) => Math.abs(x - b.x) < b.w / 2 + pad && Math.abs(z - b.z) < b.d / 2 + pad);
+
+  /** under a container, a shed or a car: nothing to lay there */
+  const solid = (x: number, z: number) => L.blocks.some((b) => (b.kind === 'container' || b.kind === 'shed' || b.kind === 'bldg' || b.kind === 'wall') && Math.abs(x - b.x) < b.w / 2 && Math.abs(z - b.z) < b.d / 2);
 
   // ---------------------------------------------------------------- vehicles, dumpsters, crates
   const placed: StreetPlacement[] = [];
@@ -470,6 +479,20 @@ export function buildArenaDressing(L: ArenaLayout, reg: MaterialRegistry, kit: S
     if (f & 8 && on(b.x, b.z - b.d / 2 - 0.5)) faces.push([b.x, b.z - b.d / 2, 0, -1, b.w, b.h]);
   }
   addShopfronts(B, faces, R);
+  addFacadeDetail(B, faces, R);
+  // sides without a street that the drone still looks at: over a lower neighbour or an empty lot
+  const gables: Face[] = [];
+  for (const b of L.blocks) {
+    if ((b.kind !== 'bldg' && b.kind !== 'wall') || b.rot || Math.min(b.w, b.d) < 2.8) continue;
+    for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1]]) {
+      const x = b.x + (nx * b.w) / 2;
+      const z = b.z + (nz * b.d) / 2;
+      if (faces.some((f) => f[0] === x && f[1] === z)) continue;
+      if (L.blocks.some((o) => o !== b && o.kind === 'bldg' && o.h >= b.h - 0.5 && Math.abs(x + nx - o.x) < o.w / 2 && Math.abs(z + nz - o.z) < o.d / 2)) continue;
+      gables.push([x, z, nx, nz, nx ? b.d : b.w, b.h]);
+    }
+  }
+  addGableDetail(B, gables, R);
 
   const rows: { x: number; z: number; yaw: number }[][] = [];
   const lamps: { x: number; z: number; yaw: number }[] = [];
@@ -562,11 +585,14 @@ export function buildArenaDressing(L: ArenaLayout, reg: MaterialRegistry, kit: S
   }
   addRoadDecals(B, spots, R);
   addLitter(B, L.walk, R);
+  addGroundDetail(B, L.walk, R, (x, z) => !solid(x, z));
 
   // ---------------------------------------------------------------- roofs, air
   // (the alley's low blocks are 'wall' kind but as deep as a building: they get roofs too)
   const roofed = L.blocks.filter((b) => (b.kind === 'bldg' || b.kind === 'wall') && !b.rot && Math.min(b.w, b.d) > 5);
-  addRooftops(B, roofed.map((b) => ({ x: b.x, z: b.z, w: b.w - 1, d: b.d - 1, y: () => b.h + 0.22 })), R);
+  const roofs = roofed.map((b) => ({ x: b.x, z: b.z, w: b.w - 1, d: b.d - 1, y: () => b.h + 0.24 }));
+  addRooftops(B, roofs, R);
+  addRoofDetail(B, roofs, R);
   const columns = blds.filter(() => R() < 0.1).map((b) => new THREE.Vector3(b.x, b.h + 0.5, b.z));
   const air = createAtmosphere(reg, { columns, wrecks, steam, open: (x, z) => inWalk(x, z), fogOpacity: 0.32 }, R);
   B.group.add(air.group);
@@ -634,7 +660,9 @@ export function buildFobDressing(reg: MaterialRegistry, kit: StreetKit, site: Fo
     }
   }
   addRooftops(B, roofs, R);
+  addRoofDetail(B, roofs, R);
   addShopfronts(B, faces, R);
+  addFacadeDetail(B, faces, R);
 
   // ---- power lines behind the footpaths on both sides, dropping over to the buildings
   const across: [THREE.Vector3, THREE.Vector3][] = [];
@@ -683,6 +711,7 @@ export function buildFobDressing(reg: MaterialRegistry, kit: StreetKit, site: Fo
   for (let i = 0; i < 80; i++) spots.push({ x: (R() - 0.5) * 2 * (hw + 2), z: -4 - R() * 105 });
   addRoadDecals(B, spots, R);
   addLitter(B, [road, { x0: -hw - 10, x1: -hw, z0: -110, z1: 14 }, { x0: hw, x1: hw + 10, z0: -110, z1: 14 }, { x0: -hw, x1: hw, z0: 0, z1: 20 }], R);
+  addGroundDetail(B, [road, { x0: -hw - 9, x1: -hw, z0: -110, z1: 10 }, { x0: hw, x1: hw + 9, z0: -110, z1: 10 }], R, (x, z) => site.free(x, z, 0.5));
 
   const steam = [-14, -33, -55, -78].map((z) => new THREE.Vector3((R() - 0.5) * hw * 1.6, 0.12, z));
   const air = createAtmosphere(reg, { columns, wrecks: [], steam, open: (x, z) => Math.abs(x) < hw + 10 && z < 20 && z > -130, fogOpacity: 0.28 }, R);

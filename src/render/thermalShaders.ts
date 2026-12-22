@@ -64,6 +64,8 @@ const THERMAL_FRAG = /* glsl */ `
   uniform float uDetailMid;
   uniform vec2 uDetailRepeat;
   uniform float uDetailWorld; // > 0: project the detail map in world space, metres per repeat (kit pieces with odd UVs)
+  uniform float uDetailBreak; // 0..1: hide the repeat of a world-projected surface (second, turned layer + big stains)
+  uniform float uTopCool; // roofs (upward faces above head height) run this much colder than the walls below them
   uniform vec3 uHaze; // x: exp2 density, y: haze temperature, z: rain contrast flattening
   uniform vec4 uFlash[4]; // round 19: muzzle flashes / blasts heating up nearby surfaces (xyz, strength)
 
@@ -121,13 +123,27 @@ const THERMAL_FRAG = /* glsl */ `
     float detail = 0.0;
     if (uDetailAmp > 0.0) {
       vec2 duv = vUv * uDetailRepeat;
+      vec2 plane = vWorldPos.xz;
+      bool level = true;
       if (uDetailWorld > 0.0) {
         vec3 an = abs(normalize(vWorldNormal));
-        duv = (an.y > 0.6 ? vWorldPos.xz : (an.x > an.z ? vWorldPos.zy : vWorldPos.xy)) / uDetailWorld;
+        level = an.y > 0.6;
+        plane = level ? vWorldPos.xz : (an.x > an.z ? vWorldPos.zy : vWorldPos.xy);
+        duv = plane / uDetailWorld;
       }
       vec3 albedo = texture2D(uDetailMap, duv).rgb;
+      if (uDetailBreak > 0.0 && uDetailWorld > 0.0) {
+        // the same surface again, turned (level ground only: walls keep their drips upright) and at another
+        // scale; soft patches of the one and the other leave no grid for the eye to find
+        vec2 duv2 = (level ? mat2(0.788, 0.616, -0.616, 0.788) * duv : duv) * 0.71 + vec2(0.37, 0.61);
+        float pick = smoothstep(0.38, 0.62, valueNoise(plane * 0.19 + 5.3) * 0.7 + valueNoise(plane * 0.61) * 0.3);
+        albedo = mix(albedo, texture2D(uDetailMap, duv2).rgb, pick * uDetailBreak);
+      }
       detail = (dot(albedo, vec3(0.299, 0.587, 0.114)) - uDetailMid) * uDetailAmp;
+      // stains and damp far larger than one repeat
+      detail += (valueNoise(plane * 0.083 + 21.7) * 0.6 + valueNoise(plane * 0.31 + 3.9) * 0.4 - 0.55) * 0.13 * uDetailBreak;
     }
+    if (uTopCool > 0.0) detail -= uTopCool * smoothstep(0.6, 0.85, abs(vWorldNormal.y)) * smoothstep(2.4, 3.0, vWorldPos.y);
 
     // Solar shadow: surfaces the sun can't reach run cooler (crisp "thermal shadows" behind
     // walls, vehicles, trees and people, exactly as on daytime FLIR footage)
@@ -214,6 +230,8 @@ export class MaterialRegistry {
         uDetailMid: { value: 0.45 },
         uDetailRepeat: { value: new THREE.Vector2(1, 1) },
         uDetailWorld: { value: 0.0 },
+        uDetailBreak: { value: 0.0 },
+        uTopCool: { value: 0.0 },
         uHaze: THERMAL_HAZE,
         uFlash: THERMAL_FLASH,
       },
