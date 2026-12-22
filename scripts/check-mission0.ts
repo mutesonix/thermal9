@@ -92,7 +92,37 @@ C.completeMission0(true);
 assert(camp2.mission0Done === true && camp2.sakRecruited === true, 'skip Mission 0 should set mission0Done and sakRecruited');
 const started = engine.startCampaignOp(C.buildOp(C.getCity()!.zones.find((z) => !C.zoneBlock(z.id))!.id));
 assert(started, 'startCampaignOp failed after Mission 0');
-assert(engine.getSnapshot().operators.some((o) => o.callsign === 'SGT SAK'), 'SGT SAK did not join campaign starter squad');
+const squad = () => engine.getSnapshot().operators;
+const hasThana = () => squad().some((o) => /thana/i.test(o.callsign));
+assert(squad().some((o) => o.callsign === C.SAK_CALLSIGN), 'Sak did not join campaign starter squad');
+assert(!hasThana(), 'Thana must not be in the campaign squad (he is the commander)');
+assert(squad().length === 3, `starter squad should be 3, got ${squad().length}`);
+
+// Old saves with Thana in the squad: he becomes an ordinary soldier with the same progress (roster + checkpoint)
+{
+  const old = (sq: unknown) => {
+    const d = JSON.parse(JSON.stringify(sq)) as { operators: { callsign: string; level: number; kills: number }[] };
+    Object.assign(d.operators[0], { callsign: 'THANA (THERMAL)', level: 4, kills: 77 });
+    d.operators[1].callsign = 'SGT SAK';
+    return d;
+  };
+  const key = 'thermal9.campaign.v1';
+  engine.saveGame('auto');
+  const saved = JSON.parse(store[key]);
+  saved.active.checkpoint = old(saved.active.checkpoint);
+  saved.roster = old(saved.active.checkpoint);
+  C.abandonCampaign(); // drops the in-memory copy, so the next read comes from storage
+  store[key] = JSON.stringify(saved);
+  const SL = await import('../src/game/slots');
+  const names = SL.slotSummary(SL.activeSlot()).campaign?.squad.join() ?? '';
+  assert(!/thana/i.test(names) && names.includes('SAK //'), `slot card squad not migrated: ${names}`);
+  for (const start of [() => engine.resumeCampaignOp(), () => engine.startCampaignOp(C.getCampaign()!.active!.op)]) {
+    assert(start(), 'old save did not load');
+    const o = squad().find((x) => x.id === 0);
+    assert(!hasThana() && o?.callsign === 'ALPHA-1 // MILLER' && o.level === 4 && o.kills === 77, `old save not migrated: ${JSON.stringify(o?.callsign)}`);
+    assert(squad().some((x) => x.callsign === C.SAK_CALLSIGN), 'Sak lost in old save migration');
+  }
+}
 
 if (errors.length) {
   console.error(`check-mission0 FAILED (${errors.length} error(s)):`);

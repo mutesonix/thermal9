@@ -11,7 +11,7 @@
  * no server change. Existing progress (from before slots) simply is slot 1.
  */
 import { pushNow } from '../account';
-import { COMMANDER_RANKS, rankIndex, type CampaignState } from './campaign';
+import { COMMANDER_RANKS, fixSquadNames, rankIndex, type CampaignState } from './campaign';
 
 export const SLOT_COUNT = 3;
 const ACTIVE_KEY = 'thermal9.slot.active';
@@ -83,6 +83,7 @@ export function slotSummary(n: number): SlotSummary {
   const active = n === activeSlot();
   type Camp = { zones: { status: string }[]; turn: number; xp: number; won: boolean; roster: { operators?: { callsign?: string }[] } | null; active: { op: { name: string } } | null };
   const camp = parse<Camp>(k['thermal9.campaign.v1']);
+  fixSquadNames(camp?.roster);
   const meta = parse<{ medals?: number; bestWave?: number }>(k['thermal9.meta.v1']);
   const saves = ['auto', 'manual']
     .map((s) => parse<{ wave: number; savedAt: number }>(k['thermal9.save.v1.' + s]))

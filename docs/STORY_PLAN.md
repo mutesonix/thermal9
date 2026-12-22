@@ -26,6 +26,7 @@ Antigravity can start S3–S7 with placeholder lines; S2 drops the real text int
 - Hero Thana (callsign THERMAL), ex-colonel, soldier only. Wife Dao. Unborn child "Nam" = Hive core.
 - Handler Dir. Pakorn (state, lies at every rank-up). Leaker Dr. Pim (callsign SOURCE, speaks in intel files).
 - Sergeant Sak: Thana's ex-soldier, now a cop at the Mission 0 intersection, becomes the first squad member (permadeath applies).
+- After Mission 0 Thana is the commander: he talks over the radio and is never a squad member who can be deployed, promoted or killed (Tawan, 2026-12-22).
 - 23 miscarried fetuses from project "ต้นน้ำ" (Headwater). Nest bosses = siblings tagged ต้นน้ำ-01..23; Nam = ต้นน้ำ-17.
 - All real-world names are fictional: river "แม่น้ำกาง", agency "ศบฟ.", unnamed PM. Credits carry a fiction disclaimer.
 - Music: intro/ending = Neon Elegy (`elegy`), boss = existing boss tracks (`SoundEngine.playMusic`).
