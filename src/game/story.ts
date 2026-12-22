@@ -205,7 +205,8 @@ function isHubSceneEligible(scene: StoryScene, c: CampaignState): boolean {
       return city.zones.some((z) => z.archetype === t.archetype && c.zones[z.id]?.everCaptured === true);
     }
     case 'hive':
-      return t.phase === 'end' && c.won === true;
+      // only the podium: it opens the ending (EndingSequence), which plays the epilogue the player earned
+      return scene.id === 'hive_end_podium' && c.won === true && !c.endingOutcome;
     case 'mission0':
     case 'day':
       return false;

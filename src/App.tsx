@@ -22,6 +22,7 @@ import { CampaignCoach } from './components/CampaignCoach';
 import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
 import { StoryPortrait, StorySceneOverlay } from './components/StoryScene';
+import { EndingSequence } from './components/EndingSequence';
 import { ChapterCard, Mission0Hud } from './components/Mission0Hud';
 import { getCampaign, newCampaign, nextCampaignSeed } from './game/campaign';
 import { slotCampaign } from './game/slots';
@@ -109,6 +110,17 @@ function GameApp() {
       if (import.meta.env.DEV) setM0LayoutWarn(mission0LayoutProblems());
     });
   }, [engine]);
+  const [showEnding, setShowEnding] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('ending') === '1';
+  });
+  const [endingIntelOverride] = useState<number | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const v = new URLSearchParams(window.location.search).get('intel');
+    if (v === null) return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  });
   const [previewStory, setPreviewStory] = useState<StoryScene | null>(() => {
     if (typeof window === 'undefined') return null;
     const id = new URLSearchParams(window.location.search).get('story');
@@ -130,7 +142,7 @@ function GameApp() {
   const [intro, setIntro] = useState<'full' | 'title' | null>(() => {
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
-      if (sp.get('mission0') === '1' || sp.get('map') === '1' || !!sp.get('fob') || sp.get('story')) return null;
+      if (sp.get('mission0') === '1' || sp.get('map') === '1' || !!sp.get('fob') || sp.get('ending') === '1' || sp.get('story')) return null;
     }
     if (OPENED_BY_SWITCH) return null;
     return introSeen() ? 'title' : 'full';
@@ -251,7 +263,9 @@ function GameApp() {
         : 'elegy'
       : null;
   const bossMusic: MusicKey | null = snap.activeBoss ? (snap.activeBoss.major ? 'bossMajor' : 'boss') : mission0Music;
-  const music: MusicKey | null = intro
+  const music: MusicKey | null = showEnding
+    ? 'elegy'
+    : intro
     ? introStage === 'story'
       ? 'elegy'
       : 'mainTheme'
@@ -267,8 +281,8 @@ function GameApp() {
     const apply = () => {
       // Mission 0 runs without the battlefield bed: its military radio chatter doesn't fit a civilian escape
       // (Tawan, round 7). Everywhere else keeps it.
-      SoundEngine.playLoop(inFront || intro || inMission0 ? null : 'ambient', 0.16);
-      SoundEngine.playMusic(music, inFront || intro ? 0.38 : 0.3);
+      SoundEngine.playLoop(inFront || intro || inMission0 || showEnding ? null : 'ambient', 0.16);
+      SoundEngine.playMusic(music, inFront || intro || showEnding ? 0.38 : 0.3);
     };
     apply();
     const unlock = () => {
@@ -281,7 +295,7 @@ function GameApp() {
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
     };
-  }, [music, inFront, intro, inMission0]);
+  }, [music, inFront, intro, inMission0, showEnding]);
   // the offline copy is written after the game is in, so it never competes with the loading screen for bandwidth
   useEffect(() => {
     if (booted) startServiceWorker();
@@ -307,8 +321,8 @@ function GameApp() {
   void storyTick;
 
   useEffect(() => {
-    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null || previewStory !== null || prepStory !== null);
-  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode, previewStory, prepStory]);
+    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null || previewStory !== null || prepStory !== null || showEnding);
+  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode, previewStory, prepStory, showEnding]);
 
   // Global tactical hotkeys
   useEffect(() => {
@@ -603,6 +617,10 @@ function GameApp() {
           engine.closeCampaignOp();
           setMenuMode('campaign');
         }}
+        onEnding={() => {
+          engine.closeCampaignOp();
+          setShowEnding(true);
+        }}
         onUpgrades={() => {
           engine.resetGame();
           setFrontView('base-endless');
@@ -666,6 +684,7 @@ function GameApp() {
             setShowBriefing(true);
           }}
           onIntro={() => setIntro('full')}
+          onEnding={() => setShowEnding(true)}
         />
       )}
       {booted && menuMode === 'pause' && (
@@ -709,6 +728,16 @@ function GameApp() {
             <div key={i}>• {w}</div>
           ))}
         </div>
+      )}
+      {booted && showEnding && (
+        <EndingSequence
+          intelFound={endingIntelOverride ?? getCampaign()?.intelFound ?? 0}
+          onDone={() => {
+            setShowEnding(false);
+            setFrontView('hub');
+            setMenuMode('title');
+          }}
+        />
       )}
       {previewStory && <StorySceneOverlay scene={previewStory} onDone={() => setPreviewStory(null)} />}
       {prepStory && (
