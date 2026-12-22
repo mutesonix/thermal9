@@ -35,7 +35,8 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-lzpm3o | claude | #30 | All sensor modes (WHOT/BHOT/NVG/CCTV) free from the start | open |
 | gemini/v1-map-psx-dither | gemini | #32 | V1: Campaign CityMap3D in-game thermal tone & raw PSX ordered dither | open |
 | gemini/story-s6-boss-story | gemini | #33 | S6: Nest-boss ต้นน้ำ-NN tags & Hive 3-phase boss story fight | open |
-| claude/project-thread-zhqly8 | claude | #37 | FOB hub redesigned as the hero's tacpad (live map, mail icon, tasking) | open |
+| claude/project-thread-zhqly8 | claude | #37 | FOB hub redesigned as the hero's tacpad + city outskirts fading into fog | merged |
+| claude/citymap-holo-1797909358 | claude | — | Campaign map in a monochrome hologram look (Tawan's reference) | open |
 | gemini/mission0-cinematic-overhaul | gemini | — | Cinematic Mission 0 overhaul: Bell Huey FBX, GLB props, lights, horde, Thai dialogue | taken over by claude/project-thread-jbpjrp |
 | claude/project-thread-jbpjrp | claude | #35 | Mission 0 polish: v2 cars, retargeted PSX civilians, city-kit streets, heli rotor/crash cutscene, Hive tentacles, fire/smoke | merged |
 | claude/project-thread-jbpjrp (r2) | claude | #39 | Mission 0 map editable in Blender (layout.glb named objects, export + check scripts) | open |
