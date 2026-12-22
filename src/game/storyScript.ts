@@ -6,7 +6,7 @@ import type { StoryLine, StoryMood, StoryScene } from './story';
  * Writing rules (Tawan, 2026-12-22): read like a realistic film script. People talk the way they would in
  * that moment. No กู / มึง (Tawan, 2026-12-22: reads unnatural); drop pronouns where spoken Thai would. No line describes a sound or narrates the
  * action ("เสียงใบพัด…", "ฮ. กำลังลดระดับ…"): the picture and the audio carry that, the dialogue never does.
- * Registers: Sak → Thana ผม/ผู้พัน, Thana → Sak ผม/นาย or his name (old unit); Thana ↔ Dao พี่/ดาว; Pakorn always polite (ท่าน/ผม);
+ * Registers: Sak → Thana ผม/ผู้พัน, Thana → Sak ผม/จ่า or drops it (old unit); Thana is never jokey: few words, dry, warm only with Dao; Thana ↔ Dao พี่/ดาว; Pakorn always polite (ท่าน/ผม);
  * Pim ฉัน/คุณ, short and careful; Nam only a few child words.
  */
 
@@ -57,13 +57,13 @@ export const STORY_SCENES: readonly StoryScene[] = [
     subject: 'M0 · แยกรถตำรวจ',
     lines: [
       S('laugh', 'ผู้พัน! ยังไม่ตายอีกเหรอเนี่ย'),
-      T('neutral', 'ศักดิ์? มาทำอะไรแถวนี้'),
+      T('neutral', 'จ่าศักดิ์? มาทำอะไรแถวนี้'),
       S('laugh', 'ผมอยู่โรงพักนี้มาสามปีแล้วผู้พัน ไม่เคยแวะมาหากันสักครั้ง'),
       T('command', 'เรื่องนั้นไว้ค่อยว่ากัน นี่ดาว เมียผม ฝากดูให้ด้วย'),
       S('neutral', 'สวัสดีครับพี่ดาว เข้าไปนั่งหลังรถคันนี้ครับ อย่าโผล่หัวขึ้นมา'),
       T('command', 'กระสอบทรายมีเท่าไหร่ขนมาให้หมด ปิดซอยซ้ายขวา ให้มันมาได้ทางเดียวคือถนนหลัก'),
       S('worried', 'วิทยุบอก ฮ. จะมารับในสิบนาที'),
-      T('neutral', 'สิบนาทีของพวกนั้นคือครึ่งชั่วโมง ตั้งแนวเลย'),
+      T('command', 'อย่าไปนับเวลา ตั้งแนวก่อน'),
     ],
   },
   {
@@ -75,7 +75,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
       S('shocked', 'เปี๊ยก! ถอยมาหลังรถ! อย่าไปยืนโล่งแบบนั้น'),
       T('command', 'ทุกคนอยู่หลังกระสอบ ยิงตัวที่เข้ามาใกล้ก่อน'),
       S('worried', 'กระสุนเหลือคนละแม็กกว่าๆ เองนะผู้พัน'),
-      T('neutral', 'งั้นก็นับนัดยิง อีกเดี๋ยว ฮ. ก็มา'),
+      T('command', 'ยิงทีละนัด ไม่ต้องกราด'),
     ],
   },
   {
@@ -143,7 +143,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
       NEWS('ผลตรวจคุณภาพน้ำทุกจุดอยู่ในเกณฑ์มาตรฐาน ขอให้พี่น้องประชาชนใช้น้ำได้ตามปกติ ไม่ต้องตื่นตระหนก'),
       T('neutral', 'คนที่ยืนข้างหลังโฆษกในคลิป ถือขวดน้ำแร่อยู่ นั่นคุณ'),
       P('neutral', 'ตอนนั้นผมเป็นแค่เลขาฯ คณะทำงานครับ'),
-      T('neutral', 'แล้วทำไมไม่ดื่มน้ำก๊อกให้นักข่าวดูล่ะ'),
+      T('neutral', 'คุณรู้ตั้งแต่วันนั้นแล้ว'),
       P('annoyed', 'พรุ่งนี้ท่านมีงานต้องทำนะครับ'),
     ],
   },
@@ -183,7 +183,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
       P('triumph', 'พลตรีธนา ฟังแล้วเพราะไหมครับ นายกฯ จะติดดาวให้ท่านเองหลังจบภารกิจ'),
       T('neutral', 'ติดตอนนี้เลย เผื่อผมไม่ได้กลับมา'),
       P('concerned', 'ท่านพูดเหมือนรู้อะไรบางอย่าง'),
-      T('neutral', 'ผมรู้ว่าคุณอยากได้รูปวีรบุรุษ จะเป็นหรือตายก็ได้รูปเหมือนกัน'),
+      T('neutral', 'คุณต้องการแค่รูป จะได้รูปผมตอนเป็นหรือตอนตายก็ไม่ต่างกัน'),
       P('kind', 'ขอให้โชคดีครับท่านนายพล'),
     ],
   },
@@ -265,7 +265,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     subject: 'ย่านที่พักอาศัย',
     lines: [
       S('neutral', 'ผู้พัน ตึกนี้ ห้องสี่ศูนย์สอง ห้องเก่าผู้พันใช่ไหม'),
-      T('neutral', 'เออ ย้ายออกตอนดาวเริ่มป่วย'),
+      T('neutral', 'ใช่ ย้ายออกตอนดาวเริ่มป่วย'),
       S('worried', 'ใต้เตียงมีกล่องเปลเด็ก ยังไม่ได้แกะเลยครับ'),
       T('grief', 'ทิ้งไว้ตรงนั้นแหละ'),
     ],
@@ -279,7 +279,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
       S('neutral', 'ร้านน้ำดื่มหัวตลาด ยี่ห้อต้นธารา คนแย่งกันกวาดไปตั้งแต่วันแรก เหลือแต่ป้าย'),
       T('neutral', 'ต้นธารา ของใคร'),
       S('neutral', 'ข้างขวดเขียนไว้ บริษัทแม่เดียวกับเหมืองที่เชียงราย'),
-      T('rage', 'ทำน้ำพังเอง แล้วขายน้ำสะอาดให้คนซื้อ ไม่ขาดทุนสักทาง'),
+      T('rage', 'เก็บไว้สักขวด'),
     ],
   },
   {
@@ -339,7 +339,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
       S('laugh', 'ผู้พัน กินข้าวยัง เสบียงมีแต่มาม่ากับปลากระป๋อง'),
       T('neutral', 'กินได้ก็กิน'),
       S('laugh', 'ออกจากกองทัพไปหกปี ผู้พันพูดน้อยลงกว่าเดิมอีกนะ'),
-      T('faint_smile', 'แต่นายพูดเยอะขึ้นนะ'),
+      T('neutral', 'กินให้เสร็จ อีกสิบนาทีออก'),
     ],
   },
   {
@@ -384,7 +384,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
       P('kind', 'อรุณสวัสดิ์ครับท่าน ทีมประชาสัมพันธ์ขอภาพท่านยืนหน้าธงสักรูป'),
       T('neutral', 'ผมกำลังจะออกรบ'),
       P('kind', 'ไม่ถึงนาทีครับ ประชาชนต้องการเห็นหน้าคนที่ปกป้องเขาอยู่'),
-      T('neutral', 'ถ่ายตอนผมกลับมาก็ได้'),
+      T('neutral', 'ไว้ทีหลัง'),
       P('cold', 'ถ้าท่านกลับมาครับ ผมก็อยากได้รูปตอนนี้ไว้ก่อน'),
     ],
   },
@@ -408,7 +408,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
       S('neutral', 'ชาวบ้านที่เราช่วยมาเมื่อวาน มีป้าคนหนึ่งถามว่าเมื่อไหร่จะได้กลับบ้าน'),
       T('neutral', 'บอกไปว่าเร็วๆ นี้'),
       S('neutral', 'ผู้พันก็ไม่รู้นี่'),
-      T('neutral', 'ไม่รู้ไง ถึงต้องบอกว่าเร็วๆ นี้'),
+      T('worried', 'ไม่รู้ แต่จ่าจะบอกเขาว่าไม่รู้เหรอ'),
     ],
   },
   {
@@ -439,7 +439,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     lines: [
       NEWS('นายกรัฐมนตรีขอบคุณกองกำลังที่ยึดคืนพื้นที่ได้แล้วหลายเขต ภายใต้การบัญชาการของ ศบฟ.'),
       S('laugh', 'ภายใต้การบัญชาการ เขาโทรมาสั่งให้ถ่ายรูปอย่างเดียว'),
-      T('faint_smile', 'เขาบัญชาการกล้องเก่ง'),
+      T('neutral', 'ปิดเถอะ จ่า'),
     ],
   },
   {
@@ -459,8 +459,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
     subject: 'FOB · ก่อนออกงาน',
     lines: [
       S('neutral', 'ผู้พัน ถ้ารอบหน้าผมไม่รอด ฝากบอกลูกผมด้วยว่าพ่อไม่ได้หนี'),
-      T('neutral', 'บอกเองสิ'),
-      S('laugh', 'ก็ว่างั้นแหละ'),
+      T('neutral', 'จ่าต้องกลับไปบอกเอง'),
+      S('neutral', 'ครับผู้พัน'),
     ],
   },
 

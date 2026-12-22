@@ -52,7 +52,8 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-w70x8p | claude | #38 | Standalone FX Editor (explosion / fire / smoke) + shared presets JSON the game loads | open |
 | claude/project-thread-754sa9 | claude | #36 | Player picks only WHOT/BHOT; NVG/CCTV forced by special nights (BLACKOUT, new JAMMED) | open |
 | claude/project-thread-8wht5s | claude | #47 | Story script rewrite (film-style) + between-day conversations | merged |
-| claude/project-thread-8wht5s | claude | — | Story dialogue: no กู/มึง, Thana ↔ Sak in ผม/นาย/ผู้พัน | open |
+| claude/project-thread-8wht5s | claude | #58 | Story dialogue: no กู/มึง, Thana ↔ Sak in ผม/นาย/ผู้พัน | merged |
+| claude/project-thread-8wht5s | claude | — | Story: Thana plays it straight (no banter), calls Sak จ่า | open |
 | claude/project-thread-yboc8m | claude | #45 | Story character portraits with expressions in dialogue, comms inbox and Hive callouts | open |
 | claude/project-thread-xxqrvn | claude | #46 | Thai UI font changed from Bai Jamjuree to MiSans Thai (shipped locally) | open |
 | claude/project-thread-e4rd35 | claude | #52 | Loading screen: preload every asset, prebuild Mission 0, warm all shaders before the menu | open |
