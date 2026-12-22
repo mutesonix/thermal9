@@ -359,6 +359,40 @@ function basePairs(reg: MaterialRegistry) {
 }
 const decalPairs = new WeakMap<THREE.Texture, DualMaterialPair>();
 
+// Generated surface set (Tawan, addgraphics/20261222/tex): greyscale variation on the thermal side, projected in
+// world space so every kit piece tiles the same way whatever its UVs. NVG keeps the kit's own albedo.
+const SURFACE_TEX = '/assets/textures/m0/';
+const surfaceTexCache = new Map<string, THREE.Texture>();
+export function surfaceTexture(name: string): THREE.Texture {
+  let t = surfaceTexCache.get(name);
+  if (!t) {
+    t = new THREE.TextureLoader().load(SURFACE_TEX + name + '.webp');
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 4;
+    surfaceTexCache.set(name, t);
+  }
+  return t;
+}
+const worldDetailCache = new WeakMap<THREE.ShaderMaterial, Map<THREE.Material, DualMaterialPair>>();
+/** `pair` with `tex` as world-projected emissivity detail (`metres` per repeat); the kit material stays the NVG side */
+function worldDetail(pair: DualMaterialPair, mat: THREE.Material, tex: string, metres: number, amp: number, mid: number): DualMaterialPair {
+  let per = worldDetailCache.get(pair.thermal);
+  if (!per) worldDetailCache.set(pair.thermal, (per = new Map()));
+  let out = per.get(mat);
+  if (!out) {
+    const base = pairWithOriginal(pair, mat, 0);
+    const thermal = pair.thermal.clone();
+    for (const key of Object.keys(thermal.uniforms)) if (!key.startsWith('uDetail')) thermal.uniforms[key] = pair.thermal.uniforms[key];
+    thermal.uniforms.uDetailMap.value = surfaceTexture(tex);
+    thermal.uniforms.uDetailAmp.value = amp;
+    thermal.uniforms.uDetailMid.value = mid;
+    thermal.uniforms.uDetailWorld.value = metres;
+    out = { thermal, nvg: base.nvg, setTemperature: pair.setTemperature };
+    per.set(mat, out);
+  }
+  return out;
+}
+
 function thermalFor(reg: MaterialRegistry, piece: string, mat: THREE.Material): DualMaterialPair {
   const b = basePairs(reg);
   const n = mat.name;
@@ -379,17 +413,18 @@ function thermalFor(reg: MaterialRegistry, piece: string, mat: THREE.Material): 
     }
     return pair;
   }
-  if (/^(Street_|Sidewalk_Corner|Sidewalk_Straight)/.test(piece)) return pairWithOriginal(/Asphalt/.test(n) ? b.asphalt : b.sidewalk, mat, 0.3);
+  if (/^(Street_|Sidewalk_Corner|Sidewalk_Straight)/.test(piece))
+    return /Asphalt/.test(n) ? worldDetail(b.asphalt, mat, 'asphalt_cracked', 9, 0.2, 0.38) : worldDetail(b.sidewalk, mat, 'sidewalk_tiles', 3, 0.2, 0.51);
   if (/Glass/.test(n)) return pairWithOriginal(b.glass, mat, 0);
   if (/FakeInterior|InteriorFloor/.test(n)) return pairWithOriginal(b.interior, mat, 0.2);
   if (/ACUnit/.test(piece)) return pairWithOriginal(b.warmUnit, mat, 0.2);
-  if (/Roof_|Asphalt/.test(piece + n)) return pairWithOriginal(b.roof, mat, 0.25);
+  if (/Roof_|Asphalt/.test(piece + n)) return worldDetail(b.roof, mat, 'concrete_roof', 6, 0.3, 0.49);
   if (/cone/i.test(piece)) return pairWithOriginal(b.plastic, mat, 0.35);
   if (/Jersey|concrete_retro/i.test(piece)) return pairWithOriginal(b.jersey, mat, 0.3);
-  if (/bollard|Type_[23]/i.test(piece)) return pairWithOriginal(b.metal, mat, 0.3);
+  if (/bollard|Type_[23]/i.test(piece)) return worldDetail(b.metal, mat, 'metal_rust', 1.5, 0.25, 0.52);
   if (/Dirt/.test(n)) return pairWithOriginal(b.dirt, mat, 0.2);
-  if (/RedBrick|Roof_Slate/.test(n)) return pairWithOriginal(b.brick, mat, 0.3);
-  if (/MetalConcrete|Concrete/.test(n)) return pairWithOriginal(b.concrete, mat, 0.3);
+  if (/RedBrick|Roof_Slate/.test(n)) return worldDetail(b.brick, mat, 'wall_plaster_grime', 5, 0.3, 0.75);
+  if (/MetalConcrete|Concrete/.test(n)) return worldDetail(b.concrete, mat, 'wall_plaster_grime', 5, 0.3, 0.75);
   return pairWithOriginal(b.trim, mat, 0.25);
 }
 

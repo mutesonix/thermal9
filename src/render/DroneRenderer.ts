@@ -40,6 +40,7 @@ import { SmokeTrailSystem } from './fx/smokeTrails';
 import { FX, hex } from './fx/fxPresets';
 import { buildArenaMeshes, buildCivilianRig, type ArenaMeshes } from './procedural/arenaMesh';
 import { createMission0Decor, type Mission0Decor } from './procedural/mission0Decor';
+import { rotorWash } from './fx/rotorWash';
 import { spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
 import { getCityKit, loadCityKit } from './procedural/cityKit';
 import { Cell } from './siteMask';
@@ -369,6 +370,7 @@ export class DroneRenderer {
   private acidPool: THREE.Mesh[] = [];
   private particles: KineticParticle[] = [];
   private smokePuffs: SmokePuff[] = [];
+  private washTmp = new THREE.Vector3();
   private decals: CoolingDecal[] = [];
   private shockRings: ShockRing[] = [];
 
@@ -2427,6 +2429,16 @@ export class DroneRenderer {
         while (dy > Math.PI) dy -= Math.PI * 2;
         while (dy < -Math.PI) dy += Math.PI * 2;
         if (alive) p.yaw += THREE.MathUtils.clamp(dy * (1 - Math.exp(-6 * dt)), -4.5 * dt, 4.5 * dt);
+        // Mission 0's ending: the police (and Thana) climb into the Huey at the LZ and are aboard for the cutscene
+        const m0Stage = this.engine.getMission0Stage();
+        const ex = this.engine.sideOp?.arena.extraction;
+        const heliDown = !!this.arenaView?.decor?.heliDown();
+        const aboard = m0Stage === 'done' || (m0Stage === 'heli_extract' && heliDown && !!ex && !!op.m0Post && Math.hypot(op.x - ex.x, op.z - ex.z) < 2.2);
+        p.h.root.visible = !aboard;
+        if (aboard) {
+          p.gun.visible = false;
+          continue;
+        }
         p.h.root.position.set(op.x, 0, op.z);
         p.h.root.rotation.y = p.yaw;
         const fwd = p.vx * Math.sin(p.yaw) + p.vz * Math.cos(p.yaw);
@@ -2434,7 +2446,7 @@ export class DroneRenderer {
         let want: string;
         let rate = 1;
         if (!alive) want = 'death';
-        else if (!p.moving) want = 'idle';
+        else if (!p.moving) want = op.m0Post && this.engine.operators.includes(op) && op.id % 2 === 0 ? 'crouch' : 'idle';
         else if (back) {
           want = 'walk';
           rate = -THREE.MathUtils.clamp(sp / 1.3, 0.7, 1.6);
@@ -2755,7 +2767,7 @@ export class DroneRenderer {
       if (s.civ) {
         if (s.arena.kind === 'mission0') {
           const daoPair = this.reg.createDualMaterial({ temp: 0.9, nvgColor: 0xd0c2b4, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
-          const handle = spawnPsxHuman('Character_Female_02.fbx', 'Character_Female_02.png', this.reg, daoPair, 'idle', 0);
+          const handle = spawnPsxHuman('Character_Female_08.fbx', 'Character_Female_08.png', this.reg, daoPair, 'idle', 0);
           handle.root.scale.setScalar(0.93); // a head shorter than Thana (1.06)
           this.scene.add(handle.root);
           civ = { kind: 'psx', handle, dispose: () => handle.dispose() };
@@ -2771,6 +2783,7 @@ export class DroneRenderer {
     }
     const decor = this.arenaView.decor;
     if (decor) {
+      this.engine.setMission0HeliDown(decor.heliDown());
       const nvg = this.currentOptic === 'nvg';
       decor.update({
         dt,
@@ -3041,6 +3054,15 @@ export class DroneRenderer {
       s.vx *= Math.pow(0.95, dt * 60);
       s.vy *= Math.pow(0.97, dt * 60);
       s.vz *= Math.pow(0.95, dt * 60);
+      // a helicopter's downwash pushes smoke, dust and flare smoke about (fx/rotorWash.ts)
+      if (rotorWash.active) {
+        const w = rotorWash.sample(s.sprite.position.x, s.sprite.position.y, s.sprite.position.z, this.washTmp);
+        const k = Math.min(1, 2.6 * dt);
+        s.vx += (w.x - s.vx) * k * 0.8;
+        s.vy += w.y * k * 0.5;
+        s.vz += (w.z - s.vz) * k * 0.8;
+        if (s.sprite.position.y < 0.15) s.sprite.position.y = 0.15;
+      }
       const curScale = THREE.MathUtils.lerp(s.startScale, s.endScale, Math.pow(t, 0.72));
       s.sprite.scale.set(curScale, curScale, 1);
       s.mat.opacity = s.baseOpacity * (1 - t * t);

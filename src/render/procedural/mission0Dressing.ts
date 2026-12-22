@@ -5,12 +5,13 @@
 //   - a sandbag ring round the heli LZ
 //   - rooftop clutter (water tanks on legs, antennas, dishes) and shop signs / awnings on the street faces
 //   - an elevated rail line curving over the west arm of the cross street
-// Decals use canvas textures for now; docs/MISSION0_TEXTURE_PROMPTS.md lists the generated set that replaces them.
+// Decals and surfaces use Tawan's generated set (addgraphics/20261222/tex -> public/assets/textures/m0).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ARENA_X, type Block } from '../../game/arena';
 import { M0, buildMission0Arena } from '../../game/mission0';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
+import { surfaceTexture } from './cityKit';
 
 const X = ARENA_X;
 
@@ -35,7 +36,6 @@ export function createMission0Dressing(reg: MaterialRegistry, root: THREE.Object
   root.add(group);
   const meshes: THREE.Mesh[] = [];
   const geos: THREE.BufferGeometry[] = [];
-  const texes: THREE.Texture[] = [];
   const R = rng(0x5eed42);
   const dummy = new THREE.Object3D();
   const arena = buildMission0Arena();
@@ -70,8 +70,8 @@ export function createMission0Dressing(reg: MaterialRegistry, root: THREE.Object
   };
 
   // ------------------------------------------------------------------ decals: cracks, potholes, stains
-  const decalKinds = [crackTexture(1, 'web'), crackTexture(2, 'branch'), crackTexture(3, 'pothole'), crackTexture(4, 'stain'), crackTexture(5, 'branch')];
-  texes.push(...decalKinds);
+  // Tawan's generated decal sheet, split into four alpha cut-outs (web crack, branching crack, pothole, oil stain)
+  const decalKinds = ['decal_web', 'decal_branch', 'decal_pothole', 'decal_stain', 'decal_branch'].map(surfaceTexture);
   const streets = arena.roads?.streets ?? [];
   const onRoad: { x: number; z: number; a: number }[] = [];
   for (const st of streets) {
@@ -107,6 +107,7 @@ export function createMission0Dressing(reg: MaterialRegistry, root: THREE.Object
   for (const side of [-1, 1]) {
     for (let z = 34; z > -62; z -= 13) {
       if (Math.abs(z - J) < 9.5) continue;
+      if (Math.abs(z + (side > 0 ? 4 : 0) - M0.padZ) < 9) continue; // keep the LZ clear for the Huey
       if (z > 12) continue; // the car park at the start
       poles.push(new THREE.Vector3(X + side * 9.4, 0, z + (side > 0 ? 4 : 0)));
     }
@@ -147,7 +148,11 @@ export function createMission0Dressing(reg: MaterialRegistry, root: THREE.Object
       const d = poles[i].distanceTo(poles[j]);
       const sameKerb = Math.abs(poles[i].x - poles[j].x) < 0.5 || Math.abs(poles[i].z - poles[j].z) < 0.5;
       if (sameKerb && d < 15) linkTo(poles[i], poles[j], 3 + Math.floor(R() * 3));
-      else if (!sameKerb && d < 21 && R() < 0.45) linkTo(poles[i], poles[j], 1 + Math.floor(R() * 2)); // across the street
+      else if (!sameKerb && d < 21 && R() < 0.45) {
+        // across the street, but never over the LZ (the Huey comes straight down through there)
+        const mz = (poles[i].z + poles[j].z) / 2;
+        if (Math.abs(mz - M0.padZ) > 16) linkTo(poles[i], poles[j], 1 + Math.floor(R() * 2));
+      }
     }
   }
   if (wires.length) {
@@ -158,17 +163,19 @@ export function createMission0Dressing(reg: MaterialRegistry, root: THREE.Object
 
   // ------------------------------------------------------------------ sandbag ring round the LZ (open to the north)
   const bagPair = reg.createDualMaterial({ temp: 0.27, nvgColor: 0x5a5447, noiseScale: 3, noiseAmp: 0.07 });
-  const lz = { x: X + 3.6, z: M0.padZ };
+  const lz = { x: X, z: M0.padZ };
   const bags: [number, number, number, number][] = [];
   for (let layer = 0; layer < 2; layer++) {
-    for (let a = 0.7 + layer * 0.037; a < Math.PI * 2 - 0.7; a += 0.074) {
+    for (let a = 0.7 + layer * 0.026; a < Math.PI * 2 - 0.7; a += 0.052) {
       if (R() < 0.08) continue; // gaps where bags burst
       const r = 10.6 + (R() - 0.5) * 0.3;
-      bags.push([lz.x + Math.sin(a) * r, layer * 0.26 + 0.15, lz.z + Math.cos(a) * r, a + Math.PI / 2 + (R() - 0.5) * 0.2]);
+      const bx = lz.x + Math.sin(a) * r;
+      if (Math.abs(bx - X) > 8.6) continue; // only on the road and footpaths, not into the buildings
+      bags.push([bx, layer * 0.27 + 0.15, lz.z + Math.cos(a) * r, a + Math.PI / 2 + (R() - 0.5) * 0.2]);
     }
   }
   const bagMesh = inst(new THREE.SphereGeometry(0.5, 10, 6), bagPair, bags.length, true);
-  bags.forEach(([x, y, z, ry], i) => put(bagMesh, i, x, y, z, ry, 1.0, 0.34, 0.62));
+  bags.forEach(([x, y, z, ry], i) => put(bagMesh, i, x, y, z, ry, 0.62, 0.3, 0.42));
 
   // ------------------------------------------------------------------ rooftops + street faces
   const tankPair = reg.createDualMaterial({ temp: 0.26, nvgColor: 0x6a6c66, noiseScale: 1.5, noiseAmp: 0.04 });
@@ -316,95 +323,7 @@ export function createMission0Dressing(reg: MaterialRegistry, root: THREE.Object
     dispose() {
       for (const m of meshes) reg.unbind(m);
       for (const g of geos) g.dispose();
-      for (const t of texes) t.dispose();
       group.removeFromParent();
     },
   };
-}
-
-/** a canvas crack / pothole / stain decal: dark in alpha (and colour) on a clear background */
-function crackTexture(seed: number, kind: 'web' | 'branch' | 'pothole' | 'stain'): THREE.Texture {
-  const N = 256;
-  const c = document.createElement('canvas');
-  c.width = c.height = N;
-  const g = c.getContext('2d')!;
-  const r = rng(seed * 7919);
-  g.clearRect(0, 0, N, N);
-  g.strokeStyle = 'rgba(255,255,255,1)';
-  g.fillStyle = 'rgba(255,255,255,1)';
-  g.lineCap = 'round';
-  const crack = (x: number, y: number, ang: number, len: number, w: number, depth: number) => {
-    let px = x;
-    let py = y;
-    const steps = Math.max(3, Math.floor(len / 6));
-    for (let s = 0; s < steps; s++) {
-      ang += (r() - 0.5) * 0.9;
-      const nx = px + Math.cos(ang) * (len / steps);
-      const ny = py + Math.sin(ang) * (len / steps);
-      g.lineWidth = Math.max(0.6, w * (1 - s / steps));
-      g.beginPath();
-      g.moveTo(px, py);
-      g.lineTo(nx, ny);
-      g.stroke();
-      if (depth > 0 && r() < 0.22) crack(nx, ny, ang + (r() < 0.5 ? 1 : -1) * (0.5 + r() * 0.7), len * 0.45, w * 0.6, depth - 1);
-      px = nx;
-      py = ny;
-    }
-  };
-  if (kind === 'web') {
-    const cx = N / 2;
-    const n = 7 + Math.floor(r() * 4);
-    for (let i = 0; i < n; i++) crack(cx, cx, (i / n) * Math.PI * 2 + r() * 0.4, 70 + r() * 50, 3, 2);
-    for (let ring = 1; ring <= 2; ring++) {
-      g.lineWidth = 1.2;
-      g.beginPath();
-      for (let i = 0; i <= 14; i++) {
-        const a = (i / 14) * Math.PI * 2;
-        const rr = ring * 26 + r() * 10;
-        const x = cx + Math.cos(a) * rr;
-        const y = cx + Math.sin(a) * rr;
-        if (i) g.lineTo(x, y);
-        else g.moveTo(x, y);
-      }
-      g.stroke();
-    }
-  } else if (kind === 'branch') {
-    crack(10 + r() * 30, N / 2 + (r() - 0.5) * 60, (r() - 0.5) * 0.5, 230, 3.4, 3);
-  } else if (kind === 'pothole') {
-    const cx = N / 2;
-    g.beginPath();
-    for (let i = 0; i <= 18; i++) {
-      const a = (i / 18) * Math.PI * 2;
-      const rr = 60 + r() * 34;
-      const x = cx + Math.cos(a) * rr;
-      const y = cx + Math.sin(a) * rr * 0.8;
-      if (i) g.lineTo(x, y);
-      else g.moveTo(x, y);
-    }
-    g.closePath();
-    g.globalAlpha = 0.9;
-    g.fill();
-    g.globalAlpha = 1;
-    for (let i = 0; i < 8; i++) crack(cx + (r() - 0.5) * 120, cx + (r() - 0.5) * 100, r() * Math.PI * 2, 40 + r() * 40, 1.6, 1);
-  } else {
-    for (let i = 0; i < 9; i++) {
-      const x = N / 2 + (r() - 0.5) * 120;
-      const y = N / 2 + (r() - 0.5) * 120;
-      const grd = g.createRadialGradient(x, y, 0, x, y, 30 + r() * 50);
-      grd.addColorStop(0, 'rgba(255,255,255,0.55)');
-      grd.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = grd;
-      g.fillRect(0, 0, N, N);
-    }
-  }
-  // the thermal shader reads alpha, the NVG material green: keep both
-  const img = g.getImageData(0, 0, N, N);
-  for (let k = 0; k < img.data.length; k += 4) {
-    const a = img.data[k + 3];
-    img.data[k] = img.data[k + 1] = img.data[k + 2] = a;
-  }
-  g.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.needsUpdate = true;
-  return t;
 }

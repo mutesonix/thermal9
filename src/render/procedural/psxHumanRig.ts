@@ -13,7 +13,7 @@ import { glbLoader, pairWithOriginal } from '../glbWorld';
 // to the target's local space. Hips height follows the source pelvis, scaled to the model's legs.
 // ============================================================================
 
-export type PsxClipName = 'sprint' | 'jog' | 'walk' | 'idle' | 'death' | 'roll';
+export type PsxClipName = 'sprint' | 'jog' | 'walk' | 'idle' | 'death' | 'roll' | 'crouch';
 
 export interface PsxHumanHandle {
   root: THREE.Group;
@@ -103,6 +103,8 @@ const UAL_CLIPS: Record<PsxClipName, RegExp[]> = {
   death: [/^Death01$/i, /Death/i],
   // a forward dive-roll: a fleeing civilian trips and tumbles
   roll: [/^Roll$/i],
+  // kneeling behind cover (Mission 0's police at their cars)
+  crouch: [/^Crouch_Idle_Loop$/i, /Crouch_Idle/i],
 };
 
 const mixamoKey = (name: string) => name.replace(/^mixamorig\d*[:_]?/i, '').toLowerCase();
