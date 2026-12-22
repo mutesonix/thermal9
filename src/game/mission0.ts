@@ -85,9 +85,10 @@ function stream(n: number, t0: number, t1: number, pick: (i: number) => EnemyTyp
   return Array.from({ length: n }, (_, i) => ({ type: pick(i), delay: +(t0 + ((t1 - t0) * i) / Math.max(1, n - 1)).toFixed(2) }));
 }
 export const MISSION0_WAVES: Record<'wave1' | 'wave2' | 'wave3', { type: EnemyTypeId; delay: number }[]> = {
-  wave1: stream(12, 0.8, 9.2, (i) => (i % 3 === 2 ? 'RUN' : 'SHAM')),
-  wave2: stream(18, 0.5, 9.4, (i) => (i === 6 || i === 13 ? 'SPIT' : i % 2 ? 'RUN' : 'SHAM')),
-  wave3: stream(38, 0.3, 11.4, (i) => (i % 3 === 1 ? 'RUN' : 'SHAM')),
+  // only the plain infected in the tutorial: nothing that shoots (Tawan, round 7)
+  wave1: stream(12, 0.8, 9.2, () => 'SHAM'),
+  wave2: stream(18, 0.5, 9.4, () => 'SHAM'),
+  wave3: stream(38, 0.3, 11.4, () => 'SHAM'),
 };
 
 // ============================================================================

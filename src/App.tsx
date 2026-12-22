@@ -231,6 +231,7 @@ function GameApp() {
   const [introStage, setIntroStage] = useState<'story' | 'title'>('title');
   const inFront = menuMode === 'title' || menuMode === 'campaign';
   const m0Stage = snap.mission0?.stage ?? null;
+  const inMission0 = m0Stage !== null;
   // Mission 0 score: Neon Elegy in the car park, Quiet Tension on the run to the roadblock, Ostinato of Dread
   // for the intersection, Wall of Noise for the horde + extraction; the crash itself has no music (rotor,
   // screams, impact), then Neon Elegy comes back over the black-out, narration and intro clips
@@ -264,7 +265,9 @@ function GameApp() {
   // Browsers only allow audio after a user gesture, so the first click/key unlocks it.
   useEffect(() => {
     const apply = () => {
-      SoundEngine.playLoop(inFront || intro ? null : 'ambient', 0.16);
+      // Mission 0 runs without the battlefield bed: its military radio chatter doesn't fit a civilian escape
+      // (Tawan, round 7). Everywhere else keeps it.
+      SoundEngine.playLoop(inFront || intro || inMission0 ? null : 'ambient', 0.16);
       SoundEngine.playMusic(music, inFront || intro ? 0.38 : 0.3);
     };
     apply();
@@ -278,7 +281,7 @@ function GameApp() {
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
     };
-  }, [music, inFront, intro]);
+  }, [music, inFront, intro, inMission0]);
   // the offline copy is written after the game is in, so it never competes with the loading screen for bandwidth
   useEffect(() => {
     if (booted) startServiceWorker();

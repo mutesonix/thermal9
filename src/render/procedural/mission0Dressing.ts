@@ -99,7 +99,7 @@ export function createMission0Dressing(reg: MaterialRegistry, root: THREE.Object
 
   // ------------------------------------------------------------------ utility poles + power lines
   const polePair = reg.createDualMaterial({ temp: 0.24, nvgColor: 0x47463f, noiseScale: 1.2, noiseAmp: 0.05 });
-  const wirePair = reg.createDualMaterial({ temp: 0.3, nvgColor: 0x0c0c0c });
+  const wirePair = reg.createDualMaterial({ temp: 0.42, nvgColor: 0x0c0c0c });
   const boxPair = reg.createDualMaterial({ temp: 0.48, nvgColor: 0x3d403a, roughness: 0.6, metalness: 0.4 });
   const J = M0.junctionZ;
   const poles: THREE.Vector3[] = [];
@@ -148,16 +148,33 @@ export function createMission0Dressing(reg: MaterialRegistry, root: THREE.Object
       const ha = POLE_H - 0.7 - s * 0.28 + (R() - 0.5) * 0.1;
       const hb = POLE_H - 0.7 - s * 0.28 + (R() - 0.5) * 0.1;
       const off = (s - strands / 2) * 0.22;
-      wire(new THREE.Vector3(a.x + off, ha, a.z + off * 0.3), new THREE.Vector3(b.x + off, hb, b.z + off * 0.3), 0.5 + R() * 1.4, 0.035 + R() * 0.02);
+      wire(new THREE.Vector3(a.x + off, ha, a.z + off * 0.3), new THREE.Vector3(b.x + off, hb, b.z + off * 0.3), 0.5 + R() * 1.4, 0.05 + R() * 0.025);
     }
   };
+  // along each kerb: string every pole to the next one, even across a gap where a pole had to go (round 7:
+  // Tawan saw poles with no lines). Never across the LZ, the Huey comes straight down through there.
+  const overLz = (p: THREE.Vector3, q: THREE.Vector3) =>
+    Math.abs(p.x - X) < 16 && Math.min(p.z, q.z) < M0.padZ + 6 && Math.max(p.z, q.z) > M0.padZ - 6;
+  const kerbs = new Map<string, THREE.Vector3[]>();
+  for (const p of poles) {
+    const avenue = Math.abs(Math.abs(p.x - X) - 9.4) < 0.5;
+    const key = avenue ? `x${Math.round(p.x)}` : `z${Math.round(p.z)}`;
+    if (!kerbs.has(key)) kerbs.set(key, []);
+    kerbs.get(key)!.push(p);
+  }
+  for (const [key, row] of kerbs) {
+    row.sort((p, q) => (key[0] === 'x' ? p.z - q.z : p.x - q.x));
+    for (let i = 1; i < row.length; i++) {
+      const p = row[i - 1], q = row[i];
+      if (p.distanceTo(q) < 30 && !overLz(p, q)) linkTo(p, q, 3 + Math.floor(R() * 3));
+    }
+  }
+  // a few drops across the streets
   for (let i = 0; i < poles.length; i++) {
     for (let j = i + 1; j < poles.length; j++) {
       const d = poles[i].distanceTo(poles[j]);
       const sameKerb = Math.abs(poles[i].x - poles[j].x) < 0.5 || Math.abs(poles[i].z - poles[j].z) < 0.5;
-      if (sameKerb && d < 15) linkTo(poles[i], poles[j], 3 + Math.floor(R() * 3));
-      else if (!sameKerb && d < 21 && R() < 0.45) {
-        // across the street, but never over the LZ (the Huey comes straight down through there)
+      if (!sameKerb && d < 21 && R() < 0.45) {
         const mz = (poles[i].z + poles[j].z) / 2;
         if (Math.abs(mz - M0.padZ) > 16) linkTo(poles[i], poles[j], 1 + Math.floor(R() * 2));
       }

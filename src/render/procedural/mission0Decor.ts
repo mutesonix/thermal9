@@ -508,6 +508,8 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     /** turned off the avenue into the cross street (before the roadblock) */
     turned: boolean;
     crossZ: number;
+    /** which way they last stepped round a car (+1 / -1), kept so they don't dither at a bumper */
+    dodge: number;
     /** run | roll (tripped, tumbling forward) | fall (knocked flat) | getup */
     state: 'run' | 'roll' | 'fall' | 'getup';
     stateT: number;
@@ -531,6 +533,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     delay: i * 0.32 + R() * 0.25,
     height: /female/i.test(CIV_CAST[i % CIV_CAST.length]) ? 0.92 + R() * 0.05 : 0.99 + R() * 0.07,
     turned: false,
+    dodge: R() < 0.5 ? 1 : -1,
     // the cross street's north footpath, between the kerb (J + 6) and the corner buildings (J + 9)
     crossZ: M0.junctionZ + 7.1 + (R() - 0.5) * 0.7,
     state: 'run' as const,
@@ -1299,12 +1302,30 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         const dz = tz - c.z;
         const d = Math.max(0.001, Math.hypot(dx, dz));
         const step = c.speed * speedK * dt;
-        const nx0 = c.x + (dx / d) * step;
-        const nz0 = c.z + (dz / d) * step;
-        // look ahead: slide sideways round a car instead of bumping along its side
-        const ahead = pushOutOfMission0Obstacles(nx0 + (dx / d) * 1.2, nz0 + (dz / d) * 1.2, 0.5);
-        const slide = (ahead.x - (nx0 + (dx / d) * 1.2)) * 0.9;
-        const p = pushOutOfMission0Obstacles(nx0 + slide * dt * 3 * speedK, nz0, 0.42);
+        // steer round cars: try the straight line, then ever wider angles to the side they last dodged to,
+        // then the other side, and run the first heading whose next 1.6 m is clear. The old sideways slide
+        // did nothing when a car sat square across their path, so people ran on the spot at a bumper
+        // (Tawan, round 7).
+        const base = Math.atan2(dx, dz);
+        const clear = (a: number) => {
+          for (const k of [0.7, 1.6]) {
+            const px = c.x + Math.sin(a) * k;
+            const pz = c.z + Math.cos(a) * k;
+            const q = pushOutOfMission0Obstacles(px, pz, 0.45);
+            if (Math.abs(q.x - px) + Math.abs(q.z - pz) > 0.02) return false;
+          }
+          return true;
+        };
+        let heading = base;
+        if (!clear(base)) {
+          heading = NaN;
+          for (const da of [0.45, 0.9, 1.35, 1.8]) {
+            if (clear(base + c.dodge * da)) { heading = base + c.dodge * da; break; }
+            if (clear(base - c.dodge * da)) { heading = base - c.dodge * da; c.dodge = -c.dodge; break; }
+          }
+          if (Number.isNaN(heading)) heading = base + c.dodge * 1.57;
+        }
+        const p = pushOutOfMission0Obstacles(c.x + Math.sin(heading) * step, c.z + Math.cos(heading) * step, 0.42);
         const mx = p.x - c.x;
         const mz = p.z - c.z;
         c.x = p.x;

@@ -46,7 +46,8 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-jbpjrp | claude | #35 | Mission 0 polish: v2 cars, retargeted PSX civilians, city-kit streets, heli rotor/crash cutscene, Hive tentacles, fire/smoke | merged |
 | claude/project-thread-jbpjrp (r2) | claude | #39 | Mission 0 map editable in Blender (layout.glb named objects, export + check scripts) | merged |
 | claude/project-thread-jbpjrp (r5) | claude | #44 | Mission 0 visual pass toward Tawan's target frame: spiked ribbed tentacles, glowing craters, cracks, power lines, sandbags, rooftop clutter, signs, elevated rail | merged |
-| claude/project-thread-jbpjrp (r6) | claude | — | Mission 0 round 5: generated textures, hospital doors, police at cars, real sandbags, more infected, Huey landing + reusable rotor wash, burst debris | open |
+| claude/project-thread-jbpjrp (r5+r6) | claude | #48 | Mission 0 rounds 5–6: generated textures, hospital doors, police at cars, real sandbags, Huey landing + rotor wash, grounded feet, placement clean-up | merged |
+| claude/project-thread-jbpjrp (r7) | claude | — | Mission 0 round 7: power lines, no hop in runs, civilians steer round cars, plain infected only, nobody falls, script, no radio ambience | open |
 | claude/project-thread-w70x8p | claude | #38 | Standalone FX Editor (explosion / fire / smoke) + shared presets JSON the game loads | open |
 | claude/project-thread-754sa9 | claude | #36 | Player picks only WHOT/BHOT; NVG/CCTV forced by special nights (BLACKOUT, new JAMMED) | open |
 | claude/project-thread-8wht5s | claude | #47 | Story script rewrite (film-style) + between-day conversations | open |

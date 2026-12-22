@@ -4032,15 +4032,11 @@ export class GameEngine {
           m.copKia = true;
           const cop = this.operators.find((o) => o.id === m.copOpId);
           if (cop) {
-            // a fuel tanker goes up far down the cross street; the cop is pulled down by the infected at the
-            // car (no blast next to anyone): his body stays where he fell
+            // a fuel tanker goes up far down the cross street. Nobody falls any more (Tawan, round 7): the cop
+            // stays on his post and boards the Huey with the others
             SoundEngine.playExplosion(true);
             this.agcWhiteoutPulse = 0.5;
             this.thermalEvents.push({ type: 'explosion', x: cop.x + 44, y: 1.5, z: cop.z - 4, radius: 6, heavy: true });
-            this.operators = this.operators.filter((o) => o.id !== m.copOpId);
-            cop.hp = 0;
-            cop.moveSpeed = 0;
-            this.m0Standby.push(cop);
           }
           m.copOpId = null;
           m.pendingBeat = 'wave2_cop_kia';
