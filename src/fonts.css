@@ -1,0 +1,13 @@
+/*
+ * Thai UI text: MiSans Thai (Xiaomi, free for commercial use). The licence requires the software to
+ * say it uses MiSans: see CREDITS.claims in src/game/credits.ts. Don't modify the font file.
+ * Variable weights 150-700, shipped with the game so it also works offline.
+ */
+@font-face {
+  font-family: 'MiSans Thai';
+  src: url('/fonts/misans-thai/MiSansThaiVF.woff2') format('woff2');
+  font-weight: 150 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0303, U+0331, U+0E01-0E5B;
+}

@@ -1,0 +1,9 @@
+MiSans Thai — Copyright (c) Beijing Xiaomi Mobile Software Co., Ltd. All Rights Reserved.
+Used under the MiSans Font Intellectual Property License Agreement:
+https://hyperos.mi.com/font-download/MiSans%E5%AD%97%E4%BD%93%E7%9F%A5%E8%AF%86%E4%BA%A7%E6%9D%83%E8%AE%B8%E5%8F%AF%E5%8D%8F%E8%AE%AE.pdf
+FAQ: https://hyperos.mi.com/font/en/faq/
+
+Conditions: free for commercial use; the software must state that it uses MiSans; the font must not be
+adapted, nor sold or redistributed on its own (shipping it inside the game is allowed).
+
+File: MiSansThaiVF.woff2, unmodified copy from the npm package misans@5.0.0 (lib/Thai).
