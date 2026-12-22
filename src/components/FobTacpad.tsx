@@ -367,10 +367,11 @@ function MapPane({
         </div>
       </div>
       <div className="absolute right-3 top-3 pointer-events-none hidden sm:flex flex-col gap-1 items-end font-mono text-[9.5px] tracking-[0.1em]" style={{ color: 'var(--text-muted)' }}>
-        <Legend col={FRIEND} label="FRIENDLY" />
-        <Legend col="#d9906c" label="CONTESTED" />
-        <Legend col="var(--accent-crimson)" label="HOSTILE" />
-        <Legend col="#3a3b3c" label="NO INTEL" />
+        {/* the map is monochrome: who holds a district reads as brightness */}
+        <Legend col="#f2f2ef" label="FRIENDLY" />
+        <Legend col="#b0b0ae" label="CONTESTED" />
+        <Legend col="#6e6e6c" label="HOSTILE" />
+        <Legend col="#2a2a2a" label="NO INTEL" />
       </div>
 
       {/* bottom: the district picked on the preview + open the full map */}
