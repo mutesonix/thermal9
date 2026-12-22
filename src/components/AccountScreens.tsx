@@ -148,7 +148,7 @@ function AdminPanel({ onClose }: { onClose: () => void }) {
               <th className={cell}>ROLE</th>
               <th className={cell}>LAST LOGIN</th>
               <th className={cell}>CLOUD SAVE</th>
-              <th className={cell}>BEST WAVE</th>
+              <th className={cell}>BEST DAY</th>
               <th className={cell} />
             </tr>
           </thead>

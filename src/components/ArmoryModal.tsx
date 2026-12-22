@@ -154,7 +154,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
           <div className="flex items-end gap-6">
             <Stat icon="salvage" label="Salvage" value={snap.scrap} accent="var(--signal-amber)" />
             <Stat icon="parts" label="Parts" value={snap.parts} />
-            <Stat icon="wave" label="Wave" value={pad(snap.wave)} />
+            <Stat icon="wave" label="Day" value={engine.dayLabel(snap.wave)} />
             <button onClick={onClose} className="tp-chip mb-1 inline-flex items-center gap-1.5">
               <Icon name="close" size={11} /> ESC · Close
             </button>
@@ -475,7 +475,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                               {w.lootOnly
                                 ? 'LOOT ONLY · BOSS / SIDE OPS'
                                 : locked
-                                ? `LOCKED · WAVE ${w.unlockWave}`
+                                ? `LOCKED · DAY ${engine.dayLabel(w.unlockWave)}`
                                 : m2Owned
                                 ? 'EMPLACEMENT OWNED'
                                 : buyForOp
@@ -581,7 +581,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose 
                       LOGISTICS &amp; ORDNANCE
                     </SubTab>
                     <SubTab icon="specialist" on={fobSub === 'SPECIALISTS'} onClick={() => setFobSub('SPECIALISTS')}>
-                      SPECIALISTS {specialistsLocked ? `(W${SPECIALIST_RULES.UNLOCK_WAVE})` : ''}
+                      SPECIALISTS {specialistsLocked ? `(D${engine.dayLabel(SPECIALIST_RULES.UNLOCK_WAVE)})` : ''}
                     </SubTab>
                   </div>
                 </SectionHead>

@@ -265,7 +265,7 @@ const BRIEF_SECTIONS: { title: string; th: string; items: [string, string][] }[]
     th: 'ทีมและอาวุธ',
     items: [
       ['Sidearms only', 'ทีมเริ่มด้วยปืนพก · ซื้อไรเฟิลในคลังแสงด้วย Salvage'],
-      ['Rank up', 'แชร์ XP 30% หลังจบระลอก · PFC เลือกสายอาชีพได้ 4 สาย'],
+      ['Rank up', 'แชร์ XP 30% หลังจบวัน · PFC เลือกสายอาชีพได้ 4 สาย'],
       ['Merge', 'ซื้อปืนซ้ำเพื่อ Merge Mk.I → Mk.III เพิ่มช่องแต่งและพลังทำลาย'],
     ],
   },
@@ -298,7 +298,7 @@ export const BriefingModal: React.FC<{ onClose: (autoStart: boolean) => void }> 
           {[
             ['130', 'Metres'],
             ['03', 'Operators'],
-            ['01', 'Wave'],
+            ['01', 'Day'],
           ].map(([v, k]) => (
             <div key={k} className="text-right">
               <div className="tp-num text-[28px] leading-none">{v}</div>
@@ -366,7 +366,7 @@ export const BriefingModal: React.FC<{ onClose: (autoStart: boolean) => void }> 
           className="px-6 py-2.5 text-[12px] tracking-[0.22em] border transition-colors hover:bg-white hover:text-black"
           style={{ borderColor: 'var(--border-strong)' }}
         >
-          DEPLOY · START WAVE 01 ▶
+          DEPLOY · START DAY 01 ▶
         </button>
       </div>
     </div>
@@ -437,8 +437,8 @@ export const GameOverModal: React.FC<{ snap: UISnapshot; engine: GameEngine; onU
         <h2 className="text-xl font-bold mb-2">PERIMETER BREACHED</h2>
         <div className="c2-card p-3 mb-4 font-mono-tech text-xs space-y-1.5">
           <div className="flex justify-between">
-            <span>WAVES REACHED:</span>
-            <strong style={{ color: 'var(--accent-amber)' }}>{snap.wave}</strong>
+            <span>DAY REACHED:</span>
+            <strong style={{ color: 'var(--accent-amber)' }}>{engine.dayLabel(snap.wave)}</strong>
           </div>
           <div className="flex justify-between">
             <span>CONFIRMED KILLS:</span>
@@ -489,7 +489,7 @@ export const DebugOverlay: React.FC<{ snap: UISnapshot; engine: GameEngine; onCl
             [F3] SPEC v2 BALANCE & TTK TELEMETRY
           </span>
           <span style={{ color: 'var(--text-muted)' }}>
-            WAVE {snap.wave} · SQUAD DPS: <strong>{snap.squadDpsVsSham}</strong> / REQ DPS:{' '}
+            DAY {snap.wave} · SQUAD DPS: <strong>{snap.squadDpsVsSham}</strong> / REQ DPS:{' '}
             <strong>{snap.waveRequiredDps}</strong> · PRESSURE RATIO:{' '}
             <strong
               style={{
@@ -623,11 +623,11 @@ export const DebriefModal: React.FC<{ snap: UISnapshot; engine: GameEngine }> = 
         <div className="flex flex-wrap items-end justify-between gap-4 px-5 pt-4 pb-3 border-b" style={{ borderColor: 'var(--border-hair)' }}>
           <div className="flex items-end gap-4">
             <span className="tp-display text-[48px]" style={{ color: 'var(--signal-amber)' }}>
-              {String(d.wave).padStart(2, '0')}
+              {d.day}
             </span>
             <div className="pb-1">
               <div className="tp-label" style={{ color: 'var(--signal-amber)' }}>
-                {d.districtSecured ? 'DISTRICT SECURED · ยึดเขตได้แล้ว' : 'WAVE CLEARED · สรุปผลหลังการรบ'}
+                {d.districtSecured ? 'DISTRICT SECURED · ยึดเขตได้แล้ว' : 'DAY CLEARED · สรุปผลหลังการรบ'}
               </div>
               <div className="tp-head mt-0.5">After-action debrief</div>
             </div>
@@ -712,7 +712,7 @@ export const DebriefModal: React.FC<{ snap: UISnapshot; engine: GameEngine }> = 
         {/* footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-t" style={{ borderColor: 'var(--border-hair)' }}>
           <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-            {waiting > 0 ? `ทหาร ${promoted.length || waiting} นายเลื่อนขั้น · เลือกคลาส / perk ต่อจากหน้านี้` : 'ไม่มีการเลื่อนขั้นใน wave นี้'}
+            {waiting > 0 ? `ทหาร ${promoted.length || waiting} นายเลื่อนขั้น · เลือกคลาส / perk ต่อจากหน้านี้` : 'ไม่มีการเลื่อนขั้นในวันนี้'}
           </span>
           <button onClick={() => engine.closeDebrief()} className="aaa-btn-amber px-4 py-2 text-[12px] tracking-[0.12em]">
             {waiting > 0 ? `PROMOTIONS (${waiting}) ▶` : 'CONTINUE ▶'}

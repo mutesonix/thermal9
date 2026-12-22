@@ -23,6 +23,7 @@ drone goes back to `engine.playerOptic`, which is also what the save keeps.
 | `src/game/engine.ts` | Main game state and loop: waves, squad, enemies, grenades, fire zones, save data, night conditions |
 | `src/game/combat.ts` | Weapon stats, hit chance, armor, DPS/TTK, balance self-test |
 | `src/game/arena.ts`, `nav.ts` | Arena layouts (alley/street/plaza/compound) and walkable areas / pathing |
+| Days (player-facing) | One wave is shown to the player as one day ("DAY 05", วันที่ 5). Code, balance, unlocks and saves still use `wave`; UI and radio text print `engine.dayLabel()`, which counts from 1 inside a campaign district. Mission 0 shows no wave or day counter |
 | `src/game/sideops.ts` | Side operations (Escort, Hunt …). Endless: optional, one per break. Campaign: the district's missions are compulsory, scheduled by `missionDue` in campaign.ts (after wave 1 + before the boss wave, Hive recon after wave 2); `engine.startNextWave` refuses to deploy while one is due |
 | `src/game/meta.ts` | Meta progression: upgrade tree, weapon tiers, vault (saved locally) |
 | `src/game/audio.ts` | `SoundEngine` |
