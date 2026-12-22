@@ -25,6 +25,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/gunsmith-mounts | claude | #12 | Full-screen Gunsmith + procedural attachment mount points | merged |
 | claude/citymap-alive | claude | #13 | Campaign map ambient life: convoys, drone, heat, fire/smoke, flood, LOD | merged |
 | claude/side-ops-forced | claude | #16 | Campaign district missions compulsory (after W1 + before boss), Endless side ops optional | open |
+| claude/project-thread-6uzwh3 | claude | #70 | Spec-ops / district mission board redrawn as pictures: live 3D map of the real mission, pictograms, team photo cards | open |
 | claude/project-thread-ovmr3y | claude | #18 | Soldier split upper/lower body animation (aim independent of walk) | open |
 | claude/project-thread-m7nzvn | claude | #19 | Squad inspector gunsmith uses the real gun photo + fitted attachment art | open |
 | claude/project-thread-8wht5s | claude | #20 | Soundtrack in game (main theme 9th Hope, base, campaign map, boss tracks) | merged |

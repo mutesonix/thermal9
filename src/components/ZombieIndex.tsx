@@ -20,7 +20,7 @@ const TIP: Record<EnemyTypeId, string> = {
   TYR: 'บอสใหญ่ เรียกลูกน้องทุก 20 วิ เลือดต่ำกว่า 40% เกราะแตก ทุ่มระเบิดและ AP ตอนนั้น',
 };
 /** white-hot bust portraits (public/assets/infected/*.webp, prompts in docs/BASE_INFECTED_ART_PROMPTS.md) */
-const PORTRAIT: Record<EnemyTypeId, string> = {
+export const PORTRAIT: Record<EnemyTypeId, string> = {
   SHAM: 'z1_shambler',
   RUN: 'z2_feral_runner',
   RIOT: 'z3_swat_riot',

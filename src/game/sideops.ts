@@ -85,6 +85,11 @@ export const SIDE_OPS: Record<SideOpId, SideOpDef> = {
   },
 };
 export const SIDE_OP_ORDER: SideOpId[] = ['salvage', 'convoy', 'hunt', 'blacksite'];
+/** which procedural map each op is fought on (arena.ts) */
+export const SIDE_OP_ARENA = { salvage: 'alley', convoy: 'street', hunt: 'plaza', blacksite: 'compound' } as const satisfies Record<SideOpId, string>;
+
+/** Salvage paid on success, on top of the haul */
+export const sideOpSalvage = (id: SideOpId, wave: number) => (id === 'salvage' ? 60 + wave * 12 : id === 'convoy' ? 120 + wave * 10 : 0);
 
 export const SIDE_OP_RULES = {
   SALVAGE_RUNS_PER_RUN: 2,
