@@ -14,7 +14,16 @@ import { isTauriDesktop } from './updater';
 export interface AccountUser {
   name: string;
   role: 'admin' | 'player' | 'guest';
+  /** this device holds the account's data but there is no live session: progress stays local until they sign in */
+  signedOut?: boolean;
 }
+
+/**
+ * Sign-in page before the game (Tawan, 2026-12-22: off for now). false = everyone goes straight in: a live
+ * session keeps its cloud save, everybody else plays from the save on this device. The page itself is still
+ * reachable from the small SIGN IN link in the menu footer. Set to true to put it back in front of the game.
+ */
+const LOGIN_GATE: boolean = false;
 
 /**
  * Guest play (Tawan): no account, progress stays on this device only (never sent to the server).
@@ -23,18 +32,36 @@ export interface AccountUser {
  */
 const GUEST_OWNER = '__guest__';
 const WANT_LOGIN = 'thermal9-want-login'; // sessionStorage: a guest asked for the sign-in screen
+// guest progress set aside while an account uses this device (not a "thermal9." key, so it never syncs)
+const GUEST_BACKUP = 'thermal9-guest-backup';
 export const isGuest = () => current?.role === 'guest';
 
 export function playAsGuest(): AccountUser {
-  if (localStorage.getItem(OWNER_KEY) !== GUEST_OWNER) {
-    clearLocal();
+  const owner = localStorage.getItem(OWNER_KEY);
+  if (owner !== GUEST_OWNER) {
+    if (owner) clearLocal(); // an unowned save (from before accounts) is simply taken over
+    try {
+      const kept = JSON.parse(localStorage.getItem(GUEST_BACKUP) || 'null') as Record<string, string> | null;
+      if (kept) for (const [k, v] of Object.entries(kept)) localStorage.setItem(k, v);
+    } catch {
+      /* unreadable backup: start clean */
+    }
     localStorage.setItem(OWNER_KEY, GUEST_OWNER);
   }
+  localStorage.removeItem(GUEST_BACKUP);
   current = { name: 'GUEST', role: 'guest' };
   return current;
 }
 
-/** from the guest's main menu: show the sign-in screen once */
+/** Play from what this device holds, without a session. Never wipes: an account's local save stays that account's. */
+export function playLocal(): AccountUser {
+  const owner = localStorage.getItem(OWNER_KEY);
+  if (!owner || owner === GUEST_OWNER) return playAsGuest();
+  current = { name: owner, role: 'player', signedOut: true };
+  return current;
+}
+
+/** from the main menu footer: show the sign-in screen once */
 export function guestToLogin() {
   sessionStorage.setItem(WANT_LOGIN, '1');
   location.reload();
@@ -81,9 +108,10 @@ export async function bootAccount(): Promise<BootState> {
     const me = await apiJson('/api/me');
     if (me.status === -1) return { mode: 'dev' };
     if (me.status === 401) {
-      // a returning guest goes straight back in, unless they just asked to sign in
-      if (localStorage.getItem(OWNER_KEY) === GUEST_OWNER && !sessionStorage.getItem(WANT_LOGIN)) return { mode: 'user', user: playAsGuest() };
+      const wantLogin = !!sessionStorage.getItem(WANT_LOGIN);
       sessionStorage.removeItem(WANT_LOGIN);
+      // a returning guest goes straight back in, unless they just asked to sign in
+      if (!wantLogin && (!LOGIN_GATE || localStorage.getItem(OWNER_KEY) === GUEST_OWNER)) return { mode: 'user', user: playLocal() };
       return { mode: 'login' };
     }
     if (me.status === 200) {
@@ -101,6 +129,7 @@ export async function bootAccount(): Promise<BootState> {
     }
     if (import.meta.env.DEV) return { mode: 'dev' };
   }
+  if (!LOGIN_GATE) return { mode: 'user', user: playLocal(), offline: true };
   return { mode: 'login' };
 }
 
@@ -129,7 +158,10 @@ export async function logout() {
 async function adoptUser(user: AccountUser) {
   current = user;
   if (localStorage.getItem(OWNER_KEY)?.toLowerCase() !== user.name.toLowerCase()) {
+    // a guest signing in: their progress is not merged into the account, but it is kept for the next guest session
+    const guest = localStorage.getItem(OWNER_KEY) === GUEST_OWNER ? JSON.stringify(localSnapshot()) : null;
     clearLocal();
+    if (guest) localStorage.setItem(GUEST_BACKUP, guest);
     localStorage.setItem(OWNER_KEY, user.name);
   }
   const localStamp = Number(localStorage.getItem(STAMP_KEY) || 0);
@@ -155,7 +187,7 @@ async function adoptUser(user: AccountUser) {
 let lastPushed = '';
 let pushing: Promise<void> | null = null;
 export function pushNow(keepalive = false): Promise<void> {
-  if (!current || current.role === 'guest') return Promise.resolve();
+  if (!current || current.role === 'guest' || current.signedOut) return Promise.resolve();
   const snap = localSnapshot();
   const text = JSON.stringify(snap);
   if (text === lastPushed) return Promise.resolve();
