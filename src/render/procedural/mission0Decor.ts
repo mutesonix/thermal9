@@ -18,6 +18,7 @@ import {
 import { getMission0Layout } from '../../game/mission0Layout';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { glbLoader, loadOptionalGlb, pairWithOriginal } from '../glbWorld';
+import { createMission0Dressing } from './mission0Dressing';
 import { spawnPsxHuman, type PsxClipName, type PsxHumanHandle } from './psxHumanRig';
 
 // ============================================================================
@@ -149,6 +150,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   const root = new THREE.Group();
   root.name = 'Mission0Decor';
   scene.add(root);
+  const dressing = createMission0Dressing(reg, root);
 
   const boundMeshes: THREE.Mesh[] = [];
   const geometries: THREE.BufferGeometry[] = [];
@@ -662,16 +664,30 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     crack: THREE.Object3D;
   }
   const SEG = 44;
-  const tentPair = reg.createDualMaterial({ temp: 0.93, nvgColor: 0x4a2f2c, noiseScale: 1.6, noiseAmp: 0.09, solar: 0.0, roughness: 0.4 });
-  const tentGeo = new THREE.SphereGeometry(1, 14, 10);
+  const tentPair = reg.createDualMaterial({ temp: 0.6, nvgColor: 0x4a2f2c, noiseScale: 2.4, noiseAmp: 0.22, solar: 0.0, roughness: 0.4 });
+  // one ribbed segment (a fat ring with a ridge round its middle): stacked along the curve they read as a
+  // segmented, armoured limb instead of a smooth tube
+  const tentGeo = (() => {
+    const prof: THREE.Vector2[] = [];
+    for (let k = 0; k <= 12; k++) {
+      const v = k / 12;
+      const y = -1 + v * 2;
+      const rib = 0.86 + 0.14 * Math.cos((v - 0.5) * Math.PI * 2) + 0.1 * Math.exp(-((v - 0.5) ** 2) * 60);
+      prof.push(new THREE.Vector2(Math.max(0.02, Math.sqrt(Math.max(0, 1 - y * y * 0.55)) * rib), y));
+    }
+    return new THREE.LatheGeometry(prof, 16);
+  })();
+  // dorsal hooks along the outside of each curl
+  const spikeGeo = new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0);
+  const spikePair = reg.createDualMaterial({ temp: 0.5, nvgColor: 0x2c2420, noiseScale: 2, noiseAmp: 0.06, roughness: 0.35 });
   const pad = { x: X, z: M0.padZ };
   const tentBases: [number, number, number, number][] = [
     // around the LZ (cutscene): x, z, length, thickness
-    [pad.x - 5.5, pad.z + 2.5, 15, 0.75],
-    [pad.x + 9.5, pad.z + 4.0, 17, 0.85],
-    [pad.x + 1.5, pad.z - 6.8, 16, 0.8],
-    [pad.x - 4.0, pad.z - 5.5, 12, 0.6],
-    [pad.x + 6.0, pad.z + 7.5, 11, 0.55],
+    [pad.x - 5.5, pad.z + 2.5, 16, 1.2],
+    [pad.x + 9.5, pad.z + 4.0, 18, 1.35],
+    [pad.x + 1.5, pad.z - 6.8, 17, 1.25],
+    [pad.x - 4.0, pad.z - 5.5, 13, 0.95],
+    [pad.x + 6.0, pad.z + 7.5, 12, 0.9],
     // foreshadowing (wave 3): far down the cross street and behind the LZ
     [X - 41, M0.junctionZ - 2, 11, 0.7],
     [X + 42, M0.junctionZ + 3, 12, 0.75],
@@ -679,10 +695,15 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   ];
   const tentMesh = instanced(tentGeo, tentPair, tentBases.length * SEG, true);
   tentMesh.frustumCulled = false;
+  const spikeMesh = instanced(spikeGeo, spikePair, tentBases.length * SEG, true);
+  spikeMesh.frustumCulled = false;
   // the broken road round each tentacle: a dark, jagged crater (cold torn asphalt), a dimly warm hole,
   // hairline cracks running out and a few lumps of road thrown up (no flat bright disc)
   const craterPair = reg.createDualMaterial({ temp: 0.16, nvgColor: 0x0b0a09, noiseScale: 2.2, noiseAmp: 0.05, polygonOffset: true });
-  const holePair = reg.createDualMaterial({ temp: 0.42, nvgColor: 0x050404, noiseScale: 3, noiseAmp: 0.08, polygonOffset: true });
+  // the throat glows: the Hive runs hot (white in WHOT, like the reference frame)
+  const holePair = reg.createDualMaterial({ temp: 0.82, nvgColor: 0x3a1a10, nvgEmissive: 0xff5a1a, nvgEmissiveIntensity: 1.4, noiseScale: 3, noiseAmp: 0.12, polygonOffset: true });
+  const slabPair = reg.createDualMaterial({ temp: 0.24, nvgColor: 0x2a2a28, noiseScale: 2.4, noiseAmp: 0.07 });
+  const slabEdgePair = pairFor(0.5, 0x1a1210);
   const seamPair = pairFor(0.13, 0x070707);
   const lumpPair = pairFor(0.22, 0x2e2f2b);
   const jagged = (radius: number, n: number, seed: number) => {
@@ -705,6 +726,23 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     addMesh(jagged(r0 * 2.3, 22, 900 + i), craterPair, crack).position.y = 0.02;
     addMesh(jagged(r0 * 1.1, 14, 950 + i), holePair, crack).position.y = 0.03;
     const cr = rng(970 + i);
+    // slabs of asphalt heaved up and tipped outwards round the rim, a warm broken edge under each
+    const slabs = 9 + Math.floor(cr() * 4);
+    for (let k = 0; k < slabs; k++) {
+      const a = (k / slabs) * Math.PI * 2 + cr() * 0.4;
+      const w = r0 * (0.9 + cr() * 0.9);
+      const dpt = r0 * (0.7 + cr() * 0.7);
+      const slab = addMesh(new THREE.BoxGeometry(w, 0.22, dpt), slabPair, crack);
+      const rr = r0 * (1.25 + cr() * 0.5);
+      slab.position.set(Math.sin(a) * rr, 0.12 + cr() * 0.25, Math.cos(a) * rr);
+      slab.rotation.order = 'YXZ';
+      slab.rotation.y = a;
+      slab.rotation.x = -(0.35 + cr() * 0.6); // tipped up, inner edge raised
+      slab.rotation.z = (cr() - 0.5) * 0.5;
+      const edge = addMesh(new THREE.BoxGeometry(w * 0.9, 0.08, 0.12), slabEdgePair, crack);
+      edge.position.set(Math.sin(a) * (rr - dpt * 0.45), 0.06, Math.cos(a) * (rr - dpt * 0.45));
+      edge.rotation.y = a;
+    }
     for (let k = 0; k < 7; k++) {
       const a = (k / 7) * Math.PI * 2 + cr() * 0.6;
       const L = r0 * (1.6 + cr() * 2.2);
@@ -727,6 +765,9 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   const tmpUp = new THREE.Vector3(0, 1, 0);
   const tmpQ = new THREE.Quaternion();
   const pts = Array.from({ length: SEG + 1 }, () => new THREE.Vector3());
+  const curveMid = new THREE.Vector3();
+  const spikeOut = new THREE.Vector3();
+  const spikeSide = new THREE.Vector3();
   /** tip position of a tentacle (after its last update) */
   const tips = tentacles.map(() => new THREE.Vector3());
 
@@ -741,6 +782,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
           dummy.position.set(0, -50, 0);
           dummy.scale.setScalar(0.001);
           dummy.updateMatrix();
+          spikeMesh.setMatrixAt(inst, dummy.matrix);
           tentMesh.setMatrixAt(inst++, dummy.matrix);
         }
         tips[ti].copy(t.base);
@@ -775,6 +817,11 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         p.addScaledVector(side, w);
         p.y += Math.cos(s * 5 - time * 3.1 + t.phase) * 0.25 * s;
       }
+      // centre of the curl: spikes point away from it (the outside of the arch)
+      curveMid.set(0, 0, 0);
+      for (let k = 0; k <= SEG; k++) curveMid.add(pts[k]);
+      curveMid.multiplyScalar(1 / (SEG + 1));
+      curveMid.y = Math.max(curveMid.y - L * 0.35, 0);
       for (let k = 0; k < SEG; k++) {
         const p0 = pts[k];
         const p1 = pts[k + 1];
@@ -784,12 +831,28 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         tmpQ.setFromUnitVectors(tmpUp, dir.normalize());
         dummy.quaternion.copy(tmpQ);
         const r = t.r0 * (1 - (k / SEG) * 0.86) * (1 + 0.08 * Math.sin(time * 6 + k * 0.9 + t.phase));
-        dummy.scale.set(r, segLen * 0.68, r);
+        dummy.scale.set(r, segLen * 0.6, r);
         dummy.updateMatrix();
-        tentMesh.setMatrixAt(inst++, dummy.matrix);
+        tentMesh.setMatrixAt(inst, dummy.matrix);
+        // a hook on the outside of the curl every segment, alternating a little either side of the spine
+        const along = tmpC; // = dir (normalised above)
+        spikeOut.subVectors(dummy.position, curveMid);
+        spikeOut.addScaledVector(along, -spikeOut.dot(along));
+        if (spikeOut.lengthSq() < 1e-6) spikeOut.set(0, 0, 1).addScaledVector(along, -along.z);
+        spikeOut.normalize();
+        spikeSide.crossVectors(along, spikeOut).multiplyScalar(k % 2 ? 0.55 : -0.55);
+        spikeOut.add(spikeSide).addScaledVector(along, 0.55).normalize();
+        const sl = k < 2 || k > SEG - 3 ? 0.001 : r * (1.05 + 0.25 * Math.sin(k * 2.3));
+        dummy.position.addScaledVector(spikeOut, r * 0.8);
+        tmpQ.setFromUnitVectors(tmpUp, spikeOut);
+        dummy.quaternion.copy(tmpQ);
+        dummy.scale.set(sl * 0.28, sl, sl * 0.28);
+        dummy.updateMatrix();
+        spikeMesh.setMatrixAt(inst++, dummy.matrix);
       }
     });
     tentMesh.instanceMatrix.needsUpdate = true;
+    spikeMesh.instanceMatrix.needsUpdate = true;
   };
   updateTentacles(0);
 
@@ -1292,6 +1355,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     dispose() {
       alive = false;
       for (const c of civs) c.human?.dispose();
+      dressing.dispose();
       for (const m of boundMeshes) reg.unbind(m);
       for (const g of geometries) g.dispose();
       for (const m of extraMaterials) m.dispose();
