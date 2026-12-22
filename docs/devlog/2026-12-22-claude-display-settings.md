@@ -1,7 +1,7 @@
 # Fullscreen / windowed setting
 - Date: 2026-12-22
 - Agent: claude
-- Branch / PR: claude/project-thread-nefgx7
+- Branch / PR: claude/project-thread-nefgx7 · #49
 - สรุป: เพิ่มตั้งค่าหน้าจอใน Settings เลือก FULLSCREEN / WINDOWED ได้ ในแอป PC เลือกขนาดหน้าต่างได้ด้วยและจำค่าไว้เปิดครั้งหน้า กด F11 หรือ Alt+Enter สลับได้ทุกหน้า
 
 ## What changed
