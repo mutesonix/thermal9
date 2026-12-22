@@ -273,6 +273,7 @@ function bakeClips(wrapper: THREE.Group, ual: UalLibrary): Partial<Record<PsxCli
     const hv = new Float32Array(frames * 3);
     const hipsWorld: THREE.Vector3[] = new Array(frames);
     let lowest = Infinity;
+    const lowestAt = new Float32Array(frames);
     for (let f = 0; f < frames; f++) {
       const t = Math.min(clip.duration, (f / (frames - 1)) * clip.duration);
       times[f] = t;
@@ -299,12 +300,18 @@ function bakeClips(wrapper: THREE.Group, ual: UalLibrary): Partial<Record<PsxCli
       for (const b of ordered) b.quaternion.fromArray(qv.get(b)!, f * 4);
       hips.position.copy(hp.clone().applyMatrix4(hipsParentInv));
       wrapper.updateMatrixWorld(true);
-      for (const ft of feet) lowest = Math.min(lowest, ft.getWorldPosition(pa).y);
+      let low = Infinity;
+      for (const ft of feet) low = Math.min(low, ft.getWorldPosition(pa).y);
+      lowestAt[f] = low;
+      lowest = Math.min(lowest, low);
     }
     // keep the feet on the ground: the lowest the feet get in the clip is where the floor is (the rest pose
     // reference alone left every model floating about a metre up, so their shadows fell well away from them)
-    const dy = feet.length ? lowest - restFootY : 0;
+    // Run cycles have a flight phase where both feet leave the road: from the drone that reads as a hop
+    // (Tawan, round 7), so locomotion clips pin the lowest foot to the floor on every frame instead.
+    const pinned = key === 'sprint' || key === 'jog' || key === 'walk';
     for (let f = 0; f < frames; f++) {
+      const dy = !feet.length ? 0 : (pinned ? lowestAt[f] : lowest) - restFootY;
       hipsWorld[f].y -= dy;
       hipsWorld[f].applyMatrix4(hipsParentInv).toArray(hv, f * 3);
     }
