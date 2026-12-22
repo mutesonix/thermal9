@@ -48,7 +48,8 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-jbpjrp (r2) | claude | #39 | Mission 0 map editable in Blender (layout.glb named objects, export + check scripts) | merged |
 | claude/project-thread-jbpjrp (r5) | claude | #44 | Mission 0 visual pass toward Tawan's target frame: spiked ribbed tentacles, glowing craters, cracks, power lines, sandbags, rooftop clutter, signs, elevated rail | merged |
 | claude/project-thread-jbpjrp (r5+r6) | claude | #48 | Mission 0 rounds 5–6: generated textures, hospital doors, police at cars, real sandbags, Huey landing + rotor wash, grounded feet, placement clean-up | merged |
-| claude/project-thread-jbpjrp (r7) | claude | — | Mission 0 round 7: power lines, no hop in runs, civilians steer round cars, plain infected only, nobody falls, script, no radio ambience | open |
+| claude/project-thread-jbpjrp (r7) | claude | #54 | Mission 0 round 7: power lines, no hop in runs, civilians steer round cars, plain infected only, nobody falls, script, no radio ambience | merged |
+| claude/project-thread-jbpjrp (r8) | claude | — | Mission 0 round 8: thinner power lines, darker road, wispy smoke (shared fx/wispSmoke.ts) instead of round puffs | open |
 | claude/project-thread-w70x8p | claude | #38 | Standalone FX Editor (explosion / fire / smoke) + shared presets JSON the game loads | open |
 | claude/project-thread-754sa9 | claude | #36 | Player picks only WHOT/BHOT; NVG/CCTV forced by special nights (BLACKOUT, new JAMMED) | open |
 | claude/project-thread-8wht5s | claude | #47 | Story script rewrite (film-style) + between-day conversations | merged |
@@ -57,7 +58,10 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-yboc8m | claude | #45 | Story character portraits with expressions in dialogue, comms inbox and Hive callouts | open |
 | claude/project-thread-xxqrvn | claude | #46 | Thai UI font changed from Bai Jamjuree to MiSans Thai (shipped locally) | open |
 | claude/project-thread-e4rd35 | claude | #52 | Loading screen: preload every asset, prebuild Mission 0, warm all shaders before the menu | open |
+| claude/project-thread-cqv2hb | claude | — | Black shadow wedges on the ground in WHOT/BHOT (stale explosion-light shadow) | open |
+| claude/project-thread-xugokf | claude | #63 | Mission 0's cars, litter, wires, fog and smoke on every side-op map and the FOB map (on top of #60 and #61) | open |
 | claude/project-thread-22q5f6 | claude | #56 | Browser build held to 60 fps (PC app uncapped) | open |
 | claude/project-thread-vrtai4 | claude | — | Thana is the commander only: out of the campaign squad (old saves converted), Sak stays | open |
 | gemini/story-s7-ending | gemini | #34 | S7: Podium choice ending, intel-branched epilogue, credits & post-credit | merged via claude/project-thread-a4eace |
 | claude/project-thread-hpv7a4 | claude | #62 | Side ops: infected never appear on camera or cut through scenery, difficulty climbs by day | open |
+| claude/project-thread-owaqn7 | claude | #64 | Filmic depth of field with a FILMIC / OFF setting (on top of #63) | open |

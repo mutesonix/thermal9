@@ -7,6 +7,8 @@ import { Cell, SiteMask } from './siteMask';
 import { WAVE_CONFIG } from '../config/balance';
 import type { EnemyEntity } from '../game/types';
 import type { Alley } from '../game/nav';
+import { footpathSurface, roadSurface } from './procedural/cityKit';
+import { instanceStreetPieces, type StreetKit, type StreetPlacement } from './procedural/streetKit';
 import type { DualMaterialPair, MaterialRegistry } from './thermalShaders';
 
 // ============================================================================
@@ -401,6 +403,18 @@ const CITY_LAYER_Y: [RegExp, number][] = [
   [/SIDEWALK/, -0.075],
 ];
 
+/** turn every triangle of a flattened sheet to face up, so its normals and one-sided materials agree */
+function faceUp(geo: THREE.BufferGeometry) {
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const idx = geo.index ? Array.from(geo.index.array) : Array.from({ length: pos.count }, (_, i) => i);
+  for (let i = 0; i + 2 < idx.length; i += 3) {
+    const [a, b, c] = [idx[i], idx[i + 1], idx[i + 2]];
+    const up = (pos.getZ(b) - pos.getZ(a)) * (pos.getX(c) - pos.getX(a)) - (pos.getX(b) - pos.getX(a)) * (pos.getZ(c) - pos.getZ(a));
+    if (up < 0) [idx[i + 1], idx[i + 2]] = [c, b];
+  }
+  geo.setIndex(idx);
+}
+
 export async function loadCityLayout(scene: THREE.Scene, reg: MaterialRegistry): Promise<THREE.Group | null> {
   const gltf = await loadOptionalGlb('city.glb');
   if (!gltf) return null;
@@ -417,6 +431,7 @@ export async function loadCityLayout(scene: THREE.Scene, reg: MaterialRegistry):
     const geo = src.geometry.clone().applyMatrix4(src.matrixWorld);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) pos.setY(i, layerY);
+    faceUp(geo);
     geo.computeVertexNormals();
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
@@ -435,7 +450,8 @@ export async function loadCityLayout(scene: THREE.Scene, reg: MaterialRegistry):
     // Flattened normals point down or up depending on winding; render both faces
     const original = firstMaterial(src);
     original.side = THREE.DoubleSide;
-    reg.bind(m, pairWithOriginal(pair, original, 0.4));
+    // the same asphalt and paving as Mission 0 and the side ops; paint, grass and wear keep their own
+    reg.bind(m, pair === pairs.asphalt ? roadSurface(reg, original) : pair === pairs.sidewalk ? footpathSurface(reg, original) : pairWithOriginal(pair, original, 0.4));
     flat.add(m);
   });
 
@@ -514,10 +530,25 @@ interface VehicleTemplate {
   width: number;
 }
 
+const KIT_WRECKS: Record<string, string> = {
+  sedan: '2010_toyota_prius.glb',
+  garbage: '2006_isuzu_elf.glb',
+  police: '2016_toyota_crown_police.glb',
+  service: '2005_toyota_hiace.glb',
+  liga: '2005_nissan_march.glb',
+  cubara: '2017_toyota_rav4.glb',
+  ambulance: 'toyota_hiace_ambulance.glb',
+  terra: '2022_toyota_esquire.glb',
+  postvan: '2015_mazda2.glb',
+  citybus: 'toyota_aeroace.glb',
+  schoolbus: 'toyota_aeroace.glb',
+};
+
 export class GlbVehicles {
   public group = new THREE.Group();
   public ready = false;
   private templates: VehicleTemplate[] = [];
+  private spots: StreetPlacement[] = [];
   private reg: MaterialRegistry;
 
   constructor(reg: MaterialRegistry) {
@@ -608,6 +639,18 @@ export class GlbVehicles {
     return obj;
   }
 
+  /** a vehicle stands within `r` metres of the point */
+  public near(x: number, z: number, r: number) {
+    return this.spots.some((p) => Math.hypot(p.x - x, p.z - z) < Math.max(p.piece.size.x, p.piece.size.z) / 2 + r);
+  }
+
+  /** the Mission 0 model that stands in for one of the old wrecks */
+  private fromKit(kit: StreetKit, id: string, x: number, z: number, yaw: number, burned: boolean): StreetPlacement {
+    const file = KIT_WRECKS[id];
+    const piece = kit.byFile.get(file) ?? kit.vehicles.car[0] ?? [...kit.byFile.values()][0];
+    return { piece, x, z, yaw, tiltZ: burned ? 0.04 : 0, y: burned ? -0.05 : 0, temp: burned ? 0.17 : 0.27, nvg: burned ? 0x1c1a18 : 0x454a4d };
+  }
+
   private makePairs() {
     const r = this.reg;
     return {
@@ -624,8 +667,8 @@ export class GlbVehicles {
    * Positions: the old procedural wreck spots inside the kill-zone (cover the infected stumble past),
    * a pile-up on the shoulders, and a jam across the side streets.
    */
-  public populate(scene: THREE.Scene) {
-    if (!this.ready) return;
+  public populate(scene: THREE.Scene, kit: StreetKit | null = null, alleys: readonly Alley[] = []) {
+    if (!this.ready && !kit) return;
     const pairs = this.makePairs();
     const halfW = WAVE_CONFIG.CORRIDOR_HALF_W;
     const byId = (id: string) => this.templates.find((t) => t.id === id) ?? this.templates[0];
@@ -653,6 +696,32 @@ export class GlbVehicles {
       ['garbage', -(halfW + 15), -84, 1.5, false],
       ['service', halfW + 16, -96, -1.6, true],
     ];
+    if (kit) {
+      // Mission 0's cars (Tawan, 2026-12-22), in the same places, plus more of the jam along both shoulders
+      const list: StreetPlacement[] = wrecks.map(([id, x, z, yaw, burned]) => this.fromKit(kit, id, x, z, yaw, burned));
+      let s = 90210;
+      const rnd = () => ((s = (s * 48271) % 2147483647) / 2147483647);
+      const extra = ['sedan', 'cubara', 'service', 'liga', 'terra', 'postvan', 'police'];
+      let n = 0;
+      for (const side of [-1, 1])
+        for (let z = -9 - rnd() * 8; z > -138; z -= 8 + rnd() * 9) {
+          const x = side * (halfW + 4.2 + rnd() * 2.4);
+          if (alleys.some((a) => a.side === side && Math.abs(z - a.z) < a.halfW + 4)) continue;
+          if (list.some((p) => Math.hypot(p.x - x, p.z - z) < 7)) continue;
+          list.push(this.fromKit(kit, extra[n++ % extra.length], x, z, (rnd() - 0.5) * 0.5 + (rnd() < 0.5 ? Math.PI : 0), rnd() < 0.2));
+        }
+      this.spots = list;
+      const base = new Map<string, DualMaterialPair>();
+      const pairOf = (temp: number, nvg: number) => {
+        const key = `${temp}|${nvg}`;
+        if (!base.has(key)) base.set(key, this.reg.createDualMaterial({ temp, nvgColor: nvg, noiseScale: 0.4, noiseAmp: 0.04, solar: 0.04 }));
+        return base.get(key)!;
+      };
+      for (const m of instanceStreetPieces(this.reg, list, pairOf)) this.group.add(m);
+      this.ready = true;
+      scene.add(this.group);
+      return;
+    }
     for (const [id, x, z, yaw, burned] of wrecks) {
       const obj = this.instantiate(byId(id), burned, pairs);
       obj.position.set(x, 0, z);

@@ -61,3 +61,16 @@ Models: `public/models/src/citykit.glb` (Quaternius Downtown City MegaKit, CC0) 
 Textures are kept at full 2048 resolution. Rendering is in `src/render/procedural/cityKit.ts` (instanced; if the
 files are missing the old box renderer draws the same layout). To add a facade style, add an entry to `STYLES`
 and its pieces to `CITY_PIECES` in the build script.
+
+## Street dressing (all maps except Mission 0)
+
+`src/render/procedural/streetDressing.ts` puts Mission 0's cars, litter, wires, signs, rooftops, fog and smoke on the
+side-op maps and the FOB avenue. Rules for adding a prop:
+
+- Side ops have no collision for dressing. Nothing taller than a kerb may stand further than `WALL_GAP` (0.32 m) from a wall;
+  everything else is flat, overhead or on a roof. Vehicles only replace the layout's own `car` blocks and are scaled to fit
+  inside them, so the walking grid stays true.
+- On the FOB map props are part of the walking grid (`FobStreetDressing` is baked by `bakeWorldNav()`), and must stay out
+  of the alleys the infected come from (`inAlley`).
+- Road marks must be darker than the road (temp 0.135). Lighter ones read as chalk.
+- Keep repeated props under about 15k triangles.

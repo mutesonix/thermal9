@@ -126,30 +126,31 @@ export function buildSceneDressing(scene: THREE.Scene, reg: MaterialRegistry, se
   const decals: { spec: DecalSpec; placements: [number, number, number, number][] }[] = [];
   const add = (spec: DecalSpec, placements: [number, number, number, number][]) => decals.push({ spec, placements });
 
-  // skid marks: long curving pairs where vehicles braked / swerved (cooler rubber deposits)
+  // every mark sits darker than the road (temp 0.135, cityKit): lighter ones read as chalk drawings
+  // skid marks: long curving pairs where vehicles braked / swerved
   const skids: [number, number, number, number][] = [];
   for (let i = 0; i < 9; i++) skids.push([rng.range(-halfW + 2, halfW - 2), rng.range(-75, -6), rng.jitter(0.5), rng.range(0.8, 1.4)]);
-  add({ mask: skidMask(), temp: 0.29, nvg: 0x0e100e, opacity: 0.8, size: [2.0, 9], y: 0.012 }, skids);
+  add({ mask: skidMask(), temp: 0.05, nvg: 0x0e100e, opacity: 0.8, size: [2.0, 9], y: 0.012 }, skids);
 
-  // crack networks (slightly warmer: dark asphalt seams hold heat)
+  // crack networks
   const cracks: [number, number, number, number][] = [];
   for (let i = 0; i < 26; i++) cracks.push([rng.range(-halfW + 0.5, halfW - 0.5), rng.range(-90, -3), rng.next() * 6.28, rng.range(1.5, 3.2)]);
-  add({ mask: crackMask(), temp: 0.37, nvg: 0x090a09, opacity: 0.9, size: [3, 3], y: 0.014 }, cracks);
+  add({ mask: crackMask(), temp: 0.02, nvg: 0x090a09, opacity: 0.9, size: [3, 3], y: 0.014 }, cracks);
 
   // potholes with standing water: water is the coldest thing on a FLIR road
   const holes: [number, number, number, number][] = [];
   for (let i = 0; i < 12; i++) holes.push([rng.range(-halfW + 1, halfW - 1), rng.range(-80, -4), rng.next() * 6.28, rng.range(0.7, 1.8)]);
-  add({ mask: blobMask(73, 0.35), temp: 0.12, nvg: 0x2c3a32, opacity: 0.95, size: [1.6, 1.2], y: 0.016 }, holes);
+  add({ mask: blobMask(73, 0.35), temp: 0.05, nvg: 0x2c3a32, opacity: 0.95, size: [1.6, 1.2], y: 0.016 }, holes);
 
   // oil / fuel stains under where wrecks leaked
   const oil: [number, number, number, number][] = [];
   for (let i = 0; i < 10; i++) oil.push([rng.range(-halfW + 1, halfW - 1), rng.range(-90, -6), rng.next() * 6.28, rng.range(1, 2.4)]);
-  add({ mask: blobMask(74, 0.8), temp: 0.31, nvg: 0x070807, opacity: 0.7, size: [1.8, 1.4], y: 0.011 }, oil);
+  add({ mask: blobMask(74, 0.8), temp: 0.06, nvg: 0x070807, opacity: 0.7, size: [1.8, 1.4], y: 0.011 }, oil);
 
   // manhole covers (metal: cooler, crisp ring pattern)
   const manholes: [number, number, number, number][] = [];
   for (const z of [-12, -31, -52, -74]) manholes.push([rng.range(-4, 4), z + rng.jitter(2), rng.next() * 6.28, 1]);
-  add({ mask: manholeMask(), temp: 0.22, nvg: 0x3a3e3a, opacity: 1, size: [0.9, 0.9], y: 0.017 }, manholes);
+  add({ mask: manholeMask(), temp: 0.17, nvg: 0x3a3e3a, opacity: 1, size: [0.9, 0.9], y: 0.017 }, manholes);
 
   const plane = new THREE.PlaneGeometry(1, 1);
   plane.rotateX(-Math.PI / 2);
@@ -226,7 +227,7 @@ export function buildSceneDressing(scene: THREE.Scene, reg: MaterialRegistry, se
 
   // ---------------------------------------------------------------- street lights + power lines
   const poleMat = reg.createDualMaterial({ temp: 0.24, nvgColor: 0x3a3e3a, metalness: 0.6 });
-  const wireMat = reg.createDualMaterial({ temp: 0.22, nvgColor: 0x1e201e });
+  const wireMat = reg.createDualMaterial({ temp: 0.05, nvgColor: 0x050505 });
   const poleGeo = new THREE.CylinderGeometry(0.08, 0.13, 8.5, 8);
   poleGeo.translate(0, 4.25, 0);
   const armGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.6, 6);

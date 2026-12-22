@@ -339,7 +339,8 @@ function basePairs(reg: MaterialRegistry) {
   let b = THERMAL_BASE.get(reg);
   if (!b) {
     b = {
-      asphalt: reg.createDualMaterial({ temp: 0.19, nvgColor: 0x262a26, noiseScale: 0.25, noiseAmp: 0.05, solar: 0.03 }),
+      // round 8 (Tawan): the road read too light, so it sits a step colder (and darker on NVG) than the kerbs
+      asphalt: reg.createDualMaterial({ temp: 0.135, nvgColor: 0x1c1f1c, noiseScale: 0.25, noiseAmp: 0.05, solar: 0.025 }),
       sidewalk: reg.createDualMaterial({ temp: 0.18, nvgColor: 0x40463f, noiseScale: 0.5, noiseAmp: 0.04, solar: 0.03 }),
       brick: reg.createDualMaterial({ temp: 0.24, nvgColor: 0x4d524b, noiseScale: 0.35, noiseAmp: 0.04, solar: 0.04 }),
       concrete: reg.createDualMaterial({ temp: 0.22, nvgColor: 0x575b53, noiseScale: 0.3, noiseAmp: 0.04, solar: 0.04 }),
@@ -375,7 +376,7 @@ export function surfaceTexture(name: string): THREE.Texture {
 }
 const worldDetailCache = new WeakMap<THREE.ShaderMaterial, Map<THREE.Material, DualMaterialPair>>();
 /** `pair` with `tex` as world-projected emissivity detail (`metres` per repeat); the kit material stays the NVG side */
-function worldDetail(pair: DualMaterialPair, mat: THREE.Material, tex: string, metres: number, amp: number, mid: number): DualMaterialPair {
+export function worldDetail(pair: DualMaterialPair, mat: THREE.Material, tex: string, metres: number, amp: number, mid: number): DualMaterialPair {
   let per = worldDetailCache.get(pair.thermal);
   if (!per) worldDetailCache.set(pair.thermal, (per = new Map()));
   let out = per.get(mat);
@@ -392,6 +393,10 @@ function worldDetail(pair: DualMaterialPair, mat: THREE.Material, tex: string, m
   }
   return out;
 }
+
+/** Mission 0's road and footpath surfaces, for maps whose streets are not built from the kit (`mat` = NVG side) */
+export const roadSurface = (reg: MaterialRegistry, mat: THREE.Material) => worldDetail(basePairs(reg).asphalt, mat, 'asphalt_cracked', 9, 0.2, 0.38);
+export const footpathSurface = (reg: MaterialRegistry, mat: THREE.Material) => worldDetail(basePairs(reg).sidewalk, mat, 'sidewalk_tiles', 3, 0.2, 0.51);
 
 function thermalFor(reg: MaterialRegistry, piece: string, mat: THREE.Material): DualMaterialPair {
   const b = basePairs(reg);
@@ -414,7 +419,7 @@ function thermalFor(reg: MaterialRegistry, piece: string, mat: THREE.Material): 
     return pair;
   }
   if (/^(Street_|Sidewalk_Corner|Sidewalk_Straight)/.test(piece))
-    return /Asphalt/.test(n) ? worldDetail(b.asphalt, mat, 'asphalt_cracked', 9, 0.2, 0.38) : worldDetail(b.sidewalk, mat, 'sidewalk_tiles', 3, 0.2, 0.51);
+    return /Asphalt/.test(n) ? roadSurface(reg, mat) : footpathSurface(reg, mat);
   if (/Glass/.test(n)) return pairWithOriginal(b.glass, mat, 0);
   if (/FakeInterior|InteriorFloor/.test(n)) return pairWithOriginal(b.interior, mat, 0.2);
   if (/ACUnit/.test(piece)) return pairWithOriginal(b.warmUnit, mat, 0.2);
