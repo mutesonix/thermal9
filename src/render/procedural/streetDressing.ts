@@ -22,7 +22,7 @@ export interface StreetDressing {
 const WALL_GAP = 0.32;
 const POLE_H = 9;
 /** wire radius: thin enough to read as cable, thick enough to survive the 640x512 sensor */
-const WIRE_R = 0.028;
+const WIRE_R = 0.026;
 
 export function rng(seed: number) {
   let a = seed >>> 0;

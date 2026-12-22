@@ -339,7 +339,8 @@ function basePairs(reg: MaterialRegistry) {
   let b = THERMAL_BASE.get(reg);
   if (!b) {
     b = {
-      asphalt: reg.createDualMaterial({ temp: 0.19, nvgColor: 0x262a26, noiseScale: 0.25, noiseAmp: 0.05, solar: 0.03 }),
+      // round 8 (Tawan): the road read too light, so it sits a step colder (and darker on NVG) than the kerbs
+      asphalt: reg.createDualMaterial({ temp: 0.135, nvgColor: 0x1c1f1c, noiseScale: 0.25, noiseAmp: 0.05, solar: 0.025 }),
       sidewalk: reg.createDualMaterial({ temp: 0.18, nvgColor: 0x40463f, noiseScale: 0.5, noiseAmp: 0.04, solar: 0.03 }),
       brick: reg.createDualMaterial({ temp: 0.24, nvgColor: 0x4d524b, noiseScale: 0.35, noiseAmp: 0.04, solar: 0.04 }),
       concrete: reg.createDualMaterial({ temp: 0.22, nvgColor: 0x575b53, noiseScale: 0.3, noiseAmp: 0.04, solar: 0.04 }),
