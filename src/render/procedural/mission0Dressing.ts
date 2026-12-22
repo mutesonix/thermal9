@@ -148,7 +148,7 @@ export function createMission0Dressing(reg: MaterialRegistry, root: THREE.Object
       const ha = POLE_H - 0.7 - s * 0.28 + (R() - 0.5) * 0.1;
       const hb = POLE_H - 0.7 - s * 0.28 + (R() - 0.5) * 0.1;
       const off = (s - strands / 2) * 0.22;
-      wire(new THREE.Vector3(a.x + off, ha, a.z + off * 0.3), new THREE.Vector3(b.x + off, hb, b.z + off * 0.3), 0.5 + R() * 1.4, 0.05 + R() * 0.025);
+      wire(new THREE.Vector3(a.x + off, ha, a.z + off * 0.3), new THREE.Vector3(b.x + off, hb, b.z + off * 0.3), 0.5 + R() * 1.4, 0.022 + R() * 0.012);
     }
   };
   // along each kerb: string every pole to the next one, even across a gap where a pole had to go (round 7:
