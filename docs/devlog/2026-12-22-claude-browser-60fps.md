@@ -1,7 +1,7 @@
 # Browser build held to 60 fps
 - Date: 2026-12-22
 - Agent: claude
-- Branch / PR: claude/project-thread-22q5f6
+- Branch / PR: claude/project-thread-22q5f6 · #56
 - สรุป: เล่นผ่านเบราว์เซอร์ เกมล็อกที่ 60 fps ทั้งในสนามรบ แผนที่เมือง และหน้าไตเติล ส่วนแอป PC ยังวิ่งตามรีเฟรชเรตของจอเหมือนเดิม
 
 ## What changed

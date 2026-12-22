@@ -109,6 +109,7 @@ import {
   campaignBaseEffects,
   campaignWeaponWave,
   checkpointOp,
+  SAK_CALLSIGN,
   completeMission0,
   finishOp,
   getCampaign,
@@ -4523,8 +4524,8 @@ export class GameEngine {
     }
     this.campaign = op;
     if (!c.roster && c.sakRecruited && this.operators.length >= 2) {
-      this.operators[0].callsign = 'THANA (THERMAL)';
-      this.operators[1].callsign = 'SGT SAK';
+      // Thana commands from the FOB; only Sak fights in the squad
+      this.operators[1].callsign = SAK_CALLSIGN;
     }
     if (!this.operators.length) this.addCampaignRecruit(); // the whole squad fell: one green replacement
     if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
