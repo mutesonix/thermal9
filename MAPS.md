@@ -39,6 +39,7 @@ Same seed → same map; change the seed for a fresh variation of the same plan.
 
 Drop-in models live in `public/models/src/` (zombies, city, vehicles, forest, street_props, a10, buildings/).
 New source models go in `addmodel/` first; see `src/render/glbWorld.ts` for how each is placed.
+FOB Humvees (`humvee.glb`): windows, doors and grille are only in the texture, so keep their thermal detail strong in `loadHumvees` or they read as boxes.
 `tools/specgloss-to-metalrough.mjs` fixes packs that use the old spec/gloss material extension.
 
 ## Procedural downtown (side ops, round 30)
