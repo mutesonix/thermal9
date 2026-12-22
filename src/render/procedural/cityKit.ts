@@ -347,8 +347,9 @@ function basePairs(reg: MaterialRegistry) {
       trim: reg.createDualMaterial({ temp: 0.2, nvgColor: 0x3a3d38 }),
       glass: reg.createDualMaterial({ temp: 0.12, nvgColor: 0x141814, roughness: 0.25, metalness: 0.5 }),
       interior: reg.createDualMaterial({ temp: 0.3, nvgColor: 0x2a2d28 }),
-      roof: reg.createDualMaterial({ temp: 0.17, nvgColor: 0x2b2e2a, noiseScale: 0.6, noiseAmp: 0.05, solar: 0.05 }),
-      warmUnit: reg.createDualMaterial({ temp: 0.46, nvgColor: 0x3e423c, roughness: 0.6, metalness: 0.4 }),
+      // (Tawan: the roofs read too light and too tiled)
+      roof: reg.createDualMaterial({ temp: 0.135, nvgColor: 0x1e211d, noiseScale: 0.6, noiseAmp: 0.05, solar: 0.03 }),
+      warmUnit: reg.createDualMaterial({ temp: 0.36, nvgColor: 0x3e423c, roughness: 0.6, metalness: 0.4 }),
       plastic: reg.createDualMaterial({ temp: 0.23, nvgColor: 0x4a4a44 }),
       jersey: reg.createDualMaterial({ temp: 0.25, nvgColor: 0x55594f, noiseScale: 0.8, noiseAmp: 0.05, solar: 0.04 }),
       metal: reg.createDualMaterial({ temp: 0.17, nvgColor: 0x353a34, roughness: 0.6, metalness: 0.5 }),
@@ -375,8 +376,9 @@ export function surfaceTexture(name: string): THREE.Texture {
   return t;
 }
 const worldDetailCache = new WeakMap<THREE.ShaderMaterial, Map<THREE.Material, DualMaterialPair>>();
-/** `pair` with `tex` as world-projected emissivity detail (`metres` per repeat); the kit material stays the NVG side */
-export function worldDetail(pair: DualMaterialPair, mat: THREE.Material, tex: string, metres: number, amp: number, mid: number): DualMaterialPair {
+/** `pair` with `tex` as world-projected emissivity detail (`metres` per repeat, `breakUp` 0..1
+ *  hides that it repeats); the kit material stays the NVG side */
+export function worldDetail(pair: DualMaterialPair, mat: THREE.Material, tex: string, metres: number, amp: number, mid: number, breakUp = 0): DualMaterialPair {
   let per = worldDetailCache.get(pair.thermal);
   if (!per) worldDetailCache.set(pair.thermal, (per = new Map()));
   let out = per.get(mat);
@@ -388,6 +390,7 @@ export function worldDetail(pair: DualMaterialPair, mat: THREE.Material, tex: st
     thermal.uniforms.uDetailAmp.value = amp;
     thermal.uniforms.uDetailMid.value = mid;
     thermal.uniforms.uDetailWorld.value = metres;
+    thermal.uniforms.uDetailBreak.value = breakUp;
     out = { thermal, nvg: base.nvg, setTemperature: pair.setTemperature };
     per.set(mat, out);
   }
@@ -395,7 +398,7 @@ export function worldDetail(pair: DualMaterialPair, mat: THREE.Material, tex: st
 }
 
 /** Mission 0's road and footpath surfaces, for maps whose streets are not built from the kit (`mat` = NVG side) */
-export const roadSurface = (reg: MaterialRegistry, mat: THREE.Material) => worldDetail(basePairs(reg).asphalt, mat, 'asphalt_cracked', 9, 0.2, 0.38);
+export const roadSurface = (reg: MaterialRegistry, mat: THREE.Material) => worldDetail(basePairs(reg).asphalt, mat, 'asphalt_cracked', 9, 0.2, 0.38, 0.8);
 export const footpathSurface = (reg: MaterialRegistry, mat: THREE.Material) => worldDetail(basePairs(reg).sidewalk, mat, 'sidewalk_tiles', 3, 0.2, 0.51);
 
 function thermalFor(reg: MaterialRegistry, piece: string, mat: THREE.Material): DualMaterialPair {
@@ -423,13 +426,13 @@ function thermalFor(reg: MaterialRegistry, piece: string, mat: THREE.Material): 
   if (/Glass/.test(n)) return pairWithOriginal(b.glass, mat, 0);
   if (/FakeInterior|InteriorFloor/.test(n)) return pairWithOriginal(b.interior, mat, 0.2);
   if (/ACUnit/.test(piece)) return pairWithOriginal(b.warmUnit, mat, 0.2);
-  if (/Roof_|Asphalt/.test(piece + n)) return worldDetail(b.roof, mat, 'concrete_roof', 6, 0.3, 0.49);
+  if (/Roof_|Asphalt/.test(piece + n)) return worldDetail(b.roof, mat, 'concrete_roof', 8.5, 0.24, 0.52, 1);
   if (/cone/i.test(piece)) return pairWithOriginal(b.plastic, mat, 0.35);
   if (/Jersey|concrete_retro/i.test(piece)) return pairWithOriginal(b.jersey, mat, 0.3);
   if (/bollard|Type_[23]/i.test(piece)) return worldDetail(b.metal, mat, 'metal_rust', 1.5, 0.25, 0.52);
   if (/Dirt/.test(n)) return pairWithOriginal(b.dirt, mat, 0.2);
-  if (/RedBrick|Roof_Slate/.test(n)) return worldDetail(b.brick, mat, 'wall_plaster_grime', 5, 0.3, 0.75);
-  if (/MetalConcrete|Concrete/.test(n)) return worldDetail(b.concrete, mat, 'wall_plaster_grime', 5, 0.3, 0.75);
+  if (/RedBrick|Roof_Slate/.test(n)) return worldDetail(b.brick, mat, 'wall_plaster_grime', 5, 0.3, 0.75, 0.6);
+  if (/MetalConcrete|Concrete/.test(n)) return worldDetail(b.concrete, mat, 'wall_plaster_grime', 5, 0.3, 0.75, 0.6);
   return pairWithOriginal(b.trim, mat, 0.25);
 }
 

@@ -74,3 +74,5 @@ side-op maps and the FOB avenue. Rules for adding a prop:
   of the alleys the infected come from (`inAlley`).
 - Road marks must be darker than the road (temp 0.135). Lighter ones read as chalk.
 - Keep repeated props under about 15k triangles.
+- Small detail goes in `streetDetail.ts`. On the ground it must stay flat or lower than a kerb.
+- Roofs stay darker than walls (Tawan). A surface that repeats across a whole roof or road needs `breakUp` in `worldDetail()` / `skin()`.

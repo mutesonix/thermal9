@@ -1086,6 +1086,9 @@ export async function loadBuildings(scene: THREE.Scene, reg: MaterialRegistry): 
 
   // 3. Thermal / NVG materials per facade texture
   const wall = reg.createDualMaterial({ temp: 0.25, nvgColor: 0x3d403b, noiseScale: 0.5, noiseAmp: 0.03, side: THREE.DoubleSide });
+  // roofs well below the walls, with stains wider than the facade texture's repeat
+  wall.thermal.uniforms.uTopCool.value = 0.1;
+  wall.thermal.uniforms.uDetailBreak.value = 0.7;
   const pairCache = new Map<THREE.Material, DualMaterialPair>();
   const pairFor = (src: THREE.MeshPhongMaterial) => {
     let p = pairCache.get(src);

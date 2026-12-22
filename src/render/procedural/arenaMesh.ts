@@ -291,13 +291,14 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
     let pair = basePair;
     if (dress && asphaltSet.has(basePair)) {
       // Mission 0's cracked asphalt; the walled compound stands on the broken-up version of it
-      pair = L.kind === 'compound' ? worldDetail(basePair, groundNvg(basePair), 'asphalt_broken', 8, 0.24, 0.4) : worldDetail(basePair, groundNvg(basePair), 'asphalt_cracked', 9, 0.2, 0.38);
+      pair = L.kind === 'compound' ? worldDetail(basePair, groundNvg(basePair), 'asphalt_broken', 8, 0.24, 0.4, 0.9) : worldDetail(basePair, groundNvg(basePair), 'asphalt_cracked', 9, 0.2, 0.38, 0.8);
     } else if (asphaltSet.has(basePair)) {
       boxProjectUVs(geo, 7);
       pair = detailedPair(basePair, tx.asphalt, 0.45, 0.075);
     } else if (concreteSet.has(basePair)) {
       boxProjectUVs(geo, 4.5);
       pair = detailedPair(basePair, tx.concrete, 0.38, 0.25);
+      if (dress) pair.thermal.uniforms.uTopCool.value = 0.1;
     } else if (metalSet.has(basePair)) {
       boxProjectUVs(geo, 2.2);
       pair = detailedPair(basePair, tx.metal, 0.3, 0.15);
