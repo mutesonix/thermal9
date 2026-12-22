@@ -22,6 +22,7 @@ import { TargetDesignator } from './components/TargetDesignator';
 import { StoryPortraitMockup, StorySceneOverlay } from './components/StoryScene';
 import { ChapterCard, Mission0Hud } from './components/Mission0Hud';
 import { getCampaign, newCampaign } from './game/campaign';
+import { OPENED_BY_SWITCH } from './game/slots';
 import { SPEAKER_META, sceneById, type StoryScene } from './game/story';
 import { AirdropModal, BriefingModal, DebugOverlay, DebriefModal, GameOverModal, PromotionModal } from './components/Modals';
 import { ModelLab } from './lab/ModelLab';
@@ -87,7 +88,7 @@ function GameApp() {
       if (!getCampaign()) newCampaign(12345);
       return 'base-campaign';
     }
-    return 'slots';
+    return OPENED_BY_SWITCH ? 'hub' : 'slots';
   });
   const [worldReady, setWorldReady] = useState(false);
   // district picked on the FOB tacpad preview, opened on the full tacmap
@@ -126,6 +127,7 @@ function GameApp() {
       const sp = new URLSearchParams(window.location.search);
       if (sp.get('mission0') === '1' || sp.get('map') === '1' || !!sp.get('fob') || sp.get('story')) return null;
     }
+    if (OPENED_BY_SWITCH) return null;
     return introSeen() ? 'title' : 'full';
   });
   const [load, setLoad] = useState<LoadState>({ world: { done: 0, total: 0, label: '' }, sound: { done: 0, total: 0 }, fonts: false });
@@ -609,6 +611,7 @@ function GameApp() {
           setView={setFrontView}
           snap={snap}
           engine={engine}
+          covered={!!intro || chapterCard}
           worldReady={worldReady}
           onCampaignMap={(z) => {
             setMapFocus(z ?? null);

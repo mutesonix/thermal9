@@ -32,6 +32,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | gemini/story-s1-data-engine | gemini | #27 | S1: Story data model, trigger engine & check-story script | open |
 | gemini/story-comms-dialogue | gemini | #29 | S3+S4: PSX dialogue/cutscene UI, Comms/Mail Inbox & intel triggers | open |
 | gemini/story-s5-mission0 | gemini | #31 | S5: Hand-made Mission 0 tutorial, beats, sandbags & Sak recruitment | open |
+| claude/project-thread-aznfej | claude | — | Main menu + save slots in the tacmap look, sign-in page taken out of the way (`LOGIN_GATE`) | open |
 | claude/project-thread-lzpm3o | claude | #30 | All sensor modes (WHOT/BHOT/NVG/CCTV) free from the start | open |
 | gemini/v1-map-psx-dither | gemini | #32 | V1: Campaign CityMap3D in-game thermal tone & raw PSX ordered dither | open |
 | gemini/story-s6-boss-story | gemini | #33 | S6: Nest-boss ต้นน้ำ-NN tags & Hive 3-phase boss story fight | open |

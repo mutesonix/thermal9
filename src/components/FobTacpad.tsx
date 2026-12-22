@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { useBkkClock } from './useBkkClock';
 import { BaseBuilder } from './BaseBuilder';
 import { CityMap3D } from './CityMap3D';
 import { FobSkyline } from './FobSkyline';
@@ -46,7 +47,6 @@ const pad = (n: number | string) => String(n).padStart(2, '0');
 const FRIEND = '#7fb6d9';
 const HOSTILE = 'var(--accent-crimson)';
 const AMBER = 'var(--signal-amber)';
-const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 type Operator = { id: number; callsign: string; unitClass: SoldierClassId; level: number; kills?: number; weapon?: { baseId: string; mk?: number } | null };
 
@@ -246,14 +246,7 @@ function StatusBar({
   onSettings: () => void;
   onBack: () => void;
 }) {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const t = window.setInterval(() => setNow(new Date()), 15000);
-    return () => window.clearInterval(t);
-  }, []);
-  // the story is set in Bangkok, 2038: today's date and the local Bangkok time, in that year
-  const bkk = new Date(now.getTime() + 7 * 3600 * 1000);
-  const clock = `${pad(bkk.getUTCDate())} ${MON[bkk.getUTCMonth()]} 2038 · ${pad(bkk.getUTCHours())}:${pad(bkk.getUTCMinutes())} ICT`;
+  const clock = useBkkClock();
   const rank = camp ? COMMANDER_RANKS[rankIndex(camp.xp)] : null;
   return (
     <header className="shrink-0 flex items-center gap-3 px-3 sm:px-4 h-[46px] border-b" style={{ borderColor: 'var(--border-hair)' }}>

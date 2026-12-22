@@ -27,6 +27,7 @@ export function CityMap3D({
   camp,
   sel,
   optic = 'whot',
+  preview = false,
   onSelect,
   onFail,
 }: {
@@ -34,6 +35,8 @@ export function CityMap3D({
   camp: CampaignState;
   sel: number | null;
   optic?: OpticMode;
+  /** menu backdrop: no pins or input, and `camp` may be any slot's campaign, not only the live one */
+  preview?: boolean;
   onSelect: (id: number) => void;
   onFail: () => void;
 }) {
@@ -49,6 +52,7 @@ export function CityMap3D({
     const s = camp.zones[z.id].status;
     if (s === 'contested') return 'contested';
     if (s === 'player') return 'friend';
+    if (preview) return z.neighbors.some((n) => camp.zones[n].status !== 'enemy') ? 'enemy' : 'fog';
     return zoneBlock(z.id) ? 'fog' : 'enemy';
   });
   const sig = sides.join(',') + '|' + sel;
@@ -370,7 +374,7 @@ export function CityMap3D({
   }, [optic]);
 
   return (
-    <div className="absolute inset-0">
+    <div className={`absolute inset-0 ${preview ? 'pointer-events-none' : ''}`}>
       <div ref={mount} className="absolute inset-0" role="img" aria-label="แผนที่เมือง" />
       {/* soft vignette so the HUD corners stay readable */}
       <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(5,6,6,0.85) 100%)' }} />
@@ -380,7 +384,7 @@ export function CityMap3D({
         style={{ opacity: 0.22, background: 'repeating-linear-gradient(0deg, rgba(255,255,255,0.07) 0px, rgba(255,255,255,0.07) 1px, transparent 1px, transparent 3px)' }}
       />
       <svg className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden>
-        {city.zones.map((z) => (
+        {!preview && city.zones.map((z) => (
           <line
             key={z.id}
             ref={(n) => {
@@ -392,7 +396,7 @@ export function CityMap3D({
           />
         ))}
       </svg>
-      {city.zones.map((z) => (
+      {!preview && city.zones.map((z) => (
         <Pin
           key={z.id}
           ref={(n) => {
