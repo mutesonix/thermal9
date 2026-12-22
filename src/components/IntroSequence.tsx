@@ -100,36 +100,48 @@ export function IntroSequence({
   const timer = useRef<number | null>(null);
   const [leaving, setLeaving] = useState(false);
   useEffect(() => onStage?.(isTitle ? 'title' : 'story'), [isTitle, onStage]);
+  // The parent can re-render every frame (Mission 0's HUD does) and hand us a new onDone each time. Keep
+  // every callback stable through refs, so the shot timers below are only reset when the shot changes:
+  // with onDone in their deps the 5 s timer was restarted every frame and never fired (stuck on shot 1).
+  const doneRef = useRef(onDone);
+  doneRef.current = onDone;
+  const iRef = useRef(i);
+  iRef.current = i;
+  const finished = useRef(false);
+  const leavingRef = useRef(false);
   const finish = useCallback(() => {
+    if (finished.current) return;
+    finished.current = true;
     markIntroSeen();
-    onDone();
-  }, [onDone]);
+    doneRef.current();
+  }, []);
   // story shots advance on their own; the title card waits for the player (bare: it ends by itself)
   const next = useCallback(() => {
-    if (i >= last) finish();
-    else setI(i + 1);
-  }, [i, last, finish]);
+    if (iRef.current >= last) finish();
+    else setI(iRef.current + 1);
+  }, [last, finish]);
   const toTitle = useCallback(() => {
     if (bare) finish();
-    else if (i < last) setI(last);
+    else if (iRef.current < last) setI(last);
     else finish();
-  }, [i, last, finish, bare]);
+  }, [last, finish, bare]);
   const fadeOut = useCallback(() => {
-    if (leaving) return;
+    if (leavingRef.current) return;
+    leavingRef.current = true;
     setLeaving(true);
     window.setTimeout(finish, 1400);
-  }, [leaving, finish]);
+  }, [finish]);
 
   useEffect(() => {
     if (isTitle) {
       if (!bare) return;
       // bare: let the last clip play, hold its final frame with the logo a moment, then fade out
       timer.current = window.setTimeout(fadeOut, 9000);
-    } else timer.current = window.setTimeout(next, shot.seconds * 1000);
+    } else timer.current = window.setTimeout(next, INTRO_SHOTS[i].seconds * 1000);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
     };
-  }, [shot, next, isTitle, bare, fadeOut]);
+  }, [i, next, isTitle, bare, fadeOut]);
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {

@@ -37,7 +37,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
-  // Web fonts (Switzer / Bai Jamjuree) come from their CDNs: keep a copy so the UI looks right offline
+  // Switzer comes from its CDN (the Thai font ships with the game): keep a copy so the UI looks right offline
   if (url.origin !== self.location.origin) {
     if (req.method === 'GET' && /fonts\.googleapis\.com|fonts\.gstatic\.com|fontshare\.com/.test(url.hostname)) {
       event.respondWith(

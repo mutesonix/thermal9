@@ -17,5 +17,5 @@
 ## Tested
 - bun run lint ✔ · bun run build ✔ · check-campaign ✔ · browser: endless day 1, campaign tier-2 district (DAY 1/4), start of combat, debrief (day ended by script, not fought)
 ## Open issues / next steps
-- Mission 0 (HUD "WAVE 1/3", objectives) is left alone; it is being edited on another branch.
+- Mission 0 was not touched here; main has since removed its wave counter.
 - The Infected index ("พบตั้งแต่วันที่ N") lists endless days; it has no district context.

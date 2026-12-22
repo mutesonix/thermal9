@@ -18,6 +18,7 @@ import {
 import { getMission0Layout } from '../../game/mission0Layout';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { glbLoader, loadOptionalGlb, pairWithOriginal } from '../glbWorld';
+import { createMission0Dressing } from './mission0Dressing';
 import { spawnPsxHuman, type PsxClipName, type PsxHumanHandle } from './psxHumanRig';
 
 // ============================================================================
@@ -35,6 +36,8 @@ export interface Mission0DecorFrame {
   crashT: number | null;
   extraction: { x: number; z: number } | null;
   spawnPuff: (x: number, y: number, z: number, kind: 'steam' | 'dust' | 'plume' | 'tower' | 'flare') => void;
+  /** the drone camera: civilians are only removed once they are out of its view */
+  camera?: THREE.Camera;
 }
 
 /** where Dao is drawn while the cutscene owns her (seated in the Huey, then dragged off by a tentacle) */
@@ -147,6 +150,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   const root = new THREE.Group();
   root.name = 'Mission0Decor';
   scene.add(root);
+  const dressing = createMission0Dressing(reg, root);
 
   const boundMeshes: THREE.Mesh[] = [];
   const geometries: THREE.BufferGeometry[] = [];
@@ -494,6 +498,14 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     exitX: number;
     active: boolean;
     delay: number;
+    /** women run a touch smaller (and everyone's height varies a little) */
+    height: number;
+    /** turned off the avenue into the cross street (before the roadblock) */
+    turned: boolean;
+    crossZ: number;
+    /** run | roll (tripped, tumbling forward) | fall (knocked flat) | getup */
+    state: 'run' | 'roll' | 'fall' | 'getup';
+    stateT: number;
   }
   const civPair = reg.createDualMaterial({ temp: 0.88, nvgColor: 0xc2b9ae, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
   // everyone runs along the footpaths (Tawan), clear of the lamp posts at ±8.3
@@ -511,7 +523,14 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     exitX: R() < 0.5 ? 1 : -1,
     active: false,
     delay: i * 0.22 + R() * 0.4,
+    height: /female/i.test(CIV_CAST[i % CIV_CAST.length]) ? 0.92 + R() * 0.05 : 0.99 + R() * 0.07,
+    turned: false,
+    crossZ: M0.junctionZ + 7.6 + (R() - 0.5) * 1.6,
+    state: 'run' as const,
+    stateT: 0,
   }));
+  const camVP = new THREE.Matrix4();
+  const ndc = new THREE.Vector3();
   const startCiv = (c: Civ, opening: boolean) => {
     // from the hospital doors (or, on the opening shot, already strung out down the street)
     const z = opening ? 34 - R() * 52 : 35 + R() * 1.5;
@@ -521,8 +540,12 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     c.z = p.z;
     c.yaw = Math.PI;
     c.active = true;
+    c.turned = false;
+    c.state = 'run';
+    c.stateT = 0;
     if (!c.human) {
       c.human = spawnPsxHuman(`${c.cast}.fbx`, `${c.cast}.png`, reg, civPair, 'sprint', R() * 0.6);
+      c.human.root.scale.setScalar(c.height);
       root.add(c.human.root);
     }
     c.human.root.visible = true;
@@ -641,16 +664,30 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     crack: THREE.Object3D;
   }
   const SEG = 44;
-  const tentPair = reg.createDualMaterial({ temp: 0.93, nvgColor: 0x4a2f2c, noiseScale: 1.6, noiseAmp: 0.09, solar: 0.0, roughness: 0.4 });
-  const tentGeo = new THREE.SphereGeometry(1, 14, 10);
+  const tentPair = reg.createDualMaterial({ temp: 0.6, nvgColor: 0x4a2f2c, noiseScale: 2.4, noiseAmp: 0.22, solar: 0.0, roughness: 0.4 });
+  // one ribbed segment (a fat ring with a ridge round its middle): stacked along the curve they read as a
+  // segmented, armoured limb instead of a smooth tube
+  const tentGeo = (() => {
+    const prof: THREE.Vector2[] = [];
+    for (let k = 0; k <= 12; k++) {
+      const v = k / 12;
+      const y = -1 + v * 2;
+      const rib = 0.86 + 0.14 * Math.cos((v - 0.5) * Math.PI * 2) + 0.1 * Math.exp(-((v - 0.5) ** 2) * 60);
+      prof.push(new THREE.Vector2(Math.max(0.02, Math.sqrt(Math.max(0, 1 - y * y * 0.55)) * rib), y));
+    }
+    return new THREE.LatheGeometry(prof, 16);
+  })();
+  // dorsal hooks along the outside of each curl
+  const spikeGeo = new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0);
+  const spikePair = reg.createDualMaterial({ temp: 0.5, nvgColor: 0x2c2420, noiseScale: 2, noiseAmp: 0.06, roughness: 0.35 });
   const pad = { x: X, z: M0.padZ };
   const tentBases: [number, number, number, number][] = [
     // around the LZ (cutscene): x, z, length, thickness
-    [pad.x - 5.5, pad.z + 2.5, 15, 0.75],
-    [pad.x + 9.5, pad.z + 4.0, 17, 0.85],
-    [pad.x + 1.5, pad.z - 6.8, 16, 0.8],
-    [pad.x - 4.0, pad.z - 5.5, 12, 0.6],
-    [pad.x + 6.0, pad.z + 7.5, 11, 0.55],
+    [pad.x - 5.5, pad.z + 2.5, 16, 1.2],
+    [pad.x + 9.5, pad.z + 4.0, 18, 1.35],
+    [pad.x + 1.5, pad.z - 6.8, 17, 1.25],
+    [pad.x - 4.0, pad.z - 5.5, 13, 0.95],
+    [pad.x + 6.0, pad.z + 7.5, 12, 0.9],
     // foreshadowing (wave 3): far down the cross street and behind the LZ
     [X - 41, M0.junctionZ - 2, 11, 0.7],
     [X + 42, M0.junctionZ + 3, 12, 0.75],
@@ -658,10 +695,15 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   ];
   const tentMesh = instanced(tentGeo, tentPair, tentBases.length * SEG, true);
   tentMesh.frustumCulled = false;
+  const spikeMesh = instanced(spikeGeo, spikePair, tentBases.length * SEG, true);
+  spikeMesh.frustumCulled = false;
   // the broken road round each tentacle: a dark, jagged crater (cold torn asphalt), a dimly warm hole,
   // hairline cracks running out and a few lumps of road thrown up (no flat bright disc)
   const craterPair = reg.createDualMaterial({ temp: 0.16, nvgColor: 0x0b0a09, noiseScale: 2.2, noiseAmp: 0.05, polygonOffset: true });
-  const holePair = reg.createDualMaterial({ temp: 0.42, nvgColor: 0x050404, noiseScale: 3, noiseAmp: 0.08, polygonOffset: true });
+  // the throat glows: the Hive runs hot (white in WHOT, like the reference frame)
+  const holePair = reg.createDualMaterial({ temp: 0.82, nvgColor: 0x3a1a10, nvgEmissive: 0xff5a1a, nvgEmissiveIntensity: 1.4, noiseScale: 3, noiseAmp: 0.12, polygonOffset: true });
+  const slabPair = reg.createDualMaterial({ temp: 0.24, nvgColor: 0x2a2a28, noiseScale: 2.4, noiseAmp: 0.07 });
+  const slabEdgePair = pairFor(0.5, 0x1a1210);
   const seamPair = pairFor(0.13, 0x070707);
   const lumpPair = pairFor(0.22, 0x2e2f2b);
   const jagged = (radius: number, n: number, seed: number) => {
@@ -684,6 +726,23 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     addMesh(jagged(r0 * 2.3, 22, 900 + i), craterPair, crack).position.y = 0.02;
     addMesh(jagged(r0 * 1.1, 14, 950 + i), holePair, crack).position.y = 0.03;
     const cr = rng(970 + i);
+    // slabs of asphalt heaved up and tipped outwards round the rim, a warm broken edge under each
+    const slabs = 9 + Math.floor(cr() * 4);
+    for (let k = 0; k < slabs; k++) {
+      const a = (k / slabs) * Math.PI * 2 + cr() * 0.4;
+      const w = r0 * (0.9 + cr() * 0.9);
+      const dpt = r0 * (0.7 + cr() * 0.7);
+      const slab = addMesh(new THREE.BoxGeometry(w, 0.22, dpt), slabPair, crack);
+      const rr = r0 * (1.25 + cr() * 0.5);
+      slab.position.set(Math.sin(a) * rr, 0.12 + cr() * 0.25, Math.cos(a) * rr);
+      slab.rotation.order = 'YXZ';
+      slab.rotation.y = a;
+      slab.rotation.x = -(0.35 + cr() * 0.6); // tipped up, inner edge raised
+      slab.rotation.z = (cr() - 0.5) * 0.5;
+      const edge = addMesh(new THREE.BoxGeometry(w * 0.9, 0.08, 0.12), slabEdgePair, crack);
+      edge.position.set(Math.sin(a) * (rr - dpt * 0.45), 0.06, Math.cos(a) * (rr - dpt * 0.45));
+      edge.rotation.y = a;
+    }
     for (let k = 0; k < 7; k++) {
       const a = (k / 7) * Math.PI * 2 + cr() * 0.6;
       const L = r0 * (1.6 + cr() * 2.2);
@@ -706,6 +765,9 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   const tmpUp = new THREE.Vector3(0, 1, 0);
   const tmpQ = new THREE.Quaternion();
   const pts = Array.from({ length: SEG + 1 }, () => new THREE.Vector3());
+  const curveMid = new THREE.Vector3();
+  const spikeOut = new THREE.Vector3();
+  const spikeSide = new THREE.Vector3();
   /** tip position of a tentacle (after its last update) */
   const tips = tentacles.map(() => new THREE.Vector3());
 
@@ -720,6 +782,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
           dummy.position.set(0, -50, 0);
           dummy.scale.setScalar(0.001);
           dummy.updateMatrix();
+          spikeMesh.setMatrixAt(inst, dummy.matrix);
           tentMesh.setMatrixAt(inst++, dummy.matrix);
         }
         tips[ti].copy(t.base);
@@ -754,6 +817,11 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         p.addScaledVector(side, w);
         p.y += Math.cos(s * 5 - time * 3.1 + t.phase) * 0.25 * s;
       }
+      // centre of the curl: spikes point away from it (the outside of the arch)
+      curveMid.set(0, 0, 0);
+      for (let k = 0; k <= SEG; k++) curveMid.add(pts[k]);
+      curveMid.multiplyScalar(1 / (SEG + 1));
+      curveMid.y = Math.max(curveMid.y - L * 0.35, 0);
       for (let k = 0; k < SEG; k++) {
         const p0 = pts[k];
         const p1 = pts[k + 1];
@@ -763,12 +831,28 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         tmpQ.setFromUnitVectors(tmpUp, dir.normalize());
         dummy.quaternion.copy(tmpQ);
         const r = t.r0 * (1 - (k / SEG) * 0.86) * (1 + 0.08 * Math.sin(time * 6 + k * 0.9 + t.phase));
-        dummy.scale.set(r, segLen * 0.68, r);
+        dummy.scale.set(r, segLen * 0.6, r);
         dummy.updateMatrix();
-        tentMesh.setMatrixAt(inst++, dummy.matrix);
+        tentMesh.setMatrixAt(inst, dummy.matrix);
+        // a hook on the outside of the curl every segment, alternating a little either side of the spine
+        const along = tmpC; // = dir (normalised above)
+        spikeOut.subVectors(dummy.position, curveMid);
+        spikeOut.addScaledVector(along, -spikeOut.dot(along));
+        if (spikeOut.lengthSq() < 1e-6) spikeOut.set(0, 0, 1).addScaledVector(along, -along.z);
+        spikeOut.normalize();
+        spikeSide.crossVectors(along, spikeOut).multiplyScalar(k % 2 ? 0.55 : -0.55);
+        spikeOut.add(spikeSide).addScaledVector(along, 0.55).normalize();
+        const sl = k < 2 || k > SEG - 3 ? 0.001 : r * (1.05 + 0.25 * Math.sin(k * 2.3));
+        dummy.position.addScaledVector(spikeOut, r * 0.8);
+        tmpQ.setFromUnitVectors(tmpUp, spikeOut);
+        dummy.quaternion.copy(tmpQ);
+        dummy.scale.set(sl * 0.28, sl, sl * 0.28);
+        dummy.updateMatrix();
+        spikeMesh.setMatrixAt(inst++, dummy.matrix);
       }
     });
     tentMesh.instanceMatrix.needsUpdate = true;
+    spikeMesh.instanceMatrix.needsUpdate = true;
   };
   updateTentacles(0);
 
@@ -910,6 +994,32 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   let dao: DaoOverride | null = null;
   const landX = pad.x + 3.6; // the Huey sets down beside the pad centre: Dao boards through the left door
   const landZ = pad.z;
+  // ------------------------------------------------------------------ low fog banks drifting through the streets (Tawan)
+  // Thermal materials ignore scene.fog, so the mist is real geometry: big soft sheets just above the road,
+  // cool grey in FLIR / pale in NVG, sliding slowly downwind and wrapping round the map.
+  const fogTex = fogBankTexture();
+  extraTextures.push(fogTex);
+  const FOG_N = 40;
+  const fogPair = reg.createDualMaterial({ temp: 0.36, nvgColor: 0x8a8f8a, transparent: true, opacity: 0.46, alphaMap: fogTex, side: THREE.DoubleSide });
+  const fogMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), fogPair.thermal, FOG_N);
+  reg.bind(fogMesh, fogPair);
+  boundMeshes.push(fogMesh);
+  geometries.push(fogMesh.geometry);
+  fogMesh.frustumCulled = false;
+  fogMesh.renderOrder = 2;
+  root.add(fogMesh);
+  const FOG_X0 = X - 46;
+  const FOG_X1 = X + 46;
+  const fogBanks = Array.from({ length: FOG_N }, () => ({
+    x: FOG_X0 + R() * (FOG_X1 - FOG_X0),
+    z: -70 + R() * 112,
+    y: 0.5 + R() * 2.6,
+    s: 12 + R() * 16,
+    sz: 0.6 + R() * 0.5,
+    rot: R() * Math.PI * 2,
+    spin: (R() - 0.5) * 0.05,
+    v: 0.5 + R() * 0.7,
+  }));
   const door = new THREE.Vector3();
   let lastNow = performance.now();
 
@@ -929,52 +1039,100 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         b.intensity = 16 + Math.sin(elapsed * 1.9 + i * 2.1) * 1.2 + (i === 2 && Math.sin(elapsed * 23) > 0.6 ? -12 : 0);
       });
 
-      // ---- civilians: everyone runs -z (away from the hospital), the same way the infected come
+      // ---- civilians: everyone runs -z (away from the hospital), the same way the infected come. Before the
+      // roadblock they turn off into the cross street (on their own side) and are only taken away once the
+      // camera can't see them (Tawan: nobody vanishes in shot). From the roadblock fight on no one new comes out.
       const early = stage === 'hospital_start' || stage === 'riverside_wave1' || stage === null;
+      const cam = f.camera;
+      if (cam) {
+        cam.updateMatrixWorld();
+        camVP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      }
+      const inView = (x: number, z: number) => {
+        if (!cam) return true;
+        ndc.set(x, 0.9, z).applyMatrix4(camVP);
+        return ndc.z < 1 && Math.abs(ndc.x) < 1.12 && Math.abs(ndc.y) < 1.15;
+      };
       for (const c of civs) {
-        // past the police cars (or once the fight at the roadblock starts) the street is empty: only the infected
-        if (!early && c.active) {
-          c.active = false;
-          if (c.human) c.human.root.visible = false;
-          continue;
-        }
         if (!c.active) {
           c.delay -= dt;
           if (early && c.delay <= 0) startCiv(c, false);
           continue;
         }
         const h = c.human!;
+        // trips and falls: now and then someone stumbles into a forward roll, or goes down flat and gets up
+        c.stateT += dt;
+        let speedK = 1;
+        if (c.state === 'run') {
+          if (c.z < 30 && c.z > M0.junctionZ + 6 && R() < dt * 0.035) {
+            c.state = R() < 0.65 ? 'roll' : 'fall';
+            c.stateT = 0;
+            h.setAnim(c.state === 'roll' ? 'roll' : 'death', c.state === 'roll' ? 1.15 : 1.5);
+          }
+        } else if (c.state === 'roll') {
+          speedK = 0.75;
+          const dur = h.clipSeconds('roll') / 1.15 || 1;
+          if (c.stateT > dur * 0.92) {
+            c.state = 'run';
+            h.setAnim(c.speed > 3.6 ? 'sprint' : 'jog', 1);
+          }
+        } else if (c.state === 'fall') {
+          speedK = Math.max(0, 1 - c.stateT * 2.2);
+          if (c.stateT > 1.25) {
+            c.state = 'getup';
+            c.stateT = 0;
+            h.reverse(1.9);
+          }
+        } else {
+          speedK = 0;
+          if (c.stateT > (h.clipSeconds('death') / 1.9 || 0.8) * 0.85) {
+            c.state = 'run';
+            h.setAnim(c.speed > 3.6 ? 'sprint' : 'jog', 1);
+          }
+        }
         let tx: number;
         let tz: number;
+        const side = c.lane >= 0 ? 1 : -1;
+        if (!c.turned && c.z < M0.junctionZ + 11.5) c.turned = true;
         if (c.z > 16) {
           // out of the car park through the exit lane
           tx = X + THREE.MathUtils.clamp(c.lane, -2.4, 2.4);
           tz = 14;
-        } else {
+        } else if (!c.turned) {
           tx = X + c.lane;
           tz = c.z - 6;
+        } else if (Math.abs(c.x - X) < 12) {
+          // round the corner (clear of the jersey barriers at the kerb) onto the cross street's footpath
+          tx = X + side * 14;
+          tz = c.crossZ;
+        } else {
+          tx = c.x + side * 8;
+          tz = c.crossZ;
         }
         const dx = tx - c.x;
         const dz = tz - c.z;
         const d = Math.max(0.001, Math.hypot(dx, dz));
-        const nx0 = c.x + (dx / d) * c.speed * dt;
-        const nz0 = c.z + (dz / d) * c.speed * dt;
+        const step = c.speed * speedK * dt;
+        const nx0 = c.x + (dx / d) * step;
+        const nz0 = c.z + (dz / d) * step;
         // look ahead: slide sideways round a car instead of bumping along its side
         const ahead = pushOutOfMission0Obstacles(nx0 + (dx / d) * 1.2, nz0 + (dz / d) * 1.2, 0.5);
-        const side = (ahead.x - (nx0 + (dx / d) * 1.2)) * 0.9;
-        const p = pushOutOfMission0Obstacles(nx0 + side * dt * 3, nz0, 0.42);
+        const slide = (ahead.x - (nx0 + (dx / d) * 1.2)) * 0.9;
+        const p = pushOutOfMission0Obstacles(nx0 + slide * dt * 3 * speedK, nz0, 0.42);
         const mx = p.x - c.x;
         const mz = p.z - c.z;
         c.x = p.x;
         c.z = p.z;
-        if (Math.hypot(mx, mz) > 0.002) {
+        if (Math.hypot(mx, mz) > 0.002 && c.state !== 'fall' && c.state !== 'getup') {
           const want = Math.atan2(mx, mz);
           let diff = want - c.yaw;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
-          c.yaw += diff * Math.min(1, dt * 8);
+          c.yaw += diff * Math.min(1, dt * 6);
         }
-        if (c.z < M0.junctionZ + 9.5 || Math.abs(c.x - X) > 44) {
+        // gone once out of shot: off down the cross street, or anyone still about after the fight starts
+        const off = !inView(c.x, c.z);
+        if ((off && (c.turned || !early)) || Math.abs(c.x - X) > 70) {
           c.active = false;
           h.root.visible = false;
           c.delay = 0.2 + R() * 1.6;
@@ -984,6 +1142,22 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         h.root.rotation.y = c.yaw;
         h.update(dt);
       }
+
+      // ---- fog banks
+      for (let i = 0; i < FOG_N; i++) {
+        const b = fogBanks[i];
+        b.x += b.v * dt;
+        b.z -= b.v * 0.35 * dt;
+        b.rot += b.spin * dt;
+        if (b.x > FOG_X1) b.x = FOG_X0;
+        if (b.z < -70) b.z = 42;
+        dummy.position.set(b.x, b.y + Math.sin(elapsed * 0.3 + i) * 0.15, b.z);
+        dummy.rotation.set(0, b.rot, 0);
+        dummy.scale.set(b.s, 1, b.s * b.sz);
+        dummy.updateMatrix();
+        fogMesh.setMatrixAt(i, dummy.matrix);
+      }
+      fogMesh.instanceMatrix.needsUpdate = true;
 
       // ---- loose paper in the wind
       const gust = Math.max(0, Math.sin(elapsed * 0.45) * 1.4 + Math.sin(elapsed * 1.3) * 0.5);
@@ -1181,6 +1355,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     dispose() {
       alive = false;
       for (const c of civs) c.human?.dispose();
+      dressing.dispose();
       for (const m of boundMeshes) reg.unbind(m);
       for (const g of geometries) g.dispose();
       for (const m of extraMaterials) m.dispose();
@@ -1297,6 +1472,34 @@ function cratePieces(g: GLTF): { group: THREE.Group; scale: number }[] {
 // ----------------------------------------------------------------------------
 // rotor motion blur: a radial alpha map (clear hub, streaky rings, soft rim)
 // ----------------------------------------------------------------------------
+/** soft, lumpy mist sheet: a few overlapping blobs fading out to the edges */
+function fogBankTexture(): THREE.Texture {
+  const N = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(N, N);
+  const blobs = Array.from({ length: 7 }, (_, i) => ({ x: 0.5 + Math.cos(i * 2.4) * 0.22 * (i % 3), y: 0.5 + Math.sin(i * 2.4) * 0.2 * (i % 3), r: 0.22 + (i % 4) * 0.05 }));
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const u = (x + 0.5) / N;
+      const v = (y + 0.5) / N;
+      let a = 0;
+      for (const b of blobs) a += Math.max(0, 1 - Math.hypot(u - b.x, v - b.y) / b.r) ** 2;
+      const edge = 1 - THREE.MathUtils.smoothstep(Math.hypot(u - 0.5, v - 0.5) * 2, 0.55, 1);
+      const n = 0.75 + 0.25 * Math.sin(u * 23 + Math.sin(v * 17) * 2) * Math.sin(v * 19 + 1.7);
+      const val = Math.round(THREE.MathUtils.clamp(a * edge * n, 0, 1) * 255);
+      const k = (y * N + x) * 4;
+      // the thermal shader reads the alpha channel, three's NVG material the green one: fill both
+      img.data[k] = img.data[k + 1] = img.data[k + 2] = val;
+      img.data[k + 3] = val;
+    }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.needsUpdate = true;
+  return t;
+}
+
 function rotorBlurTexture(): THREE.Texture {
   const N = 256;
   const c = document.createElement('canvas');
