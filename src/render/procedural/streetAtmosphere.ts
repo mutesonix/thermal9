@@ -56,7 +56,7 @@ export function createAtmosphere(reg: MaterialRegistry, opts: AtmosphereOptions,
     group.add(m);
     return m;
   };
-  const fogPair = reg.createDualMaterial({ temp: 0.36, nvgColor: 0x8a8f8a, transparent: true, opacity: opts.fogOpacity ?? 0.4, alphaMap: tex, side: THREE.DoubleSide });
+  const fogPair = reg.createDualMaterial({ temp: 0.33, nvgColor: 0x5c625c, transparent: true, opacity: opts.fogOpacity ?? 0.32, alphaMap: tex, side: THREE.DoubleSide });
   const fogMesh = mk(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), fogPair, FOG_N);
   fogMesh.renderOrder = 2;
   const banks = Array.from({ length: FOG_N }, () => ({

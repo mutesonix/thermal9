@@ -48,9 +48,10 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
     return p;
   };
   const mat = {
-    ground: P({ temp: L.kind === 'compound' ? 0.18 : 0.19, nvgColor: 0x262a26, noiseScale: 0.25, noiseAmp: 0.06, solar: 0.03 }),
+    // as dark as Mission 0's road (cityKit asphalt)
+    ground: P({ temp: dress ? 0.135 : L.kind === 'compound' ? 0.18 : 0.19, nvgColor: dress ? 0x1c1f1c : 0x262a26, noiseScale: 0.25, noiseAmp: 0.06, solar: 0.03 }),
     walk: P({ temp: 0.18, solar: 0.03, nvgColor: 0x40463f, noiseScale: 0.5, noiseAmp: 0.04 }),
-    gravel: P({ temp: 0.19, solar: 0.03, nvgColor: 0x2e322b, noiseScale: 1.4, noiseAmp: 0.08 }),
+    gravel: P({ temp: dress ? 0.15 : 0.19, solar: 0.03, nvgColor: 0x2e322b, noiseScale: 1.4, noiseAmp: 0.08 }),
     stripe: P({ temp: 0.17, solar: 0.03, nvgColor: 0x6b706a, polygonOffset: true }),
     concrete: [
       P({ temp: 0.21, nvgColor: 0x4d524b, noiseScale: 0.35, noiseAmp: 0.05, solar: 0.04 }),

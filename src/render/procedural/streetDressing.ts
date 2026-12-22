@@ -564,9 +564,11 @@ export function buildArenaDressing(L: ArenaLayout, reg: MaterialRegistry, kit: S
   addLitter(B, L.walk, R);
 
   // ---------------------------------------------------------------- roofs, air
-  addRooftops(B, blds.map((b) => ({ x: b.x, z: b.z, w: b.w - 1, d: b.d - 1, y: () => b.h + 0.22 })), R);
+  // (the alley's low blocks are 'wall' kind but as deep as a building: they get roofs too)
+  const roofed = L.blocks.filter((b) => (b.kind === 'bldg' || b.kind === 'wall') && !b.rot && Math.min(b.w, b.d) > 5);
+  addRooftops(B, roofed.map((b) => ({ x: b.x, z: b.z, w: b.w - 1, d: b.d - 1, y: () => b.h + 0.22 })), R);
   const columns = blds.filter(() => R() < 0.1).map((b) => new THREE.Vector3(b.x, b.h + 0.5, b.z));
-  const air = createAtmosphere(reg, { columns, wrecks, steam, open: (x, z) => inWalk(x, z) }, R);
+  const air = createAtmosphere(reg, { columns, wrecks, steam, open: (x, z) => inWalk(x, z), fogOpacity: 0.32 }, R);
   B.group.add(air.group);
 
   return {
@@ -683,7 +685,7 @@ export function buildFobDressing(reg: MaterialRegistry, kit: StreetKit, site: Fo
   addLitter(B, [road, { x0: -hw - 10, x1: -hw, z0: -110, z1: 14 }, { x0: hw, x1: hw + 10, z0: -110, z1: 14 }, { x0: -hw, x1: hw, z0: 0, z1: 20 }], R);
 
   const steam = [-14, -33, -55, -78].map((z) => new THREE.Vector3((R() - 0.5) * hw * 1.6, 0.12, z));
-  const air = createAtmosphere(reg, { columns, wrecks: [], steam, open: (x, z) => Math.abs(x) < hw + 10 && z < 20 && z > -130, fogOpacity: 0.32 }, R);
+  const air = createAtmosphere(reg, { columns, wrecks: [], steam, open: (x, z) => Math.abs(x) < hw + 10 && z < 20 && z > -130, fogOpacity: 0.28 }, R);
   B.group.add(air.group);
   return {
     group: B.group,

@@ -167,11 +167,21 @@ export function loadStreetKit(): Promise<StreetKit | null> {
         c.group.scale.setScalar(c.scale);
         holder.add(c.group);
         const piece = bakeCentred(holder, 0, 0);
-                // the loaded pallet is 147k triangles on its own: fine once by the FOB tent, not repeated down a street
+        // the loaded pallet is 147k triangles on its own: fine once by the FOB tent, not repeated down a street
         if (piece.parts.reduce((n, p) => n + p.geometry.index!.count / 3, 0) <= 15000) out.crates.push(piece);
       }
     const tris = (p: StreetPiece) => p.parts.reduce((n, q) => n + q.geometry.index!.count, 0);
     out.crates.sort((a, b) => tris(a) - tris(b));
+    // night vision multiplies the light it gets: showroom-white paint under the FOB's floodlights blooms into a
+    // blob, so the bodywork is dulled to the soot and dust it would carry
+    const paint = new Set(Object.values(out.vehicles).flatMap((list) => list.flatMap((p) => p.parts.map((q) => q.material))));
+    for (const m of paint as Set<THREE.MeshStandardMaterial>) {
+      if (!m.isMeshStandardMaterial) continue;
+      m.color.multiplyScalar(0.3);
+      m.emissiveIntensity = 0;
+      m.metalness = Math.min(m.metalness, 0.3);
+      m.roughness = Math.max(m.roughness, 0.6);
+    }
     if (!out.byFile.size) return null;
     kit = out;
     const n = out.vehicles;
