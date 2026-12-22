@@ -1,7 +1,7 @@
 # Story script rewrite (film-style) + between-day conversations
 - Date: 2026-12-22
 - Agent: claude
-- Branch / PR: claude/project-thread-8wht5s · PR TBD (built on #45 portraits)
+- Branch / PR: claude/project-thread-8wht5s · #47 (built on #45 portraits)
 - สรุป (Thai, 1–2 lines for Tawan): เขียนบทใหม่ทั้งเกมให้เป็นบทหนังแบบสมจริง ทหารคุยกันกู/มึง ไม่มีประโยคบรรยายเสียงหรือท่าทางแล้ว เติมบทที่ยังเป็น placeholder ครบทุกฉาก (เลื่อนยศ, แฟ้ม intel, ยึดเขต, Hive, ตอนจบ) และเพิ่มบทสนทนาก่อนเริ่มวัน 12 ฉาก
 
 ## What changed
