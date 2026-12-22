@@ -35,7 +35,7 @@ function ago(ts: number | null) {
 }
 
 /** what a slot with no campaign shows: a fixed city nobody has entered yet */
-const UNCHARTED_SEED = 2038;
+export const UNCHARTED_SEED = 2038;
 function uncharted(city: City): CampaignState {
   return { v: 1, seed: city.seed, zones: city.zones.map(() => ({ status: 'enemy', threat: 0, deadline: 0, everCaptured: false, missionsDone: [] })) } as unknown as CampaignState;
 }

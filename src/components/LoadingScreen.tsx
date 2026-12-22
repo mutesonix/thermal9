@@ -16,6 +16,8 @@ export interface LoadState {
   world: { done: number; total: number; label: string };
   /** DroneRenderer.warmUp steps */
   warm: { done: number; total: number };
+  /** campaign city maps built and drawn once */
+  maps: { done: number; total: number };
   ready: boolean;
 }
 const NONE = { done: 0, total: 0 };
@@ -23,6 +25,7 @@ export const INITIAL_LOAD: LoadState = {
   assets: { models: NONE, images: NONE, sound: NONE },
   world: { ...NONE, label: '' },
   warm: NONE,
+  maps: NONE,
   ready: false,
 };
 
@@ -143,14 +146,14 @@ function HoloCity({ progress }: { progress: number }) {
 }
 
 export function LoadingScreen({ state, onSkip }: { state: LoadState; onSkip: () => void }) {
-  const { assets, world, warm, ready } = state;
+  const { assets, world, warm, maps, ready } = state;
   const bytes = {
     done: assets.models.done + assets.images.done + assets.sound.done,
     total: assets.models.total + assets.images.total + assets.sound.total,
   };
   // the number of field packs grows while they start, so the bar is never allowed to step back
   const best = useRef(0);
-  const raw = ready ? 1 : Math.min(0.99, frac(bytes) * 0.55 + frac(world) * 0.15 + frac(warm) * 0.3);
+  const raw = ready ? 1 : Math.min(0.99, frac(bytes) * 0.55 + frac(world) * 0.15 + frac(warm) * 0.25 + frac(maps) * 0.05);
   best.current = Math.max(best.current, raw);
   const pct = Math.floor(best.current * 100);
 
@@ -166,7 +169,7 @@ export function LoadingScreen({ state, onSkip }: { state: LoadState; onSkip: () 
     setStalled(false);
     const t = window.setTimeout(() => setStalled(true), 45_000);
     return () => window.clearTimeout(t);
-  }, [bytes.done, world.done, warm.done]);
+  }, [bytes.done, world.done, warm.done, maps.done]);
 
   const files = (p: { done: number; total: number }) => (p.total ? `${mb(p.done)} / ${mb(p.total)} MB` : '');
   const rows: [th: string, en: string, detail: string, p: { done: number; total: number }][] = [
@@ -175,6 +178,7 @@ export function LoadingScreen({ state, onSkip }: { state: LoadState; onSkip: () 
     ['เสียงและเพลง', 'AUDIO', files(assets.sound), assets.sound],
     ['สร้างสนามรบ', 'BATTLEFIELD', world.total ? `${world.done} / ${world.total}` : '', world],
     ['เตรียมกราฟิกและภารกิจ', 'SHADERS', warm.total ? `${warm.done} / ${warm.total}` : '', warm],
+    ['แผนที่แคมเปญ', 'TACMAP', maps.total ? `${maps.done} / ${maps.total}` : '', maps],
   ];
   const current = ready ? -1 : rows.findIndex(([, , , p]) => frac(p) < 1);
 

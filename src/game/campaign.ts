@@ -543,7 +543,17 @@ export function saveCampaign() {
   }
 }
 
-export function newCampaign(seed = (Math.random() * 2 ** 31) >>> 0): CampaignState {
+const randomSeed = () => (Math.random() * 2 ** 31) >>> 0;
+let queuedSeed = randomSeed();
+/** The city the next new campaign will get: chosen early so the loading screen can prepare its map */
+export const nextCampaignSeed = () => queuedSeed;
+function takeSeed() {
+  const s = queuedSeed;
+  queuedSeed = randomSeed();
+  return s;
+}
+
+export function newCampaign(seed = takeSeed()): CampaignState {
   const city = generateCity(seed);
   cityCache = city;
   cache = {

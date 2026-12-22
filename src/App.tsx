@@ -23,7 +23,10 @@ import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
 import { StoryPortrait, StorySceneOverlay } from './components/StoryScene';
 import { ChapterCard, Mission0Hud } from './components/Mission0Hud';
-import { getCampaign, newCampaign } from './game/campaign';
+import { getCampaign, newCampaign, nextCampaignSeed } from './game/campaign';
+import { slotCampaign } from './game/slots';
+import { warmCityMaps } from './components/CityMap3D';
+import { UNCHARTED_SEED } from './components/FrontMenu';
 import { OPENED_BY_SWITCH } from './game/slots';
 import { SPEAKER_META, markSeen, prepScene, sceneById, type StoryScene } from './game/story';
 import { AirdropModal, BriefingModal, DebugOverlay, DebriefModal, GameOverModal, PromotionModal } from './components/Modals';
@@ -193,6 +196,9 @@ function GameApp() {
       // so nothing is left to load (and stutter) once the player is in control
       const world = r.worldReady
         .then(() => r.warmUp(PSX_CHARACTERS, (done, total) => alive && setLoad((l) => ({ ...l, warm: { done, total } }))))
+        // city maps: this player's campaigns first, then the city a new campaign would get, then the empty-slot backdrop
+        .then(() => document.fonts?.ready)
+        .then(() => warmCityMaps([getCampaign()?.seed, nextCampaignSeed(), ...[1, 2, 3].map((n) => slotCampaign(n)?.seed), UNCHARTED_SEED].filter((v): v is number => v !== undefined), (done, total) => alive && setLoad((l) => ({ ...l, maps: { done, total } }))))
         .catch((e) => console.warn('[warmup] failed', e))
         .then(() => alive && setWorldReady(true));
       const fonts = document.fonts?.ready ?? Promise.resolve();
