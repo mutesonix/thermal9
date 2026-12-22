@@ -288,6 +288,17 @@ export class GlbZombieHorde {
     return inst;
   }
 
+  /** Build the pool of bodies up front: cloning a skinned character mid-wave costs a frame */
+  public fillPool(count: number) {
+    if (!this.ready) return;
+    const made: ZombieInstance[] = [];
+    for (let i = 0; i < count; i++) made.push(this.acquire(i));
+    for (const inst of made) {
+      inst.root.visible = false;
+      (this.free[inst.root.userData.variant as number] ??= []).push(inst);
+    }
+  }
+
   /** Draws up to `cap` ordinary infected as skinned GLBs; returns their ids so the instanced horde skips them. */
   public sync(enemies: readonly EnemyEntity[], dt: number, cap: number): Set<number> {
     this.handled.clear();

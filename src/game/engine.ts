@@ -57,7 +57,7 @@ import {
   type TurretId,
 } from '../config/fob';
 import { LITE_RENDER } from './device';
-import { NavGrid, type Alley } from './nav';
+import { CAR_NAV_R, NavField, NavGrid, buildCarNav, pushOutOfBoxes, type Alley } from './nav';
 import { SoundEngine } from './audio';
 import {
   addToVault,
@@ -98,6 +98,7 @@ import {
   type SideOpResult,
   type SideOpView,
 } from './sideops';
+import { mission0LayoutVersion } from './mission0Layout';
 import { buildArena, clampToWalk, navPath, pointAlong, segmentClear, type ArenaKind, type ArenaLayout } from './arena';
 import {
   CAMPAIGN_RULES,
@@ -117,6 +118,7 @@ import {
   recordMissionFailed,
   missionDue,
   nextMissionWave,
+  noteCampaignDay,
   takePendingRewards,
   type CampaignOp,
   type OpReport,
@@ -276,6 +278,9 @@ export const NIGHTS: Record<NightCondition, { code: string; name: string; th: st
 
 /** Modes the player can pick (Tawan 2026-12-18). NVG and CCTV are only ever forced by a special night. */
 export const PLAYER_OPTICS: readonly OpticMode[] = ['whot', 'bhot'];
+
+/** how far from the centre line infected walk on the main avenue (bodies and the way-to-the-wire field agree on it) */
+const LANE_HALF_W = WAVE_CONFIG.CORRIDOR_HALF_W - 1.5;
 
 export class GameEngine {
   public optic: OpticMode = 'whot';
@@ -789,6 +794,110 @@ export class GameEngine {
     this.nav.clear();
     for (const q of quads) this.nav.stampQuad(q, 0.45);
     this.alleys = alleys;
+    this.wireField = this.nav.active ? this.buildWireField() : null;
+  }
+
+  /** main map: walking distance to the wire round all the scenery (null until the GLB world is in) */
+  private wireField: NavField | null = null;
+
+  private buildWireField() {
+    const nav = this.nav;
+    const f = new NavField(nav.x0, nav.z0, nav.w, nav.h, nav.cell);
+    f.setOpen((x, z) => z < -3.5 && !nav.blocked(x, z));
+    // the avenue first, as if the alleys were walled off (contacts on it are held inside the corridor),
+    // then on into the alleys, so everyone in there is led out to the avenue
+    const hw = LANE_HALF_W;
+    const goals: number[] = [];
+    const avenue: number[] = [];
+    for (let i = 0; i < f.open.length; i++) {
+      if (!f.open[i] || Math.abs(f.cellX(i)) > hw) continue;
+      avenue.push(i);
+      if (f.cellZ(i) > -4.5) goals.push(i);
+    }
+    f.solve(goals, (c) => Math.abs(f.cellX(c)) <= hw);
+    f.solve(avenue.filter((c) => f.dist[c] < Infinity), (c) => Math.abs(f.cellX(c)) > hw, true);
+    return f;
+  }
+
+  /** Mission 0: walking distance to the team / to the VIP round the cars, refreshed as they move */
+  private chaseFields: { layout: number; arena: ArenaLayout; team: NavField; civ: NavField; teamKey: string; civKey: string } | null = null;
+
+  /** Escort / Hunt: parked cars and the open ground round them (null on the other maps) */
+  private carNav: ReturnType<typeof buildCarNav> = null;
+
+  /** where to walk right now to get to (gx, gz): the point itself, or the next corner of the way round a car */
+  private roundCars(e: EnemyEntity, gx: number, gz: number, dt: number): { x: number; z: number } {
+    const grid = this.carNav?.grid;
+    if (!grid || (e.carGhost ?? 0) > 0) return { x: gx, z: gz };
+    e.detourCd = Math.max(0, (e.detourCd ?? 0) - dt);
+    if (grid.clearLine(e.x, e.z, gx, gz)) {
+      e.detour = undefined;
+      return { x: gx, z: gz };
+    }
+    const next = () => {
+      const way = e.detour;
+      if (!way?.length) return null;
+      // cut to the furthest point ahead that can be walked to in a straight line
+      let k = -1;
+      for (let i = 0; i < way.length && grid.clearLine(e.x, e.z, way[i].x, way[i].z); i++) k = i;
+      if (k > 0) way.splice(0, k);
+      if (way.length === 1 && Math.hypot(way[0].x - e.x, way[0].z - e.z) < 0.4) return null;
+      return k < 0 && e.detourCd === 0 ? null : way[0];
+    };
+    let p = next();
+    if (!p && e.detourCd === 0) {
+      e.detourCd = 0.3;
+      e.detour = grid.path(e.x, e.z, gx, gz) ?? undefined;
+      p = next();
+    }
+    return p ?? { x: gx, z: gz };
+  }
+
+  private chaseField(onCiv: boolean): NavField | null {
+    const s = this.sideOp;
+    if (!s || !this.mission0) return null;
+    let c = this.chaseFields;
+    if (!c || c.arena !== s.arena || c.layout !== mission0LayoutVersion()) {
+      const walk = s.arena.walk;
+      const x0 = Math.min(...walk.map((r) => r.x0));
+      const z0 = Math.min(...walk.map((r) => r.z0));
+      const w = Math.ceil((Math.max(...walk.map((r) => r.x1)) - x0) / 0.5);
+      const h = Math.ceil((Math.max(...walk.map((r) => r.z1)) - z0) / 0.5);
+      const team = new NavField(x0, z0, w, h);
+      // same body size as the collision below, for the biggest infected Mission 0 sends
+      const r = 0.62;
+      team.setOpen((x, z) => {
+        if (!walk.some((q) => x >= q.x0 + r && x <= q.x1 - r && z >= q.z0 + r && z <= q.z1 - r)) return false;
+        const p = pushOutOfMission0Obstacles(x, z, r);
+        return p.x === x && p.z === z;
+      });
+      const civ = new NavField(x0, z0, w, h);
+      civ.setOpen((x, z) => team.open[team.at(x, z)] === 1);
+      c = this.chaseFields = { layout: mission0LayoutVersion(), arena: s.arena, team, civ, teamKey: '', civKey: '' };
+    }
+    const f = onCiv ? c.civ : c.team;
+    const targets = onCiv ? (s.civ ? [s.civ] : []) : this.operators;
+    // people stand right up against the cars, so the goal is every open cell within arm's length of them
+    const cells = targets.map((t) => f.at(t.x, t.z));
+    const key = cells.join();
+    if (key !== (onCiv ? c.civKey : c.teamKey)) {
+      const goals: number[] = [];
+      targets.forEach((t, k) => {
+        if (cells[k] < 0) return;
+        for (const [reach, had] of [[2, goals.length], [3, goals.length]]) {
+          if (goals.length > had) break;
+          for (let j = -reach; j <= reach; j++)
+            for (let i = -reach; i <= reach; i++) {
+              const n = f.at(t.x + i * 0.5, t.z + j * 0.5);
+              if (n >= 0 && f.open[n]) goals.push(n);
+            }
+        }
+      });
+      f.solve(goals);
+      if (onCiv) c.civKey = key;
+      else c.teamKey = key;
+    }
+    return f;
   }
 
   public devClearEnemies() {
@@ -1346,6 +1455,7 @@ export class GameEngine {
     }
     SoundEngine.init();
     SoundEngine.playWaveStart();
+    if (this.campaign && !this.sideOp && !this.mission0) noteCampaignDay();
 
     this.phase = 'COMBAT';
     this.waveTotalXp = 0;
@@ -1775,7 +1885,10 @@ export class GameEngine {
     let gz = tz;
     if (e.route && e.route.length) {
       const wp = e.route[0];
-      if (Math.hypot(wp.x - e.x, wp.z - e.z) < 1.4 || dist < 6) e.route.shift();
+      const wd = Math.hypot(wp.x - e.x, wp.z - e.z);
+      // (a waypoint under a parked car counts as reached from beside it)
+      const grid = this.carNav?.grid;
+      if (wd < 1.4 || dist < 6 || (grid && wd < 3.6 && !grid.open[grid.at(wp.x, wp.z)])) e.route.shift();
       else {
         gx = wp.x;
         gz = wp.z;
@@ -1810,8 +1923,18 @@ export class GameEngine {
       if (e.suppressionTimer > 0 && isRunnerType(e.type)) spd *= 1 - CLASSES.GUNNER.runnerSlowPct / 100;
       if (e.slowTimer && e.slowTimer > 0) spd *= 0.4;
       if (isRunnerType(e.type)) spd *= this.runnerGait(e, dt);
-      const dx = gx - e.x;
-      const dz = gz - e.z;
+      const to = this.roundCars(e, gx, gz, dt);
+      let dx = to.x - e.x;
+      let dz = to.z - e.z;
+      // a car in the way: take the way round it that leads to the target (and forget a waypoint behind a car)
+      const field = this.chaseField(onCiv);
+      if (field && !field.clearLine(e.x, e.z, gx, gz)) {
+        const way = field.heading(e.x, e.z);
+        if (way) {
+          [dx, dz] = way;
+          e.route = undefined;
+        }
+      }
       const d = Math.max(0.001, Math.hypot(dx, dz));
       // steer: velocity eases toward the wanted heading, so turns are arcs, not snaps
       const turn = Math.min(1, dt * (isRunnerType(e.type) ? 4.5 : 3));
@@ -1822,20 +1945,21 @@ export class GameEngine {
         e.vx *= spd / v;
         e.vz *= spd / v;
       }
-      if (this.mission0) {
-        // look ahead: slide sideways round a car instead of pushing into its side (the wrecks are packed tight)
-        const vl = Math.max(0.001, Math.hypot(e.vx, e.vz));
-        const ax = e.x + (e.vx / vl) * 1.5;
-        const az = e.z + (e.vz / vl) * 1.5;
-        const q = pushOutOfMission0Obstacles(ax, az, e.radius * 0.85);
-        if (q.x !== ax || q.z !== az) {
-          e.vx += (q.x - ax) * 2.2;
-          e.vz += (q.z - az) * 2.2;
-        }
-      }
       let p = clampToWalk(s.arena.walk, e.x + e.vx * dt, e.z + e.vz * dt, e.radius * 0.8);
       if (this.mission0) p = pushOutOfMission0Obstacles(p.x, p.z, e.radius * 0.85);
+      if (this.carNav) {
+        if (e.carGhost && e.carGhost > 0) e.carGhost -= dt;
+        else p = pushOutOfBoxes(this.carNav.cars, p.x, p.z, Math.min(CAR_NAV_R, e.radius * 0.85));
+      }
       e.speedNow = Math.hypot(p.x - e.x, p.z - e.z) / dt;
+      if (this.carNav) {
+        // last resort, so an op can never hang on one contact: pinned for 2 s -> it climbs over
+        e.stuckT = e.speedNow < spd * 0.2 ? (e.stuckT ?? 0) + dt : 0;
+        if (e.stuckT > 2) {
+          e.stuckT = 0;
+          e.carGhost = 1.5;
+        }
+      }
       if (this.mission0) {
         // still wedged after a few seconds, well away from the team: it quietly drops out (never on camera)
         e.stuckT = e.speedNow < spd * 0.2 ? (e.stuckT ?? 0) + dt : 0;
@@ -2959,7 +3083,7 @@ export class GameEngine {
         e.speedNow = spd;
 
         const isRunner = isRunnerType(e.type) || e.type === 'BOMB';
-        const hw = WAVE_CONFIG.CORRIDOR_HALF_W - e.radius - 0.5;
+        const hw = Math.min(LANE_HALF_W - 0.05, WAVE_CONFIG.CORRIDOR_HALF_W - e.radius - 0.5);
         let mvx: number;
         let mvz: number;
         if (e.alley) {
@@ -3003,7 +3127,8 @@ export class GameEngine {
         // progress watchdog (bug: a contact could dither forever at a narrow alley mouth, steering
         // round a post without ever touching it, so the wave never ended). No real progress toward the
         // wire for 4 s -> it walks straight through the scenery for a moment.
-        const prog = e.alley ? -Math.abs(e.x) : e.z * dir;
+        const way = this.wireField?.distAt(e.x, e.z) ?? Infinity;
+        const prog = way < Infinity ? -way : e.alley ? -Math.abs(e.x) : e.z * dir;
         if (e.progBest === undefined || prog > e.progBest + 0.6) {
           e.progBest = prog;
           e.progT = 0;
@@ -3059,41 +3184,41 @@ export class GameEngine {
   }
 
   /**
-   * round 28: look a couple of metres ahead along the intended heading; if scenery is in the way, swing
-   * the heading left/right (sticking to the side it already chose) until the way is clear.
+   * round 28: look a couple of metres ahead along the intended heading; if scenery is in the way, follow
+   * the walking-distance field round it until the lane is clear again.
    */
   private navSteer(e: EnemyEntity, mvx: number, mvz: number, dt: number): [number, number] {
     const s = Math.hypot(mvx, mvz);
     if (s < 1e-3) return [mvx, mvz];
-    if (e.avoidT !== undefined) {
-      e.avoidT -= dt;
-      if (e.avoidT <= 0) e.avoidT = e.avoidSide = undefined;
-    }
+    const f = this.wireField;
+    if (!f) return [mvx, mvz];
     const hx = mvx / s;
     const hz = mvz / s;
     const L = 1.4 + Math.min(2, s * 0.8);
-    if (this.nav.clearLine(e.x, e.z, e.x + hx * L, e.z + hz * L)) return [mvx, mvz];
-    // default: go round toward the avenue's centre line (road) / toward the wire (alley)
-    const pref = e.avoidSide ?? (e.alley ? -Math.sign(hx) || 1 : e.x > 0 ? -1 : 1);
-    for (const a of [0.45, 0.9, 1.35, 1.8]) {
-      for (const sg of [pref, -pref]) {
-        const c = Math.cos(a * sg);
-        const sn = Math.sin(a * sg);
-        const rx = hx * c + hz * sn;
-        const rz = -hx * sn + hz * c;
-        if (!this.nav.clearLine(e.x, e.z, e.x + rx * L, e.z + rz * L)) continue;
-        e.avoidSide = sg;
-        e.avoidT = 0.8;
-        if (!e.alley && Math.abs(rx) > 0.2) {
-          // commit to that side of the obstacle instead of drifting back into it
-          e.laneX = e.x + Math.sign(rx) * 3;
-          e.steerTimer = Math.max(e.steerTimer ?? 0, 0.9);
-          e.vx = rx * s;
-        }
-        return [rx * s, rz * s];
-      }
+    const ax = e.x + hx * L;
+    const az = e.z + hz * L;
+    // keep the lane while it is clear and really leads closer to the wire (a dead end between cars does not)
+    const here = f.distAt(e.x, e.z);
+    if (this.nav.clearLine(e.x, e.z, ax, az) && (az > -4 || f.distAt(ax, az) < here - L * 0.3)) {
+      e.navX = e.navZ = undefined;
+      return [mvx, mvz];
     }
-    return [mvx, mvz];
+    const way = f.heading(e.x, e.z);
+    if (!way) return [mvx, mvz];
+    if (!e.alley) {
+      // carry on from that side of the obstacle instead of drifting back into it
+      if (Math.abs(way[0]) > 0.2) e.laneX = e.x + Math.sign(way[0]) * 3;
+      e.steerTimer = Math.max(e.steerTimer ?? 0, 0.9);
+    }
+    // ease into the turn
+    const k = Math.min(1, dt * 10);
+    const tx = (e.navX ?? hx) + (way[0] - (e.navX ?? hx)) * k;
+    const tz = (e.navZ ?? hz) + (way[1] - (e.navZ ?? hz)) * k;
+    const tl = Math.hypot(tx, tz) || 1;
+    e.navX = tx / tl;
+    e.navZ = tz / tl;
+    e.vx = e.navX * s;
+    return [e.navX * s, e.navZ * s];
   }
 
   /** round 28: move with hard collision against scenery: slide along it, and ghost through if pinned */
@@ -3206,7 +3331,7 @@ export class GameEngine {
       let nx = e.x + px;
       let nz = e.z + pz;
       if (!e.alley) {
-        const hw = WAVE_CONFIG.CORRIDOR_HALF_W - e.radius - 0.5;
+        const hw = Math.min(LANE_HALF_W - 0.05, WAVE_CONFIG.CORRIDOR_HALF_W - e.radius - 0.5);
         nx = Math.max(-hw, Math.min(hw, nx));
       }
       // never shoved through the wire
@@ -3653,6 +3778,7 @@ export class GameEngine {
     // campaign: the district's own seed, so a mission map belongs to its district
     const arenaSeed = this.campaign ? (this.campaign.mapSeed ^ (SIDE_OP_ORDER.indexOf(id) + 1) * 0x9e3779b1) >>> 0 : (Math.random() * 1e9) >>> 0;
     const arena = buildArena(kind, arenaSeed);
+    this.carNav = buildCarNav(arena);
     const start = arena.route[0];
     this.fires = [];
     this.flares = [];
@@ -3732,6 +3858,7 @@ export class GameEngine {
     this.selectedOperatorId = thana.id;
 
     const arena = buildArena('mission0', 0);
+    this.carNav = null; // Mission 0 has its own cars (chaseField)
     const start = arena.route[0];
     this.fires = [];
     // burning wrecks / rooftops: flames only (no damage), standing on the roof of the wreck
@@ -3784,6 +3911,7 @@ export class GameEngine {
       return c;
     });
     this.m0Standby = [sak, cop, ...extraCops];
+    this.chaseField(false); // build the way-round-the-cars grid now, not when the first infected appears
     this.mission0 = {
       stage: 'hospital_start',
       thermalToggled: false,

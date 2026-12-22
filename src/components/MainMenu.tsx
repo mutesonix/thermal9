@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { DisplaySettings } from './DisplaySettings';
 import { VolumeSliders } from './VolumeSliders';
 import { GameEngine, type SaveSummary } from '../game/engine';
 import type { UISnapshot } from '../game/types';
@@ -370,6 +371,7 @@ export function MainMenu({
                       </Chip>
                     ))}
                   </Row>
+                  <DisplaySettings variant="cell" />
                   <Row label="Audio" th="เสียง">
                     <Chip on={!snap.muted} onClick={() => snap.muted && engine.toggleMute()}>
                       ON

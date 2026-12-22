@@ -369,6 +369,9 @@ function loadCharacterTemplate(fbxFile: string, texFile: string): Promise<Charac
   return p;
 }
 
+/** Load a character and bake its clips ahead of time, so its first spawn does not stall the game */
+export const preloadPsxHuman = (name: string) => loadCharacterTemplate(`${name}.fbx`, `${name}.png`).then(() => undefined);
+
 /**
  * A rigged Characters_PSX model with its pixel texture, playing the baked UAL clips.
  * `root` faces +Z (yaw = atan2(dx, dz) like every other unit in the game).

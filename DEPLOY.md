@@ -34,6 +34,10 @@ It is only read while the user table is empty (first sign-in). After that, add /
 players from the in-game ADMIN console (main menu → ADMIN). Passwords are stored as PBKDF2 hashes.
 
 Local test: put the same line in `.dev.vars` (git-ignored), `bun run build`, then `bunx wrangler dev`.
+The sign-in page is off for now (`LOGIN_GATE = false` in `src/account.ts`): players go straight into the game with a
+local save. Accounts, cloud save and the admin console still work through the SIGN IN link in the main menu footer.
+Set it to `true` to ask for sign-in before the game again.
+
 The Vite dev server (START_THERMAL.bat) has no API, so it skips sign-in and saves locally only.
 
 ## New 3D models

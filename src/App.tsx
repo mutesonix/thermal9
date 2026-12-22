@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameEngine } from './game/engine';
-import { SoundEngine, soundsDownloaded, prefetchMusic, type MusicKey } from './game/audio';
+import { SoundEngine, type MusicKey } from './game/audio';
+import { PSX_CHARACTERS, startPreload } from './preload';
 import type { UISnapshot } from './game/types';
 import { DroneRenderer } from './render/DroneRenderer';
 import { IS_TOUCH } from './game/device';
-import { LoadingScreen, type LoadState } from './components/LoadingScreen';
+import { LoadingScreen, INITIAL_LOAD, type LoadState } from './components/LoadingScreen';
+import { startServiceWorker } from './pwa';
 import { LootFeed } from './components/LootFeed';
 import { SideOpHud, SideOpResultModal, SideOpsModal } from './components/SideOps';
 import { TutorialModal } from './components/Tutorial';
@@ -21,8 +23,12 @@ import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
 import { StoryPortrait, StorySceneOverlay } from './components/StoryScene';
 import { ChapterCard, Mission0Hud } from './components/Mission0Hud';
-import { getCampaign, newCampaign } from './game/campaign';
-import { SPEAKER_META, sceneById, type StoryScene } from './game/story';
+import { getCampaign, newCampaign, nextCampaignSeed } from './game/campaign';
+import { slotCampaign } from './game/slots';
+import { warmCityMaps } from './components/CityMap3D';
+import { UNCHARTED_SEED } from './components/FrontMenu';
+import { OPENED_BY_SWITCH } from './game/slots';
+import { SPEAKER_META, markSeen, prepScene, sceneById, type StoryScene } from './game/story';
 import { AirdropModal, BriefingModal, DebugOverlay, DebriefModal, GameOverModal, PromotionModal } from './components/Modals';
 import { ModelLab } from './lab/ModelLab';
 import { CityLab } from './lab/CityLab';
@@ -87,7 +93,7 @@ function GameApp() {
       if (!getCampaign()) newCampaign(12345);
       return 'base-campaign';
     }
-    return 'slots';
+    return OPENED_BY_SWITCH ? 'hub' : 'slots';
   });
   const [worldReady, setWorldReady] = useState(false);
   // district picked on the FOB tacpad preview, opened on the full tacmap
@@ -126,9 +132,10 @@ function GameApp() {
       const sp = new URLSearchParams(window.location.search);
       if (sp.get('mission0') === '1' || sp.get('map') === '1' || !!sp.get('fob') || sp.get('story')) return null;
     }
+    if (OPENED_BY_SWITCH) return null;
     return introSeen() ? 'title' : 'full';
   });
-  const [load, setLoad] = useState<LoadState>({ world: { done: 0, total: 0, label: '' }, sound: { done: 0, total: 0 }, fonts: false });
+  const [load, setLoad] = useState<LoadState>(INITIAL_LOAD);
   useEffect(() => {
     const mq = window.matchMedia(compactQuery);
     const on = () => setCompact(IS_TOUCH && mq.matches);
@@ -166,26 +173,44 @@ function GameApp() {
   // Subscribe UI to engine snapshots & mount WebGL canvas once
   useEffect(() => {
     const unsub = engine.subscribe((nextSnap) => setSnap(nextSnap));
-    let unsubLoad: (() => void) | undefined;
+    const unsubLoad: (() => void)[] = [];
     let alive = true;
     if (canvasMountRef.current && !rendererRef.current) {
-      const r = new DroneRenderer(canvasMountRef.current, engine);
+      const preload = startPreload();
+      const r = new DroneRenderer(canvasMountRef.current, engine, preload.models);
       rendererRef.current = r;
-      unsubLoad = r.onLoadProgress((world) => setLoad((l) => ({ ...l, world })));
-      // Hold the menu until the whole world, every sound file and the fonts are in
-      // The menus open as soon as sound + fonts are in; the battlefield keeps loading behind them
-      // (Operations in the base waits for it)
-      void r.worldReady.then(() => alive && setWorldReady(true));
-      void Promise.all([
-        soundsDownloaded((done, total) => setLoad((l) => ({ ...l, sound: { done, total } }))),
-        (document.fonts?.ready ?? Promise.resolve()).then(() => setLoad((l) => ({ ...l, fonts: true }))),
-      ]).then(() => {
-        if (alive) window.setTimeout(() => setBooted(true), 350);
+      // download chunks arrive hundreds of times a second: refresh the bar ten times a second at most
+      let assetTimer = 0;
+      unsubLoad.push(
+        preload.onProgress((assets) => {
+          if (assetTimer) return;
+          assetTimer = window.setTimeout(() => {
+            assetTimer = 0;
+            setLoad((l) => ({ ...l, assets: { models: { ...assets.models }, images: { ...assets.images }, sound: { ...assets.sound } } }));
+          }, 100);
+        }),
+        () => window.clearTimeout(assetTimer),
+        r.onLoadProgress((world) => setLoad((l) => ({ ...l, world })))
+      );
+      // The menu opens only when everything is in: every file, the battlefield, Mission 0 and all shaders,
+      // so nothing is left to load (and stutter) once the player is in control
+      const world = r.worldReady
+        .then(() => r.warmUp(PSX_CHARACTERS, (done, total) => alive && setLoad((l) => ({ ...l, warm: { done, total } }))))
+        // city maps: this player's campaigns first, then the city a new campaign would get, then the empty-slot backdrop
+        .then(() => document.fonts?.ready)
+        .then(() => warmCityMaps([getCampaign()?.seed, nextCampaignSeed(), ...[1, 2, 3].map((n) => slotCampaign(n)?.seed), UNCHARTED_SEED].filter((v): v is number => v !== undefined), (done, total) => alive && setLoad((l) => ({ ...l, maps: { done, total } }))))
+        .catch((e) => console.warn('[warmup] failed', e))
+        .then(() => alive && setWorldReady(true));
+      const fonts = document.fonts?.ready ?? Promise.resolve();
+      void Promise.all([world, preload.all, fonts]).then(() => {
+        if (!alive) return;
+        setLoad((l) => ({ ...l, ready: true }));
+        window.setTimeout(() => alive && setBooted(true), 700);
       });
     }
     return () => {
       alive = false;
-      unsubLoad?.();
+      unsubLoad.forEach((off) => off());
       unsub();
       if (rendererRef.current) {
         rendererRef.current.dispose();
@@ -254,8 +279,9 @@ function GameApp() {
       window.removeEventListener('keydown', unlock);
     };
   }, [music, inFront, intro]);
+  // the offline copy is written after the game is in, so it never competes with the loading screen for bandwidth
   useEffect(() => {
-    if (booted) prefetchMusic(['mainTheme', 'elegy', 'base', 'planning', 'boss', 'bossMajor']);
+    if (booted) startServiceWorker();
   }, [booted]);
 
   const mission0UrlRan = useRef(false);
@@ -269,9 +295,17 @@ function GameApp() {
   }, [booted, worldReady, startMission0]);
 
   // Sync modal pause flag to engine
+  // Between-day conversations + Hive pre/recon scenes: shown in the campaign prep break before deploying
+  const [storyTick, setStoryTick] = useState(0);
+  const prepStory: StoryScene | null =
+    snap.campaign && snap.phase === 'PREP' && !snap.sideOp && !snap.mission0 && !menuMode && !previewStory && !snap.pendingDebrief && !snap.pendingAirdrop && !snap.pendingPromotionModal && !showArmory && !showSideOps && !showBriefing
+      ? prepScene(snap.campaign)
+      : null;
+  void storyTick;
+
   useEffect(() => {
-    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null || previewStory !== null);
-  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode, previewStory]);
+    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null || previewStory !== null || prepStory !== null);
+  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode, previewStory, prepStory]);
 
   // Global tactical hotkeys
   useEffect(() => {
@@ -579,7 +613,10 @@ function GameApp() {
         hidden={!!menuMode || showArmory || showBriefing || !!snap.mission0 || (compact && drawer !== 'squad')}
       />
       <TargetDesignator engine={engine} rendererRef={rendererRef} hidden={!!menuMode || showArmory || showBriefing} />
-      {!booted && <LoadingScreen state={load} />}
+      {!booted && <LoadingScreen state={load} onSkip={() => {
+        rendererRef.current?.skipWarmUp();
+        setBooted(true);
+      }} />}
       {booted && intro && <IntroSequence key={intro} titleOnly={intro === 'title'} onStage={setIntroStage} onDone={() => setIntro(null)} />}
       {booted && !menuMode && snap.campaign && <CampaignCoach snap={snap} engine={engine} paused={showArmory || showSideOps || showBriefing} />}
       {booted && menuMode === 'campaign' && (
@@ -609,6 +646,7 @@ function GameApp() {
           setView={setFrontView}
           snap={snap}
           engine={engine}
+          covered={!!intro || chapterCard}
           worldReady={worldReady}
           onCampaignMap={(z) => {
             setMapFocus(z ?? null);
@@ -670,6 +708,16 @@ function GameApp() {
         </div>
       )}
       {previewStory && <StorySceneOverlay scene={previewStory} onDone={() => setPreviewStory(null)} />}
+      {prepStory && (
+        <StorySceneOverlay
+          key={prepStory.id}
+          scene={prepStory}
+          onDone={() => {
+            markSeen(prepStory.id);
+            setStoryTick((t) => t + 1);
+          }}
+        />
+      )}
       {chapterCard && (
         <ChapterCard
           onCovered={startMission0}
