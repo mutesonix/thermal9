@@ -1,7 +1,7 @@
 # Preload everything + new loading screen
 - Date: 2026-12-22
 - Agent: claude
-- Branch / PR: claude/project-thread-e4rd35
+- Branch / PR: claude/project-thread-e4rd35 · #52
 - สรุป: โหลดไฟล์ สร้างฉาก Mission 0 และเตรียม shader ทั้งหมดก่อนเข้าเมนู เพื่อไม่ให้กระตุกตอนเล่น พร้อมหน้าโหลดใหม่แบบเมืองโฮโลแกรม
 
 ## What changed
