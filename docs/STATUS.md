@@ -7,6 +7,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | procedural-city | claude | #1 | Procedural downtown maps for Escort and Hunt side ops | open |
 | claude/project-thread-8bricg | claude | #41 | Wave counter shown as days (one wave = one day), text only | open |
 | campaign-reclaim | claude | #2 | OPERATION RECLAIM campaign (reclaim districts, missions, ranks) | open |
+| claude/project-thread-nefgx7 | claude | #49 | Fullscreen / windowed + window size settings (PC app and browser) | open |
 | claude/fob-base-build | claude | #15 | FOB base building in the campaign (dig, rooms, power, adjacency) | merged |
 | claude-gamedev-skills | claude | #3 | Gamedev agent skills for Claude Code | open |
 | agent-rules | claude | #4 | AGENTS.md rules, devlog, docs for multi-agent work | open |

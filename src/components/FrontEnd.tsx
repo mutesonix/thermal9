@@ -1,5 +1,6 @@
 import { FobTacpad } from './FobTacpad';
 import { FrontMenu } from './FrontMenu';
+import { DisplaySettings } from './DisplaySettings';
 import { VolumeSliders } from './VolumeSliders';
 import { useEffect, useState, type ReactNode } from 'react';
 import { GameEngine } from '../game/engine';
@@ -157,6 +158,7 @@ function SettingsPanel({ snap, engine, onClose }: { snap: UISnapshot; engine: Ga
             </Chip>
           ))}
         </SetRow>
+        <DisplaySettings variant="row" />
         <SetRow label="Audio · เสียง">
           <Chip on={!snap.muted} onClick={() => snap.muted && engine.toggleMute()}>
             ON
