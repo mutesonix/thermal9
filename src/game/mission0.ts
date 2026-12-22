@@ -297,7 +297,8 @@ export function mission0Vehicles(): readonly Mission0VehicleSpec[] {
   add('2015_mazda2.glb', X + 19.5, -29.2, Math.PI / 2 + 0.9, { crashed: true });
   add('pack:car', X + 33, -19.8, -Math.PI / 2, { variant: packCar++ });
   add('toyota_hiace_ambulance.glb', X - 36, -19.5, -Math.PI / 2 - 0.2);
-  add('pack:truck', X + 13, -31.5, Math.PI / 2 + 0.05, { variant: packTruck++ });
+  // clear of the corner street light and traffic light it used to stand in
+  add('pack:truck', X + 31, -28.6, Math.PI / 2 + 0.05, { variant: packTruck++ });
 
   // ---- 4) LZ: cars shoved to the kerbs around the pad
   add('2005_toyota_hiace.glb', X - 4.6, -35.5, Math.PI - 0.18);
@@ -440,7 +441,8 @@ export function mission0Furniture(): { file: string; x: number; z: number; face:
     lamp(X + xx + 6, M0.junctionZ + 8.3, Math.PI);
   }
   // car park: lamps along the bay ends
-  for (const xx of [-18, -6, 6]) lamp(X + xx, 25.5, 0);
+  // (the east one sits at the lot edge: in the aisle it stood inside the burning hatchback)
+  for (const xx of [-18, -6, 8.6]) lamp(X + xx, 25.5, 0);
   const J = M0.junctionZ;
   const add = (file: string, list: [number, number, number][]) => {
     for (const [x, z, face] of list) out.push({ file, x, z, face });
@@ -454,7 +456,7 @@ export function mission0Furniture(): { file: string; x: number; z: number; face:
   add('busstop_graffiti.glb', [[X - 8.1, -1.5, Math.PI / 2]]);
   add('dumpster_full_lid_open.glb', [
     [X - 22.5, 0.5, 0.1],
-    [X - 19.5, 34.5, Math.PI],
+    [X - 0.2, 34.6, Math.PI], // in the empty bay by the hospital wall, not in a parked car
     [X + 18.5, -16.8, 0.2],
     [X - 33, -30.5, -0.3],
   ]);
@@ -465,7 +467,7 @@ export function mission0Furniture(): { file: string; x: number; z: number; face:
     [X - 7.6, -44, 2.1],
     [X - 21.8, -15.9, 0.6],
     [X + 23, -31.8, -1.1],
-    [X + 6.3, 16.4, 0.9],
+    [X + 6.3, 15.3, 0.9],
   ]);
   return out;
 }

@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ARENA_X, type Block } from '../../game/arena';
-import { M0, buildMission0Arena } from '../../game/mission0';
+import { M0, buildMission0Arena, mission0Furniture, pushOutOfMission0Obstacles } from '../../game/mission0';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { surfaceTexture } from './cityKit';
 
@@ -113,6 +113,14 @@ export function createMission0Dressing(reg: MaterialRegistry, root: THREE.Object
     }
     for (let x = 14; x < 46; x += 12) poles.push(new THREE.Vector3(X + side * x, 0, J + 9.4), new THREE.Vector3(X + side * (x + 5), 0, J - 9.4));
   }
+  // nothing may stand inside a car or on top of a street light / bin (Tawan, round 6: a lamp post went through a car)
+  const furn = mission0Furniture();
+  const blocked = (x: number, z: number, r: number) => {
+    const q = pushOutOfMission0Obstacles(x, z, r);
+    if (Math.abs(q.x - x) + Math.abs(q.z - z) > 1e-3) return true;
+    return furn.some((f) => Math.hypot(f.x - x, f.z - z) < r + 0.9);
+  };
+  for (let i = poles.length - 1; i >= 0; i--) if (blocked(poles[i].x, poles[i].z, 0.4)) poles.splice(i, 1);
   const POLE_H = 9;
   const poleMesh = inst(new THREE.CylinderGeometry(0.11, 0.16, POLE_H, 7).translate(0, POLE_H / 2, 0), polePair, poles.length, true);
   const armMesh = inst(new THREE.BoxGeometry(1.8, 0.1, 0.1), polePair, poles.length);
@@ -310,6 +318,8 @@ export function createMission0Dressing(reg: MaterialRegistry, root: THREE.Object
     railCurve.getTangentAt(t, tmpB);
     // piers on the kerbs only, never in a carriageway
     if (Math.abs(tmpA.z - J) < M0.crA + 1 && Math.abs(tmpA.x - X) > 8) tmpA.z = J + (M0.crA + 2.2);
+    // and never through a parked car: slide along the line until clear
+    for (let k = 0; k < 8 && blocked(tmpA.x, tmpA.z, 1.2); k++) tmpA.z += 1.5;
     pierSpots.push([tmpA.x, tmpA.z, Math.atan2(tmpB.x, tmpB.z)]);
   }
   const pier = inst(new THREE.BoxGeometry(1.7, DECK_Y - 0.6, 1.7).translate(0, (DECK_Y - 0.6) / 2, 0), railPair, pierSpots.length, true);

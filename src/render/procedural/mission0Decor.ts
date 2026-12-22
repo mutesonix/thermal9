@@ -990,9 +990,11 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
       }
     }
   }
-  const fobBagPair = pairFor(0.27, 0x5a5447, 0.07);
+  const fobBagPair = pairFor(0.34, 0x6a6452, 0.08);
   const fobBags = instanced(new THREE.SphereGeometry(0.5, 10, 6), fobBagPair, bagSpots.length, true);
   fobBags.count = 0;
+  // its bounds were taken while every bag still sat at the origin, so it was culled and never drawn (round 6)
+  fobBags.frustumCulled = false;
   let bagsT = -1;
   const stepBags = (dt: number, placed: boolean) => {
     if (!placed) {

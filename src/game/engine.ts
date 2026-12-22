@@ -2345,7 +2345,8 @@ export class GameEngine {
       yaw: baseYaw,
     });
 
-    const hitProb = this.mission0 ? 0.94 : hitPct / 100;
+    // Mission 0: the traffic police are no marksmen, about every other round misses (Tawan, round 6: tenser)
+    const hitProb = this.mission0 ? (op.m0Post ? 0.5 : 0.9) : hitPct / 100;
     const splash = wDef?.splash;
     const speed = splash ? 58 : 130; // grenades / rockets are slow enough to see
     const ammoId = op.weapon?.attachments.find((a) => AMMO_TYPE_OF[a]);
