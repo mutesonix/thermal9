@@ -4,7 +4,9 @@ import type { ArenaLayout, Block } from '../../game/arena';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { buildSedanV3 } from '../assets/sedan';
 import { arenaTextures, boxProjectUVs, detailedPair } from './arenaTextures';
-import { buildKitMeshes, kitHandles, type CityKit } from './cityKit';
+import { buildKitMeshes, kitHandles, worldDetail, type CityKit } from './cityKit';
+import { buildArenaDressing, dressingHandles, type StreetDressing } from './streetDressing';
+import type { StreetKit } from './streetKit';
 
 // Meshes for the side-op maps (round 17). Everything static is merged per material, so a whole alley is
 // a dozen draw calls; it is built when the op starts and thrown away when the team comes home.
@@ -22,6 +24,8 @@ function rng(seed: number) {
 
 export interface ArenaMeshes {
   group: THREE.Group;
+  /** Mission 0's street detail on a side-op map (null without the street kit, and on Mission 0 itself) */
+  dressing: StreetDressing | null;
   dispose: () => void;
 }
 
@@ -31,7 +35,8 @@ const _e = new THREE.Euler();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 
-export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: CityKit | null = null): ArenaMeshes {
+export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: CityKit | null = null, streetKit: StreetKit | null = null): ArenaMeshes {
+  const dress = L.kind === 'mission0' ? null : streetKit;
   const group = new THREE.Group();
   group.name = 'side-op-arena';
   const pairs: DualMaterialPair[] = [];
@@ -94,7 +99,7 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
     else put(pair, new THREE.PlaneGeometry(s.x1 - s.x0, s.z1 - s.z0).rotateX(-Math.PI / 2), (s.x0 + s.x1) / 2, y, (s.z0 + s.z1) / 2);
   }
   // grime / puddle patches on the walkable ground (cooler, wet). Mission 0 dresses its own ground (mission0Decor)
-  if (L.kind !== 'mission0') {
+  if (L.kind !== 'mission0' && !dress) {
     const r = rng(L.seed ^ 0x51ab);
     for (const w of L.walk) {
       const n = Math.floor(((w.x1 - w.x0) * (w.z1 - w.z0)) / 60);
@@ -106,7 +111,7 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
   }
 
   // round 19: litter across the walkable ground (paper, cans, chunks of plaster) so it doesn't read as a clean slab
-  if (L.kind !== 'mission0') {
+  if (L.kind !== 'mission0' && !dress) {
     const r = rng(L.seed ^ 0x7a11);
     for (const w of L.walk) {
       const n = Math.floor(((w.x1 - w.x0) * (w.z1 - w.z0)) / 9);
@@ -120,6 +125,7 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
   const cars: Block[] = [];
   for (const k of L.blocks) {
     if (kit && kitHandles(k, kit)) continue;
+    if (dress && dressingHandles(k, dress)) continue;
     const ry = k.rot ?? 0;
     const r = rng(k.seed ?? Math.floor(k.x * 131 + k.z * 977));
     switch (k.kind) {
@@ -274,6 +280,7 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
   const tx = arenaTextures();
   const asphaltSet = new Set<DualMaterialPair>([mat.ground, mat.walk, mat.gravel]);
   const concreteSet = new Set<DualMaterialPair>([...mat.concrete, mat.trim, mat.rubble, mat.pad]);
+  const groundNvg = (p: DualMaterialPair) => detailedPair(p, tx.asphalt, 0, 0.075).nvg;
   const metalSet = new Set<DualMaterialPair>([mat.metal, mat.dumpster, mat.warmUnit]);
   for (const [basePair, list] of parts) {
     const geo = mergeGeometries(list, false);
@@ -281,7 +288,10 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
     if (!geo) continue;
     geos.push(geo);
     let pair = basePair;
-    if (asphaltSet.has(basePair)) {
+    if (dress && asphaltSet.has(basePair)) {
+      // Mission 0's cracked asphalt; the walled compound stands on the broken-up version of it
+      pair = L.kind === 'compound' ? worldDetail(basePair, groundNvg(basePair), 'asphalt_broken', 8, 0.24, 0.4) : worldDetail(basePair, groundNvg(basePair), 'asphalt_cracked', 9, 0.2, 0.38);
+    } else if (asphaltSet.has(basePair)) {
       boxProjectUVs(geo, 7);
       pair = detailedPair(basePair, tx.asphalt, 0.45, 0.075);
     } else if (concreteSet.has(basePair)) {
@@ -327,10 +337,14 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
 
   const kitMeshes = kit ? buildKitMeshes(L, reg, kit) : null;
   if (kitMeshes) group.add(kitMeshes.group);
+  const dressing = dress ? buildArenaDressing(L, reg, dress) : null;
+  if (dressing) group.add(dressing.group);
 
   return {
     group,
+    dressing,
     dispose() {
+      dressing?.dispose();
       kitMeshes?.dispose();
       for (const m of meshes) reg.unbind(m);
       group.traverse((o) => {

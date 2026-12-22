@@ -43,6 +43,9 @@ import { createMission0Decor, type Mission0Decor } from './procedural/mission0De
 import { rotorWash } from './fx/rotorWash';
 import { preloadPsxHuman, spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
 import { buildArena, type ArenaKind, type ArenaLayout } from '../game/arena';
+import { buildFobDressing, type StreetDressing } from './procedural/streetDressing';
+import { getStreetKit, loadStreetKit } from './procedural/streetKit';
+import type { DecorPuff } from './procedural/streetAtmosphere';
 import { loadMission0Layout, mission0LayoutVersion } from '../game/mission0Layout';
 import { collectMaterials, gpuIdle, loadersIdle, materialSwatches, nextPaint, pinPrograms, withEverythingVisible } from './warmup';
 import { getCityKit, loadCityKit } from './procedural/cityKit';
@@ -812,6 +815,8 @@ export class DroneRenderer {
     this.scheduleNextFrame();
   }
 
+  /** Mission 0's street detail along the FOB avenue */
+  private fobStreet: StreetDressing | null = null;
   private alleys: Alley[] = [];
 
   /**
@@ -832,7 +837,7 @@ export class DroneRenderer {
     for (const top of this.scene.children) {
       const name = top.name || '';
       const fort = name.startsWith('Fortifications');
-      if (!(fort || /^(GlbVehicles|GlbStreetProps|SceneDressing|GlbBuildings)$/.test(name))) continue;
+      if (!(fort || /^(GlbVehicles|GlbStreetProps|SceneDressing|FobStreetDressing|GlbBuildings)$/.test(name))) continue;
       if (!top.visible) continue;
       top.traverse((o) => {
         const mesh = o as THREE.Mesh;
@@ -912,6 +917,7 @@ export class DroneRenderer {
         });
     };
     // round 30: city kit for the procedural side-op maps, loaded in the background (not on the loading screen)
+    void loadStreetKit().catch((err) => console.warn('[GLB] street kit skipped', err));
     void loadCityKit().catch((err) => console.warn('[GLB] city kit skipped', err));
     // Ground layout is order-dependent (site mask): city roads -> buildings -> vegetation
     const groundChain = (async () => {
@@ -924,7 +930,7 @@ export class DroneRenderer {
         IS_PHONE ? Promise.resolve(null) : soft(loadForest(this.scene, this.reg), 'forest'),
         soft(Promise.resolve().then(() => buildGrass(this.scene, this.reg, site, { count: this.isSoftwareGl || IS_PHONE ? 5000 : LITE_RENDER ? 12000 : 26000 })), 'grass'),
       ]);
-      return { city, forest };
+      return { city, buildings, forest };
     })();
     const [, , , , ground, props] = await Promise.all([
       soft(this.glbZombies.load(), 'zombies'),
@@ -944,7 +950,18 @@ export class DroneRenderer {
     ]);
     const { city, forest } = ground;
     if (this.disposed) return;
-    this.glbVehicles.populate(this.scene);
+    const kit = await loadStreetKit().catch(() => null);
+    if (this.disposed) return;
+    this.glbVehicles.populate(this.scene, kit, this.alleys);
+    if (kit) {
+      this.fobStreet = buildFobDressing(this.reg, kit, {
+        halfW: WAVE_CONFIG.CORRIDOR_HALF_W,
+        buildings: ground.buildings,
+        alleys: this.alleys,
+        free: (x, z, r) => site.get(x, z) !== Cell.Building && site.get(x + r, z) !== Cell.Building && site.get(x - r, z) !== Cell.Building && !this.glbVehicles.near(x, z, r + 0.6),
+      });
+      this.scene.add(this.fobStreet.group);
+    }
     if (this.glbVehicles.ready) {
       // GLB wrecks take the procedural sedans' / trucks' spots (see GlbVehicles.populate)
       this.envHandles.proceduralVehicles.forEach((v) => (v.visible = false));
@@ -1059,7 +1076,7 @@ export class DroneRenderer {
     let dropSwatches = () => {};
     try {
       await step('characters', async () => {
-        await Promise.all([loadMission0Layout(), loadCityKit(), ...characters.map(preloadPsxHuman)]);
+        await Promise.all([loadMission0Layout(), loadCityKit(), loadStreetKit(), ...characters.map(preloadPsxHuman)]);
       });
       await step('mission 0 scene', async () => {
         // phones: too little memory to hold a second scene
@@ -2198,8 +2215,8 @@ export class DroneRenderer {
     colorHex: number,
     baseOpacity: number
   ) {
-    // Mission 0's burning street needs room for its smoke columns
-    const cap = (this.currentQuality === 'HIGH' ? 200 : 70) * (this.engine.sideOp?.arena.kind === 'mission0' ? 2 : 1);
+    // the burning streets of Mission 0 and the side ops need room for their smoke columns
+    const cap = (this.currentQuality === 'HIGH' ? 200 : 70) * (this.engine.sideOp ? 2 : 1);
     if (this.smokePuffs.length >= cap) {
       const old = this.smokePuffs.shift()!;
       this.scene.remove(old.sprite);
@@ -2229,6 +2246,24 @@ export class DroneRenderer {
       baseOpacity,
     });
   }
+
+  /** smoke a dressed map asks for: drain steam, rotor dust, flare and wreck plumes, columns over burning blocks */
+  private readonly spawnDecorPuff = (mx: number, my: number, mz: number, kind: DecorPuff) => {
+    const nvg = this.currentOptic === 'nvg';
+    if (kind === 'dust') {
+      // rotor wash: low, wide, fast-spreading grit
+      this.spawnSmokePuff(mx, my, mz, (Math.random() - 0.5) * 2.4, 0.5 + Math.random() * 0.4, (Math.random() - 0.5) * 2.4, 0.8, 4.2, 1.8, nvg ? 0x4a4a40 : 0x9a9a98, 0.42);
+    } else if (kind === 'tower') {
+      // the city burning: tall, slow columns leaning off with the wind
+      this.spawnSmokePuff(mx, my, mz, 0.7 + (Math.random() - 0.5) * 0.3, 2.4 + Math.random() * 0.8, -0.35, 2.6, 11, 9.5, nvg ? 0x161412 : 0x7c7c7c, 0.42);
+    } else if (kind === 'flare') {
+      this.spawnSmokePuff(mx, my, mz, 0.2 + (Math.random() - 0.5) * 0.3, 0.9 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3, 0.18, 1.6, 2.6, nvg ? 0x7a4a44 : 0xd8d8d8, 0.35);
+    } else if (kind === 'plume') {
+      this.spawnSmokePuff(mx, my, mz, 0.5 + (Math.random() - 0.5) * 0.3, 2.2 + Math.random() * 0.6, -0.25, 1.2, 6.5, 7.0, nvg ? 0x1a1816 : 0x8c8c8c, 0.5);
+    } else {
+      this.spawnSmokePuff(mx, my, mz, 0.26 + (Math.random() - 0.5) * 0.22, 1.35 + Math.random() * 0.35, -0.2 + (Math.random() - 0.5) * 0.18, 0.36, 1.65, 3.0, nvg ? 0x9aa29a : 0xe8ecf0, 0.44);
+    }
+  };
 
   private handleThermalEvent(ev: ThermalEvent) {
     const isNvg = this.currentOptic === 'nvg';
@@ -2893,12 +2928,13 @@ export class DroneRenderer {
       | { kind: 'box'; rig: ReturnType<typeof buildCivilianRig>; dispose: () => void }
       | null;
     decor: Mission0Decor | null;
-    kit: boolean;
+    /** which model kits it was built with (a kit that arrives late rebuilds the map) */
+    kit: string;
   } | null = null;
   private extractionSmoke = 0;
 
   private buildArenaView(arena: ArenaLayout, withCiv: boolean): NonNullable<DroneRenderer['arenaView']> {
-    const meshes = buildArenaMeshes(arena, this.reg, getCityKit());
+    const meshes = buildArenaMeshes(arena, this.reg, getCityKit(), getStreetKit());
     this.scene.add(meshes.group);
     let civ: NonNullable<DroneRenderer['arenaView']>['civ'] = null;
     if (withCiv) {
@@ -2915,7 +2951,7 @@ export class DroneRenderer {
       }
     }
     const decor = arena.kind === 'mission0' ? createMission0Decor(this.reg, this.scene) : null;
-    return { seed: arena.seed, kind: arena.kind, meshes, civ, decor, kit: !!getCityKit() };
+    return { seed: arena.seed, kind: arena.kind, meshes, civ, decor, kit: kitsIn() };
   }
 
   private syncArena(dt: number) {
@@ -2923,7 +2959,7 @@ export class DroneRenderer {
     const seed = s ? s.arena.seed : -1;
     const kind = s ? s.arena.kind : '';
     // the city kit finished loading after the op started: rebuild the map with it
-    const kitLate = !!this.arenaView && !this.arenaView.kit && !!getCityKit();
+    const kitLate = !!this.arenaView && this.arenaView.kit !== kitsIn();
     if (this.arenaView && (this.arenaView.seed !== seed || this.arenaView.kind !== kind || kitLate)) {
       this.arenaView.meshes.dispose();
       this.arenaView.civ?.dispose();
@@ -2931,7 +2967,11 @@ export class DroneRenderer {
       this.arenaView = null;
       this.cameraSnap = true;
     }
-    if (!s) return;
+    if (this.fobStreet) this.fobStreet.group.visible = !s; // a side op is fought 2 km away
+    if (!s) {
+      this.fobStreet?.update({ dt: this.engine.pausedByModal ? 0 : dt, elapsed: this.elapsed, x: this.targetX, z: this.targetZ, spawnPuff: this.spawnDecorPuff });
+      return;
+    }
     if (!this.arenaView) {
       const warm = this.warmMission0;
       if (kind === 'mission0' && warm && warm.layout === mission0LayoutVersion()) {
@@ -2946,7 +2986,6 @@ export class DroneRenderer {
     const decor = this.arenaView.decor;
     if (decor) {
       this.engine.setMission0HeliDown(decor.heliDown());
-      const nvg = this.currentOptic === 'nvg';
       decor.update({
         dt,
         elapsed: this.elapsed,
@@ -2954,23 +2993,10 @@ export class DroneRenderer {
         crashT: this.engine.getMission0CrashT(),
         camera: this.camera,
         extraction: s.arena.extraction,
-        spawnPuff: (mx, my, mz, kind) => {
-          if (kind === 'dust') {
-            // rotor wash: low, wide, fast-spreading grit
-            this.spawnSmokePuff(mx, my, mz, (Math.random() - 0.5) * 2.4, 0.5 + Math.random() * 0.4, (Math.random() - 0.5) * 2.4, 0.8, 4.2, 1.8, nvg ? 0x4a4a40 : 0x9a9a98, 0.42);
-          } else if (kind === 'tower') {
-            // the city burning: tall, slow columns leaning off with the wind
-            this.spawnSmokePuff(mx, my, mz, 0.7 + (Math.random() - 0.5) * 0.3, 2.4 + Math.random() * 0.8, -0.35, 2.6, 11, 9.5, nvg ? 0x161412 : 0x7c7c7c, 0.42);
-          } else if (kind === 'flare') {
-            this.spawnSmokePuff(mx, my, mz, 0.2 + (Math.random() - 0.5) * 0.3, 0.9 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3, 0.18, 1.6, 2.6, nvg ? 0x7a4a44 : 0xd8d8d8, 0.35);
-          } else if (kind === 'plume') {
-            this.spawnSmokePuff(mx, my, mz, 0.5 + (Math.random() - 0.5) * 0.3, 2.2 + Math.random() * 0.6, -0.25, 1.2, 6.5, 7.0, nvg ? 0x1a1816 : 0x8c8c8c, 0.5);
-          } else {
-            this.spawnSmokePuff(mx, my, mz, 0.26 + (Math.random() - 0.5) * 0.22, 1.35 + Math.random() * 0.35, -0.2 + (Math.random() - 0.5) * 0.18, 0.36, 1.65, 3.0, nvg ? 0x9aa29a : 0xe8ecf0, 0.44);
-          }
-        },
+        spawnPuff: this.spawnDecorPuff,
       });
     }
+    this.arenaView.meshes.dressing?.update({ dt: this.engine.pausedByModal ? 0 : dt, elapsed: this.elapsed, x: this.targetX, z: this.targetZ, spawnPuff: this.spawnDecorPuff });
     const civView = this.arenaView.civ;
     if (civView && s.civ) {
       if (civView.kind === 'psx') {
@@ -3563,6 +3589,9 @@ export class DroneRenderer {
     }
   }
 }
+
+/** the model kits that are loaded: the side-op maps are rebuilt when this changes */
+const kitsIn = () => `${getCityKit() ? 'city' : ''}|${getStreetKit() ? 'street' : ''}`;
 
 function detectSoftwareWebGL(): boolean {
   try {

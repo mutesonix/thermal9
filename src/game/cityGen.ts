@@ -222,6 +222,14 @@ export function buildDowntown(seed: number, mode: 'escort' | 'hold'): ArenaLayou
   }
 
   wrecksAndFurniture(RDress, av, cr, xL, xR, zT, zB, route, blocks);
+  // no car parked inside another one (their nav boxes would merge and the models clip): the later one goes, and
+  // so do cones and light barriers that ended up under a car
+  const solid = blocks.filter((b) => b.kind === 'car' || b.kind === 'cone' || b.kind === 'barrier').sort((p, q) => Number(q.kind === 'car') - Number(p.kind === 'car'));
+  const kept: Block[] = [];
+  for (const b of solid) {
+    if (kept.some((c) => boxesOverlap(c, b))) blocks.splice(blocks.indexOf(b), 1);
+    else if (b.kind === 'car') kept.push(b);
+  }
   // the wrecked sedans are full procedural meshes: keep the ones nearest the action
   const centre = route[Math.floor(route.length / 2)];
   const cars = blocks.filter((b) => b.kind === 'car').sort((p, q) => D(p, centre) - D(q, centre));
@@ -245,6 +253,22 @@ function pointOn(route: Pt[], s: number): Pt {
     left -= seg;
   }
   return { ...route[route.length - 1] };
+}
+
+/** two turned ground boxes overlap (separating axis test) */
+function boxesOverlap(a: Block, b: Block): boolean {
+  const axes = (k: Block) => {
+    const c = Math.cos(k.rot ?? 0);
+    const s = Math.sin(k.rot ?? 0);
+    return [{ x: c, z: -s, h: k.w / 2 }, { x: s, z: c, h: k.d / 2 }];
+  };
+  const A = axes(a);
+  const B = axes(b);
+  for (const u of [...A, ...B]) {
+    const reach = (ax: typeof A) => ax.reduce((n, v) => n + Math.abs(v.x * u.x + v.z * u.z) * v.h, 0);
+    if (Math.abs((a.x - b.x) * u.x + (a.z - b.z) * u.z) >= reach(A) + reach(B)) return false;
+  }
+  return true;
 }
 
 /** nearest graph node straight along `dir` from p */
