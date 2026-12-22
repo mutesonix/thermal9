@@ -117,6 +117,7 @@ import {
   recordMissionFailed,
   missionDue,
   nextMissionWave,
+  noteCampaignDay,
   takePendingRewards,
   type CampaignOp,
   type OpReport,
@@ -1341,6 +1342,7 @@ export class GameEngine {
     }
     SoundEngine.init();
     SoundEngine.playWaveStart();
+    if (this.campaign && !this.sideOp && !this.mission0) noteCampaignDay();
 
     this.phase = 'COMBAT';
     this.waveTotalXp = 0;

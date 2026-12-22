@@ -22,7 +22,7 @@ import { TargetDesignator } from './components/TargetDesignator';
 import { StoryPortrait, StorySceneOverlay } from './components/StoryScene';
 import { ChapterCard, Mission0Hud } from './components/Mission0Hud';
 import { getCampaign, newCampaign } from './game/campaign';
-import { SPEAKER_META, sceneById, type StoryScene } from './game/story';
+import { SPEAKER_META, markSeen, prepScene, sceneById, type StoryScene } from './game/story';
 import { AirdropModal, BriefingModal, DebugOverlay, DebriefModal, GameOverModal, PromotionModal } from './components/Modals';
 import { ModelLab } from './lab/ModelLab';
 import { CityLab } from './lab/CityLab';
@@ -269,9 +269,17 @@ function GameApp() {
   }, [booted, worldReady, startMission0]);
 
   // Sync modal pause flag to engine
+  // Between-day conversations + Hive pre/recon scenes: shown in the campaign prep break before deploying
+  const [storyTick, setStoryTick] = useState(0);
+  const prepStory: StoryScene | null =
+    snap.campaign && snap.phase === 'PREP' && !snap.sideOp && !snap.mission0 && !menuMode && !previewStory && !snap.pendingDebrief && !snap.pendingAirdrop && !snap.pendingPromotionModal && !showArmory && !showSideOps && !showBriefing
+      ? prepScene(snap.campaign)
+      : null;
+  void storyTick;
+
   useEffect(() => {
-    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null || previewStory !== null);
-  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode, previewStory]);
+    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null || previewStory !== null || prepStory !== null);
+  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode, previewStory, prepStory]);
 
   // Global tactical hotkeys
   useEffect(() => {
@@ -670,6 +678,16 @@ function GameApp() {
         </div>
       )}
       {previewStory && <StorySceneOverlay scene={previewStory} onDone={() => setPreviewStory(null)} />}
+      {prepStory && (
+        <StorySceneOverlay
+          key={prepStory.id}
+          scene={prepStory}
+          onDone={() => {
+            markSeen(prepStory.id);
+            setStoryTick((t) => t + 1);
+          }}
+        />
+      )}
       {chapterCard && (
         <ChapterCard
           onCovered={startMission0}
