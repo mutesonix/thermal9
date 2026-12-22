@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { frameDue } from '../frameCap';
 
 /**
  * Turbulent smoke drifting across the held last frame of the intro (domain-warped fbm in a fragment
@@ -83,6 +84,7 @@ export function TitleFx() {
     const t0 = performance.now();
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
+      if (!frameDue(now)) return;
       gl.uniform2f(uRes, c.width, c.height);
       gl.uniform1f(uT, reduce ? 0 : (now - t0) / 1000);
       gl.clearColor(0, 0, 0, 0);

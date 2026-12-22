@@ -1,6 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import type { DroneRenderer } from '../render/DroneRenderer';
 import type { GameEngine } from '../game/engine';
+import { frameDue } from '../frameCap';
 
 /**
  * Track-box symbology for the selected operator (replaces the ground ring):
@@ -27,8 +28,9 @@ export function SelectionTracker({
 
   useEffect(() => {
     let raf = 0;
-    const loop = () => {
+    const loop = (ts: number) => {
       raf = requestAnimationFrame(loop);
+      if (!frameDue(ts)) return;
       const g = groupRef.current;
       const r = rendererRef.current;
       if (!g || !r) return;
