@@ -131,10 +131,13 @@ export interface EnemyEntity {
   /** side ops on grid maps: countdown to the next street-graph re-route check */
   navT?: number;
   focusCiv?: boolean;
-  /** Escort / Hunt: points on the way round a parked car, seconds until the next look for one, and until cars block again */
+  /** side ops: points on the way round scenery, and seconds until the next look for one */
   detour?: { x: number; z: number }[];
   detourCd?: number;
-  carGhost?: number;
+  /** side ops: how often it has been pinned; out of the player's sight right now (checked every `seenCd` s) */
+  stuckN?: number;
+  unseen?: boolean;
+  seenCd?: number;
   /** Lateral velocity (m/s), eased toward the lane target so heading changes stay smooth */
   vx?: number;
   /** round 28: still coming down a side alley toward the avenue (main map) */

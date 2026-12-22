@@ -57,7 +57,7 @@ import {
   type TurretId,
 } from '../config/fob';
 import { LITE_RENDER } from './device';
-import { CAR_NAV_R, NavField, NavGrid, buildCarNav, pushOutOfBoxes, type Alley } from './nav';
+import { BIG_NAV_R, CAR_NAV_R, NavField, NavGrid, bodyFits, buildCarNav, pushOutOfBoxes, type Alley } from './nav';
 import { SoundEngine } from './audio';
 import {
   addToVault,
@@ -92,6 +92,8 @@ import {
   SIDE_OP_RULES,
   blackSiteReady,
   buildSideOpQueue,
+  sideOpHpBonus,
+  sideOpJuggernaut,
   markBlackSiteUsed,
   SIDE_OP_ORDER,
   type SideOpId,
@@ -823,13 +825,80 @@ export class GameEngine {
   /** Mission 0: walking distance to the team / to the VIP round the cars, refreshed as they move */
   private chaseFields: { layout: number; arena: ArenaLayout; team: NavField; civ: NavField; teamKey: string; civKey: string } | null = null;
 
-  /** Escort / Hunt: parked cars and the open ground round them (null on the other maps) */
-  private carNav: ReturnType<typeof buildCarNav> = null;
+  /** side ops: the scenery that blocks infected and the open ground round it (null on the FOB map and in Mission 0) */
+  private carNav: ReturnType<typeof buildCarNav> | null = null;
+
+  // ---- what the drone sees on a side op. The renderer posts its real camera every frame; before the first
+  // post (and headless) the default framing over the team is assumed.
+  private droneView: { m: ArrayLike<number>; x: number; y: number; z: number } | null = null;
+  private tallBlocks: { x0: number; x1: number; z0: number; z1: number; h: number }[] = [];
+
+  /** view-projection matrix (column-major) and position of the camera */
+  public setDroneView(m: ArrayLike<number>, x: number, y: number, z: number) {
+    this.droneView = { m, x, y, z };
+  }
+
+  /** a standing body at (x, z) could be seen by the player right now: inside the frame and not behind a building */
+  public onCamera(x: number, z: number): boolean {
+    const n = this.operators.length;
+    if (!n) return true;
+    let tx = 0;
+    let tz = 0;
+    for (const o of this.operators) {
+      tx += o.x / n;
+      tz += o.z / n;
+    }
+    const v = this.droneView;
+    let cam: { x: number; y: number; z: number };
+    // (a view still hanging over the FOB map says nothing about this one)
+    if (v && Math.hypot(v.x - tx, v.z - tz) < 90) {
+      cam = v;
+      const { m } = v;
+      const inFrame = (y: number) => {
+        const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+        if (w <= 0) return false;
+        const px = (m[0] * x + m[4] * y + m[8] * z + m[12]) / w;
+        const py = (m[1] * x + m[5] * y + m[9] * z + m[13]) / w;
+        return Math.abs(px) < 1.06 && Math.abs(py) < 1.06;
+      };
+      if (!inFrame(0) && !inFrame(1.9)) return false;
+    } else {
+      const lookZ = tz - (this.sideOp && this.sideOp.arena.routeLen > 0 ? 5 : 2);
+      cam = { x: tx, y: 74, z: lookZ + 30 };
+      if (Math.abs(x - tx) > 40 || Math.abs(z - lookZ) > 25) return false;
+    }
+    // sight line to the head against the buildings
+    const dx = cam.x - x;
+    const dz = cam.z - z;
+    const dy = cam.y - 1.9;
+    for (const b of this.tallBlocks) {
+      const top = Math.min(1, (b.h - 1.9) / dy); // the line is above the roof beyond this
+      if (top <= 0) continue;
+      let t0 = 0;
+      let t1 = top;
+      for (const [p, d, lo, hi] of [[x, dx, b.x0, b.x1], [z, dz, b.z0, b.z1]]) {
+        if (Math.abs(d) < 1e-6) {
+          if (p < lo || p > hi) t1 = -1;
+          continue;
+        }
+        const a = (lo - p) / d;
+        const c = (hi - p) / d;
+        t0 = Math.max(t0, Math.min(a, c));
+        t1 = Math.min(t1, Math.max(a, c));
+      }
+      if (t0 < t1) return false;
+    }
+    return true;
+  }
+
+  private navGridFor(e: EnemyEntity) {
+    return e.radius > 1 ? this.carNav?.big : this.carNav?.grid;
+  }
 
   /** where to walk right now to get to (gx, gz): the point itself, or the next corner of the way round a car */
   private roundCars(e: EnemyEntity, gx: number, gz: number, dt: number): { x: number; z: number } {
-    const grid = this.carNav?.grid;
-    if (!grid || (e.carGhost ?? 0) > 0) return { x: gx, z: gz };
+    const grid = this.navGridFor(e);
+    if (!grid) return { x: gx, z: gz };
     e.detourCd = Math.max(0, (e.detourCd ?? 0) - dt);
     if (grid.clearLine(e.x, e.z, gx, gz)) {
       e.detour = undefined;
@@ -845,6 +914,9 @@ export class GameEngine {
       if (way.length === 1 && Math.hypot(way[0].x - e.x, way[0].z - e.z) < 0.4) return null;
       return k < 0 && e.detourCd === 0 ? null : way[0];
     };
+    // the target has moved on since this way was found: look again
+    const end = e.detour?.[e.detour.length - 1];
+    if (end && e.detourCd === 0 && Math.hypot(end.x - gx, end.z - gz) > 3) e.detour = undefined;
     let p = next();
     if (!p && e.detourCd === 0) {
       e.detourCd = 0.3;
@@ -1682,7 +1754,8 @@ export class GameEngine {
    * Side ops are fought out in the open street: contacts come down the avenue as usual, but a share
    * break out of the side alleys at close range and some circle in BEHIND the team (between it and the wire).
    */
-  private spawnSideOpContact(type: EnemyTypeId) {
+  /** false = nowhere out of the player's sight right now, try again shortly */
+  private spawnSideOpContact(type: EnemyTypeId): boolean {
     const s = this.sideOp!;
     const L = s.arena;
     const big = type === 'JUG' || type === 'TYR';
@@ -1699,27 +1772,84 @@ export class GameEngine {
       e.vx = 0;
       e.vz = 0;
       e.focusCiv = !!s.civ && !big && Math.random() < 0.25;
-      return;
+      return true;
     }
     // route maps: contacts come out of the side passages / cross streets around the team, mostly ahead,
     // some from behind; the big ones always come up the far end
     let pool = L.spawns;
+    let from: 'ahead' | 'behind' | 'any' = 'any';
     if (L.routeLen > 0) {
       const ahead = L.spawns.filter((p) => p.along > s.progress + 6 && p.along < s.progress + 55);
       const behind = L.spawns.filter((p) => p.along <= s.progress + 6 && p.along > s.progress - 30);
       const r = Math.random();
-      pool = big || r < 0.12 ? [L.spawns[0]] : r < 0.12 + SIDE_OP_RULES.REAR_PCT[s.id] && behind.length ? behind : ahead.length ? ahead : L.spawns;
+      from = !big && r >= 0.12 && r < 0.12 + SIDE_OP_RULES.REAR_PCT[s.id] ? 'behind' : 'ahead';
+      pool = big || r < 0.12 ? [L.spawns[0]] : from === 'behind' && behind.length ? behind : ahead.length ? ahead : L.spawns;
     }
-    const sp = pool[Math.floor(Math.random() * pool.length)];
-    this.spawnEnemy(type, sp.x + (Math.random() - 0.5) * 1.6, sp.z + (Math.random() - 0.5) * 1.6);
+    // nobody materialises in front of the camera: a way in that is out of frame or behind a building, else any
+    // such spot on open ground, else hold this one back for a moment (the team and the drone keep moving)
+    const unseen = (p: { x: number; z: number }) => this.nearestTeamDist(p.x, p.z) > 11 && !this.onCamera(p.x, p.z);
+    const nav = this.navGridAt(big);
+    const jitter = (p: { x: number; z: number }) => {
+      const q = { x: p.x + (Math.random() - 0.5) * 1.6, z: p.z + (Math.random() - 0.5) * 1.6 };
+      const c = nav ? nav.nearestOpen(q.x, q.z) : -1;
+      return c < 0 ? q : { x: nav!.cellX(c), z: nav!.cellZ(c) };
+    };
+    const ways = pool.map((p) => ({ p, at: jitter(p) })).filter((w) => unseen(w.at));
+    let sp: { x: number; z: number };
+    let route: { x: number; z: number }[] = [];
+    let rear = false;
+    if (ways.length) {
+      const w = ways[Math.floor(Math.random() * ways.length)];
+      sp = w.at;
+      const mouth = { x: w.p.mouth.x + (Math.random() - 0.5) * 1.2, z: w.p.mouth.z + (Math.random() - 0.5) * 1.2 };
+      // grid maps: walk the streets round the blocks to the mouth
+      route = L.nav ? [...navPath(L.nav, L.walk, sp, mouth), mouth] : [mouth];
+      rear = L.routeLen > 0 && w.p.along < s.progress - 2;
+    } else {
+      const spot = this.unseenGround(from, unseen, big);
+      if (!spot) return false;
+      sp = spot;
+    }
+    this.spawnEnemy(type, sp.x, sp.z);
     const e = this.enemies[this.enemies.length - 1];
-    const mouth = { x: sp.mouth.x + (Math.random() - 0.5) * 1.2, z: sp.mouth.z + (Math.random() - 0.5) * 1.2 };
-    // grid maps: walk the streets round the blocks to the mouth
-    e.route = L.nav ? [...navPath(L.nav, L.walk, sp, mouth), mouth] : [mouth];
+    if (type === 'JUG') {
+      const j = sideOpJuggernaut(this.wave);
+      e.hp = e.maxHp = Math.round(e.maxHp * j.hp);
+      e.armor = Math.round(e.armor * j.armor);
+      e.salvageReward = Math.round(e.salvageReward * Math.max(0.35, j.hp));
+    }
+    e.route = route;
     e.vx = 0;
     e.vz = 0;
     e.focusCiv = !!s.civ && !big && Math.random() < SIDE_OP_RULES.CIV_FOCUS_PCT;
-    if (s.elapsed > 2 && sp.along < s.progress - 2 && Math.random() < 0.12) this.showRadio('CONTACT REAR — THEY ARE BEHIND US!');
+    if (s.elapsed > 2 && rear && Math.random() < 0.12) this.showRadio('CONTACT REAR — THEY ARE BEHIND US!');
+    return true;
+  }
+
+  private navGridAt(big: boolean) {
+    return big ? this.carNav?.big : this.carNav?.grid;
+  }
+
+  /** a random spot on open ground near the team that the player cannot see (null = none found this time) */
+  private unseenGround(from: 'ahead' | 'behind' | 'any', unseen: (p: { x: number; z: number }) => boolean, big: boolean) {
+    const s = this.sideOp!;
+    const nav = this.navGridAt(big);
+    if (!nav) return null;
+    const team = pointAlong(s.arena.route, s.progress);
+    const next = pointAlong(s.arena.route, s.progress + 8);
+    let spare: { x: number; z: number } | null = null;
+    for (let i = 0; i < 90; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = 13 + Math.random() * 45;
+      const c = nav.at(team.x + Math.sin(a) * d, team.z + Math.cos(a) * d);
+      if (c < 0 || !nav.open[c]) continue;
+      const p = { x: nav.cellX(c), z: nav.cellZ(c) };
+      if (!unseen(p)) continue;
+      const fwd = (p.x - team.x) * (next.x - team.x) + (p.z - team.z) * (next.z - team.z);
+      if (from === 'any' || fwd > 0 === (from === 'ahead')) return p;
+      spare ??= p;
+    }
+    return spare;
   }
 
   /** formation slot `idx` of `count` around the team's anchor point on the op map */
@@ -1888,7 +2018,7 @@ export class GameEngine {
       const wp = e.route[0];
       const wd = Math.hypot(wp.x - e.x, wp.z - e.z);
       // (a waypoint under a parked car counts as reached from beside it)
-      const grid = this.carNav?.grid;
+      const grid = this.navGridFor(e);
       if (wd < 1.4 || dist < 6 || (grid && wd < 3.6 && !grid.open[grid.at(wp.x, wp.z)])) e.route.shift();
       else {
         gx = wp.x;
@@ -1924,6 +2054,15 @@ export class GameEngine {
       if (e.suppressionTimer > 0 && isRunnerType(e.type)) spd *= 1 - CLASSES.GUNNER.runnerSlowPct / 100;
       if (e.slowTimer && e.slowTimer > 0) spd *= 0.4;
       if (isRunnerType(e.type)) spd *= this.runnerGait(e, dt);
+      if (this.carNav) {
+        // hurry while the player cannot see them, so starting out of sight costs the op no time
+        e.seenCd = (e.seenCd ?? 0) - dt;
+        if (e.seenCd <= 0) {
+          e.seenCd = 0.25;
+          e.unseen = dist > 18 && !this.onCamera(e.x, e.z);
+        }
+        if (e.unseen) spd = Math.max(spd, Math.min(spd * 1.7, 7));
+      }
       const to = this.roundCars(e, gx, gz, dt);
       let dx = to.x - e.x;
       let dz = to.z - e.z;
@@ -1946,19 +2085,34 @@ export class GameEngine {
         e.vx *= spd / v;
         e.vz *= spd / v;
       }
-      let p = clampToWalk(s.arena.walk, e.x + e.vx * dt, e.z + e.vz * dt, e.radius * 0.8);
-      if (this.mission0) p = pushOutOfMission0Obstacles(p.x, p.z, e.radius * 0.85);
+      let p = { x: e.x + e.vx * dt, z: e.z + e.vz * dt };
       if (this.carNav) {
-        if (e.carGhost && e.carGhost > 0) e.carGhost -= dt;
-        else p = pushOutOfBoxes(this.carNav.cars, p.x, p.z, Math.min(CAR_NAV_R, e.radius * 0.85));
+        // walls: slide along them, never through or across a corner
+        const walk = s.arena.walk;
+        const r = e.radius > 1 ? BIG_NAV_R : Math.min(CAR_NAV_R, e.radius * 0.85);
+        p = pushOutOfBoxes(this.carNav.cars, p.x, p.z, r);
+        if (!bodyFits(walk, p.x, p.z, r)) {
+          if (bodyFits(walk, p.x, e.z, r)) p.z = e.z;
+          else if (bodyFits(walk, e.x, p.z, r)) p.x = e.x;
+          else if (bodyFits(walk, e.x, e.z, r)) p = { x: e.x, z: e.z };
+          else p = clampToWalk(walk, p.x, p.z, r); // shoved off the open ground: back onto it
+        }
+      } else {
+        p = clampToWalk(s.arena.walk, p.x, p.z, e.radius * 0.8);
+        if (this.mission0) p = pushOutOfMission0Obstacles(p.x, p.z, e.radius * 0.85);
       }
       e.speedNow = Math.hypot(p.x - e.x, p.z - e.z) / dt;
       if (this.carNav) {
-        // last resort, so an op can never hang on one contact: pinned for 2 s -> it climbs over
+        // pinned for 2 s: forget the plan and look for a fresh way
         e.stuckT = e.speedNow < spd * 0.2 ? (e.stuckT ?? 0) + dt : 0;
         if (e.stuckT > 2) {
           e.stuckT = 0;
-          e.carGhost = 1.5;
+          e.detour = undefined;
+          e.route = undefined;
+          e.navT = 0;
+          e.stuckN = (e.stuckN ?? 0) + 1;
+          // last resort, so an op can never hang on one contact: out of the player's sight it drops out
+          if (e.stuckN > 3 && !this.onCamera(e.x, e.z)) this.enemies = this.enemies.filter((o) => o !== e);
         }
       }
       if (this.mission0) {
@@ -1997,7 +2151,8 @@ export class GameEngine {
       s.convoyHp = Math.max(0, s.convoyHp - def.fobDps * 1.4);
       if (Math.random() < 0.25) this.showRadio('THE VIP IS TAKING HITS — GET THEM OFF HIM!');
     } else if (near) {
-      this.hurtOperator(near, Math.min(SIDE_OP_RULES.MAUL_CAP, def.fobDps * SIDE_OP_RULES.MAUL_MULT));
+      const hit = Math.min(SIDE_OP_RULES.MAUL_CAP, def.fobDps * SIDE_OP_RULES.MAUL_MULT);
+      this.hurtOperator(near, e.type === 'JUG' && !this.mission0 ? hit * sideOpJuggernaut(this.wave).damage : hit);
     }
   }
 
@@ -2059,7 +2214,12 @@ export class GameEngine {
       while (this.spawnQueue.length > 0 && this.spawnQueue[0].delay <= this.spawnElapsed) {
         const next = this.spawnQueue.shift()!;
         if (this.sideOp) {
-          this.spawnSideOpContact(next.type);
+          if (!this.spawnSideOpContact(next.type)) {
+            // back in line behind whatever is due before then
+            const at = this.spawnElapsed + 0.5;
+            const i = this.spawnQueue.findIndex((q) => q.delay > at);
+            this.spawnQueue.splice(i < 0 ? this.spawnQueue.length : i, 0, { ...next, delay: at });
+          }
           continue;
         }
         // round 28: nobody materialises on screen any more; the vanguard just leans on the alleys
@@ -3774,12 +3934,16 @@ export class GameEngine {
     }
     this.sideOpUsedThisBreak = true;
     this.lastSideOpResult = null;
-    this.hpWaveBonus = def.hpWaveBonus;
+    this.hpWaveBonus = sideOpHpBonus(id, this.wave);
     const kind: ArenaKind = id === 'salvage' ? 'alley' : id === 'convoy' ? 'street' : id === 'hunt' ? 'plaza' : 'compound';
     // campaign: the district's own seed, so a mission map belongs to its district
     const arenaSeed = this.campaign ? (this.campaign.mapSeed ^ (SIDE_OP_ORDER.indexOf(id) + 1) * 0x9e3779b1) >>> 0 : (Math.random() * 1e9) >>> 0;
     const arena = buildArena(kind, arenaSeed);
     this.carNav = buildCarNav(arena);
+    this.droneView = null;
+    this.tallBlocks = arena.blocks
+      .filter((b) => b.h > 2.4 && (b.kind === 'bldg' || b.kind === 'wall' || b.kind === 'container' || b.kind === 'shed'))
+      .map((b) => ({ x0: b.x - b.w / 2, x1: b.x + b.w / 2, z0: b.z - b.d / 2, z1: b.z + b.d / 2, h: b.h }));
     const start = arena.route[0];
     this.fires = [];
     this.flares = [];

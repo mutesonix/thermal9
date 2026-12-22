@@ -25,7 +25,7 @@ export interface SideOpDef {
   maxTeam: number;
   /** seconds on the clock (salvage run only) */
   duration?: number;
-  /** enemies are spawned as if the wave were this many waves later */
+  /** enemies are spawned as if the wave were this many waves later (full bonus from day 16, see sideOpHpBonus) */
   hpWaveBonus: number;
 }
 
@@ -81,7 +81,7 @@ export const SIDE_OPS: Record<SideOpId, SideOpDef> = {
     risk: 4,
     unlockWave: 6,
     maxTeam: 3,
-    hpWaveBonus: 4,
+    hpWaveBonus: 2,
   },
 };
 export const SIDE_OP_ORDER: SideOpId[] = ['salvage', 'convoy', 'hunt', 'blacksite'];
@@ -110,43 +110,68 @@ export const SIDE_OP_RULES = {
   REAR_PCT: { salvage: 0.2, convoy: 0.25, hunt: 0.15, blacksite: 0.3 } as Record<SideOpId, number>,
 };
 
+/**
+ * How hard a side op is on a given day: 0 on day 2 (the squad still carries pistols, and in the campaign the
+ * op is compulsory), 1 on day 16, 1.5 at most. Everything below climbs with it and nothing rolls a day ahead:
+ * the same day always gives about the same op. `bun run check:sideops balance` prints the resulting curve.
+ */
+export const sideOpThreat = (wave: number) => Math.max(0, Math.min(1.5, (wave - 2) / 14));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/**
+ * Added to the wave when infected get their HP and speed. The op's own bonus grows in with the threat; the wave
+ * itself counts for 65% beyond day 2, because three people do not gain firepower as fast as the whole FOB does.
+ */
+export const sideOpHpBonus = (id: SideOpId, wave: number) => Math.round(SIDE_OPS[id].hpWaveBonus * Math.min(1, sideOpThreat(wave)) - 0.35 * Math.max(0, wave - 2));
+
+/** the op's Juggernaut: a young one the pistols can bring down at first, the full-grown one from day 24 */
+export function sideOpJuggernaut(wave: number) {
+  const t = Math.max(0, Math.min(1, (wave - 2) / 22));
+  return { hp: lerp(0.08, 1, Math.pow(t, 2)), armor: lerp(0.15, 1, t), damage: lerp(0.3, 1, t) };
+}
+
 /** Spawn schedule for an op at the given main-wave number */
 export function buildSideOpQueue(id: SideOpId, wave: number): { type: EnemyTypeId; delay: number }[] {
   const q: { type: EnemyTypeId; delay: number }[] = [];
+  const T = sideOpThreat(wave);
+  /** weight of a type that first shows up on day `from` (a few) and is at full strength 12 days later */
+  const by = (from: number, w: number) => (wave < from ? 0 : w * Math.min(1, (wave - from + 2) / 14));
   const pick = (w: [EnemyTypeId, number][]) => {
     let r = Math.random() * w.reduce((s, [, v]) => s + v, 0);
     for (const [k, v] of w) if ((r -= v) <= 0) return k;
     return w[0][0];
   };
   if (id === 'salvage') {
-    // continuous trickle that thickens toward the end of the clock
+    // continuous trickle that thickens toward the end of the clock (the last third is dangerous, and rich)
     const dur = SIDE_OPS.salvage.duration!;
     let t = 1.5;
     while (t < dur - 4) {
       const frac = t / dur;
-      q.push({ type: pick([['SHAM', 6], ['RUN', 2 + frac * 4], ['SPIT', wave >= 3 ? 1 : 0], ['BOMB', wave >= 4 ? frac * 1.5 : 0]]), delay: t });
-      // ~30 contacts on an early break, ~45 later; the last third is the dangerous (and rich) part
-      t += Math.max(0.75, 2.8 - frac * 1.9) * (wave <= 3 ? 1.3 : 1) * (0.7 + Math.random() * 0.6);
+      q.push({ type: pick([['SHAM', 6], ['RUN', by(2, 4 + frac * 6)], ['SPIT', by(5, 1)], ['BOMB', by(6, frac * 1.5)]]), delay: t });
+      t += lerp(1.7, 1.25, T) * (1.3 - frac * 0.7) * (0.8 + Math.random() * 0.4);
     }
   } else if (id === 'convoy') {
     // a steady stream for the whole walk, in small packs out of the cross streets
     let t = 2;
-    let i = 0;
-    while (t < 170) {
-      q.push({ type: pick([['SHAM', 5], ['RUN', 3], ['SPIT', 1.2], ['BOMB', 1], ['ARMR', wave >= 5 ? 0.8 : 0]]), delay: t });
-      t += i % 5 === 4 ? 4 + Math.random() * 3 : 0.4 + Math.random() * 0.6;
-      i++;
+    const pack = Math.round(lerp(4, 5, T));
+    for (let i = 0; t < 200; i++) {
+      q.push({ type: pick([['SHAM', 6], ['RUN', by(2, 3)], ['SPIT', by(5, 0.7)], ['BOMB', by(6, 0.4)], ['ARMR', by(9, 0.3)]]), delay: t });
+      t += i % pack === pack - 1 ? lerp(9, 8.5, T) + Math.random() * 2 : 0.4 + Math.random() * 0.6;
     }
   } else if (id === 'hunt') {
-    for (let i = 0; i < 12 + wave; i++) q.push({ type: pick([['SHAM', 5], ['RUN', 3], ['SPIT', 1]]), delay: 0.8 + i * 0.6 });
-    q.push({ type: 'JUG', delay: 9 });
-    for (let i = 0; i < 10; i++) q.push({ type: pick([['SHAM', 4], ['RUN', 3]]), delay: 14 + i * 0.5 });
-    if (Math.random() < 0.3) q.push({ type: 'JUG', delay: 24 });
-  } else {
-    for (let i = 0; i < 40 + wave * 2; i++)
-      q.push({ type: pick([['SHAM', 3], ['RUN', 3], ['SPIT', 1.5], ['BOMB', 1.5], ['ARMR', 2]]), delay: 0.8 + i * 0.42 + Math.floor(i / 10) * 3 });
+    const guard = Math.round(lerp(16, 24, T));
+    for (let i = 0; i < guard; i++) q.push({ type: pick([['SHAM', 6], ['RUN', by(2, 3)], ['SPIT', by(5, 1)]]), delay: 0.8 + i * lerp(1.2, 1.0, T) });
     q.push({ type: 'JUG', delay: 12 });
-    q.push({ type: 'JUG', delay: 26 });
+    const second = Math.round(lerp(10, 14, T));
+    for (let i = 0; i < second; i++) q.push({ type: pick([['SHAM', 5], ['RUN', by(2, 3)]]), delay: 26 + i * 1.2 });
+    // a second one only turns up once the squad is far enough along to expect it
+    if (wave >= 16 && Math.random() < 0.3) q.push({ type: 'JUG', delay: 40 });
+  } else {
+    const n = Math.round(lerp(20, 27, T));
+    for (let i = 0; i < n; i++)
+      q.push({ type: pick([['SHAM', 4], ['RUN', by(2, 3)], ['SPIT', by(5, 0.8)], ['BOMB', by(6, 0.5)], ['ARMR', by(8, 0.6)]]), delay: 0.8 + i * lerp(1.5, 1.9, T) + Math.floor(i / 10) * 5 });
+    q.push({ type: 'JUG', delay: 16 });
+    if (wave >= 20) q.push({ type: 'JUG', delay: 50 });
   }
   return q.sort((a, b) => a.delay - b.delay);
 }
