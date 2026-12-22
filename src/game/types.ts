@@ -140,9 +140,9 @@ export interface EnemyEntity {
   /** round 28 nav: seconds pinned against scenery, then ghosts through for `ghost` s so nothing deadlocks */
   stuck?: number;
   ghost?: number;
-  /** round 28 nav: which way it is going round the obstacle ahead (sticky so it commits) */
-  avoidSide?: number;
-  avoidT?: number;
+  /** heading while walking round scenery (eased, so turns are arcs) */
+  navX?: number;
+  navZ?: number;
   /** progress watchdog: best progress toward the wire so far, and seconds since it last improved */
   progBest?: number;
   progT?: number;
