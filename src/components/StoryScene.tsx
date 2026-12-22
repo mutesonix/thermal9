@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SoundEngine } from '../game/audio';
-import { SPEAKER_META, sceneDelivery, type StoryScene, type StorySpeaker } from '../game/story';
+import { SPEAKER_META, sceneDelivery, storyPortraitUrl, type StoryMood, type StoryScene, type StorySpeaker } from '../game/story';
 
 const SEGMENTER =
   typeof Intl !== 'undefined' && 'Segmenter' in Intl
@@ -13,16 +13,29 @@ function splitGraphemes(text: string): string[] {
 }
 
 /**
- * Stylized PSX / FLIR mockup portrait (temporary stand-in until character portrait art is dropped in).
+ * Dialogue portrait: character art with the line's expression. Speakers without a face
+ * (Nam, news, narrator) and missing files fall back to the PSX / FLIR vector glyph.
  */
-export function StoryPortraitMockup({
+export function StoryPortrait({
   speaker,
+  mood,
   size = 88,
 }: {
   speaker: StorySpeaker;
-  size?: number;
+  mood?: StoryMood;
+  /** px, or any CSS length */
+  size?: number | string;
 }) {
   const meta = SPEAKER_META[speaker];
+  const url = storyPortraitUrl(speaker, mood);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (url && failedUrl !== url) {
+    return (
+      <div className="relative shrink-0 overflow-hidden border select-none" style={{ width: size, height: size, borderColor: meta.accent, background: '#15161a' }}>
+        <img src={url} alt="" draggable={false} className="block w-full h-full object-cover" onError={() => setFailedUrl(url)} />
+      </div>
+    );
+  }
   return (
     <div
       className="relative shrink-0 overflow-hidden border select-none flex flex-col justify-between"
@@ -88,7 +101,6 @@ export function StoryPortraitMockup({
         style={{ background: 'rgba(0,0,0,0.82)', color: meta.accent }}
       >
         <span>{meta.code}</span>
-        <span className="opacity-60">MOCK</span>
       </div>
     </div>
   );
@@ -123,6 +135,14 @@ export function StorySceneOverlay({
     setCharCount(0);
     setBgFailed(false);
   }, [scene.id]);
+
+  // Preload every expression in the scene so the portrait never blinks between lines
+  useEffect(() => {
+    for (const l of scene.lines) {
+      const url = storyPortraitUrl(l.speaker, l.mood);
+      if (url) new Image().src = url;
+    }
+  }, [scene]);
 
   useEffect(() => {
     if (scene.music) SoundEngine.playMusic(scene.music, 0.38);
@@ -273,7 +293,7 @@ export function StorySceneOverlay({
               if (!hasChoices) advance();
             }}
           >
-            <StoryPortraitMockup speaker={line?.speaker ?? 'narrator'} size={84} />
+            <StoryPortrait speaker={line?.speaker ?? 'narrator'} mood={line?.mood} size="clamp(84px, 9vw, 116px)" />
             <div className="flex-1 min-w-0 w-full">
               <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
                 <span className="text-[16px] sm:text-[18px] font-semibold" style={{ color: speakerMeta.accent }}>

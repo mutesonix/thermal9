@@ -13,8 +13,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
     subject: 'M0 · ลานจอดรถโรงพยาบาล',
     music: 'elegy',
     lines: [
-      { speaker: 'dao', th: 'ธนา! เสียงระเบิดตรงทางออก... คนไข้ข้างในแตกตื่นกันหมดแล้ว!' },
-      { speaker: 'thana', th: 'จับมือผมไว้แน่นๆ ดาว อย่าเดินห่าง รถจอดตายขวางลานเต็มไปหมด เราต้องเดินลัดออกทางถนนเลียบแม่น้ำกาง' },
+      { speaker: 'dao', mood: 'afraid', th: 'ธนา! เสียงระเบิดตรงทางออก... คนไข้ข้างในแตกตื่นกันหมดแล้ว!' },
+      { speaker: 'thana', mood: 'command', th: 'จับมือผมไว้แน่นๆ ดาว อย่าเดินห่าง รถจอดตายขวางลานเต็มไปหมด เราต้องเดินลัดออกทางถนนเลียบแม่น้ำกาง' },
     ],
   },
   {
@@ -23,8 +23,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'radio',
     subject: 'M0 · ถนนเลียบแม่น้ำกาง',
     lines: [
-      { speaker: 'dao', th: 'พวกนั้นไล่หลังเรามาแล้ว! ธนา ระวังด้านข้างด้วย!' },
-      { speaker: 'thana', th: 'เห็นพวกมันแล้ว! ก้มหัวไว้ดาว อย่าหยุดเดิน ข้างหน้ามีจุดตั้งรับตำรวจตรงสี่แยก!' },
+      { speaker: 'dao', mood: 'afraid', th: 'พวกนั้นไล่หลังเรามาแล้ว! ธนา ระวังด้านข้างด้วย!' },
+      { speaker: 'thana', mood: 'command', th: 'เห็นพวกมันแล้ว! ก้มหัวไว้ดาว อย่าหยุดเดิน ข้างหน้ามีจุดตั้งรับตำรวจตรงสี่แยก!' },
     ],
   },
   {
@@ -33,9 +33,9 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'radio',
     subject: 'M0 · สี่แยกรถตำรวจ (จ่าศักดิ์)',
     lines: [
-      { speaker: 'sak', th: 'ผู้พันธนา! ยังไม่ตายจริงๆ ด้วย! ผมจ่าศักดิ์เองครับ ตอนนี้มาตั้งด่านตำรวจขวางสี่แยกอยู่!' },
-      { speaker: 'thana', th: 'จ่าศักดิ์! นี่ดาว ภรรยาผม รีบขยับแนวกระสอบทรายอุดปากซอยทั้งสองฝั่งเดี๋ยวนี้ ฝูงกำลังไล่หลังมา!' },
-      { speaker: 'sak', th: 'รับทราบครับผู้พัน! พวกเราเปิดไฟสัญญาณล่อจุดไว้แล้ว วางแนวกระสอบทรายเสร็จยิงต้านพร้อมกันได้เลย!' },
+      { speaker: 'sak', mood: 'laugh', th: 'ผู้พันธนา! ยังไม่ตายจริงๆ ด้วย! ผมจ่าศักดิ์เองครับ ตอนนี้มาตั้งด่านตำรวจขวางสี่แยกอยู่!' },
+      { speaker: 'thana', mood: 'command', th: 'จ่าศักดิ์! นี่ดาว ภรรยาผม รีบขยับแนวกระสอบทรายอุดปากซอยทั้งสองฝั่งเดี๋ยวนี้ ฝูงกำลังไล่หลังมา!' },
+      { speaker: 'sak', mood: 'determined', th: 'รับทราบครับผู้พัน! พวกเราเปิดไฟสัญญาณล่อจุดไว้แล้ว วางแนวกระสอบทรายเสร็จยิงต้านพร้อมกันได้เลย!' },
     ],
   },
   {
@@ -44,8 +44,8 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'radio',
     subject: 'M0 · ระลอกที่ 2',
     lines: [
-      { speaker: 'sak', th: 'ด้านข้างแตกแล้ว! หมวดทางรถคันซ้ายโดนรุม—ไม่รอดแล้วครับผู้พัน!' },
-      { speaker: 'thana', th: 'กัดฟันไว้จ่า! ถอยชิดรถตำรวจ อย่าปล่อยให้มันหลุดเข้ามาถึงดาว!' },
+      { speaker: 'sak', mood: 'shocked', th: 'ด้านข้างแตกแล้ว! หมวดทางรถคันซ้ายโดนรุม—ไม่รอดแล้วครับผู้พัน!' },
+      { speaker: 'thana', mood: 'command', th: 'กัดฟันไว้จ่า! ถอยชิดรถตำรวจ อย่าปล่อยให้มันหลุดเข้ามาถึงดาว!' },
     ],
   },
   {
@@ -55,9 +55,9 @@ export const STORY_SCENES: readonly StoryScene[] = [
     subject: 'M0 · ฝูงใหญ่บุกประชิด · ฮ. กู้ภัยมาถึง',
     music: 'bossMajor',
     lines: [
-      { speaker: 'sak', th: 'เสียงใบพัด! ฮ. Bell Huey กำลังลดระดับลงมาตรงสี่แยกแล้ว—แต่ข้างหลังมันแห่กันมาเป็นร้อยเลยครับ!' },
-      { speaker: 'dao', th: 'ธนา มันเยอะเกินไป! เสียงระเบิดดังมาจากหัวถนน!' },
-      { speaker: 'thana', th: 'ยิงสกัดเปิดทางไว้แค่ไม่กี่วินาที! พอ ฮ. แตะจุดรับตัวเราจะขึ้นพร้อมกันทุกคน!' },
+      { speaker: 'sak', mood: 'shout', th: 'เสียงใบพัด! ฮ. Bell Huey กำลังลดระดับลงมาตรงสี่แยกแล้ว—แต่ข้างหลังมันแห่กันมาเป็นร้อยเลยครับ!' },
+      { speaker: 'dao', mood: 'afraid', th: 'ธนา มันเยอะเกินไป! เสียงระเบิดดังมาจากหัวถนน!' },
+      { speaker: 'thana', mood: 'command', th: 'ยิงสกัดเปิดทางไว้แค่ไม่กี่วินาที! พอ ฮ. แตะจุดรับตัวเราจะขึ้นพร้อมกันทุกคน!' },
     ],
   },
   {
@@ -67,9 +67,9 @@ export const STORY_SCENES: readonly StoryScene[] = [
     subject: 'M0 · เหตุ ฮ. ตกและดาวหายตัวไป',
     music: 'elegy',
     lines: [
-      { speaker: 'dao', th: 'ธนา!! ช่วยด้วย—มีอะไรบางอย่างดึงตัวฉันออกไปจากประตู ฮ.!!' },
-      { speaker: 'thana', th: 'ดาว!! ปล่อยมือไม่ได้นะ—เครื่องเสียการทรงตัวแล้ว!' },
-      { speaker: 'sak', th: 'ผู้พันจับไว้ให้แน่น! เครื่องกำลังตกทางฝั่งแม่น้ำกาง—!!' },
+      { speaker: 'dao', mood: 'afraid', th: 'ธนา!! ช่วยด้วย—มีอะไรบางอย่างดึงตัวฉันออกไปจากประตู ฮ.!!' },
+      { speaker: 'thana', mood: 'rage', th: 'ดาว!! ปล่อยมือไม่ได้นะ—เครื่องเสียการทรงตัวแล้ว!' },
+      { speaker: 'sak', mood: 'shout', th: 'ผู้พันจับไว้ให้แน่น! เครื่องกำลังตกทางฝั่งแม่น้ำกาง—!!' },
     ],
   },
 
@@ -80,7 +80,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'mail',
     subject: 'ศบฟ. · คำสั่งเลื่อนยศ 1LT (ร้อยโท)',
     lines: [
-      { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ (ศบฟ.) ติดต่อแสดงความยินดีกับการเลื่อนยศ 1LT' },
+      { speaker: 'pakorn', mood: 'kind', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ (ศบฟ.) ติดต่อแสดงความยินดีกับการเลื่อนยศ 1LT' },
     ],
   },
   {
@@ -89,7 +89,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'mail',
     subject: 'ศบฟ. · คำสั่งเลื่อนยศ CPT (ร้อยเอก)',
     lines: [
-      { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ รายงานสถานการณ์ปลอมหลังเลื่อนยศ CPT' },
+      { speaker: 'pakorn', mood: 'concerned', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ รายงานสถานการณ์ปลอมหลังเลื่อนยศ CPT' },
     ],
   },
   {
@@ -98,7 +98,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'mail',
     subject: 'ศบฟ. · คำสั่งเลื่อนยศ MAJ (พันตรี)',
     lines: [
-      { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ ปกปิดความจริงเรื่องโครงการต้นน้ำหลังเลื่อนยศ MAJ' },
+      { speaker: 'pakorn', mood: 'annoyed', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ ปกปิดความจริงเรื่องโครงการต้นน้ำหลังเลื่อนยศ MAJ' },
     ],
   },
   {
@@ -107,7 +107,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'mail',
     subject: 'ศบฟ. · คำสั่งเลื่อนยศ LTC (พันโท) และอนุมัติบุก Hive',
     lines: [
-      { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ สั่งเปิดปฏิบัติการบุก The Hive หลังเลื่อนยศ LTC' },
+      { speaker: 'pakorn', mood: 'kind', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ สั่งเปิดปฏิบัติการบุก The Hive หลังเลื่อนยศ LTC' },
     ],
   },
   {
@@ -116,7 +116,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'mail',
     subject: 'ศบฟ. · คำสั่งเลื่อนยศ COL (พันเอก)',
     lines: [
-      { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ อ้างคำสั่งหน่วยเหนือหลังเลื่อนยศ COL' },
+      { speaker: 'pakorn', mood: 'cold', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ อ้างคำสั่งหน่วยเหนือหลังเลื่อนยศ COL' },
     ],
   },
   {
@@ -125,7 +125,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'mail',
     subject: 'ศบฟ. · คำสั่งเลื่อนยศ MG (พลตรี)',
     lines: [
-      { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ ประกาศภารกิจขั้นสุดท้ายหลังเลื่อนยศ MG' },
+      { speaker: 'pakorn', mood: 'triumph', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ ประกาศภารกิจขั้นสุดท้ายหลังเลื่อนยศ MG' },
     ],
   },
 
@@ -136,7 +136,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'mail',
     subject: 'SOURCE // แฟ้มลับ 01: โครงการต้นน้ำ',
     lines: [
-      { speaker: 'pim', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งข้อมูลลับชุดที่ 1 เกี่ยวกับโครงการต้นน้ำ' },
+      { speaker: 'pim', mood: 'whisper', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งข้อมูลลับชุดที่ 1 เกี่ยวกับโครงการต้นน้ำ' },
     ],
   },
   {
@@ -145,7 +145,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'mail',
     subject: 'SOURCE // แฟ้มลับ 02: รายชื่อ 23 ร่างต้นน้ำ',
     lines: [
-      { speaker: 'pim', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งข้อมูลลับชุดที่ 2 เกี่ยวกับทารกทั้ง 23 ราย' },
+      { speaker: 'pim', mood: 'guilt', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งข้อมูลลับชุดที่ 2 เกี่ยวกับทารกทั้ง 23 ราย' },
     ],
   },
   {
@@ -154,7 +154,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'mail',
     subject: 'SOURCE // แฟ้มลับ 03: ศบฟ. และแม่น้ำกาง',
     lines: [
-      { speaker: 'pim', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งข้อมูลลับชุดที่ 3 เชื่อมโยง ศบฟ. และแม่น้ำกาง' },
+      { speaker: 'pim', mood: 'urgent', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งข้อมูลลับชุดที่ 3 เชื่อมโยง ศบฟ. และแม่น้ำกาง' },
     ],
   },
   {
@@ -163,7 +163,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'mail',
     subject: 'SOURCE // แฟ้มลับ 04: ต้นน้ำ-17 (น้ำ)',
     lines: [
-      { speaker: 'pim', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งข้อมูลลับชุดที่ 4 ระบุรหัสต้นน้ำ-17 (น้ำ)' },
+      { speaker: 'pim', mood: 'guilt', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งข้อมูลลับชุดที่ 4 ระบุรหัสต้นน้ำ-17 (น้ำ)' },
     ],
   },
   {
@@ -172,7 +172,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'mail',
     subject: 'SOURCE // แฟ้มลับ 05: หลักฐานฉบับเต็ม',
     lines: [
-      { speaker: 'pim', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งหลักฐานชิ้นสุดท้ายแฉความจริงทั้งหมด' },
+      { speaker: 'pim', mood: 'urgent', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งหลักฐานชิ้นสุดท้ายแฉความจริงทั้งหมด' },
     ],
   },
 
@@ -183,7 +183,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'radio',
     subject: 'รายงานยึดเขต · ย่านที่พักอาศัย',
     lines: [
-      { speaker: 'thana', th: '[PLACEHOLDER - S2] ยึดเขตที่พักอาศัยสำเร็จ พบป้ายรหัสต้นน้ำจากบอสประจำรัง' },
+      { speaker: 'thana', mood: 'worried', th: '[PLACEHOLDER - S2] ยึดเขตที่พักอาศัยสำเร็จ พบป้ายรหัสต้นน้ำจากบอสประจำรัง' },
     ],
   },
   {
@@ -192,7 +192,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'radio',
     subject: 'รายงานยึดเขต · ย่านตลาด',
     lines: [
-      { speaker: 'sak', th: '[PLACEHOLDER - S2] ยึดเขตตลาดสำเร็จ ตรวจสอบรหัสต้นน้ำจากบอสประจำรัง' },
+      { speaker: 'sak', mood: 'determined', th: '[PLACEHOLDER - S2] ยึดเขตตลาดสำเร็จ ตรวจสอบรหัสต้นน้ำจากบอสประจำรัง' },
     ],
   },
   {
@@ -219,7 +219,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'radio',
     subject: 'รายงานยึดเขต · โรงพยาบาล',
     lines: [
-      { speaker: 'thana', th: '[PLACEHOLDER - S2] ยึดเขตโรงพยาบาลสำเร็จ ย้อนรอยจุดเริ่มต้นเหตุการณ์' },
+      { speaker: 'thana', mood: 'grief', th: '[PLACEHOLDER - S2] ยึดเขตโรงพยาบาลสำเร็จ ย้อนรอยจุดเริ่มต้นเหตุการณ์' },
     ],
   },
   {
@@ -240,7 +240,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     subject: 'HIVE // ก่อนเข้าพื้นที่รังใหญ่',
     music: 'elegy',
     lines: [
-      { speaker: 'thana', th: '[PLACEHOLDER - S2] ก่อนบุก The Hive: ดาวและแกนกลางต้นน้ำ-17 อยู่ที่นี่' },
+      { speaker: 'thana', mood: 'grief', th: '[PLACEHOLDER - S2] ก่อนบุก The Hive: ดาวและแกนกลางต้นน้ำ-17 อยู่ที่นี่' },
     ],
   },
   {
@@ -249,7 +249,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'radio',
     subject: 'HIVE // ลาดตระเวนใต้รัง',
     lines: [
-      { speaker: 'pim', th: '[PLACEHOLDER - S2] ลาดตระเวนใต้ The Hive พบร่องรอยฐานวิจัยลับ' },
+      { speaker: 'pim', mood: 'panic', th: '[PLACEHOLDER - S2] ลาดตระเวนใต้ The Hive พบร่องรอยฐานวิจัยลับ' },
     ],
   },
   {
@@ -268,7 +268,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'radio',
     subject: 'HIVE // ระยะที่ 2: ร่ำไห้',
     lines: [
-      { speaker: 'dao', th: '[PLACEHOLDER - S2] The Hive ระยะที่ 2: ร่ำไห้ (Weeping) — อย่ายิงแกนกลางที่ทำร้ายดาว' },
+      { speaker: 'dao', mood: 'sorry', th: '[PLACEHOLDER - S2] The Hive ระยะที่ 2: ร่ำไห้ (Weeping) — อย่ายิงแกนกลางที่ทำร้ายดาว' },
     ],
   },
   {
@@ -277,7 +277,7 @@ export const STORY_SCENES: readonly StoryScene[] = [
     delivery: 'radio',
     subject: 'HIVE // ระยะที่ 3: เงียบงัน',
     lines: [
-      { speaker: 'dao', th: '[PLACEHOLDER - S2] The Hive ระยะที่ 3: เงียบงัน (Silent) — ดาวช่วยเปิดจุดอ่อน' },
+      { speaker: 'dao', mood: 'resolve', th: '[PLACEHOLDER - S2] The Hive ระยะที่ 3: เงียบงัน (Silent) — ดาวช่วยเปิดจุดอ่อน' },
     ],
   },
   {
