@@ -442,7 +442,7 @@ function DistrictCard({ zone, camp, onLaunch, onClose }: { zone: Zone; camp: Cam
   if (zone.archetype === 'lz') facts.push('ฐานส่งกำลังของเรา');
   else if (ours) facts.push(`ภัยคุกคาม ${s.threat}/${CAMPAIGN_RULES.THREAT_COUNTER}`);
   else {
-    facts.push(`${waves} wave`);
+    facts.push(`${waves} วัน`);
     if (!defend) facts.push(zone.tier >= 4 ? 'บอส Omega Tyrant' : 'บอส Juggernaut');
     if (zone.hazard) facts.push(HAZARDS[zone.hazard].th);
   }

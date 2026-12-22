@@ -100,7 +100,7 @@ export function SquadDock({
                   <span className="text-[11px] font-semibold truncate">
                     <span style={{ color: 'var(--signal-amber)' }}>{rank.code}</span> {op.callsign.split(' ')[0]}
                     {op.pendingPromotion && (
-                      <span className="ml-1 tp-pulse" title="เลื่อนขั้นแล้ว · เลือกคลาส/perk หลังจบ wave" style={{ color: 'var(--signal-amber)' }}>
+                      <span className="ml-1 tp-pulse" title="เลื่อนขั้นแล้ว · เลือกคลาส/perk หลังจบวัน" style={{ color: 'var(--signal-amber)' }}>
                         ▲
                       </span>
                     )}

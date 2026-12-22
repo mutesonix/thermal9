@@ -68,7 +68,7 @@ export const FobLogistics: React.FC<{ snap: UISnapshot; engine: GameEngine }> = 
             <i style={{ width: `${ammoPct}%`, background: snap.ammoStock < 6 ? 'var(--accent-crimson)' : undefined }} />
           </div>
           <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
-            ทุกการรีโหลดใช้แม็กจากคลัง (LMG 2 · Rifle 1 · SMG ¾ · Pistol ½) · จบ wave ได้ฟรี +{AMMO.WAVE_RESUPPLY} · หมดคลัง = รีโหลดช้าลง ×
+            ทุกการรีโหลดใช้แม็กจากคลัง (LMG 2 · Rifle 1 · SMG ¾ · Pistol ½) · จบวันได้ฟรี +{AMMO.WAVE_RESUPPLY} · หมดคลัง = รีโหลดช้าลง ×
             {AMMO.DRY_RELOAD_MULT}
           </div>
         </div>
@@ -94,7 +94,7 @@ export const SpecialistPanel: React.FC<{ snap: UISnapshot; engine: GameEngine }>
   return (
     <div className="mt-5">
       <div className="tp-label mb-1.5">
-        Specialists · หน่วยพิเศษ {locked ? `(ปลดหลังผ่าน WAVE ${SPECIALIST_RULES.UNLOCK_WAVE - 1})` : ''}
+        Specialists · หน่วยพิเศษ {locked ? `(ปลดหลังผ่านวันที่ ${engine.dayLabel(SPECIALIST_RULES.UNLOCK_WAVE - 1)})` : ''}
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {(['ENGINEER', 'DEMO'] as SoldierClassId[]).map((cls) => (
@@ -154,13 +154,13 @@ export const SpecialistPanel: React.FC<{ snap: UISnapshot; engine: GameEngine }>
       {engineers.length > 0 && (
         <div className="mt-2 tp-item p-3">
           <div className="tp-label mb-1">
-            Turrets · ป้อมปืน {snap.turrets.length}/{SPECIALIST_RULES.MAX_TURRETS} (สร้างเสร็จหลังเคลียร์ wave)
+            Turrets · ป้อมปืน {snap.turrets.length}/{SPECIALIST_RULES.MAX_TURRETS} (สร้างเสร็จหลังเคลียร์วัน)
           </div>
           {engineers.map((op) => (
             <div key={op.id} className="mb-2">
               <div className="text-[12px] mb-1" style={{ color: CLASS_STYLE.ENGINEER.accent }}>
                 {op.callsign}
-                {op.build ? ` · กำลังสร้าง ${TURRETS[op.build.turret].name} — อีก ${op.build.wavesLeft} wave` : ' · ว่าง'}
+                {op.build ? ` · กำลังสร้าง ${TURRETS[op.build.turret].name} — อีก ${op.build.wavesLeft} วัน` : ' · ว่าง'}
               </div>
               {!op.build && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
@@ -181,7 +181,7 @@ export const SpecialistPanel: React.FC<{ snap: UISnapshot; engine: GameEngine }>
                           DMG {t.dmg} · {t.rpm} RPM · {t.range} ม.
                         </span>
                         <span className="text-[11px] tracking-[0.08em]">
-                          {t.waves} WAVE · {t.cost} SALVAGE
+                          {t.waves} DAY · {t.cost} SALVAGE
                         </span>
                       </button>
                     );

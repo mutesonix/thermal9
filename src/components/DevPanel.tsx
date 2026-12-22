@@ -121,7 +121,7 @@ export function DevPanel({ engine, snap, onClose }: { engine: GameEngine; snap: 
         ))}
       </div>
 
-      <Section title="WAVE PREVIEW · ดูตัวอย่างเวฟ (เริ่มทันที)">
+      <Section title="DAY PREVIEW · ดูตัวอย่างวัน (เริ่มทันที)">
         <input className={`${sel} w-16`} style={{ borderColor: 'var(--border-strong)' }} type="number" min={1} max={60} value={wave}
           onChange={(e) => setWave(Number(e.target.value) || 1)} />
         <select className={sel} style={{ borderColor: 'var(--border-strong)' }} value={theme} onChange={(e) => setTheme(e.target.value)}>
@@ -129,7 +129,7 @@ export function DevPanel({ engine, snap, onClose }: { engine: GameEngine; snap: 
             <option key={id} value={id}>{label}</option>
           ))}
         </select>
-        <button className={btn} onClick={() => engine.devPreviewWave(wave, theme)}>PLAY WAVE</button>
+        <button className={btn} onClick={() => engine.devPreviewWave(wave, theme)}>PLAY DAY</button>
       </Section>
       <div className="flex flex-wrap gap-1.5 mt-1.5">
         {PRESETS.map(([label, w, t]) => (
@@ -137,11 +137,11 @@ export function DevPanel({ engine, snap, onClose }: { engine: GameEngine; snap: 
         ))}
       </div>
 
-      <Section title="WAVE · เวฟ">
-        <button className={btn} onClick={() => engine.devSetWave(wave)} disabled={snap.phase !== 'PREP'}>SET NEXT WAVE = {wave}</button>
+      <Section title="DAY · วัน">
+        <button className={btn} onClick={() => engine.devSetWave(wave)} disabled={snap.phase !== 'PREP'}>SET NEXT DAY = {wave}</button>
       </Section>
       <div className="mt-2 text-[10px]" style={{ color: 'var(--text-dim)' }}>
-        PLAY WAVE ล้างสนามแล้วเริ่มเวฟนั้นทันที · SET NEXT WAVE ใช้ได้ระหว่างพัก wave · กล้อง/อัปเกรดบางอย่างมีผลตั้งแต่ภารกิจถัดไป
+        PLAY DAY ล้างสนามแล้วเริ่มวันนั้นทันที · SET NEXT DAY ใช้ได้ระหว่างพักวัน · กล้อง/อัปเกรดบางอย่างมีผลตั้งแต่ภารกิจถัดไป
       </div>
     </div>
   );

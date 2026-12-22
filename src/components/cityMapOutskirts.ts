@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MAP_H, MAP_W, type CityPlan } from '../game/citymap';
+import { GLASS_MIN_H, createGlassMaterial } from '../render/holoMap';
 
 /**
  * Outskirts around the campaign city (Tawan, 2026-12-18): the 9 districts no longer end at a hard edge.
@@ -8,7 +9,7 @@ import { MAP_H, MAP_W, type CityPlan } from '../game/citymap';
  * Same city seed → same outskirts.
  */
 export const EXT = 1500;
-const FOG = new THREE.Color('#050606');
+const FOG = new THREE.Color('#030303');
 const TEX = 2048;
 
 function rng(seed: number) {
@@ -78,6 +79,7 @@ interface OBuilding {
 
 export function createOutskirts(scene: THREE.Scene, overlay: THREE.Scene, plan: CityPlan, seed: number, track: <T extends { dispose: () => void }>(o: T) => T) {
   const R = rng(seed ^ 0x9e3779b9);
+  const disposeLater: THREE.InstancedMesh[] = [];
   const river = extendRiver(plan.river);
   const riverClear = plan.riverWidth / 2 + 10;
 
@@ -186,9 +188,9 @@ export function createOutskirts(scene: THREE.Scene, overlay: THREE.Scene, plan: 
       const t = Math.min(1, rectDist(i / k - EXT, y) / (EXT * 0.75));
       const a = t * t * (3 - 2 * t);
       const o = (j * cv.width + i) * 4;
-      px[o] += (5 - px[o]) * a;
-      px[o + 1] += (6 - px[o + 1]) * a;
-      px[o + 2] += (6 - px[o + 2]) * a;
+      px[o] += (3 - px[o]) * a;
+      px[o + 1] += (3 - px[o + 1]) * a;
+      px[o + 2] += (3 - px[o + 2]) * a;
     }
   }
   g.putImageData(fade, 0, 0);
@@ -206,19 +208,37 @@ export function createOutskirts(scene: THREE.Scene, overlay: THREE.Scene, plan: 
   const cols = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) cols[i * 3] = cols[i * 3 + 1] = cols[i * 3 + 2] = pos.getY(i) > 0.5 ? 1 : 0.16;
   box.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  const mesh = new THREE.InstancedMesh(box, track(new THREE.MeshLambertMaterial({ vertexColors: true })), Math.max(1, buildings.length));
+  // towers are glass like in the city (holoMap.ts), the rest solid
+  const tall = buildings.filter((b) => b.h >= GLASS_MIN_H);
+  const low = buildings.filter((b) => b.h < GLASS_MIN_H);
+  const mesh = new THREE.InstancedMesh(box, track(new THREE.MeshLambertMaterial({ vertexColors: true })), Math.max(1, low.length));
+  const glassMat = track(createGlassMaterial());
+  const glass = new THREE.InstancedMesh(box, glassMat, Math.max(1, tall.length));
   const m4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
-  const near = new THREE.Color('#2b2c2d'); // the city's tint for districts with no intel
+  const near = new THREE.Color('#3c3c3c'); // the city's tint for districts with no intel
+  const glassNear = new THREE.Color(0.22, 0.22, 0.22);
   const c = new THREE.Color();
-  buildings.forEach((b, i) => {
+  const fadeOf = (f: number) => {
+    const t = Math.min(1, f * 1.5);
+    return t * t * (3 - 2 * t);
+  };
+  low.forEach((b, i) => {
     m4.compose(new THREE.Vector3(b.x - MAP_W / 2, 0, b.y - MAP_H / 2), q, new THREE.Vector3(b.w, b.h, b.d));
     mesh.setMatrixAt(i, m4);
-    const t = Math.min(1, b.f * 1.5);
-    mesh.setColorAt(i, c.copy(near).lerp(FOG, t * t * (3 - 2 * t)));
+    mesh.setColorAt(i, c.copy(near).lerp(FOG, fadeOf(b.f)));
   });
-  mesh.count = buildings.length;
+  tall.forEach((b, i) => {
+    m4.compose(new THREE.Vector3(b.x - MAP_W / 2, 0, b.y - MAP_H / 2), q, new THREE.Vector3(b.w, b.h, b.d));
+    glass.setMatrixAt(i, m4);
+    glass.setColorAt(i, c.copy(glassNear).multiplyScalar(1 - fadeOf(b.f)));
+  });
+  mesh.count = low.length;
+  glass.count = tall.length;
+  glass.renderOrder = 3;
   scene.add(mesh);
+  scene.add(glass);
+  disposeLater.push(mesh, glass);
 
   // ---- low haze over the outskirts: clear over the city, thickening outward (reads as fog banks at the edge)
   const hz = document.createElement('canvas');
@@ -230,9 +250,9 @@ export function createOutskirts(scene: THREE.Scene, overlay: THREE.Scene, plan: 
     for (let i = 0; i < hz.width; i++) {
       const t = Math.max(0, Math.min(1, (rectDist((i / hz.width) * SW - EXT, (j / hz.height) * SH - EXT) - 220) / (EXT * 0.6)));
       const o = (j * hz.width + i) * 4;
-      hd.data[o] = 5;
-      hd.data[o + 1] = 7;
-      hd.data[o + 2] = 8;
+      hd.data[o] = 3;
+      hd.data[o + 1] = 3;
+      hd.data[o + 2] = 3;
       hd.data[o + 3] = Math.round(255 * t * t * (3 - 2 * t) * 0.9);
     }
   hg.putImageData(hd, 0, 0);
@@ -262,7 +282,7 @@ export function createOutskirts(scene: THREE.Scene, overlay: THREE.Scene, plan: 
   for (let j = 0; j < ws.height; j++)
     for (let i = 0; i < ws.width; i++) {
       const d = rectDist((i / ws.width) * SW - EXT, (j / ws.height) * SH - EXT);
-      wd.data[(j * ws.width + i) * 4 + 3] = Math.round(130 * Math.min(1, d / 10));
+      wd.data[(j * ws.width + i) * 4 + 3] = Math.round(120 * Math.min(1, d / 10));
     }
   wg.putImageData(wd, 0, 0);
   const wTex = track(new THREE.CanvasTexture(ws));
@@ -272,7 +292,7 @@ export function createOutskirts(scene: THREE.Scene, overlay: THREE.Scene, plan: 
   wash.renderOrder = -1;
   overlay.add(wash);
 
-  return { count: buildings.length };
+  return { count: buildings.length, glass: [glassMat], dispose: () => disposeLater.forEach((m) => m.dispose()) };
 }
 
 /** block spans that run alongside the city (above/below or left/right of it) */

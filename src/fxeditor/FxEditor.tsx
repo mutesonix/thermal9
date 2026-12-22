@@ -363,7 +363,7 @@ function FieldRow<T>({ f, value, def, onChange }: { f: Field<T>; value: unknown;
 }
 
 const CSS = `
-.fxe{position:fixed;inset:0;display:flex;font-family:'Bai Jamjuree',system-ui,sans-serif;color:#d8e0d4;background:#050505;font-size:13px}
+.fxe{position:fixed;inset:0;display:flex;font-family:'MiSans Thai',system-ui,sans-serif;color:#d8e0d4;background:#050505;font-size:13px}
 .fxe-panel{width:360px;flex:none;display:flex;flex-direction:column;gap:10px;padding:14px;background:#0c0f0c;border-right:1px solid #1f2a1f;overflow-y:auto}
 .fxe-title{font-weight:700;letter-spacing:.12em;color:#9fe29a}
 .fxe-sub{opacity:.6;font-size:12px;margin-top:2px}

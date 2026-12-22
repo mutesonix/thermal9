@@ -5,6 +5,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
 | procedural-city | claude | #1 | Procedural downtown maps for Escort and Hunt side ops | open |
+| claude/project-thread-8bricg | claude | #41 | Wave counter shown as days (one wave = one day), text only | open |
 | campaign-reclaim | claude | #2 | OPERATION RECLAIM campaign (reclaim districts, missions, ranks) | open |
 | claude/fob-base-build | claude | #15 | FOB base building in the campaign (dig, rooms, power, adjacency) | merged |
 | claude-gamedev-skills | claude | #3 | Gamedev agent skills for Claude Code | open |
@@ -35,7 +36,8 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-lzpm3o | claude | #30 | All sensor modes (WHOT/BHOT/NVG/CCTV) free from the start | open |
 | gemini/v1-map-psx-dither | gemini | #32 | V1: Campaign CityMap3D in-game thermal tone & raw PSX ordered dither | open |
 | gemini/story-s6-boss-story | gemini | #33 | S6: Nest-boss ต้นน้ำ-NN tags & Hive 3-phase boss story fight | open |
-| claude/project-thread-zhqly8 | claude | #37 | FOB hub redesigned as the hero's tacpad (live map, mail icon, tasking) | open |
+| claude/project-thread-zhqly8 | claude | #37 | FOB hub redesigned as the hero's tacpad + city outskirts fading into fog | merged |
+| claude/citymap-holo-1797909358 | claude | #43 | Campaign map in a monochrome hologram look (Tawan's reference) | open |
 | gemini/mission0-cinematic-overhaul | gemini | — | Cinematic Mission 0 overhaul: Bell Huey FBX, GLB props, lights, horde, Thai dialogue | taken over by claude/project-thread-jbpjrp |
 | claude/project-thread-jbpjrp | claude | #35 | Mission 0 polish: v2 cars, retargeted PSX civilians, city-kit streets, heli rotor/crash cutscene, Hive tentacles, fire/smoke | merged |
 | claude/project-thread-jbpjrp (r2) | claude | #39 | Mission 0 map editable in Blender (layout.glb named objects, export + check scripts) | merged |
@@ -43,3 +45,5 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-w70x8p | claude | #38 | Standalone FX Editor (explosion / fire / smoke) + shared presets JSON the game loads | open |
 | claude/project-thread-754sa9 | claude | #36 | Player picks only WHOT/BHOT; NVG/CCTV forced by special nights (BLACKOUT, new JAMMED) | open |
 | claude/project-thread-nefgx7 | claude | — | Fullscreen / windowed + window size settings (PC app and browser) | open |
+| claude/project-thread-yboc8m | claude | #45 | Story character portraits with expressions in dialogue, comms inbox and Hive callouts | open |
+| claude/project-thread-xxqrvn | claude | #46 | Thai UI font changed from Bai Jamjuree to MiSans Thai (shipped locally) | open |
