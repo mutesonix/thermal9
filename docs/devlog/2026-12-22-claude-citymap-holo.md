@@ -1,7 +1,7 @@
 # Campaign map: monochrome hologram look
 - Date: 2026-12-22
 - Agent: claude
-- Branch / PR: claude/citymap-holo-1797909358
+- Branch / PR: claude/citymap-holo-1797909358 · #43
 - สรุป: แผนที่เมือง (หน้า FOB + แผนที่เต็ม) เปลี่ยนเป็นโทนขาวดำแบบภาพอ้างอิงของ Tawan: ตึกสูงเป็นแก้วโปร่งขอบเรือง ตึกเตี้ยเป็นบล็อกเทา พื้นดำมีกริดบาง เส้นขาวบาง วงระยะ ป้ายชื่อนอนบนพื้น ชัดตื้นแบบ tilt-shift และเกรนฟิล์ม
 
 ## What changed
