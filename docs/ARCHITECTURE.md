@@ -32,7 +32,7 @@ drone goes back to `engine.playerOptic`, which is also what the save keeps.
 | Audio mix | Buses: world SFX + UI + ambience → `sfxBus`, soundtrack → `musicBus`, both → `master` → compressor. Every one-shot is loudness-matched at decode (`REF_RMS`, `PEAK_CAP`), so call-site `vol` values are the mix. Master / SFX / Soundtrack sliders: `components/VolumeSliders.tsx`, saved in localStorage `thermal9.audio.v1` |
 | `src/game/device.ts` | Touch / phone / tablet detection |
 | `src/config/balance.ts`, `fob.ts` | All tuning numbers: weapons, enemies, classes, ranks, waves, economy, FOB |
-| `src/render/` | three.js renderer, thermal shaders (`thermalShaders.ts`), reusable low-res PSX Bayer dither pass (`psxDither.ts`), GLB loaders (`glbWorld`, `glbSoldier`, `models`) |
+| `src/render/` | three.js renderer, thermal shaders (`thermalShaders.ts`; they read the sun's shadow only, never point-light shadows), reusable low-res PSX Bayer dither pass (`psxDither.ts`), GLB loaders (`glbWorld`, `glbSoldier`, `models`) |
 | `src/render/glbSoldier.ts` | Skinned Mixamo soldier. Split body: every clip is masked into an upper layer (spine, arms, head: aim/fire/reload/throw/flinch) and a lower layer (hips + legs: idle/walk/run/back/strafe/turn). The rig root turns with the legs (travel direction); a spine twist turns the chest onto the aim (`op.yaw`). Standing, the feet stay planted until the aim is ~60° off, then step round (turnL/turnR clips, hips yaw stripped) |
 | `src/render/procedural/` | Code-generated maps, fortifications, vegetation, textures (see `MAPS.md`) |
 | `src/render/fx/` | Flames, fire flipbook, gun FX, smoke trails |

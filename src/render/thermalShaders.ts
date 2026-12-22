@@ -49,7 +49,6 @@ const THERMAL_FRAG = /* glsl */ `
   #include <packing>
   #include <lights_pars_begin>
   #include <shadowmap_pars_fragment>
-  #include <shadowmask_pars_fragment>
   uniform float uShadowCool;
   uniform float uTemp;
   uniform float uNoiseScale;
@@ -89,6 +88,18 @@ const THERMAL_FRAG = /* glsl */ `
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
   }
 
+  // Sun shadow only. Not three's getShadowMask(): that also multiplies in every point light's shadow, whatever
+  // its brightness, so the idle explosion light left its last shadow map burnt into the ground of every map.
+  float sunShadow() {
+    #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+      if (receiveShadow) {
+        DirectionalLightShadow sun = directionalLightShadows[0];
+        return getShadow(directionalShadowMap[0], sun.shadowMapSize, sun.shadowIntensity, sun.shadowBias, sun.shadowRadius, vDirectionalShadowCoord[0]);
+      }
+    #endif
+    return 1.0;
+  }
+
   void main() {
     float alpha = uOpacity;
     if (uHasAlphaMap > 0.5) {
@@ -120,7 +131,7 @@ const THERMAL_FRAG = /* glsl */ `
 
     // Solar shadow: surfaces the sun can't reach run cooler (crisp "thermal shadows" behind
     // walls, vehicles, trees and people, exactly as on daytime FLIR footage)
-    float lit = getShadowMask();
+    float lit = sunShadow();
     float shadowCool = (1.0 - lit) * uShadowCool;
     // Lambert-style form shading from the sun so 3D volumes read (lit faces warm, far faces cool)
     float ndl = dot(normalize(vWorldNormal), normalize(uSunDir));
