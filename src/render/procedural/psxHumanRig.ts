@@ -13,7 +13,7 @@ import { glbLoader, pairWithOriginal } from '../glbWorld';
 // to the target's local space. Hips height follows the source pelvis, scaled to the model's legs.
 // ============================================================================
 
-export type PsxClipName = 'sprint' | 'jog' | 'walk' | 'idle' | 'death' | 'roll';
+export type PsxClipName = 'sprint' | 'jog' | 'walk' | 'idle' | 'death' | 'roll' | 'crouch';
 
 export interface PsxHumanHandle {
   root: THREE.Group;
@@ -103,6 +103,8 @@ const UAL_CLIPS: Record<PsxClipName, RegExp[]> = {
   death: [/^Death01$/i, /Death/i],
   // a forward dive-roll: a fleeing civilian trips and tumbles
   roll: [/^Roll$/i],
+  // kneeling behind cover (Mission 0's police at their cars)
+  crouch: [/^Crouch_Idle_Loop$/i, /Crouch_Idle/i],
 };
 
 const mixamoKey = (name: string) => name.replace(/^mixamorig\d*[:_]?/i, '').toLowerCase();
@@ -253,6 +255,11 @@ function bakeClips(wrapper: THREE.Group, ual: UalLibrary): Partial<Record<PsxCli
     if (!boneSet.has(b.parent!)) parentWorldStatic.set(b, b.parent!.getWorldQuaternion(new THREE.Quaternion()));
   }
 
+  const feet = ['leftfoot', 'rightfoot', 'lefttoebase', 'righttoebase']
+    .map((k) => ordered.find((b) => mixamoKey(b.name) === k))
+    .filter((b): b is THREE.Bone => !!b);
+  wrapper.updateMatrixWorld(true);
+  const restFootY = feet.length ? Math.min(...feet.map((b) => b.getWorldPosition(new THREE.Vector3()).y)) : 0;
   const out: Partial<Record<PsxClipName, THREE.AnimationClip>> = {};
   const world = new Map<THREE.Bone, THREE.Quaternion>();
   const qa = new THREE.Quaternion();
@@ -264,6 +271,8 @@ function bakeClips(wrapper: THREE.Group, ual: UalLibrary): Partial<Record<PsxCli
     const qv = new Map<THREE.Bone, Float32Array>();
     for (const b of ordered) qv.set(b, new Float32Array(frames * 4));
     const hv = new Float32Array(frames * 3);
+    const hipsWorld: THREE.Vector3[] = new Array(frames);
+    let lowest = Infinity;
     for (let f = 0; f < frames; f++) {
       const t = Math.min(clip.duration, (f / (frames - 1)) * clip.duration);
       times[f] = t;
@@ -285,8 +294,22 @@ function bakeClips(wrapper: THREE.Group, ual: UalLibrary): Partial<Record<PsxCli
       // hips: in-place bob / sway of the source pelvis, scaled to this model's leg length
       const hp = tgtHipsRest.clone();
       if (srcPelvis) hp.add(srcPelvis.getWorldPosition(pa).sub(srcPelvisRest).multiplyScalar(ratio));
-      hp.applyMatrix4(hipsParentInv).toArray(hv, f * 3);
+      hipsWorld[f] = hp;
+      // pose the target with this frame to see where its feet end up
+      for (const b of ordered) b.quaternion.fromArray(qv.get(b)!, f * 4);
+      hips.position.copy(hp.clone().applyMatrix4(hipsParentInv));
+      wrapper.updateMatrixWorld(true);
+      for (const ft of feet) lowest = Math.min(lowest, ft.getWorldPosition(pa).y);
     }
+    // keep the feet on the ground: the lowest the feet get in the clip is where the floor is (the rest pose
+    // reference alone left every model floating about a metre up, so their shadows fell well away from them)
+    const dy = feet.length ? lowest - restFootY : 0;
+    for (let f = 0; f < frames; f++) {
+      hipsWorld[f].y -= dy;
+      hipsWorld[f].applyMatrix4(hipsParentInv).toArray(hv, f * 3);
+    }
+    skinned.skeleton.pose();
+    for (const b of ordered) b.quaternion.copy(restLocal.get(b)!);
     const tracks: THREE.KeyframeTrack[] = [];
     for (const b of ordered) tracks.push(new THREE.QuaternionKeyframeTrack(`${b.name}.quaternion`, times, qv.get(b)!));
     tracks.push(new THREE.VectorKeyframeTrack(`${hips.name}.position`, times, hv));

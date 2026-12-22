@@ -167,8 +167,8 @@ for (const f of M.mission0Furniture()) inGroup('furniture', add(`FURN_${keyOf[f.
 // LZ flares (same ring the decor draws; yaw doesn't matter for a stick on the road)
 for (let i = 0; i < 7; i++) {
   const a = (i / 7) * Math.PI * 2 + 0.3;
-  const r = 6.2 + (i % 2) * 0.8;
-  inGroup('flares', add('FLARE', OX + 3.6 + Math.cos(a) * r, 0, M.M0.padZ + Math.sin(a) * r, a, undefined, mesh('flare', [[0, 0.05, 0, 0.12, 0.1, 0.35]], C.flare)));
+  const r = 5.2 + (i % 2) * 0.6;
+  inGroup('flares', add('FLARE', OX + Math.cos(a) * r, 0, M.M0.padZ + Math.sin(a) * r, a, undefined, mesh('flare', [[0, 0.05, 0, 0.12, 0.1, 0.35]], C.flare)));
 }
 // rooftop fires (burning cars make their own)
 const carFires = M.mission0Vehicles().filter((v) => v.burning).length;
@@ -190,7 +190,7 @@ for (let i = 1; i < arena.route.length; i++) {
   const len = Math.hypot(b.x - a.x, b.z - a.z);
   inGroup('reference', add('REF_team_route', (a.x + b.x) / 2, 0.05, (a.z + b.z) / 2, Math.atan2(b.x - a.x, b.z - a.z), [0.3, 0.05, len], mesh('box', UNIT, C.route)));
 }
-inGroup('reference', add('REF_heli_LZ', OX + 3.6, 0.03, M.M0.padZ, 0, [4, 0.05, 4], mesh('box', UNIT, C.flare)));
+inGroup('reference', add('REF_heli_LZ', OX, 0.03, M.M0.padZ, 0, [4, 0.05, 4], mesh('box', UNIT, C.flare)));
 
 // one empty per category so the Blender outliner stays tidy (the game ignores these group names)
 const sceneRoots: number[] = [];

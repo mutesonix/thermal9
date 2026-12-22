@@ -10,6 +10,7 @@ import {
   mission0Flares,
   mission0Furniture,
   mission0Manholes,
+  mission0SandbagBlocks,
   mission0Vehicles,
   pushOutOfMission0Obstacles,
   type Mission0Stage,
@@ -18,7 +19,9 @@ import {
 import { getMission0Layout } from '../../game/mission0Layout';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { glbLoader, loadOptionalGlb, pairWithOriginal } from '../glbWorld';
+import { surfaceTexture } from './cityKit';
 import { createMission0Dressing } from './mission0Dressing';
+import { rotorWash } from '../fx/rotorWash';
 import { spawnPsxHuman, type PsxClipName, type PsxHumanHandle } from './psxHumanRig';
 
 // ============================================================================
@@ -53,6 +56,8 @@ export interface DaoOverride {
 export interface Mission0Decor {
   update: (f: Mission0DecorFrame) => void;
   daoOverride: () => DaoOverride | null;
+  /** the Huey is sitting on the road at the LZ */
+  heliDown: () => boolean;
   dispose: () => void;
 }
 
@@ -82,7 +87,7 @@ const CIV_CAST: readonly string[] = [
   'Character_29_Female',
   'Character_23_Female_Doctor',
   'Character_12',
-  'Character_Female_08',
+  'Character_Female_02',
   'Character_09',
   'Character_27_Female_HM',
   'Character_30',
@@ -522,22 +527,25 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     lane: LANES[i % LANES.length] + (R() - 0.5) * 1.1,
     exitX: R() < 0.5 ? 1 : -1,
     active: false,
-    delay: i * 0.22 + R() * 0.4,
+    // a steady stream out of the doors from the very first frame
+    delay: i * 0.32 + R() * 0.25,
     height: /female/i.test(CIV_CAST[i % CIV_CAST.length]) ? 0.92 + R() * 0.05 : 0.99 + R() * 0.07,
     turned: false,
-    crossZ: M0.junctionZ + 7.6 + (R() - 0.5) * 1.6,
+    // the cross street's north footpath, between the kerb (J + 6) and the corner buildings (J + 9)
+    crossZ: M0.junctionZ + 7.1 + (R() - 0.5) * 0.7,
     state: 'run' as const,
     stateT: 0,
   }));
   const camVP = new THREE.Matrix4();
   const ndc = new THREE.Vector3();
-  const startCiv = (c: Civ, opening: boolean) => {
-    // from the hospital doors (or, on the opening shot, already strung out down the street)
-    const z = opening ? 34 - R() * 52 : 35 + R() * 1.5;
-    const x = z > 15 ? X - 18 + R() * 24 : X + c.lane;
-    const p = pushOutOfMission0Obstacles(x, z, 0.45);
-    c.x = p.x;
-    c.z = p.z;
+  // the hospital's front doors (its facade is z = 36.5): everyone comes out through these, nobody pops into view
+  // (Tawan, round 5)
+  const HOSPITAL_DOORS = [X - 14, X + 3];
+  const DOOR_Z = 36.5;
+  const startCiv = (c: Civ) => {
+    const dx = HOSPITAL_DOORS[Math.floor(R() * HOSPITAL_DOORS.length)];
+    c.x = dx + (R() - 0.5) * 1.6;
+    c.z = DOOR_Z - 0.35;
     c.yaw = Math.PI;
     c.active = true;
     c.turned = false;
@@ -551,9 +559,24 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     c.human.root.visible = true;
     c.human.setAnim(c.speed > 3.6 ? 'sprint' : 'jog', 1);
   };
-  civs.forEach((c, i) => {
-    if (i < 30) startCiv(c, true);
-  });
+  // the doorways themselves: lit lobbies (warm in FLIR) behind open glass doors, with a canopy over each
+  {
+    const lobbyPair = pairFor(0.46, 0x5a4a30);
+    const framePair = pairFor(0.24, 0x3a3d38);
+    for (const dx of HOSPITAL_DOORS) {
+      const lobby = addMesh(new THREE.PlaneGeometry(3.2, 2.7), lobbyPair, root);
+      lobby.position.set(dx, 1.35, DOOR_Z - 0.03);
+      lobby.rotation.y = Math.PI;
+      for (const sx of [-1.7, 1.7]) {
+        const post = addMesh(new THREE.BoxGeometry(0.18, 2.9, 0.18), framePair, root);
+        post.position.set(dx + sx, 1.45, DOOR_Z - 0.1);
+      }
+      const head = addMesh(new THREE.BoxGeometry(3.6, 0.22, 0.2), framePair, root);
+      head.position.set(dx, 2.85, DOOR_Z - 0.1);
+      const canopy = addMesh(new THREE.BoxGeometry(5, 0.18, 2.4), framePair, root);
+      canopy.position.set(dx, 3.3, DOOR_Z - 1.2);
+    }
+  }
 
   // ------------------------------------------------------------------ Bell Huey
   const heliRoot = new THREE.Group();
@@ -665,6 +688,12 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   }
   const SEG = 44;
   const tentPair = reg.createDualMaterial({ temp: 0.6, nvgColor: 0x4a2f2c, noiseScale: 2.4, noiseAmp: 0.22, solar: 0.0, roughness: 0.4 });
+  // generated Hive skin: plates and veins as emissivity detail, wrapped twice round each segment
+  tentPair.thermal.uniforms.uDetailMap.value = surfaceTexture('tentacle_skin');
+  tentPair.thermal.uniforms.uDetailAmp.value = 0.34;
+  tentPair.thermal.uniforms.uDetailMid.value = 0.31;
+  tentPair.thermal.uniforms.uDetailRepeat.value.set(2, 1);
+  tentPair.nvg.map = surfaceTexture('tentacle_skin');
   // one ribbed segment (a fat ring with a ridge round its middle): stacked along the curve they read as a
   // segmented, armoured limb instead of a smooth tube
   const tentGeo = (() => {
@@ -759,6 +788,88 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     root.add(crack);
     return { base: new THREE.Vector3(bx, 0, bz), len, r0, phase: i * 1.37, grow: 0, target: null, crack };
   });
+  // road torn up by the burst (Tawan, round 5: physics destruction): chunks of asphalt and kerb thrown out of each
+  // LZ crater, tumbling, bouncing and skidding to rest; dust where they land
+  const DEB_PER = 34;
+  const DEB_N = 5 * DEB_PER;
+  const debGeo = new THREE.DodecahedronGeometry(0.5, 0);
+  const debMesh = instanced(debGeo, slabPair, DEB_N, true);
+  debMesh.frustumCulled = false;
+  debMesh.count = 0;
+  const debris = Array.from({ length: DEB_N }, () => ({
+    p: new THREE.Vector3(),
+    v: new THREE.Vector3(),
+    q: new THREE.Quaternion(),
+    w: new THREE.Vector3(),
+    s: new THREE.Vector3(1, 1, 1),
+    rest: false,
+    landed: false,
+  }));
+  let debrisFired = false;
+  const tmpAxis = new THREE.Vector3();
+  const tmpDQ = new THREE.Quaternion();
+  const fireDebris = () => {
+    const dr = rng(4242);
+    for (let ti = 0; ti < 5; ti++) {
+      const tb = tentBases[ti];
+      for (let k = 0; k < DEB_PER; k++) {
+        const d = debris[ti * DEB_PER + k];
+        const a = dr() * Math.PI * 2;
+        const big = dr() < 0.25;
+        d.p.set(tb[0] + Math.sin(a) * tb[3] * 0.8, 0.3, tb[1] + Math.cos(a) * tb[3] * 0.8);
+        const out = 2.5 + dr() * (big ? 3 : 7);
+        d.v.set(Math.sin(a) * out, (big ? 5 : 7) + dr() * (big ? 5 : 9), Math.cos(a) * out);
+        d.q.setFromEuler(new THREE.Euler(dr() * 6, dr() * 6, dr() * 6));
+        d.w.set(dr() - 0.5, dr() - 0.5, dr() - 0.5).multiplyScalar(big ? 6 : 16);
+        const sz = big ? 0.6 + dr() * 0.5 : 0.12 + dr() * 0.3;
+        d.s.set(sz * (1.2 + dr()), sz * 0.45, sz * (0.8 + dr() * 0.6));
+        d.rest = false;
+        d.landed = false;
+      }
+    }
+    debMesh.count = DEB_N;
+  };
+  const stepDebris = (dt: number, puff: (x: number, z: number) => void) => {
+    for (const d of debris) {
+      if (!d.rest) {
+        d.v.y -= 9.8 * dt;
+        d.p.addScaledVector(d.v, dt);
+        const floor = d.s.y * 0.5;
+        if (d.p.y < floor) {
+          d.p.y = floor;
+          if (!d.landed && d.v.y < -4) {
+            d.landed = true;
+            if (Math.random() < 0.35) puff(d.p.x, d.p.z);
+          }
+          d.v.y = -d.v.y * 0.28;
+          d.v.x *= 0.55;
+          d.v.z *= 0.55;
+          d.w.multiplyScalar(0.5);
+          if (Math.abs(d.v.y) < 0.6 && Math.hypot(d.v.x, d.v.z) < 0.4) {
+            d.rest = true;
+            // lie flat-ish once it stops
+            const e = new THREE.Euler().setFromQuaternion(d.q);
+            d.q.setFromEuler(new THREE.Euler(e.x * 0.15, e.y, e.z * 0.15));
+          }
+        }
+        const wl = d.w.length();
+        if (wl > 1e-3) {
+          tmpAxis.copy(d.w).divideScalar(wl);
+          tmpDQ.setFromAxisAngle(tmpAxis, wl * dt);
+          d.q.premultiply(tmpDQ);
+        }
+      }
+    }
+    debris.forEach((d, i) => {
+      dummy.position.copy(d.p);
+      dummy.quaternion.copy(d.q);
+      dummy.scale.copy(d.s);
+      dummy.updateMatrix();
+      debMesh.setMatrixAt(i, dummy.matrix);
+    });
+    debMesh.instanceMatrix.needsUpdate = true;
+  };
+
   const tmpA = new THREE.Vector3();
   const tmpB = new THREE.Vector3();
   const tmpC = new THREE.Vector3();
@@ -856,17 +967,88 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   };
   updateTentacles(0);
 
+  // ------------------------------------------------------------------ the FOB sandbags: they really go up when placed
+  // (Tawan, round 5): low walls of bags that drop into place one after another, filling each wall left to right
+  const bagSpots: { x: number; y: number; z: number; yaw: number; delay: number }[] = [];
+  {
+    let n = 0;
+    for (const w of mission0SandbagBlocks()) {
+      const yaw = w.rot ?? 0;
+      const along = Math.max(1, Math.round(w.w / 0.58));
+      for (let layer = 0; layer < 2; layer++) {
+        const cnt = along - layer;
+        for (let i = 0; i < cnt; i++) {
+          const off = (i - (cnt - 1) / 2) * (w.w / along);
+          bagSpots.push({
+            x: w.x + Math.cos(yaw) * off,
+            y: 0.15 + layer * 0.27,
+            z: w.z - Math.sin(yaw) * off,
+            yaw: yaw + (R() - 0.5) * 0.18,
+            delay: n++ * 0.045,
+          });
+        }
+      }
+    }
+  }
+  const fobBagPair = pairFor(0.34, 0x6a6452, 0.08);
+  const fobBags = instanced(new THREE.SphereGeometry(0.5, 10, 6), fobBagPair, bagSpots.length, true);
+  fobBags.count = 0;
+  // its bounds were taken while every bag still sat at the origin, so it was culled and never drawn (round 6)
+  fobBags.frustumCulled = false;
+  let bagsT = -1;
+  const stepBags = (dt: number, placed: boolean) => {
+    if (!placed) {
+      bagsT = -1;
+      fobBags.count = 0;
+      return;
+    }
+    if (bagsT < 0) bagsT = 0;
+    bagsT += dt;
+    let shown = 0;
+    for (let i = 0; i < bagSpots.length; i++) {
+      const b = bagSpots[i];
+      const t = bagsT - b.delay;
+      if (t <= 0) break;
+      // thrown down from shoulder height: falls, squashes a little, settles
+      const fall = Math.min(1, t / 0.28);
+      const y = b.y + (1 - fall * fall) * 1.1;
+      const squash = fall >= 1 ? 1 + Math.exp(-t * 14) * Math.sin(t * 40) * 0.12 : 1;
+      dummy.position.set(b.x, y, b.z);
+      dummy.rotation.set(0, b.yaw, 0);
+      dummy.scale.set(0.6 / squash, 0.3 * squash, 0.4);
+      dummy.updateMatrix();
+      fobBags.setMatrixAt(i, dummy.matrix);
+      shown = i + 1;
+    }
+    fobBags.count = shown;
+    fobBags.instanceMatrix.needsUpdate = true;
+  };
+
   // ------------------------------------------------------------------ LZ: lit road flares instead of a painted H
-  const lzX = X + 3.6;
+  const lzX = X;
   const lzZ = M0.padZ;
   const flareGroup = new THREE.Group();
   flareGroup.visible = false;
   root.add(flareGroup);
   const flarePair = reg.createDualMaterial({ temp: 1.0, nvgColor: 0xff6a4a, nvgEmissive: 0xff3a1a, nvgEmissiveIntensity: 3.2 });
   const flareCasePair = pairFor(0.5, 0x6a2018);
+  const flarePoolTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d')!;
+    const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  })();
+  extraTextures.push(flarePoolTex);
+  const flarePoolPair = reg.createDualMaterial({ temp: 0.9, nvgColor: 0xff5030, nvgEmissive: 0xff3a1a, nvgEmissiveIntensity: 1.5, transparent: true, opacity: 0.75, alphaMap: flarePoolTex, polygonOffset: true });
   const ringFlares = Array.from({ length: 7 }, (_, i) => {
     const a = (i / 7) * Math.PI * 2 + 0.3;
-    const r = 6.2 + (i % 2) * 0.8;
+    const r = 5.2 + (i % 2) * 0.6;
     return { x: lzX + Math.cos(a) * r, z: lzZ + Math.sin(a) * r, yaw: R() * Math.PI * 2 };
   });
   // FLARE_ objects in the Blender layout replace the ring (the R() draws above stay so the rest of the decor doesn't move)
@@ -876,9 +1058,13 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     const stick = addMesh(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 8).rotateZ(Math.PI / 2), flareCasePair, flareGroup);
     stick.position.set(f.x, 0.04, f.z);
     stick.rotation.y = f.yaw;
-    const core = addMesh(new THREE.SphereGeometry(0.09, 8, 6), flarePair, flareGroup);
+    const core = addMesh(new THREE.SphereGeometry(0.14, 8, 6), flarePair, flareGroup);
     core.position.set(f.x + Math.cos(f.yaw) * 0.16, 0.08, f.z - Math.sin(f.yaw) * 0.16);
     flareCores.push(core);
+    // the hot pool of light / heat the flare throws on the road round it (round 5: the flares were too small to see)
+    const pool = addMesh(new THREE.PlaneGeometry(3.2, 3.2).rotateX(-Math.PI / 2), flarePoolPair, flareGroup);
+    pool.position.set(f.x, 0.05, f.z);
+    pool.renderOrder = 3;
   }
   const flareLightA = new THREE.PointLight(0xff3b22, 10, 16, 1.6);
   flareLightA.position.set(flareSpots[0].x, 0.6, flareSpots[0].z);
@@ -916,21 +1102,18 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
       mass: card ? 2.2 : 1,
     };
   });
-  const washStep = (dt: number, hx: number, hy: number, hz: number, power: number) => {
-    const Rw = 16;
+  const washWind = new THREE.Vector3();
+  const washStep = (dt: number) => {
     for (let i = 0; i < WASH; i++) {
       const p = wash[i];
-      const dx = p.x - hx;
-      const dz = p.z - hz;
-      const d = Math.max(0.6, Math.hypot(dx, dz));
-      const groundEffect = THREE.MathUtils.clamp(1 - hy / 12, 0, 1);
-      const f = power * groundEffect * Math.max(0, 1 - d / Rw);
+      // the shared rotor-wash field (fx/rotorWash.ts): paper is dragged toward the local wind speed
+      rotorWash.sample(p.x, p.y, p.z, washWind);
+      const f = Math.min(1, washWind.length() / 12);
       if (f > 0.01) {
-        const push = (f * 22) / p.mass;
-        p.vx += (dx / d) * push * dt + (Math.random() - 0.5) * 6 * f * dt;
-        p.vz += (dz / d) * push * dt + (Math.random() - 0.5) * 6 * f * dt;
-        // lift: the outflow curls up a few metres out from under the rotor
-        p.vy += (f * (d > 3 ? 14 : 4)) / p.mass * dt * (0.6 + Math.random() * 0.8);
+        const k = (3.2 / p.mass) * dt;
+        p.vx += (washWind.x - p.vx) * k + (Math.random() - 0.5) * 6 * f * dt;
+        p.vz += (washWind.z - p.vz) * k + (Math.random() - 0.5) * 6 * f * dt;
+        p.vy += (washWind.y * 1.6 + (p.y < 0.05 && f > 0.25 ? 9 : 0)) * (k / 1.2) * (0.6 + Math.random() * 0.8);
         p.wx += (Math.random() - 0.5) * 30 * f * dt;
         p.wy += (Math.random() - 0.5) * 30 * f * dt;
       }
@@ -970,7 +1153,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     }
     washMesh.instanceMatrix.needsUpdate = true;
   };
-  washStep(0, 0, 99, 0, 0);
+  washStep(0);
 
   // ------------------------------------------------------------------ the city burns: smoke columns all round
   const towers: { x: number; y: number; z: number }[] = [];
@@ -989,10 +1172,15 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   const manholes = mission0Manholes();
   const heliPos = new THREE.Vector3(X + 46, 32, -118);
   let heliYaw = Math.PI;
+  const heliVel = new THREE.Vector3();
+  /** how high the Huey climbs before the Hive pulls it down */
+  const CLIMB = 14;
   let rotorSpeed = 0;
   let wreckSet = false;
   let dao: DaoOverride | null = null;
-  const landX = pad.x + 3.6; // the Huey sets down beside the pad centre: Dao boards through the left door
+  // dead centre of the avenue, nose along it: the 14.6 m rotor clears the kerb buildings and the tail clears the
+  // parked cars (round 5: it clipped both when it sat 3.6 m off centre)
+  const landX = pad.x;
   const landZ = pad.z;
   // ------------------------------------------------------------------ low fog banks drifting through the streets (Tawan)
   // Thermal materials ignore scene.fog, so the mist is real geometry: big soft sheets just above the road,
@@ -1056,7 +1244,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
       for (const c of civs) {
         if (!c.active) {
           c.delay -= dt;
-          if (early && c.delay <= 0) startCiv(c, false);
+          if (early && c.delay <= 0) startCiv(c);
           continue;
         }
         const h = c.human!;
@@ -1093,7 +1281,9 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         let tx: number;
         let tz: number;
         const side = c.lane >= 0 ? 1 : -1;
-        if (!c.turned && c.z < M0.junctionZ + 11.5) c.turned = true;
+        // run on down the footpath until level with the cross street's footpath, then turn: cutting the corner
+        // earlier took them straight through the corner buildings
+        if (!c.turned && c.z < c.crossZ + 0.5) c.turned = true;
         if (c.z > 16) {
           // out of the car park through the exit lane
           tx = X + THREE.MathUtils.clamp(c.lane, -2.4, 2.4);
@@ -1101,10 +1291,6 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         } else if (!c.turned) {
           tx = X + c.lane;
           tz = c.z - 6;
-        } else if (Math.abs(c.x - X) < 12) {
-          // round the corner (clear of the jersey barriers at the kerb) onto the cross street's footpath
-          tx = X + side * 14;
-          tz = c.crossZ;
         } else {
           tx = c.x + side * 8;
           tz = c.crossZ;
@@ -1148,6 +1334,12 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         const b = fogBanks[i];
         b.x += b.v * dt;
         b.z -= b.v * 0.35 * dt;
+        if (rotorWash.active) {
+          // the downwash shoves the mist banks out from under the rotor
+          rotorWash.sample(b.x, 0.3, b.z, washWind);
+          b.x += washWind.x * 0.45 * dt;
+          b.z += washWind.z * 0.45 * dt;
+        }
         b.rot += b.spin * dt;
         if (b.x > FOG_X1) b.x = FOG_X0;
         if (b.z < -70) b.z = 42;
@@ -1165,6 +1357,12 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         const p = flyers[i];
         p.vx += (0.9 * gust - p.vx) * dt * 1.5;
         p.vz += (-0.7 * gust - p.vz) * dt * 1.5;
+        if (rotorWash.active) {
+          rotorWash.sample(p.x, p.y, p.z, washWind);
+          p.vx += (washWind.x - p.vx) * Math.min(1, 2.5 * dt) * 0.6;
+          p.vz += (washWind.z - p.vz) * Math.min(1, 2.5 * dt) * 0.6;
+          p.vy += washWind.y * 1.2 * dt;
+        }
         p.vy += (gust > 0.9 ? 0.5 : -1.2) * dt + Math.sin(elapsed * 3 + p.phase) * 0.4 * dt;
         p.x += p.vx * dt;
         p.z += p.vz * dt;
@@ -1201,6 +1399,8 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         f.spawnPuff(t0.x + (Math.random() - 0.5) * 2, t0.y, t0.z + (Math.random() - 0.5) * 2, 'tower');
       }
 
+      stepBags(rdt, stage === 'wave2_defense' || stage === 'wave3_miniboss' || stage === 'heli_extract' || stage === 'done');
+
       // ---- LZ flares: lit once the Huey is called in
       const lzLit = stage === 'wave3_miniboss' || stage === 'heli_extract' || stage === 'done';
       flareGroup.visible = lzLit;
@@ -1213,7 +1413,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         flareLightB.intensity = 10 * (1.5 - fl);
         flareCores.forEach((c, i) => c.scale.setScalar(0.8 + Math.abs(Math.sin(elapsed * 23 + i * 1.3)) * 0.5));
         flareAcc += dt;
-        if (flareAcc > 0.09) {
+        if (flareAcc > 0.04) {
           flareAcc = 0;
           const sp = flareSpots[Math.floor(Math.random() * flareSpots.length)];
           f.spawnPuff(sp.x, 0.15, sp.z, 'flare');
@@ -1232,24 +1432,59 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         let wantYaw = 0;
         let pitch = 0;
         let roll = 0;
-        if (stage === 'wave3_miniboss') {
-          targetPos = hover;
-          const to = tmpA.subVectors(hover, heliPos);
-          wantYaw = to.lengthSq() > 4 ? Math.atan2(to.x, to.z) : 0;
-          pitch = Math.min(0.18, to.length() * 0.004);
-          heliPos.lerp(targetPos, 1 - Math.exp(-0.45 * dt));
-        } else if (stage === 'heli_extract' || (stage === 'done' && (crashT ?? 0) < MISSION0_CRASH.lift)) {
-          targetPos = tmpB.set(landX, 0, landZ);
-          heliPos.lerp(targetPos, 1 - Math.exp(-0.9 * dt));
-          if (heliPos.distanceTo(targetPos) < 0.08) heliPos.copy(targetPos);
-          wantYaw = 0;
-          pitch = Math.min(0.12, (heliPos.y / 15) * 0.15);
+        if (stage === 'wave3_miniboss' || stage === 'heli_extract' || (stage === 'done' && (crashT ?? 0) < MISSION0_CRASH.lift)) {
+          // flown, not lerped: steer toward the hover point (wave 3) then the pad, with limited acceleration, so
+          // it banks into the approach, flares nose-up to bleed off speed, settles slowly in ground effect,
+          // drifts a little and touches down with a small bounce on the skids
+          const landing = stage !== 'wave3_miniboss';
+          targetPos = landing ? tmpB.set(landX, 0, landZ) : hover;
+          const to = tmpA.subVectors(targetPos, heliPos);
+          const distH = Math.hypot(to.x, to.z);
+          const maxH = landing ? 4.5 : 16;
+          const want = distH > 0.01 ? Math.min(maxH, distH * (landing ? 0.6 : 0.42)) : 0;
+          const wvx = distH > 0.01 ? (to.x / distH) * want : 0;
+          const wvz = distH > 0.01 ? (to.z / distH) * want : 0;
+          const h = heliPos.y;
+          // vertical: hold altitude on the approach; on the landing, come down quickly high up and gently low down
+          const wvy = landing ? (distH > 6 ? Math.max(-1.5, to.y * 0.3) : -THREE.MathUtils.clamp(h * 0.55, 0.35, 4)) : THREE.MathUtils.clamp(to.y * 0.6, -3, 3);
+          const ax = THREE.MathUtils.clamp((wvx - heliVel.x) * 1.4, -4.5, 4.5);
+          const az = THREE.MathUtils.clamp((wvz - heliVel.z) * 1.4, -4.5, 4.5);
+          const ay = THREE.MathUtils.clamp((wvy - heliVel.y) * 1.8, -3, 3);
+          heliVel.x += ax * dt;
+          heliVel.y += ay * dt;
+          heliVel.z += az * dt;
+          heliPos.addScaledVector(heliVel, dt);
+          // gusts and the pilot's corrections: a slow lateral wander that fades out as the skids near the road
+          const wander = Math.min(1, h / 6) * (landing ? 0.35 : 0.8);
+          heliPos.x += Math.sin(elapsed * 0.83) * wander * dt;
+          heliPos.z += Math.sin(elapsed * 0.61 + 1.3) * wander * 0.6 * dt;
+          if (heliPos.y <= 0) {
+            heliPos.y = 0;
+            if (heliVel.y < -0.4) heliVel.y = -heliVel.y * 0.18; // skids bounce once
+            else heliVel.y = Math.max(0, heliVel.y);
+            heliVel.x *= Math.exp(-6 * dt);
+            heliVel.z *= Math.exp(-6 * dt);
+          }
+          // face the way it flies on the approach, then line up with the avenue for the landing
+          const sp = Math.hypot(heliVel.x, heliVel.z);
+          wantYaw = !landing && distH > 22 && sp > 3 ? Math.atan2(heliVel.x, heliVel.z) : 0;
+          // body attitude from the acceleration in the heli's own frame: nose down to speed up, flare nose up
+          // to slow down, bank into turns
+          const fx = Math.sin(heliYaw);
+          const fz = Math.cos(heliYaw);
+          const aFwd = ax * fx + az * fz;
+          const aSide = ax * fz - az * fx;
+          const vFwd = heliVel.x * fx + heliVel.z * fz;
+          const air = heliPos.y > 0.05 ? 1 : 0;
+          pitch = air * THREE.MathUtils.clamp(aFwd * 0.05 + vFwd * 0.008, -0.24, 0.22);
+          roll = air * THREE.MathUtils.clamp(-aSide * 0.06, -0.22, 0.22);
           // rotor wash kicks up dust round the LZ
           dustAcc += dt;
-          if (dustAcc > 0.12 && heliPos.y < 8) {
+          if (dustAcc > 0.08 && heliPos.y < 10) {
             dustAcc = 0;
             const a = Math.random() * Math.PI * 2;
-            f.spawnPuff(landX + Math.cos(a) * 6, 0.2, landZ + Math.sin(a) * 6, 'dust');
+            const r = 3 + Math.random() * 7;
+            f.spawnPuff(heliPos.x + Math.cos(a) * r, 0.2, heliPos.z + Math.sin(a) * r, 'dust');
           }
         } else {
           // cutscene: lift, get grabbed, get pulled over, spin, crash
@@ -1257,16 +1492,19 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
           const C = MISSION0_CRASH;
           const wreck = tmpC.set(pad.x + C.wreck.dx, 0.9, pad.z + C.wreck.dz);
           if (t < C.grab) {
+            // a hard climb out: for a moment it looks like it will make it (Tawan, round 5: fly higher)
             const k = THREE.MathUtils.smoothstep(t, C.lift, C.grab);
-            heliPos.set(landX, k * 6.5, landZ - k * 1.5);
-            pitch = -0.06 * k;
+            heliPos.set(landX, k * CLIMB, landZ - k * 3);
+            pitch = 0.08 * k;
             roll = Math.sin(t * 7) * 0.05 * k;
+            // the first tentacle catches it: a sickening jolt just before the full grab
+            if (t > C.grab - 0.5) heliPos.y -= THREE.MathUtils.smoothstep(t, C.grab - 0.5, C.grab) * 0.8;
           } else if (t < C.impact) {
             const k = THREE.MathUtils.smoothstep(t, C.grab, C.impact);
             heliPos.set(
               THREE.MathUtils.lerp(landX, wreck.x, k),
-              THREE.MathUtils.lerp(6.5, wreck.y, k * k) + Math.sin(k * Math.PI) * 2.5,
-              THREE.MathUtils.lerp(landZ - 1.5, wreck.z, k),
+              THREE.MathUtils.lerp(CLIMB - 0.8, wreck.y, k * k) + Math.sin(k * Math.PI) * 1.5,
+              THREE.MathUtils.lerp(landZ - 3, wreck.z, k),
             );
             heliBody.rotation.y += rdt * (2 + k * 7) * (1 - 0.0);
             roll = 0.25 + k * 0.9;
@@ -1292,15 +1530,26 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         heliSearch.intensity = wreckSet ? 0 : 220;
         if (rotorDisc) rotorDiscPair.setOpacity?.(0.22 * rotorSpeed);
         if (tailDisc) tailDiscPair.setOpacity?.(0.3 * rotorSpeed);
-        washStep(dt, heliPos.x, heliPos.y, heliPos.z, wreckSet ? 0 : rotorSpeed);
+        rotorWash.set('m0-huey', heliPos.x, heliPos.y + 3.8, heliPos.z, wreckSet ? 0 : rotorSpeed);
+        washStep(dt);
       } else {
+        rotorWash.clear('m0-huey');
         heliPos.set(X + 46, 32, -118);
+        heliVel.set(0, 0, 0);
         heliYaw = Math.PI;
       }
 
       // ---- tentacles: a few far off from wave 3 on, the LZ ones in the cutscene
       const t = crashT ?? -1;
       const C = MISSION0_CRASH;
+      if (t >= C.burst && !debrisFired) {
+        debrisFired = true;
+        fireDebris();
+      } else if (t < 0 && debrisFired) {
+        debrisFired = false;
+        debMesh.count = 0;
+      }
+      if (debrisFired) stepDebris(rdt, (x, z) => f.spawnPuff(x, 0.2, z, 'dust'));
       const fore = stage === 'wave3_miniboss' || stage === 'heli_extract' || stage === 'done';
       tentacles.forEach((tn, i) => {
         let want = 0;
@@ -1351,11 +1600,13 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     },
 
     daoOverride: () => dao,
+    heliDown: () => heliRoot.visible && heliPos.y < 0.05 && !wreckSet,
 
     dispose() {
       alive = false;
       for (const c of civs) c.human?.dispose();
       dressing.dispose();
+      rotorWash.clear('m0-huey');
       for (const m of boundMeshes) reg.unbind(m);
       for (const g of geometries) g.dispose();
       for (const m of extraMaterials) m.dispose();

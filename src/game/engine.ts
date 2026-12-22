@@ -417,6 +417,11 @@ export class GameEngine {
   } | null = null;
   /** Mission 0: Sgt. Sak and the cop are at the roadblock from the start; they join the squad when Thana gets there */
   private m0Standby: OperatorEntity[] = [];
+  /** set by the renderer: Mission 0's Huey has its skids on the road (the police board only then) */
+  private m0HeliDown = false;
+  public setMission0HeliDown(down: boolean) {
+    this.m0HeliDown = down;
+  }
   /** everyone to draw: the squad plus the men waiting (or lying) at the Mission 0 roadblock */
   public renderOperators(): OperatorEntity[] {
     return this.m0Standby.length ? [...this.operators, ...this.m0Standby] : this.operators;
@@ -1800,8 +1805,15 @@ export class GameEngine {
       // movers aim a little past their slot so the leapfrog reads; coverers hold where they are
       let slot = this.sideOpSlot(idx, ops.length, bounding ? 2.2 : 0);
       if (m0) {
-        const holding = m0.stage === 'intersection_prep' || m0.stage === 'wave2_defense' || m0.stage === 'wave3_miniboss';
-        if (holding && op.m0Post) slot = op.m0Post;
+        // the police never leave their cars (Tawan, round 5): they hold the roadblock from the moment Thana arrives
+        // until the Huey is down, then everyone runs for its doors and climbs aboard
+        const ex = L.extraction;
+        if (op.m0Post && m0.stage === 'heli_extract' && ex)
+          // wait beside the LZ, clear of the rotor, until the skids are down; then run in to the doors
+          slot = this.m0HeliDown
+            ? { x: ex.x + (idx % 2 ? -1.3 : 1.3), z: ex.z + ((idx % 3) - 1) * 0.9 }
+            : { x: ex.x + (idx % 2 ? -4.6 : 4.6), z: ex.z + 9 + (idx % 3) * 0.9 };
+        else if (op.m0Post) slot = op.m0Post;
         else {
           // a short file behind Dao: Thana first, the others a step back and to the sides
           const a = pointAlong(L.route, Math.max(0, s.progress - 0.6 - Math.ceil(idx / 2) * 1.3));
@@ -2457,7 +2469,8 @@ export class GameEngine {
       yaw: baseYaw,
     });
 
-    const hitProb = this.mission0 ? 0.94 : hitPct / 100;
+    // Mission 0: the traffic police are no marksmen, about every other round misses (Tawan, round 6: tenser)
+    const hitProb = this.mission0 ? (op.m0Post ? 0.5 : 0.9) : hitPct / 100;
     const splash = wDef?.splash;
     const speed = splash ? 58 : 130; // grenades / rockets are slow enough to see
     const ammoId = op.weapon?.attachments.find((a) => AMMO_TYPE_OF[a]);

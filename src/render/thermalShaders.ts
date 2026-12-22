@@ -64,6 +64,7 @@ const THERMAL_FRAG = /* glsl */ `
   uniform float uDetailAmp;
   uniform float uDetailMid;
   uniform vec2 uDetailRepeat;
+  uniform float uDetailWorld; // > 0: project the detail map in world space, metres per repeat (kit pieces with odd UVs)
   uniform vec3 uHaze; // x: exp2 density, y: haze temperature, z: rain contrast flattening
   uniform vec4 uFlash[4]; // round 19: muzzle flashes / blasts heating up nearby surfaces (xyz, strength)
 
@@ -108,7 +109,12 @@ const THERMAL_FRAG = /* glsl */ `
     // GLB surface detail: albedo luminance -> emissivity variation (paint, cracks, clothing, panels)
     float detail = 0.0;
     if (uDetailAmp > 0.0) {
-      vec3 albedo = texture2D(uDetailMap, vUv * uDetailRepeat).rgb;
+      vec2 duv = vUv * uDetailRepeat;
+      if (uDetailWorld > 0.0) {
+        vec3 an = abs(normalize(vWorldNormal));
+        duv = (an.y > 0.6 ? vWorldPos.xz : (an.x > an.z ? vWorldPos.zy : vWorldPos.xy)) / uDetailWorld;
+      }
+      vec3 albedo = texture2D(uDetailMap, duv).rgb;
       detail = (dot(albedo, vec3(0.299, 0.587, 0.114)) - uDetailMid) * uDetailAmp;
     }
 
@@ -196,6 +202,7 @@ export class MaterialRegistry {
         uDetailAmp: { value: 0.0 },
         uDetailMid: { value: 0.45 },
         uDetailRepeat: { value: new THREE.Vector2(1, 1) },
+        uDetailWorld: { value: 0.0 },
         uHaze: THERMAL_HAZE,
         uFlash: THERMAL_FLASH,
       },

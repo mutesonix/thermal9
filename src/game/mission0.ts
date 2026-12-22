@@ -29,14 +29,16 @@ export interface Mission0View {
 
 /** where Sgt. Sak and the cop stand behind the police cars (they are there from the start) */
 export const MISSION0_POSTS = {
-  sak: { x: 2000 + 3.4, z: -19.2 },
-  cop: { x: 2000 - 3.6, z: -19.0 },
+  // tucked in behind the two police cars (Tawan, round 5: stand at the cars, not out in the open), each well
+  // clear of the car bodies and the sandbag line so collision never nudges them (that was the twitching cop)
+  sak: { x: 2000 + 3.0, z: -18.9 },
+  cop: { x: 2000 - 2.9, z: -18.6 },
   /** the rest of the traffic police at the roadblock */
   extra: [
-    { x: 2000 - 6.9, z: -18.4, model: 'Character_17_Female_Police' },
-    { x: 2000 + 6.7, z: -18.8, model: 'Character_17_Police' },
-    { x: 2000 + 0.4, z: -20.7, model: 'Character_17_Female_Police' },
-    { x: 2000 - 1.8, z: -18.1, model: 'Character_17_Police' },
+    { x: 2000 - 5.9, z: -17.7, model: 'Character_17_Female_Police' },
+    { x: 2000 + 6.1, z: -18.0, model: 'Character_17_Police' },
+    { x: 2000 - 0.9, z: -19.4, model: 'Character_17_Female_Police' },
+    { x: 2000 + 1.1, z: -19.6, model: 'Character_17_Police' },
   ],
 };
 /** the roadblock posts: from the Blender layout (SQUAD_*) where it has them, else MISSION0_POSTS */
@@ -78,55 +80,14 @@ export const MISSION0_STAGE_PLACE: Record<Mission0Stage, string> = {
 };
 
 /** Fixed deterministic waves; Wave 3 spawns a massive terrifying horde (no miniboss) as the Heli descends. */
+// more of them than before (Tawan, round 5: "more zombies, it's exciting"): built as evenly paced streams
+function stream(n: number, t0: number, t1: number, pick: (i: number) => EnemyTypeId) {
+  return Array.from({ length: n }, (_, i) => ({ type: pick(i), delay: +(t0 + ((t1 - t0) * i) / Math.max(1, n - 1)).toFixed(2) }));
+}
 export const MISSION0_WAVES: Record<'wave1' | 'wave2' | 'wave3', { type: EnemyTypeId; delay: number }[]> = {
-  wave1: [
-    { type: 'SHAM', delay: 0.9 },
-    { type: 'SHAM', delay: 2.0 },
-    { type: 'SHAM', delay: 3.1 },
-    { type: 'RUN', delay: 4.3 },
-    { type: 'SHAM', delay: 5.5 },
-    { type: 'RUN', delay: 6.8 },
-    { type: 'SHAM', delay: 8.0 },
-  ],
-  wave2: [
-    { type: 'SHAM', delay: 0.6 },
-    { type: 'RUN', delay: 1.3 },
-    { type: 'SHAM', delay: 2.1 },
-    { type: 'RUN', delay: 2.9 },
-    { type: 'SPIT', delay: 4.0 },
-    { type: 'SHAM', delay: 4.7 },
-    { type: 'RUN', delay: 5.4 },
-    { type: 'SHAM', delay: 6.2 },
-    { type: 'SHAM', delay: 7.1 },
-    { type: 'RUN', delay: 8.0 },
-    { type: 'SHAM', delay: 8.8 },
-  ],
-  wave3: [
-    { type: 'SHAM', delay: 0.4 },
-    { type: 'RUN', delay: 0.8 },
-    { type: 'SHAM', delay: 1.2 },
-    { type: 'RUN', delay: 1.6 },
-    { type: 'SHAM', delay: 2.0 },
-    { type: 'SHAM', delay: 2.4 },
-    { type: 'RUN', delay: 2.9 },
-    { type: 'SHAM', delay: 3.4 },
-    { type: 'SHAM', delay: 3.9 },
-    { type: 'RUN', delay: 4.4 },
-    { type: 'SHAM', delay: 4.9 },
-    { type: 'RUN', delay: 5.4 },
-    { type: 'SHAM', delay: 5.9 },
-    { type: 'SHAM', delay: 6.4 },
-    { type: 'RUN', delay: 6.9 },
-    { type: 'SHAM', delay: 7.4 },
-    { type: 'SHAM', delay: 7.9 },
-    { type: 'RUN', delay: 8.4 },
-    { type: 'SHAM', delay: 8.9 },
-    { type: 'RUN', delay: 9.4 },
-    { type: 'SHAM', delay: 9.9 },
-    { type: 'SHAM', delay: 10.4 },
-    { type: 'RUN', delay: 10.9 },
-    { type: 'SHAM', delay: 11.4 },
-  ],
+  wave1: stream(12, 0.8, 9.2, (i) => (i % 3 === 2 ? 'RUN' : 'SHAM')),
+  wave2: stream(18, 0.5, 9.4, (i) => (i === 6 || i === 13 ? 'SPIT' : i % 2 ? 'RUN' : 'SHAM')),
+  wave3: stream(38, 0.3, 11.4, (i) => (i % 3 === 1 ? 'RUN' : 'SHAM')),
 };
 
 // ============================================================================
@@ -336,7 +297,8 @@ export function mission0Vehicles(): readonly Mission0VehicleSpec[] {
   add('2015_mazda2.glb', X + 19.5, -29.2, Math.PI / 2 + 0.9, { crashed: true });
   add('pack:car', X + 33, -19.8, -Math.PI / 2, { variant: packCar++ });
   add('toyota_hiace_ambulance.glb', X - 36, -19.5, -Math.PI / 2 - 0.2);
-  add('pack:truck', X + 13, -31.5, Math.PI / 2 + 0.05, { variant: packTruck++ });
+  // clear of the corner street light and traffic light it used to stand in
+  add('pack:truck', X + 31, -28.6, Math.PI / 2 + 0.05, { variant: packTruck++ });
 
   // ---- 4) LZ: cars shoved to the kerbs around the pad
   add('2005_toyota_hiace.glb', X - 4.6, -35.5, Math.PI - 0.18);
@@ -416,10 +378,11 @@ export function pushOutOfMission0Obstacles(x: number, z: number, radius: number)
 
 /** Sandbag / barrier line dropped across the avenue mouth during intersection_prep (faces the +z threat) */
 export function mission0SandbagBlocks(): Block[] {
+  // low sandbag walls (Tawan: small ones): one across the gap between the police cars, one at each outer end
   return [
-    { kind: 'barrier', x: X - 4.4, z: -19.6, w: 3.2, d: 0.9, h: 1.1, variant: 0 },
-    { kind: 'barrier', x: X + 4.4, z: -19.6, w: 3.2, d: 0.9, h: 1.1, variant: 1 },
-    { kind: 'jersey', x: X, z: -21.4, w: 3.8, d: 0.8, h: 1.0, variant: 0 },
+    { kind: 'barrier', x: X, z: -17.7, w: 2.8, d: 0.7, h: 0.7, variant: 0 },
+    { kind: 'barrier', x: X - 8.4, z: -17.3, w: 2.2, d: 0.7, h: 0.7, variant: 0 },
+    { kind: 'barrier', x: X + 8.5, z: -17.7, w: 2.2, d: 0.7, h: 0.7, variant: 0 },
   ];
 }
 
@@ -478,7 +441,8 @@ export function mission0Furniture(): { file: string; x: number; z: number; face:
     lamp(X + xx + 6, M0.junctionZ + 8.3, Math.PI);
   }
   // car park: lamps along the bay ends
-  for (const xx of [-18, -6, 6]) lamp(X + xx, 25.5, 0);
+  // (the east one sits at the lot edge: in the aisle it stood inside the burning hatchback)
+  for (const xx of [-18, -6, 8.6]) lamp(X + xx, 25.5, 0);
   const J = M0.junctionZ;
   const add = (file: string, list: [number, number, number][]) => {
     for (const [x, z, face] of list) out.push({ file, x, z, face });
@@ -492,7 +456,7 @@ export function mission0Furniture(): { file: string; x: number; z: number; face:
   add('busstop_graffiti.glb', [[X - 8.1, -1.5, Math.PI / 2]]);
   add('dumpster_full_lid_open.glb', [
     [X - 22.5, 0.5, 0.1],
-    [X - 19.5, 34.5, Math.PI],
+    [X - 0.2, 34.6, Math.PI], // in the empty bay by the hospital wall, not in a parked car
     [X + 18.5, -16.8, 0.2],
     [X - 33, -30.5, -0.3],
   ]);
@@ -503,7 +467,7 @@ export function mission0Furniture(): { file: string; x: number; z: number; face:
     [X - 7.6, -44, 2.1],
     [X - 21.8, -15.9, 0.6],
     [X + 23, -31.8, -1.1],
-    [X + 6.3, 16.4, 0.9],
+    [X + 6.3, 15.3, 0.9],
   ]);
   return out;
 }
@@ -671,11 +635,11 @@ export const MISSION0_CRASH = {
   /** ground splits, tentacles burst up round the pad */
   burst: 1.4,
   /** a tentacle has Dao and drags her out of the door */
-  grab: 2.6,
+  grab: 3.4,
   /** the Huey is pulled over, spins and hits the street */
-  impact: 5.2,
+  impact: 6.2,
   /** tentacles have sunk back; the screen goes dark (Thana blacks out), then narration + intro */
-  beat: 8.6,
+  beat: 9.6,
   /** where the wreck ends up, relative to the pad */
   wreck: { dx: 4.5, dz: -7 },
 } as const;
