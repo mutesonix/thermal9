@@ -1,7 +1,7 @@
 # Infected no longer get stuck on cars
 - Date: 2026-12-22
 - Agent: claude
-- Branch / PR: claude/project-thread-it81m8
+- Branch / PR: claude/project-thread-it81m8 · #51
 - สรุป: ซอมบี้รู้ทางอ้อมรถจริงแล้ว ไม่ยืนดันรถค้าง ทั้งเกมปกติและ Mission 0 ทดสอบซ้ำได้ด้วย `bun run check:nav`
 
 ## What changed
