@@ -94,14 +94,16 @@ import {
   buildSideOpQueue,
   sideOpHpBonus,
   sideOpJuggernaut,
+  sideOpSalvage,
   markBlackSiteUsed,
+  SIDE_OP_ARENA,
   SIDE_OP_ORDER,
   type SideOpId,
   type SideOpResult,
   type SideOpView,
 } from './sideops';
 import { mission0LayoutVersion } from './mission0Layout';
-import { buildArena, clampToWalk, navPath, pointAlong, segmentClear, type ArenaKind, type ArenaLayout } from './arena';
+import { buildArena, clampToWalk, navPath, pointAlong, segmentClear, type ArenaLayout } from './arena';
 import {
   CAMPAIGN_RULES,
   MISSIONS,
@@ -3910,6 +3912,14 @@ export class GameEngine {
     return this.campaign?.missions.find((m) => MISSIONS[m].base === id) ?? null;
   }
 
+  /** endless: the next map of each op, rolled when the board first shows it */
+  private opSeeds: Partial<Record<SideOpId, number>> = {};
+  /** Map seed of an op: the district's own in the campaign, so a mission map belongs to its district */
+  public sideOpSeed(id: SideOpId): number {
+    if (this.campaign) return (this.campaign.mapSeed ^ ((SIDE_OP_ORDER.indexOf(id) + 1) * 0x9e3779b1)) >>> 0;
+    return (this.opSeeds[id] ??= (Math.random() * 1e9) >>> 0);
+  }
+
   public startSideOp(id: SideOpId, teamIds: number[]) {
     if (this.sideOpBlock(id)) return false;
     const def = SIDE_OPS[id];
@@ -3935,10 +3945,9 @@ export class GameEngine {
     this.sideOpUsedThisBreak = true;
     this.lastSideOpResult = null;
     this.hpWaveBonus = sideOpHpBonus(id, this.wave);
-    const kind: ArenaKind = id === 'salvage' ? 'alley' : id === 'convoy' ? 'street' : id === 'hunt' ? 'plaza' : 'compound';
-    // campaign: the district's own seed, so a mission map belongs to its district
-    const arenaSeed = this.campaign ? (this.campaign.mapSeed ^ (SIDE_OP_ORDER.indexOf(id) + 1) * 0x9e3779b1) >>> 0 : (Math.random() * 1e9) >>> 0;
-    const arena = buildArena(kind, arenaSeed);
+    // the same map the mission board showed; endless rolls a new one for the next time
+    const arena = buildArena(SIDE_OP_ARENA[id], this.sideOpSeed(id));
+    delete this.opSeeds[id];
     this.carNav = buildCarNav(arena);
     this.droneView = null;
     this.tallBlocks = arena.blocks
@@ -4343,10 +4352,9 @@ export class GameEngine {
 
     if (outcome === 'success') {
       gained = [...s.haul];
-      if (s.id === 'salvage') salvage = 60 + this.wave * 12;
+      salvage = sideOpSalvage(s.id, this.wave);
       if (s.id === 'convoy') {
         roll('boss', 'elite');
-        salvage = 120 + this.wave * 10;
         this.rollLauncher(0.1, 'CONVOY');
       }
       if (s.id === 'hunt') roll('miniboss', 'spec');

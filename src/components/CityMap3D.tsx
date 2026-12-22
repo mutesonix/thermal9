@@ -149,7 +149,23 @@ interface MapView {
 // One WebGL context for every city map (menu backdrop, FOB tacpad, full tacmap), and finished scenes kept per
 // city. They used to be rebuilt, shaders included, each time a screen with a map opened.
 let sharedGl: THREE.WebGLRenderer | null = null;
-let shown: MapView | null = null;
+let shown: { detach: (el?: HTMLDivElement) => void } | null = null;
+/** Another map screen (OpMap) borrows the shared context: whoever is showing lets go of the canvas first */
+export function claimMapRenderer(owner: { detach: (el?: HTMLDivElement) => void }): THREE.WebGLRenderer | null {
+  try {
+    sharedGl ??= createMapRenderer();
+  } catch {
+    return null;
+  }
+  if (shown !== owner) shown?.detach();
+  shown = owner;
+  return sharedGl;
+}
+/** a map is on screen right now (warm-up must not take the canvas from it) */
+export const mapRendererBusy = () => shown !== null;
+export function releaseMapRenderer(owner: { detach: (el?: HTMLDivElement) => void }) {
+  if (shown === owner) shown = null;
+}
 const views = new Map<number, MapView>();
 /** three save slots + an empty slot's city + the next new campaign; touch devices have less memory */
 const MAX_VIEWS = IS_TOUCH ? 2 : 5;

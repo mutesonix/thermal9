@@ -8,7 +8,9 @@ import { IS_TOUCH } from './game/device';
 import { LoadingScreen, INITIAL_LOAD, type LoadState } from './components/LoadingScreen';
 import { startServiceWorker } from './pwa';
 import { LootFeed } from './components/LootFeed';
-import { SideOpHud, SideOpResultModal, SideOpsModal } from './components/SideOps';
+import { SideOpHud, SideOpResultModal } from './components/SideOps';
+import { SideOpBoard } from './components/SideOpBoard';
+import { warmOpMap } from './components/OpMap';
 import { TutorialModal } from './components/Tutorial';
 import { ZombieIndex } from './components/ZombieIndex';
 import { EnemyIntelSvg } from './art/tacticalSvg';
@@ -211,6 +213,7 @@ function GameApp() {
         // city maps: this player's campaigns first, then the city a new campaign would get, then the empty-slot backdrop
         .then(() => document.fonts?.ready)
         .then(() => warmCityMaps([getCampaign()?.seed, nextCampaignSeed(), ...[1, 2, 3].map((n) => slotCampaign(n)?.seed), UNCHARTED_SEED].filter((v): v is number => v !== undefined), (done, total) => alive && setLoad((l) => ({ ...l, maps: { done, total } }))))
+        .then(() => warmOpMap())
         .catch((e) => console.warn('[warmup] failed', e))
         .then(() => alive && setWorldReady(true));
       const fonts = document.fonts?.ready ?? Promise.resolve();
@@ -592,7 +595,7 @@ function GameApp() {
 
       {/* MODALS & OVERLAYS */}
       {showArmory && <ArmoryModal snap={snap} engine={engine} onClose={() => setShowArmory(false)} />}
-      {showSideOps && <SideOpsModal snap={snap} engine={engine} onClose={() => setShowSideOps(false)} />}
+      {showSideOps && <SideOpBoard snap={snap} engine={engine} onClose={() => setShowSideOps(false)} />}
       <SideOpResultModal snap={snap} engine={engine} />
       {showTutorial && <TutorialModal onClose={() => setShowTutorial(false)} />}
       {showIntel && <ZombieIndex optic={snap.optic} onClose={() => setShowIntel(false)} />}
