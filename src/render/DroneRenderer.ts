@@ -37,6 +37,7 @@ import { buildGrass } from './procedural/vegetation';
 import { createImpactFlashMaterial, jitterMuzzleFlash, TracerSystem } from './fx/gunfx';
 import { FireballSystem, type BallOpts } from './fireball';
 import { SmokeTrailSystem } from './fx/smokeTrails';
+import { VenomStreamSystem } from './fx/venomStream';
 import { FX, hex } from './fx/fxPresets';
 import { buildArenaMeshes, buildCivilianRig, type ArenaMeshes } from './procedural/arenaMesh';
 import { createMission0Decor, type Mission0Decor } from './procedural/mission0Decor';
@@ -364,7 +365,6 @@ export class DroneRenderer {
   private clodMat = new THREE.MeshBasicMaterial({ color: 0x2e2820 });
   private impactFlashMat = createImpactFlashMaterial();
   private tracerScratch: { x: number; y: number; z: number; dx: number; dy: number; dz: number; len: number; width: number }[] = [];
-  private acidPool: THREE.Mesh[] = [];
   private particles: KineticParticle[] = [];
   private smokePuffs: SmokePuff[] = [];
   private washTmp = new THREE.Vector3();
@@ -383,8 +383,6 @@ export class DroneRenderer {
   private tracerHaloGeo: THREE.ConeGeometry;
   private tracerCoreMat: THREE.MeshBasicMaterial;
   private tracerHaloMat: THREE.MeshBasicMaterial;
-  private acidGeo = new THREE.SphereGeometry(0.24, 7, 7);
-  private acidMat = new THREE.MeshBasicMaterial({ color: 0xbfffb8 });
   private casingGeo = new THREE.CylinderGeometry(0.013, 0.013, 0.078, 6); // round 19: 40% smaller
   private casingMat = new THREE.MeshBasicMaterial({ color: 0xffd896 });
   private magGeo = new THREE.BoxGeometry(0.09, 0.30, 0.14);
@@ -393,6 +391,7 @@ export class DroneRenderer {
   private sparkMat: THREE.MeshBasicMaterial;
   private bloodDropGeo: THREE.ConeGeometry;
   private bloodDropMat: THREE.MeshBasicMaterial;
+  private venomDropMat = new THREE.MeshBasicMaterial({ color: 0x9fe88f, transparent: true, opacity: 0.9 });
   private decalPlaneGeo = new THREE.PlaneGeometry(1.0, 1.0);
 
   // Raycasting
@@ -652,6 +651,7 @@ export class DroneRenderer {
     }
     this.fireballs = new FireballSystem(this.scene);
     this.smokeTrails = new SmokeTrailSystem(this.scene);
+    this.venom = new VenomStreamSystem(this.scene);
     // round 26: molotov / napalm flames + three always-present fire lights (intensity only)
     this.flames = new FlameSystem(this.scene);
     // round 27: Tawan's filmed fire, baked into looping 32-frame atlases (public/assets/fx)
@@ -1607,7 +1607,8 @@ export class DroneRenderer {
     this.syncFieldObjects();
     this.syncArena(realDt);
     this.syncEnemies();
-    this.syncProjectilesAndAcid();
+    this.syncProjectiles();
+    this.syncVenom(realDt);
     this.syncParticlesAndDecals(realDt);
     this.syncTacticalOverlays(realDt);
     this.updateCameraAndSensors(realDt);
@@ -1910,6 +1911,7 @@ export class DroneRenderer {
   private shakeMag = 0;
   private fireballs!: FireballSystem;
   private smokeTrails!: SmokeTrailSystem;
+  private venom!: VenomStreamSystem;
   private cameraSnap = false;
   private readonly droneViewProj = new THREE.Matrix4();
   private opWalkPhase = new Map<number, number>();
@@ -2433,7 +2435,8 @@ export class DroneRenderer {
     } else if (ev.type === 'explosion') {
       this.spawnExplosionFx(ev, isNvg);
     } else if (ev.type === 'acid_splash') {
-      // Toxic vapor cloud + organic splatter decal
+      // Front of the jet lands: burst of drops, toxic vapor + organic splatter decal
+      this.spawnVenomDrops(ev.x, ev.y + 0.6, ev.z, 0, 0, 12);
       for (let i = 0; i < 4; i++) {
         this.spawnSmokePuff(
           ev.x + (Math.random() - 0.5) * 0.9,
@@ -3109,7 +3112,7 @@ export class DroneRenderer {
   }
 
   private rocketPuff = new Map<number, number>();
-  private syncProjectilesAndAcid() {
+  private syncProjectiles() {
     // Motion-blurred tracer streaks: length ≈ distance travelled during a ~1/40 s camera exposure,
     // never shorter than the round's authored tracer length; width from the calibre.
     // Round 17: like real sensor footage, each round only shows as a long thin streak for 1-3 frames,
@@ -3159,21 +3162,46 @@ export class DroneRenderer {
     if (seen.size > 600) for (const id of seen.keys()) if (!alive.has(id)) seen.delete(id);
     if (this.rocketPuff.size > 40) for (const id of this.rocketPuff.keys()) if (!alive.has(id)) this.rocketPuff.delete(id);
     this.tracers.update(this.camera, this.elapsed, rounds);
+  }
 
-    const globs = this.engine.acidGlobs;
-    while (this.acidPool.length < globs.length) {
-      const m = new THREE.Mesh(this.acidGeo, this.acidMat);
-      this.scene.add(m);
-      this.acidPool.push(m);
-    }
-    for (let i = 0; i < this.acidPool.length; i++) {
-      const m = this.acidPool[i];
-      if (i < globs.length) {
-        m.visible = true;
-        m.position.set(globs[i].x, globs[i].y, globs[i].z);
-      } else {
-        m.visible = false;
+  /** Spitter jets: a puff of mist at the mouth, the stream itself, and drops kicked up where it lands */
+  private syncVenom(realDt: number) {
+    const isNvg = this.currentOptic === 'nvg';
+    const dt = this.engine.pausedByModal ? 0 : Math.min(0.1, realDt) * this.engine.gameSpeed;
+    const mist = isNvg ? 0x8eff84 : 0xffffff;
+    this.venom.update(
+      dt,
+      this.engine.acidGlobs,
+      isNvg,
+      (x, y, z, dx, dz) => this.spawnSmokePuff(x + dx * 0.2, y, z + dz * 0.2, dx * 2.4, 0.3, dz * 2.4, 0.2, 0.85, 0.4, mist, 0.4),
+      (x, y, z, dx, dz) => {
+        if (Math.random() > dt * 60) return;
+        this.spawnVenomDrops(x, y, z, dx, dz, 1);
+        if (Math.random() < 0.15) this.spawnSmokePuff(x, y, z, dx * 0.8, 0.7, dz * 0.8, 0.3, 1.1, 0.5, mist, 0.3);
       }
+    );
+  }
+
+  private spawnVenomDrops(x: number, y: number, z: number, dx: number, dz: number, count: number) {
+    for (let i = 0; i < count && this.particles.length <= 210; i++) {
+      const m = new THREE.Mesh(this.bloodDropGeo, this.currentOptic === 'nvg' ? this.venomDropMat : this.bloodDropMat);
+      m.position.set(x, y, z);
+      m.scale.setScalar(0.7 + Math.random() * 0.8);
+      this.scene.add(m);
+      this.particles.push({
+        mesh: m,
+        // carries on along the jet, sprayed sideways
+        vx: dx * (0.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 4.5,
+        vy: 1.2 + Math.random() * 3.2,
+        vz: dz * (0.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 4.5,
+        gravity: 14,
+        drag: 0.96,
+        rx: 0,
+        rz: 0,
+        life: 0.3 + Math.random() * 0.3,
+        maxLife: 0.6,
+        alignToVelocity: true,
+      });
     }
   }
 
