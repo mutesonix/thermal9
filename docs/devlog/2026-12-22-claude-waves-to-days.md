@@ -1,7 +1,7 @@
 # Waves shown as days
 - Date: 2026-12-22
 - Agent: claude
-- Branch / PR: claude/project-thread-8bricg
+- Branch / PR: claude/project-thread-8bricg · #41
 - สรุป: ตัวนับ wave ทั้งเกมเปลี่ยนเป็นวัน (1 wave = 1 วัน) ความยากและเซฟเดิมไม่เปลี่ยน ในแคมเปญนับวันของแต่ละเขตเริ่มที่ 1
 
 ## What changed
