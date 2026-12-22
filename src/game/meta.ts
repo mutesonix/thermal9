@@ -47,7 +47,7 @@ export const UPGRADES: UpgradeNode[] = [
   // LOGISTICS
   { id: 'lg_salvage', branch: 'LOGISTICS', name: 'SUPPLY CACHE', th: 'เสบียงเริ่มต้น', maxLevel: 5, baseCost: 25, effect: (l) => `START SALVAGE +${l * 50}` },
   { id: 'lg_parts', branch: 'LOGISTICS', name: 'SPARE PARTS', th: 'อะไหล่เริ่มต้น', maxLevel: 4, baseCost: 35, effect: (l) => `START PARTS +${l}` },
-  { id: 'lg_bounty', branch: 'LOGISTICS', name: 'SCAVENGERS', th: 'เก็บกู้ของ', maxLevel: 3, baseCost: 60, requires: { id: 'lg_salvage', level: 2 }, effect: (l) => `WAVE CLEAR SALVAGE +${l * 10}%` },
+  { id: 'lg_bounty', branch: 'LOGISTICS', name: 'SCAVENGERS', th: 'เก็บกู้ของ', maxLevel: 3, baseCost: 60, requires: { id: 'lg_salvage', level: 2 }, effect: (l) => `DAY CLEAR SALVAGE +${l * 10}%` },
   { id: 'lg_nades', branch: 'LOGISTICS', name: 'ORDNANCE KIT', th: 'ชุดระเบิดติดตัว', maxLevel: 3, baseCost: 45, effect: (l) => `START +${l} FRAG / FLASH / STUN` },
   // FORTIFICATION
   { id: 'ft_wall', branch: 'FORTIFICATION', name: 'HARDENED PERIMETER', th: 'ฐานแข็งแรง', maxLevel: 5, baseCost: 35, effect: (l) => `FOB MAX HP +${l * 8}%` },
@@ -57,7 +57,7 @@ export const UPGRADES: UpgradeNode[] = [
   { id: 'sq_fourth', branch: 'SQUAD', name: 'FOURTH OPERATOR', th: 'กำลังพลเพิ่ม', maxLevel: 1, baseCost: 150, requires: { id: 'sq_cadre', level: 1 }, effect: () => `START WITH 4 OPERATORS` },
   // SUPPORT SKILLS (upgradeable skills)
   { id: 'sk_mortar', branch: 'SUPPORT', name: 'MORTAR SECTION', th: 'หมวดปืนครก', maxLevel: 3, baseCost: 50, effect: (l) => `MORTAR +${l} RD, CD -${l * 8}%` },
-  { id: 'sk_a10', branch: 'SUPPORT', name: 'HAWG FLIGHT', th: 'ฝูงบิน A-10', maxLevel: 3, baseCost: 70, effect: (l) => `A-10 DMG +${l * 15}%${l >= 3 ? ', 2 SORTIES / WAVE' : ''}` },
+  { id: 'sk_a10', branch: 'SUPPORT', name: 'HAWG FLIGHT', th: 'ฝูงบิน A-10', maxLevel: 3, baseCost: 70, effect: (l) => `A-10 DMG +${l * 15}%${l >= 3 ? ', 2 SORTIES / DAY' : ''}` },
   { id: 'sk_fire', branch: 'SUPPORT', name: 'FIRE CONTROL', th: 'ควบคุมการยิง', maxLevel: 3, baseCost: 40, effect: (l) => `FIRE DISCIPLINE +${l * 2}s, CD -${l * 10}s` },
   { id: 'sk_uav', branch: 'SUPPORT', name: 'UAV MARKING', th: 'โดรนชี้เป้า', maxLevel: 3, baseCost: 45, effect: (l) => `UAV MARK ${6 + l * 2}s, VULN +${8 + l * 4}%` },
   { id: 'sk_nade', branch: 'SUPPORT', name: 'GRENADIER', th: 'นักขว้างระเบิด', maxLevel: 3, baseCost: 40, effect: (l) => `GRENADE RADIUS +${l * 12}%, FRAG DMG +${l * 15}%` },

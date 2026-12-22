@@ -1,11 +1,29 @@
-import type { StoryScene } from './story';
+import type { StoryLine, StoryMood, StoryScene } from './story';
 
 /**
- * Story scripts (S2 fills real Thai dialogue and bg assets against the S1 schema).
- * Stub lines below strictly reference facts in docs/STORY_PLAN.md only.
+ * THERMAL story script (Thai). Plot and reveal order: docs/STORY_PLAN.md + the story doc.
+ *
+ * Writing rules (Tawan, 2026-12-22): read like a realistic film script. People talk the way they would in
+ * that moment, coarse words (กู / มึง) are fine between soldiers. No line describes a sound or narrates the
+ * action ("เสียงใบพัด…", "ฮ. กำลังลดระดับ…"): the picture and the audio carry that, the dialogue never does.
+ * Registers: Thana ↔ Sak กู/มึง (old unit); Thana ↔ Dao พี่/ดาว; Pakorn always polite (ท่าน/ผม);
+ * Pim ฉัน/คุณ, short and careful; Nam only a few child words.
  */
+
+type Who = 'thana' | 'dao' | 'sak' | 'pakorn' | 'pim';
+const say = (speaker: Who) => (mood: StoryMood, th: string): StoryLine => ({ speaker, mood, th });
+const T = say('thana');
+const D = say('dao');
+const S = say('sak');
+const P = say('pakorn');
+const PIM = say('pim');
+const NAM = (th: string): StoryLine => ({ speaker: 'nam', th });
+const NEWS = (th: string): StoryLine => ({ speaker: 'news', th });
+/** a place / time card only, never a description of what happens */
+const CARD = (th: string): StoryLine => ({ speaker: 'narrator', th });
+
 export const STORY_SCENES: readonly StoryScene[] = [
-  // ---- Mission 0 (tutorial dialogue)
+  // ---- Mission 0 (tutorial). Trigger points belong to mission0.ts: only the words change here.
   {
     id: 'm0_hospital_start',
     trigger: { kind: 'mission0', beat: 'hospital_start' },
@@ -13,281 +31,505 @@ export const STORY_SCENES: readonly StoryScene[] = [
     subject: 'M0 · ลานจอดรถโรงพยาบาล',
     music: 'elegy',
     lines: [
-      { speaker: 'dao', th: 'ธนา! เสียงระเบิดตรงทางออก... คนไข้ข้างในแตกตื่นกันหมดแล้ว!' },
-      { speaker: 'thana', th: 'จับมือผมไว้แน่นๆ ดาว อย่าเดินห่าง รถจอดตายขวางลานเต็มไปหมด เราต้องเดินลัดออกทางถนนเลียบแม่น้ำกาง' },
+      D('afraid', 'พี่ เขาวิ่งออกมาจากตึกทำไมกันหมดเลย'),
+      T('worried', 'อย่าหันไปดู จับมือพี่ไว้'),
+      D('afraid', 'หมอคนเมื่อกี้... เขากัดคนไข้จริงๆ ใช่ไหม'),
+      T('command', 'ดาว ฟังพี่นะ รถเราออกไม่ได้แล้ว ทางออกตันหมด'),
+      T('command', 'เราเดินไปทางริมน้ำ เดินอยู่ข้างหลังพี่ตลอด ห้ามหยุด'),
     ],
   },
   {
     id: 'm0_riverside_escort',
     trigger: { kind: 'mission0', beat: 'riverside_escort' },
     delivery: 'radio',
-    subject: 'M0 · ถนนเลียบแม่น้ำกาง',
+    subject: 'M0 · ถนนเลียบแม่น้ำ',
     lines: [
-      { speaker: 'dao', th: 'พวกนั้นไล่หลังเรามาแล้ว! ธนา ระวังด้านข้างด้วย!' },
-      { speaker: 'thana', th: 'เห็นพวกมันแล้ว! ก้มหัวไว้ดาว อย่าหยุดเดิน ข้างหน้ามีจุดตั้งรับตำรวจตรงสี่แยก!' },
+      D('afraid', 'พี่ มีคนเดินตามเรามา'),
+      T('command', 'เห็นแล้ว ก้มหัวไว้ เดินต่อ'),
+      D('afraid', 'เขาไม่ใช่คนแล้วใช่ไหม'),
+      T('worried', 'ไม่ใช่ ตรงไปที่แยกข้างหน้า มีรถตำรวจจอดอยู่'),
     ],
   },
   {
     id: 'm0_intersection_sak',
     trigger: { kind: 'mission0', beat: 'intersection_sak' },
     delivery: 'radio',
-    subject: 'M0 · สี่แยกรถตำรวจ (จ่าศักดิ์)',
+    subject: 'M0 · แยกรถตำรวจ',
     lines: [
-      { speaker: 'sak', th: 'ผู้พันธนา! ยังไม่ตายจริงๆ ด้วย! ผมจ่าศักดิ์เองครับ ตอนนี้มาตั้งด่านตำรวจขวางสี่แยกอยู่!' },
-      { speaker: 'thana', th: 'จ่าศักดิ์! นี่ดาว ภรรยาผม รีบขยับแนวกระสอบทรายอุดปากซอยทั้งสองฝั่งเดี๋ยวนี้ ฝูงกำลังไล่หลังมา!' },
-      { speaker: 'sak', th: 'รับทราบครับผู้พัน! พวกเราเปิดไฟสัญญาณล่อจุดไว้แล้ว วางแนวกระสอบทรายเสร็จยิงต้านพร้อมกันได้เลย!' },
+      S('laugh', 'เชี่ย ผู้พัน! ยังไม่ตายอีกเหรอวะ'),
+      T('neutral', 'ศักดิ์? มึงมาทำอะไรตรงนี้'),
+      S('laugh', 'ผมอยู่โรงพักนี้มาสามปีแล้วผู้พัน ไม่เคยแวะมาหากันสักครั้ง'),
+      T('command', 'ไว้ค่อยด่า นี่ดาว เมียกู ฝากดูด้วย'),
+      S('neutral', 'สวัสดีครับพี่ดาว เข้าไปนั่งหลังรถคันนี้ครับ อย่าโผล่หัวขึ้นมา'),
+      T('command', 'กระสอบทรายมีเท่าไหร่ขนมาให้หมด ปิดซอยซ้ายขวา ให้มันมาได้ทางเดียวคือถนนหลัก'),
+      S('worried', 'วิทยุบอก ฮ. จะมารับในสิบนาที'),
+      T('neutral', 'สิบนาทีของพวกนั้นคือครึ่งชั่วโมง ตั้งแนวเลย'),
     ],
   },
   {
     id: 'm0_wave2_cop_kia',
     trigger: { kind: 'mission0', beat: 'wave2_cop_kia' },
     delivery: 'radio',
-    subject: 'M0 · ระลอกที่ 2',
+    subject: 'M0 · แยกรถตำรวจ',
     lines: [
-      { speaker: 'sak', th: 'ด้านข้างแตกแล้ว! หมวดทางรถคันซ้ายโดนรุม—ไม่รอดแล้วครับผู้พัน!' },
-      { speaker: 'thana', th: 'กัดฟันไว้จ่า! ถอยชิดรถตำรวจ อย่าปล่อยให้มันหลุดเข้ามาถึงดาว!' },
+      S('shocked', 'เปี๊ยก! เปี๊ยกโดนแล้วผู้พัน!'),
+      T('command', 'อย่าเข้าไป! นั่นไม่ใช่เปี๊ยกแล้ว'),
+      S('worried', 'มันเพิ่งได้ลูกเดือนที่แล้วเองนะผู้พัน'),
+      T('rage', 'กูรู้ ยิงมัน ศักดิ์'),
     ],
   },
   {
     id: 'm0_wave3_miniboss',
     trigger: { kind: 'mission0', beat: 'wave3_miniboss' },
     delivery: 'radio',
-    subject: 'M0 · ฝูงใหญ่บุกประชิด · ฮ. กู้ภัยมาถึง',
+    subject: 'M0 · แยกรถตำรวจ',
     music: 'bossMajor',
     lines: [
-      { speaker: 'sak', th: 'เสียงใบพัด! ฮ. Bell Huey กำลังลดระดับลงมาตรงสี่แยกแล้ว—แต่ข้างหลังมันแห่กันมาเป็นร้อยเลยครับ!' },
-      { speaker: 'dao', th: 'ธนา มันเยอะเกินไป! เสียงระเบิดดังมาจากหัวถนน!' },
-      { speaker: 'thana', th: 'ยิงสกัดเปิดทางไว้แค่ไม่กี่วินาที! พอ ฮ. แตะจุดรับตัวเราจะขึ้นพร้อมกันทุกคน!' },
+      S('shout', 'ตัวใหญ่! ข้างหลังฝูงมีตัวใหญ่มาด้วย!'),
+      T('command', 'ยิงขามัน อย่าให้มันถึงรถ'),
+      D('afraid', 'พี่ ฮ. มาแล้ว'),
+      T('command', 'ยังไม่ต้องลุก รอพี่บอก'),
     ],
   },
   {
     id: 'm0_heli_crash',
     trigger: { kind: 'mission0', beat: 'heli_crash' },
     delivery: 'cutscene',
-    subject: 'M0 · เหตุ ฮ. ตกและดาวหายตัวไป',
+    subject: 'M0 · เหนือแม่น้ำ',
     music: 'elegy',
     lines: [
-      { speaker: 'dao', th: 'ธนา!! ช่วยด้วย—มีอะไรบางอย่างดึงตัวฉันออกไปจากประตู ฮ.!!' },
-      { speaker: 'thana', th: 'ดาว!! ปล่อยมือไม่ได้นะ—เครื่องเสียการทรงตัวแล้ว!' },
-      { speaker: 'sak', th: 'ผู้พันจับไว้ให้แน่น! เครื่องกำลังตกทางฝั่งแม่น้ำกาง—!!' },
+      D('afraid', 'พี่...'),
+      T('rage', 'จับมือพี่ไว้! ดาว! อย่าปล่อย!'),
+      D('sorry', 'ขอโทษนะ'),
+      S('shout', 'ผู้พัน ปล่อย! เครื่องไม่ไหวแล้ว!'),
+      T('rage', 'ดาว!'),
     ],
   },
 
-  // ---- Rank-up comms / mail (Dir. Pakorn, ศบฟ.)
+  // ---- Rank-ups: calls from Dir. Pakorn (ศบฟ.). Each one is a promotion and one more lie.
   {
     id: 'rank_1_1lt',
     trigger: { kind: 'rank', index: 1 },
     delivery: 'mail',
-    subject: 'ศบฟ. · คำสั่งเลื่อนยศ 1LT (ร้อยโท)',
+    subject: 'ศบฟ. · คำสั่งแต่งตั้ง ร้อยโท',
     lines: [
-      { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ (ศบฟ.) ติดต่อแสดงความยินดีกับการเลื่อนยศ 1LT' },
+      P('kind', 'ยินดีด้วยครับท่านพัน ร้อยโทเป็นยศชั่วคราว ผมรู้ว่ามันน้อยสำหรับท่าน แต่ระเบียบเป็นแบบนี้'),
+      T('neutral', 'ผมไม่ได้มาเอายศ'),
+      P('kind', 'ผมทราบครับ อีกเรื่อง ทีมเก็บกู้เจอกระเป๋าคุณดาวที่โรงพยาบาล ผมให้ส่งไปที่ห้องท่านแล้ว'),
+      T('worried', 'ในกระเป๋ามีรูปอัลตราซาวด์ ลงวันที่หกปีก่อน ผอ. รู้อะไรเรื่องนี้ไหม'),
+      P('concerned', 'ไม่ทราบจริงๆ ครับ เรื่องในครอบครัวท่าน ผมไม่ควรก้าวก่าย'),
     ],
   },
   {
     id: 'rank_2_cpt',
     trigger: { kind: 'rank', index: 2 },
     delivery: 'mail',
-    subject: 'ศบฟ. · คำสั่งเลื่อนยศ CPT (ร้อยเอก)',
+    subject: 'ศบฟ. · คำสั่งแต่งตั้ง ร้อยเอก',
     lines: [
-      { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ รายงานสถานการณ์ปลอมหลังเลื่อนยศ CPT' },
+      P('kind', 'ร้อยเอกครับท่าน ผมส่งคนเพิ่มให้หนึ่งนาย ใช้งานได้เลย'),
+      S('worried', 'ผู้พัน เด็กใหม่ที่เขาส่งมา มันเป็นคนเชียงราย บ้านอยู่ริมแม่น้ำกาง'),
+      S('worried', 'มันบอกปีนั้นผู้หญิงในหมู่บ้านแท้งลูกกันเป็นสิบ แล้วอยู่ดีๆ ก็มีคนจากกรุงเทพฯ มาแจกเงิน ให้เซ็นกระดาษ'),
+      T('worried', 'บ้านดาวก็อยู่ริมน้ำกาง'),
+      P('cold', 'ท่านพันครับ ข่าวลือแบบนี้มีทุกพื้นที่ภัยพิบัติ เราทำงานตรงหน้าให้เสร็จก่อนดีกว่า'),
     ],
   },
   {
     id: 'rank_3_maj',
     trigger: { kind: 'rank', index: 3 },
     delivery: 'mail',
-    subject: 'ศบฟ. · คำสั่งเลื่อนยศ MAJ (พันตรี)',
+    subject: 'ศบฟ. · คำสั่งแต่งตั้ง พันตรี',
     lines: [
-      { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ ปกปิดความจริงเรื่องโครงการต้นน้ำหลังเลื่อนยศ MAJ' },
+      P('kind', 'พันตรีครับ ผมแนบคลิปเก่ามาให้ดู ผลตรวจน้ำแม่น้ำกางเมื่อหกปีก่อน ปลอดภัยทุกจุด ข่าวลือจะได้จบ'),
+      NEWS('ผลตรวจคุณภาพน้ำทุกจุดอยู่ในเกณฑ์มาตรฐาน ขอให้พี่น้องประชาชนใช้น้ำได้ตามปกติ ไม่ต้องตื่นตระหนก'),
+      T('neutral', 'คนที่ยืนข้างหลังโฆษกในคลิป ถือขวดน้ำแร่อยู่ นั่นคุณ'),
+      P('neutral', 'ตอนนั้นผมเป็นแค่เลขาฯ คณะทำงานครับ'),
+      T('neutral', 'แล้วทำไมไม่ดื่มน้ำก๊อกให้นักข่าวดูล่ะ'),
+      P('annoyed', 'พรุ่งนี้ท่านมีงานต้องทำนะครับ'),
     ],
   },
   {
     id: 'rank_4_ltc',
     trigger: { kind: 'rank', index: 4 },
     delivery: 'mail',
-    subject: 'ศบฟ. · คำสั่งเลื่อนยศ LTC (พันโท) และอนุมัติบุก Hive',
+    subject: 'ศบฟ. · คำสั่งแต่งตั้ง พันโท และอนุมัติบุกรัง',
     lines: [
-      { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ สั่งเปิดปฏิบัติการบุก The Hive หลังเลื่อนยศ LTC' },
+      P('kind', 'พันโทครับ และนี่คือหนังสืออนุมัติให้บุกรัง'),
+      P('neutral', 'ภารกิจคือเข้าให้ถึงแกนกลาง ติดตัวส่งสัญญาณ แล้วถอนตัว ทีมแพทย์จะตามเข้าไปรับคุณดาวทีหลัง'),
+      T('worried', 'คุณรู้ได้ไงว่าดาวยังอยู่'),
+      P('neutral', 'โดรนจับความร้อนรูปร่างคนได้ตรงกลางรัง มีอยู่ร่างเดียวที่พวกมันไม่แตะต้องเลย'),
+      T('worried', 'ทำไมมันไม่ทำอะไรเธอ'),
+      P('concerned', 'ผมก็อยากรู้เหมือนท่านครับ'),
     ],
   },
   {
     id: 'rank_5_col',
     trigger: { kind: 'rank', index: 5 },
     delivery: 'mail',
-    subject: 'ศบฟ. · คำสั่งเลื่อนยศ COL (พันเอก)',
+    subject: 'ศบฟ. · คืนยศ พันเอก',
     lines: [
-      { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ อ้างคำสั่งหน่วยเหนือหลังเลื่อนยศ COL' },
+      P('kind', 'ยศพันเอกคืนให้ท่านครบแล้วครับ เหลือเอกสารอีกฉบับ แบบฟอร์มรักษาความลับทางราชการ เซ็นตรงช่องล่าง'),
+      T('neutral', 'แบบ ศบฟ.-7'),
+      P('neutral', 'ครับ ท่านเคยเห็นเหรอ'),
+      T('rage', 'เคย มีลายเซ็นดาวอยู่บนใบหนึ่ง'),
+      P('cold', 'ผมแนะนำให้เซ็นนะครับ คนที่ไม่เซ็น ไม่มีใครได้อยู่ในทีมนี้ต่อ'),
     ],
   },
   {
     id: 'rank_6_mg',
     trigger: { kind: 'rank', index: 6 },
     delivery: 'mail',
-    subject: 'ศบฟ. · คำสั่งเลื่อนยศ MG (พลตรี)',
+    subject: 'ศบฟ. · คำสั่งแต่งตั้ง พลตรี',
     lines: [
-      { speaker: 'pakorn', th: '[PLACEHOLDER - S2] ผอ.ปกรณ์ ประกาศภารกิจขั้นสุดท้ายหลังเลื่อนยศ MG' },
+      P('triumph', 'พลตรีธนา ฟังแล้วเพราะไหมครับ นายกฯ จะติดดาวให้ท่านเองหลังจบภารกิจ'),
+      T('neutral', 'ติดตอนนี้เลย เผื่อผมไม่ได้กลับมา'),
+      P('concerned', 'ท่านพูดเหมือนรู้อะไรบางอย่าง'),
+      T('neutral', 'ผมรู้ว่าคุณอยากได้รูปวีรบุรุษ จะเป็นหรือตายก็ได้รูปเหมือนกัน'),
+      P('kind', 'ขอให้โชคดีครับท่านนายพล'),
     ],
   },
 
-  // ---- Intel files (Dr. Pim, callsign SOURCE)
+  // ---- Intel files: Dr. Pim (SOURCE). The truth arrives from the other side, in a fixed order.
   {
     id: 'intel_1',
     trigger: { kind: 'intel', count: 1 },
     delivery: 'mail',
-    subject: 'SOURCE // แฟ้มลับ 01: โครงการต้นน้ำ',
+    subject: 'SOURCE // 01 · คนส่งเรื่อง',
     lines: [
-      { speaker: 'pim', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งข้อมูลลับชุดที่ 1 เกี่ยวกับโครงการต้นน้ำ' },
+      PIM('whisper', 'คุณธนาใช่ไหม ฉันชื่อพิม คุณไม่ต้องรู้ว่าฉันอยู่ที่ไหน'),
+      PIM('neutral', 'ปีที่แล้วภรรยาคุณส่งเอกสารมาให้ฉัน ผลเลือดของเธอ กับรายชื่อผู้หญิงยี่สิบสามคนจากหมู่บ้านริมน้ำกาง'),
+      PIM('neutral', 'เธอสั่งไว้ว่า ถ้าเธอเป็นอะไรไป ให้มาหาคุณ'),
+      T('worried', 'ทำไมดาวไม่บอกผมเอง'),
+      PIM('guilt', 'เพราะเธอเซ็นสัญญาไว้ และเพราะเธอกลัวว่าคุณจะทำแบบที่คุณกำลังทำอยู่ตอนนี้'),
     ],
   },
   {
     id: 'intel_2',
     trigger: { kind: 'intel', count: 2 },
     delivery: 'mail',
-    subject: 'SOURCE // แฟ้มลับ 02: รายชื่อ 23 ร่างต้นน้ำ',
+    subject: 'SOURCE // 02 · ไฟล์เสียงที่ไม่ได้ส่ง',
     lines: [
-      { speaker: 'pim', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งข้อมูลลับชุดที่ 2 เกี่ยวกับทารกทั้ง 23 ราย' },
+      PIM('guilt', 'ไฟล์เสียงในโทรศัพท์ดาว อัดไว้เมื่อหกปีก่อน ไม่เคยถูกส่ง ฉันว่าคุณควรฟังเอง'),
+      D('warm', 'พี่... ดาวท้องได้สามเดือนแล้วนะ ว่าจะรอบอกตอนพี่กลับจากชายแดน'),
+      D('warm', 'ตั้งชื่อไว้แล้วด้วย น้ำ ผู้ชายผู้หญิงก็ใช้ได้'),
+      D('hiding', 'แต่วันนี้หมอบอกว่าไม่มีเสียงหัวใจแล้ว เขาให้ดาวเซ็นอะไรไม่รู้เต็มไปหมด ห้ามบอกใคร แม้แต่พี่'),
+      D('sorry', 'ดาวขอโทษนะ ดาวจะบอกพี่ว่าดาวป่วยแทน มันง่ายกว่า'),
     ],
   },
   {
     id: 'intel_3',
     trigger: { kind: 'intel', count: 3 },
     delivery: 'mail',
-    subject: 'SOURCE // แฟ้มลับ 03: ศบฟ. และแม่น้ำกาง',
+    subject: 'SOURCE // 03 · รายงานที่ไม่ได้แถลง',
     lines: [
-      { speaker: 'pim', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งข้อมูลลับชุดที่ 3 เชื่อมโยง ศบฟ. และแม่น้ำกาง' },
+      PIM('neutral', 'นี่คือรายงานฉบับจริง ฉบับที่ไม่ได้เอาไปแถลง'),
+      PIM('neutral', 'หมู่บ้านริมน้ำกางสามหมู่ ปีเดียวผู้หญิงแท้งยี่สิบสามคน สารตกค้างจากเหมืองต้นน้ำเกินมาตรฐานสี่สิบเท่า'),
+      PIM('guilt', 'แทนที่จะสั่งปิดเหมือง เขาตั้งโครงการชื่อ ต้นน้ำ แล้วเก็บร่างเด็กทั้งยี่สิบสามไปศึกษา'),
+      T('rage', 'ใครเซ็น'),
+      PIM('neutral', 'ประธานคณะทำงานเป็นคนลงนาม เลขาฯ คณะทำงานคือคนที่คุณเรียกว่า ผอ.'),
     ],
   },
   {
     id: 'intel_4',
     trigger: { kind: 'intel', count: 4 },
     delivery: 'mail',
-    subject: 'SOURCE // แฟ้มลับ 04: ต้นน้ำ-17 (น้ำ)',
+    subject: 'SOURCE // 04 · ตู้หมายเลข 17',
     lines: [
-      { speaker: 'pim', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งข้อมูลลับชุดที่ 4 ระบุรหัสต้นน้ำ-17 (น้ำ)' },
+      PIM('guilt', 'ฉันเป็นคนดูแลตู้เก็บตัวอย่างเอง'),
+      PIM('neutral', 'สารจากเหมืองทำให้เซลล์ไม่หยุดแบ่งตัว เราเลี้ยงไว้ในน้ำยาเพื่อดูว่ามันจะไปได้ถึงไหน มันไม่ตาย มันโต'),
+      PIM('panic', 'แล้วมันเริ่มส่งสัญญาณหากันทั้งยี่สิบสามตู้ ฉันรายงานขึ้นไปสามครั้ง คำตอบคือให้เก็บข้อมูลต่อ'),
+      PIM('guilt', 'ตู้ที่สิบเจ็ดโตเร็วที่สุด ป้ายเขียนว่า ต้นน้ำ-17 ชื่อแม่คือดาว'),
+      T('grief', 'ลูกผม'),
+      PIM('guilt', 'ใช่ ลูกคุณ'),
     ],
   },
   {
     id: 'intel_5',
     trigger: { kind: 'intel', count: 5 },
     delivery: 'mail',
-    subject: 'SOURCE // แฟ้มลับ 05: หลักฐานฉบับเต็ม',
+    subject: 'SOURCE // 05 · คำสั่งปฏิบัติการ THERMAL',
     lines: [
-      { speaker: 'pim', th: '[PLACEHOLDER - S2] ดร.พิม (SOURCE) ส่งหลักฐานชิ้นสุดท้ายแฉความจริงทั้งหมด' },
+      PIM('urgent', 'ไฟล์สุดท้าย ฉันดึงออกมาจากเซิร์ฟเวอร์ ศบฟ. เมื่อคืน'),
+      PIM('urgent', 'คำสั่งชื่อ THERMAL ทิ้งระเบิดเทอร์โมบาริกลงกลางรัง ทันทีที่ทีมภาคพื้นไปถึงแกน'),
+      PIM('panic', 'ตัวส่งสัญญาณที่เขาให้คุณไปติด ไม่ได้มีไว้นำทางทีมแพทย์ มันคือเป้าให้เครื่องบิน'),
+      T('rage', 'ทีมแพทย์ล่ะ'),
+      PIM('neutral', 'ไม่มีทีมแพทย์ ไม่เคยมีตั้งแต่แรก'),
+      PIM('relief', 'ฉันส่งให้คุณหมดแล้ว จะเอาไปทำอะไรก็แล้วแต่คุณ'),
     ],
   },
 
-  // ---- First capture per district archetype (nest boss tags ต้นน้ำ-01..23)
+  // ---- First capture of each district type
   {
     id: 'capture_residential',
     trigger: { kind: 'firstCapture', archetype: 'residential' },
     delivery: 'radio',
-    subject: 'รายงานยึดเขต · ย่านที่พักอาศัย',
+    subject: 'ย่านที่พักอาศัย',
     lines: [
-      { speaker: 'thana', th: '[PLACEHOLDER - S2] ยึดเขตที่พักอาศัยสำเร็จ พบป้ายรหัสต้นน้ำจากบอสประจำรัง' },
+      S('neutral', 'ผู้พัน ตึกนี้ ห้องสี่ศูนย์สอง ห้องเก่าผู้พันใช่ไหม'),
+      T('neutral', 'เออ ย้ายออกตอนดาวเริ่มป่วย'),
+      S('worried', 'ใต้เตียงมีกล่องเปลเด็ก ยังไม่ได้แกะเลยครับ'),
+      T('grief', 'ทิ้งไว้ตรงนั้นแหละ'),
     ],
   },
   {
     id: 'capture_market',
     trigger: { kind: 'firstCapture', archetype: 'market' },
     delivery: 'radio',
-    subject: 'รายงานยึดเขต · ย่านตลาด',
+    subject: 'ย่านตลาด',
     lines: [
-      { speaker: 'sak', th: '[PLACEHOLDER - S2] ยึดเขตตลาดสำเร็จ ตรวจสอบรหัสต้นน้ำจากบอสประจำรัง' },
+      S('neutral', 'ร้านน้ำดื่มหัวตลาด ยี่ห้อต้นธารา คนแย่งกันกวาดไปตั้งแต่วันแรก เหลือแต่ป้าย'),
+      T('neutral', 'ต้นธารา ของใคร'),
+      S('neutral', 'ข้างขวดเขียนไว้ บริษัทแม่เดียวกับเหมืองที่เชียงราย'),
+      T('rage', 'ทำน้ำพังเอง แล้วขายน้ำสะอาดให้คนซื้อ ไม่ขาดทุนสักทาง'),
     ],
   },
   {
     id: 'capture_industrial',
     trigger: { kind: 'firstCapture', archetype: 'industrial' },
     delivery: 'radio',
-    subject: 'รายงานยึดเขต · นิคมอุตสาหกรรม',
+    subject: 'นิคมอุตสาหกรรม',
     lines: [
-      { speaker: 'thana', th: '[PLACEHOLDER - S2] ยึดนิคมอุตสาหกรรมสำเร็จ พบหลักฐานโครงการต้นน้ำ' },
+      S('neutral', 'โกดังนี้ใบขนของเขียนว่าปุ๋ย แต่ถังมีตราเหมืองจากชายแดน'),
+      T('command', 'ถ่ายเลขล็อตไว้ทุกถัง'),
+      S('laugh', 'ถ่ายไปให้ใครดูผู้พัน ตำรวจก็ตายหมดแล้ว'),
+      T('neutral', 'เก็บไว้ก่อน วันหนึ่งจะมีคนถาม'),
     ],
   },
   {
     id: 'capture_harbor',
     trigger: { kind: 'firstCapture', archetype: 'harbor' },
     delivery: 'radio',
-    subject: 'รายงานยึดเขต · ท่าเรือแม่น้ำกาง',
+    subject: 'ท่าเรือ',
     lines: [
-      { speaker: 'thana', th: '[PLACEHOLDER - S2] ยึดเขตท่าเรือริมแม่น้ำกางสำเร็จ' },
+      S('neutral', 'ตู้เย็นใบนี้ต้นทางเชียงราย ปลายทางโรงพยาบาล'),
+      S('shocked', 'ข้างในว่าง แต่ประตูมันโป่งออกมาข้างนอก ผู้พัน มันพังออกจากข้างใน'),
+      T('command', 'จดเลขตู้ไว้ แล้วเผาทิ้ง'),
     ],
   },
   {
     id: 'capture_hospital',
     trigger: { kind: 'firstCapture', archetype: 'hospital' },
     delivery: 'radio',
-    subject: 'รายงานยึดเขต · โรงพยาบาล',
+    subject: 'โรงพยาบาล',
     lines: [
-      { speaker: 'thana', th: '[PLACEHOLDER - S2] ยึดเขตโรงพยาบาลสำเร็จ ย้อนรอยจุดเริ่มต้นเหตุการณ์' },
+      S('worried', 'ผู้พัน ชั้นใต้ดิน มีตู้เรียงกันยี่สิบสามช่อง แตกหมดทุกช่อง'),
+      T('neutral', 'ช่องที่สิบเจ็ด มีอะไรเขียนไว้ไหม'),
+      S('worried', 'ป้ายเขียนด้วยปากกา... น้ำ'),
+      T('grief', 'ลายมือดาว'),
     ],
   },
   {
     id: 'capture_downtown',
     trigger: { kind: 'firstCapture', archetype: 'downtown' },
     delivery: 'radio',
-    subject: 'รายงานยึดเขต · ใจกลางเมือง',
+    subject: 'ใจกลางเมือง',
     lines: [
-      { speaker: 'news', th: '[PLACEHOLDER - S2] ยึดเขตใจกลางเมืองสำเร็จ เส้นทางสู่ The Hive เปิดออก' },
+      S('neutral', 'ห้องข่าวช่องนี้มีสคริปต์วางไว้บนโต๊ะผู้ประกาศ ข่าวชัยชนะ'),
+      S('worried', 'ลงวันที่อีกสามอาทิตย์ข้างหน้า มีชื่อผู้พันด้วย'),
+      T('neutral', 'เขียนว่าไง'),
+      S('worried', 'พลตรีธนา วีรบุรุษผู้เสียสละ... เสียสละนะผู้พัน เขาไม่ได้เขียนว่ารอด'),
     ],
   },
 
-  // ---- Hive campaign climax & ending
+  // ---- Between-day conversations (campaign prep break, at most one per day; gated so nothing spoils a reveal)
+  {
+    id: 'day_01_rations',
+    trigger: { kind: 'day', n: 1 },
+    subject: 'FOB · ก่อนออกงาน',
+    lines: [
+      S('laugh', 'ผู้พัน กินข้าวยัง เสบียงมีแต่มาม่ากับปลากระป๋อง'),
+      T('neutral', 'กินได้ก็กิน'),
+      S('laugh', 'ออกจากกองทัพไปหกปี ผู้พันพูดน้อยลงกว่าเดิมอีกนะ'),
+      T('faint_smile', 'มึงพูดเยอะขึ้น'),
+    ],
+  },
+  {
+    id: 'day_02_water',
+    trigger: { kind: 'day', n: 2 },
+    subject: 'FOB · วิทยุสาธารณะ',
+    lines: [
+      NEWS('ศบฟ. ขอความร่วมมือประชาชนงดใช้น้ำจากแม่น้ำเจ้าพระยาชั่วคราว ให้รับน้ำดื่มได้ที่จุดแจกของรัฐ'),
+      S('neutral', 'จุดแจกน้ำแถวสะพานมีคนต่อแถวตั้งแต่ตีสี่ ผู้พัน'),
+      T('neutral', 'มึงไปดูมาแล้ว?'),
+      S('worried', 'ไปมา คนแก่เป็นลมไปสองคน น้ำหมดก่อนเที่ยง'),
+    ],
+  },
+  {
+    id: 'day_03_piak',
+    trigger: { kind: 'day', n: 3 },
+    subject: 'FOB · หลังเที่ยงคืน',
+    lines: [
+      S('worried', 'ผมไปบอกเมียเปี๊ยกมาแล้ว เขาไม่ร้องเลยผู้พัน ถามคำเดียวว่าศพอยู่ไหน'),
+      T('neutral', 'มึงตอบว่าไง'),
+      S('worried', 'บอกว่าเผาแล้ว โกหกเขาไป'),
+      T('grief', 'โกหกถูกแล้ว'),
+    ],
+  },
+  {
+    id: 'day_04_doctor',
+    trigger: { kind: 'day', n: 4 },
+    subject: 'FOB · ก่อนออกงาน',
+    lines: [
+      S('neutral', 'พี่ดาวป่วยเป็นอะไรเหรอผู้พัน ตอนนั้นผู้พันลาออกกะทันหันมาก'),
+      T('worried', 'หมอว่าเป็นที่เลือด ดาวไม่ค่อยเล่า ไปหาหมอคนเดียวตลอด ไม่ยอมให้กูไปด้วย'),
+      S('neutral', 'แปลกนะ'),
+      T('neutral', 'อะไรแปลก'),
+      S('worried', 'ไม่มีอะไรครับ'),
+    ],
+  },
+  {
+    id: 'day_05_photo',
+    trigger: { kind: 'day', n: 5 },
+    subject: 'สาย ศบฟ.',
+    lines: [
+      P('kind', 'อรุณสวัสดิ์ครับท่าน ทีมประชาสัมพันธ์ขอภาพท่านยืนหน้าธงสักรูป'),
+      T('neutral', 'ผมกำลังจะออกรบ'),
+      P('kind', 'ไม่ถึงนาทีครับ ประชาชนต้องการเห็นหน้าคนที่ปกป้องเขาอยู่'),
+      T('neutral', 'ถ่ายตอนผมกลับมาก็ได้'),
+      P('cold', 'ถ้าท่านกลับมาครับ ผมก็อยากได้รูปตอนนี้ไว้ก่อน'),
+    ],
+  },
+  {
+    id: 'day_06_tapwater',
+    trigger: { kind: 'day', n: 6, minRank: 2 },
+    subject: 'FOB · โรงครัว',
+    lines: [
+      S('neutral', 'ไอ้หนุ่มเชียงรายมันไม่ยอมดื่มน้ำก๊อกเลยนะผู้พัน ต้มสามรอบแล้วยังไม่เอา'),
+      T('neutral', 'บ้านมันเจออะไรมา'),
+      S('worried', 'มันว่าปลาตายลอยเต็มแม่น้ำ ผื่นขึ้นกันทั้งหมู่บ้าน ทางการบอกเป็นพยาธิ'),
+      T('worried', 'แล้วมันเชื่อไหม'),
+      S('neutral', 'เชื่อหรือไม่เชื่อ มันก็ต้องอาบน้ำนั้นทุกวันแหละผู้พัน'),
+    ],
+  },
+  {
+    id: 'day_07_home',
+    trigger: { kind: 'day', n: 7 },
+    subject: 'FOB · ศูนย์พักพิง',
+    lines: [
+      S('neutral', 'ชาวบ้านที่เราช่วยมาเมื่อวาน มีป้าคนหนึ่งถามว่าเมื่อไหร่จะได้กลับบ้าน'),
+      T('neutral', 'บอกไปว่าเร็วๆ นี้'),
+      S('neutral', 'ผู้พันก็ไม่รู้นี่'),
+      T('neutral', 'ไม่รู้ไง ถึงต้องบอกว่าเร็วๆ นี้'),
+    ],
+  },
+  {
+    id: 'day_08_channel',
+    trigger: { kind: 'day', n: 8, minIntel: 1 },
+    subject: 'SOURCE · ช่องลับ',
+    lines: [
+      PIM('whisper', 'อย่าคุยกับฉันในช่องหลัก ศบฟ. ฟังอยู่ทุกช่อง'),
+      T('neutral', 'คุณอยู่ไหน'),
+      PIM('whisper', 'ที่ที่เขายังหาไม่เจอ ถ้าวันไหนฉันเงียบไป ไม่ต้องตามหา'),
+    ],
+  },
+  {
+    id: 'day_09_believe',
+    trigger: { kind: 'day', n: 9, minRank: 3 },
+    subject: 'FOB · กะดึก',
+    lines: [
+      S('neutral', 'ผู้พันเชื่อจริงๆ เหรอว่าพี่ดาวยังอยู่'),
+      T('neutral', 'ต้องเชื่อ'),
+      S('worried', 'ถ้าไม่อยู่ล่ะ'),
+      T('grief', 'ก็ต้องไปเห็นกับตา'),
+    ],
+  },
+  {
+    id: 'day_10_credit',
+    trigger: { kind: 'day', n: 10 },
+    subject: 'FOB · วิทยุสาธารณะ',
+    lines: [
+      NEWS('นายกรัฐมนตรีขอบคุณกองกำลังที่ยึดคืนพื้นที่ได้แล้วหลายเขต ภายใต้การบัญชาการของ ศบฟ.'),
+      S('laugh', 'ภายใต้การบัญชาการ เขาโทรมาสั่งให้ถ่ายรูปอย่างเดียว'),
+      T('faint_smile', 'เขาบัญชาการกล้องเก่ง'),
+    ],
+  },
+  {
+    id: 'day_11_names',
+    trigger: { kind: 'day', n: 11, minIntel: 4 },
+    subject: 'SOURCE · ช่องลับ',
+    lines: [
+      T('neutral', 'ตอนเลี้ยงพวกมันในตู้ คุณเคยคุยกับมันไหม'),
+      PIM('guilt', 'ทุกคืน ฉันอ่านชื่อแม่ของแต่ละตู้ให้ฟัง ไม่รู้ทำไมเหมือนกัน'),
+      T('worried', 'มันได้ยินไหม'),
+      PIM('guilt', 'ตอนนี้ฉันคิดว่าได้ยิน'),
+    ],
+  },
+  {
+    id: 'day_12_son',
+    trigger: { kind: 'day', n: 12, minRank: 4 },
+    subject: 'FOB · ก่อนออกงาน',
+    lines: [
+      S('neutral', 'ผู้พัน ถ้ารอบหน้าผมไม่รอด ฝากบอกลูกผมด้วยว่าพ่อไม่ได้หนี'),
+      T('neutral', 'บอกเองสิ'),
+      S('laugh', 'ก็ว่างั้นแหละ'),
+    ],
+  },
+
+  // ---- The Hive
   {
     id: 'hive_pre',
     trigger: { kind: 'hive', phase: 'pre' },
     delivery: 'cutscene',
-    subject: 'HIVE // ก่อนเข้าพื้นที่รังใหญ่',
+    subject: 'HIVE · ขอบรัง',
     music: 'elegy',
     lines: [
-      { speaker: 'thana', th: '[PLACEHOLDER - S2] ก่อนบุก The Hive: ดาวและแกนกลางต้นน้ำ-17 อยู่ที่นี่' },
+      P('neutral', 'ทุกหน่วยพร้อมแล้วครับท่านนายพล ติดตัวส่งสัญญาณเสร็จแจ้งผมทันที'),
+      S('determined', 'ผู้พัน ถ้าเจอพี่ดาว ผมแบกเอง'),
+      T('command', 'ถ้าเจอดาว มึงพาเธอออกไปเลย ไม่ต้องรอกู'),
+      S('determined', 'ไม่มีทาง ออกพร้อมกัน'),
     ],
   },
   {
     id: 'hive_recon',
     trigger: { kind: 'hive', phase: 'recon' },
     delivery: 'radio',
-    subject: 'HIVE // ลาดตระเวนใต้รัง',
+    subject: 'HIVE · ภาพจากโดรน',
     lines: [
-      { speaker: 'pim', th: '[PLACEHOLDER - S2] ลาดตระเวนใต้ The Hive พบร่องรอยฐานวิจัยลับ' },
+      PIM('urgent', 'ภาพจากโดรนเข้ามาแล้ว ตรงกลางรัง... เธอยังหายใจอยู่'),
+      PIM('neutral', 'เส้นพวกนั้นต่อเข้าตัวเธอ แต่มันไม่ได้ดูดอะไรเลย มันเหมือนกอดเธอไว้'),
+      T('grief', 'ดาว'),
     ],
   },
+  // boss callouts show only their first line, over the fight
   {
     id: 'hive_boss_p1',
     trigger: { kind: 'hive', phase: 'boss' },
     delivery: 'radio',
-    subject: 'HIVE // ระยะที่ 1: เกรี้ยวกราด',
+    subject: 'HIVE · ต้นน้ำ-17',
     music: 'bossMajor',
-    lines: [
-      { speaker: 'nam', th: '[PLACEHOLDER - S2] The Hive ระยะที่ 1: เกรี้ยวกราด (Rage)' },
-    ],
+    lines: [NAM('ไม่ให้เอาแม่ไป')],
   },
   {
     id: 'hive_boss_p2',
     trigger: { kind: 'hive', phase: 'boss' },
     delivery: 'radio',
-    subject: 'HIVE // ระยะที่ 2: ร่ำไห้',
-    lines: [
-      { speaker: 'dao', th: '[PLACEHOLDER - S2] The Hive ระยะที่ 2: ร่ำไห้ (Weeping) — อย่ายิงแกนกลางที่ทำร้ายดาว' },
-    ],
+    subject: 'HIVE · ดาว',
+    lines: [D('afraid', 'พี่ อย่ายิงตรงกลาง ดาวเจ็บทุกนัด ยิงเส้นที่ต่อมาหาดาว')],
   },
   {
     id: 'hive_boss_p3',
     trigger: { kind: 'hive', phase: 'boss' },
     delivery: 'radio',
-    subject: 'HIVE // ระยะที่ 3: เงียบงัน',
-    lines: [
-      { speaker: 'dao', th: '[PLACEHOLDER - S2] The Hive ระยะที่ 3: เงียบงัน (Silent) — ดาวช่วยเปิดจุดอ่อน' },
-    ],
+    subject: 'HIVE · ดาว',
+    lines: [D('resolve', 'ดาวจับเขาไว้แล้ว ยิงตรงที่มันเปิด เร็ว')],
   },
+
+  // ---- Ending
   {
     id: 'hive_end_podium',
     trigger: { kind: 'hive', phase: 'end' },
     delivery: 'cutscene',
-    subject: 'ENDING // พิธีรับเหรียญ',
+    subject: 'ENDING',
     music: 'elegy',
     lines: [
-      { speaker: 'news', th: '[PLACEHOLDER - S2] พิธีรับเหรียญต่อหน้าสื่อและนายกรัฐมนตรีกับ ผอ.ปกรณ์' },
+      NAM('พ่อ'),
+      D('resolve', 'พี่ไปเถอะ'),
+      T('grief', 'ไม่ พี่จะพาดาวออกไป'),
+      D('sorry', 'ครั้งที่แล้วดาวปล่อยให้เขาอยู่คนเดียวในตู้นั้น ครั้งนี้ดาวไม่ทิ้งเขาแล้ว'),
+      D('warm', 'ขอโทษที่ไม่เคยบอกนะ พี่คงเป็นพ่อที่ดีมาก'),
+      S('shout', 'ผู้พัน! เครื่องบินมาก่อนเวลา! ไปเดี๋ยวนี้!'),
+      CARD('สามสัปดาห์ต่อมา'),
+      NEWS('นายกรัฐมนตรีมอบเหรียญกล้าหาญแก่พลตรีธนา ผู้นำกองกำลังยึดคืนกรุงเทพฯ ท่ามกลางสื่อมวลชนกว่าสองร้อยสำนัก'),
+      P('triumph', 'ท่านนายพลครับ นายกฯ จะส่งไมค์ให้ พูดตามที่เราเตรียมไว้ สั้นๆ พอ'),
     ],
     choices: [
       { id: 'smile', th: 'ยิ้มรับเหรียญ' },
@@ -295,13 +537,56 @@ export const STORY_SCENES: readonly StoryScene[] = [
     ],
   },
   {
+    id: 'hive_end_epilogue_smile',
+    trigger: { kind: 'hive', phase: 'end' },
+    delivery: 'cutscene',
+    subject: 'EPILOGUE',
+    music: 'elegy',
+    lines: [
+      T('neutral', 'ผมขอบคุณรัฐบาล ที่ให้โอกาสทหารแก่ๆ คนหนึ่งได้รับใช้ชาติอีกครั้ง'),
+      NEWS('นายกฯ ยืนยัน แหล่งน้ำทุกสายปลอดภัยแล้ว ประชาชนกลับเข้าบ้านได้ตั้งแต่สัปดาห์หน้า'),
+      P('kind', 'ทำได้ดีมากครับท่าน ช่วงนี้พักผ่อนเยอะๆ นะครับ'),
+      CARD('แม่น้ำกาง · เชียงราย'),
+      NEWS('ประกาศจากที่ว่าการอำเภอ น้ำประปาใช้ได้ตามปกติ ขอให้พี่น้องอย่าหลงเชื่อข่าวลือในโซเชียล'),
+    ],
+  },
+  {
+    id: 'hive_end_epilogue_truth_full',
+    trigger: { kind: 'hive', phase: 'end' },
+    delivery: 'cutscene',
+    subject: 'EPILOGUE',
+    music: 'elegy',
+    lines: [
+      T('neutral', 'ผมมีรายชื่อผู้หญิงยี่สิบสามคน ขออ่านให้ฟังทีละชื่อ'),
+      T('grief', 'นางบัวผัน ใจหาญ นางสาวอรทัย คำแสน นางมะลิ ทองดี...'),
+      NEWS('ขออภัยในความไม่สะดวก ช่วงต่อไปพบกับ น้ำดื่มต้นธารา สะอาดตั้งแต่ต้นน้ำ'),
+      NEWS('ข่าวเช้านี้ คลิปพลตรีธนายอดวิวทะลุสิบล้าน กระทรวงฯ ชี้แจงว่าเอกสารยังไม่ผ่านการตรวจสอบ ข่าวต่อไป นักแสดงสาวเปิดตัวแฟนใหม่'),
+      PIM('relief', 'อย่างน้อยตอนนี้ชื่อพวกเขาก็อยู่ในที่ที่คนเห็นแล้วนะคุณธนา'),
+    ],
+  },
+  {
+    id: 'hive_end_epilogue_truth_partial',
+    trigger: { kind: 'hive', phase: 'end' },
+    delivery: 'cutscene',
+    subject: 'EPILOGUE',
+    music: 'elegy',
+    lines: [
+      T('neutral', 'ทุกอย่างที่พวกคุณเห็นในเมืองนี้ มันเริ่มที่แม่น้ำที่เชียงราย และคนที่ยืนอยู่ข้างหลังผม...'),
+      NEWS('ขออภัยค่ะ สัญญาณจากพื้นที่ขัดข้อง'),
+      NEWS('แพทย์ทหารยืนยัน พลตรีธนามีภาวะเครียดหลังเหตุการณ์รุนแรง ขอให้สื่อมวลชนเคารพความเป็นส่วนตัวของท่าน'),
+      P('concerned', 'พักเถอะครับท่าน ที่โรงพยาบาลเงียบดี ไม่มีใครรบกวน'),
+    ],
+  },
+  {
     id: 'hive_end_postcredit',
     trigger: { kind: 'hive', phase: 'end' },
     delivery: 'cutscene',
-    subject: 'POST-CREDIT // ต้นน้ำ-24',
+    subject: 'POST-CREDIT',
     music: 'elegy',
     lines: [
-      { speaker: 'narrator', th: '[PLACEHOLDER - S2] ฉากหลังเครดิต: ต้นน้ำ-24' },
+      CARD('หกเดือนต่อมา'),
+      P('neutral', 'ตัวอย่างล็อตใหม่จากเชียงรายมาถึงแล้วใช่ไหม'),
+      P('cold', 'ลงทะเบียนไว้เลย ต้นน้ำ-24'),
     ],
   },
 ];

@@ -22,8 +22,28 @@ export const SPEAKER_META: Record<StorySpeaker, { code: string; name: string; ro
   narrator: { code: 'ISR-LOG', name: 'บันทึกปฏิบัติการ', role: 'ระบบโดรน MQ-9', accent: '#9CA3AF' },
 };
 
+/** Expressions that exist as art: public/assets/story/<speaker>-<mood>.webp (scripts/crop-story-portraits.py). */
+export const PORTRAIT_MOODS = {
+  thana: ['neutral', 'command', 'worried', 'rage', 'grief', 'faint_smile'],
+  dao: ['neutral', 'warm', 'afraid', 'hiding', 'sorry', 'resolve'],
+  sak: ['neutral', 'laugh', 'shout', 'shocked', 'worried', 'determined'],
+  pakorn: ['neutral', 'kind', 'concerned', 'cold', 'annoyed', 'triumph'],
+  pim: ['neutral', 'whisper', 'guilt', 'panic', 'urgent', 'relief'],
+} as const satisfies Partial<Record<StorySpeaker, readonly string[]>>;
+
+export type StoryMood = (typeof PORTRAIT_MOODS)[keyof typeof PORTRAIT_MOODS][number];
+
+/** Portrait image for a line, or null for speakers without a face (nam, news, narrator). */
+export function storyPortraitUrl(speaker: StorySpeaker, mood: StoryMood = 'neutral'): string | null {
+  const moods: readonly string[] | undefined = (PORTRAIT_MOODS as Partial<Record<StorySpeaker, readonly string[]>>)[speaker];
+  if (!moods) return null;
+  return `/assets/story/${speaker}-${moods.includes(mood) ? mood : 'neutral'}.webp`;
+}
+
 export interface StoryLine {
   speaker: StorySpeaker;
+  /** Expression on the portrait; must be one of PORTRAIT_MOODS[speaker]. Default: neutral. */
+  mood?: StoryMood;
   th: string;
 }
 
@@ -37,7 +57,10 @@ export type StoryTrigger =
   | { kind: 'rank'; index: number }
   | { kind: 'intel'; count: number }
   | { kind: 'firstCapture'; archetype: Archetype }
-  | { kind: 'hive'; phase: 'pre' | 'recon' | 'boss' | 'end' };
+  | { kind: 'hive'; phase: 'pre' | 'recon' | 'boss' | 'end' }
+  /** Between-day conversation, shown in the prep break before campaign day `n` (counted across districts),
+   *  once the commander has reached `minRank` and found `minIntel` intel files, so it never spoils a reveal. */
+  | { kind: 'day'; n: number; minRank?: number; minIntel?: number };
 
 export interface StoryScene {
   id: string;
@@ -58,6 +81,7 @@ export function defaultDelivery(trigger: StoryTrigger): StoryDelivery {
     case 'intel':
       return 'mail';
     case 'firstCapture':
+    case 'day':
       return 'radio';
     case 'mission0':
       return trigger.beat === 'hospital_start' || trigger.beat === 'heli_crash' ? 'cutscene' : 'radio';
@@ -118,6 +142,8 @@ export function matchesTrigger(a: StoryTrigger, b: StoryTrigger): boolean {
       return b.kind === 'firstCapture' && a.archetype === b.archetype;
     case 'hive':
       return b.kind === 'hive' && a.phase === b.phase;
+    case 'day':
+      return b.kind === 'day' && a.n === b.n;
   }
 }
 
@@ -181,6 +207,7 @@ function isHubSceneEligible(scene: StoryScene, c: CampaignState): boolean {
     case 'hive':
       return t.phase === 'end' && c.won === true;
     case 'mission0':
+    case 'day':
       return false;
   }
 }
@@ -194,4 +221,33 @@ export function pendingScenes(campaign?: CampaignState | null): StoryScene[] {
   if (!c) return [];
   const seen = new Set(seenList(c));
   return STORY_SCENES.filter((s) => !seen.has(s.id) && isHubSceneEligible(s, c));
+}
+
+/**
+ * The story scene to play in a campaign prep break (before the player deploys the next day), or null.
+ * Hive: the pre-assault scene on its first break, the recon report once the recon mission is done.
+ * Elsewhere: at most one between-day conversation, the earliest unlocked one not seen yet.
+ */
+export function prepScene(op: { archetype: Archetype; missionsDone: readonly string[] }, campaign?: CampaignState | null): StoryScene | null {
+  const c = campaign ?? getCampaign();
+  if (!c) return null;
+  const seen = new Set(seenList(c));
+  if (op.archetype === 'hive') {
+    const pre = sceneById('hive_pre');
+    if (pre && !seen.has(pre.id)) return pre;
+    const recon = sceneById('hive_recon');
+    if (recon && !seen.has(recon.id) && op.missionsDone.includes('recon')) return recon;
+    return null;
+  }
+  const day = (c.daysStarted ?? 0) + 1;
+  const rank = Math.max(c.rankPaid, rankIndex(c.xp));
+  const intel = c.intelFound ?? 0;
+  let best: StoryScene | null = null;
+  for (const s of STORY_SCENES) {
+    const t = s.trigger;
+    if (t.kind !== 'day' || seen.has(s.id)) continue;
+    if (t.n > day || rank < (t.minRank ?? 0) || intel < (t.minIntel ?? 0)) continue;
+    if (!best || (best.trigger.kind === 'day' && t.n < best.trigger.n)) best = s;
+  }
+  return best;
 }

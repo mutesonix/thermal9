@@ -11,7 +11,7 @@
  * no server change. Existing progress (from before slots) simply is slot 1.
  */
 import { pushNow } from '../account';
-import { COMMANDER_RANKS, rankIndex } from './campaign';
+import { COMMANDER_RANKS, rankIndex, type CampaignState } from './campaign';
 
 export const SLOT_COUNT = 3;
 const ACTIVE_KEY = 'thermal9.slot.active';
@@ -116,6 +116,20 @@ export function slotSummary(n: number): SlotSummary {
   };
 }
 
+/** the campaign saved in slot n, parked or live (read-only copy, for the slot screen's map) */
+export function slotCampaign(n: number): CampaignState | null {
+  const c = parse<CampaignState>(keysOf(n)['thermal9.campaign.v1']);
+  return c && c.v === 1 && Array.isArray(c.zones) ? c : null;
+}
+
+/** switchSlot reloads the page: this tells the reloaded game to skip the title card and open that slot's menu */
+const OPEN_HUB = 'thermal9-open-hub';
+export const OPENED_BY_SWITCH = safe(() => {
+  const v = sessionStorage.getItem(OPEN_HUB) === '1';
+  sessionStorage.removeItem(OPEN_HUB);
+  return v;
+}, false);
+
 export const allSlots = () => Array.from({ length: SLOT_COUNT }, (_, i) => slotSummary(i + 1));
 
 /** stamp the active slot as played now (called when an op starts or the game saves) */
@@ -144,6 +158,7 @@ export async function switchSlot(n: number) {
     return; // storage full / unavailable: stay on the current slot
   }
   await safe(() => pushNow(), Promise.resolve());
+  safe(() => sessionStorage.setItem(OPEN_HUB, '1'), undefined);
   location.reload();
 }
 

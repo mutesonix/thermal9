@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { DisplaySettings } from './DisplaySettings';
 import { VolumeSliders } from './VolumeSliders';
 import { GameEngine, type SaveSummary } from '../game/engine';
 import type { UISnapshot } from '../game/types';
@@ -80,7 +81,7 @@ export function MainMenu({
   const sections: { id: Sec; label: string; th: string; count: ReactNode; disabled?: boolean; act?: () => void }[] = [
     ...(paused ? [] : [{ id: 'slots' as Sec, label: 'Save slots', th: slotNow.name, count: `S${slotNow.n}` }]),
     paused
-      ? { id: 'resume', label: 'Resume', th: 'กลับสู่ภารกิจ', count: pad(snap.wave), act: onResume }
+      ? { id: 'resume', label: 'Resume', th: 'กลับสู่ภารกิจ', count: engine.dayLabel(snap.wave), act: onResume }
       : {
           id: 'continue',
           label: 'Continue operation',
@@ -145,7 +146,7 @@ export function MainMenu({
             </div>
           </div>
           <div className="flex items-end gap-6">
-            <Stat label={paused ? 'Wave' : 'Last wave'} value={pad(paused ? snap.wave : latest?.wave ?? 0)} />
+            <Stat label={paused ? 'Day' : 'Last day'} value={paused ? engine.dayLabel(snap.wave) : pad(latest?.wave ?? 0)} />
             <Stat label="Medals" value={pad(meta.medals)} />
             <Stat label="Vault" value={pad(meta.vault.length)} />
             <Stat label="Best" value={pad(meta.bestWave)} />
@@ -218,7 +219,7 @@ export function MainMenu({
                 {cur.id === 'resume' ? (
                   <SpecGrid
                     rows={[
-                      ['Wave', pad(snap.wave)],
+                      ['Day', engine.dayLabel(snap.wave)],
                       ['Squad', pad(snap.operators.length)],
                       ['FOB', `${Math.round((snap.baseHp / Math.max(1, snap.baseMaxHp)) * 100)}%`],
                       ['Kills', String(snap.kills)],
@@ -258,7 +259,7 @@ export function MainMenu({
             {cur.id === 'save' && (
               <Sheet>
                 <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  {canSave ? 'บันทึกลงช่อง MANUAL (ทับของเดิม) · เซฟจะซิงก์เข้าบัญชีอัตโนมัติ' : 'บันทึกได้เฉพาะช่วงพักระหว่าง wave (PREP)'}
+                  {canSave ? 'บันทึกลงช่อง MANUAL (ทับของเดิม) · เซฟจะซิงก์เข้าบัญชีอัตโนมัติ' : 'บันทึกได้เฉพาะช่วงพักระหว่างวัน (PREP)'}
                 </p>
                 {manual && <SlotSheet s={manual} />}
                 <Primary
@@ -370,6 +371,7 @@ export function MainMenu({
                       </Chip>
                     ))}
                   </Row>
+                  <DisplaySettings variant="cell" />
                   <Row label="Audio" th="เสียง">
                     <Chip on={!snap.muted} onClick={() => snap.muted && engine.toggleMute()}>
                       ON
@@ -397,7 +399,7 @@ export function MainMenu({
         {/* ── Footer ───────────────────────────────────────────────────────── */}
         <div className="px-5 py-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-[10px] tracking-[0.16em]" style={{ borderColor: 'var(--border-hair)', color: 'var(--text-dim)' }}>
           <AccountBar />
-          <span>AUTOSAVE AFTER EVERY CLEARED WAVE · {VERSION_LABEL.toUpperCase()}</span>
+          <span>AUTOSAVE AFTER EVERY CLEARED DAY · {VERSION_LABEL.toUpperCase()}</span>
         </div>
       </div>
     </div>
@@ -453,7 +455,7 @@ function SlotSheet({ s }: { s: SaveSummary }) {
     <>
       <SpecGrid
         rows={[
-          ['Wave', pad(s.wave)],
+          ['Day', pad(s.wave)],
           ['Squad', pad(s.squad)],
           ['FOB', `${Math.round((s.baseHp / Math.max(1, s.baseMaxHp)) * 100)}%`],
           ['KIA', String(s.kills)],

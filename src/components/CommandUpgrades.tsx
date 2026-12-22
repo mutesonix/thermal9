@@ -52,7 +52,7 @@ export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: (
               </div>
             </div>
             <div className="text-right" style={{ color: 'var(--text-muted)' }}>
-              RUNS {meta.runs} · BEST WAVE {meta.bestWave}
+              RUNS {meta.runs} · BEST DAY {meta.bestWave}
               <br />
               LIFETIME MEDALS {meta.lifetimeMedals}
             </div>
@@ -142,11 +142,11 @@ export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: (
         ) : (
           <div className="flex-1 overflow-auto p-5">
             <div className="text-[11px] tracking-[0.1em] mb-3" style={{ color: 'var(--text-muted)' }}>
-              RECOVERED WEAPONS DROP ONLY ON CLEARING WAVE 05 AND WAVE 10. THEY ARE KEPT FOREVER AND ISSUED TO STORAGE AT THE START OF EVERY OPERATION.
+              RECOVERED WEAPONS DROP ONLY ON CLEARING DAY 05 AND DAY 10. THEY ARE KEPT FOREVER AND ISSUED TO STORAGE AT THE START OF EVERY OPERATION.
             </div>
             {meta.vault.length === 0 && (
               <div className="text-[12px]" style={{ color: 'var(--text-dim)' }}>
-                VAULT EMPTY — CLEAR WAVE 05 TO RECOVER YOUR FIRST TIERED WEAPON
+                VAULT EMPTY — CLEAR DAY 05 TO RECOVER YOUR FIRST TIERED WEAPON
               </div>
             )}
             <div className="grid grid-cols-4 gap-3">
@@ -160,7 +160,7 @@ export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: (
                         {t.code} {t.name}
                       </span>
                       <span className="text-[9px]" style={{ color: 'var(--text-dim)' }}>
-                        WAVE {String(v.foundWave).padStart(2, '0')}
+                        DAY {String(v.foundWave).padStart(2, '0')}
                       </span>
                     </div>
                     <WeaponCardSvg weaponId={v.baseId} optic={optic} className="w-full h-16" />
@@ -187,7 +187,7 @@ export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: (
         )}
 
         <div className="flex justify-between items-center px-6 py-3 border-t text-[10px] tracking-[0.12em]" style={{ borderColor: 'var(--border-hair)', color: 'var(--text-dim)' }}>
-          <span>★ COMMAND MEDALS = 1 PER 5 WAVES HELD + 1 PER BOSS + 1 PER 150 KILLS · EARNED WHEN AN OPERATION ENDS · APPLIES FROM THE NEXT OPERATION</span>
+          <span>★ COMMAND MEDALS = 1 PER 5 DAYS HELD + 1 PER BOSS + 1 PER 150 KILLS · EARNED WHEN AN OPERATION ENDS · APPLIES FROM THE NEXT OPERATION</span>
           <button
             className="c2-btn px-3 py-1"
             onClick={() => {

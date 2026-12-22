@@ -61,7 +61,7 @@ export const MISSIONS: Record<ZoneMission, { code: string; name: string; th: str
     th: 'เก็บข่าวกรอง',
     base: 'salvage',
     brief: 'กวาดซอยหลังเมืองหาเอกสารและฮาร์ดไดรฟ์ที่บอกทางเข้ารัง อยู่รอดจนครบเวลา',
-    reward: 'รู้ทางเข้ารัง: เขตนี้ใช้ wave น้อยลง 1 + เห็นจุดอ่อนบอส (ดาเมจใส่บอส +25%)',
+    reward: 'รู้ทางเข้ารัง: เขตนี้ใช้วันน้อยลง 1 + เห็นจุดอ่อนบอส (ดาเมจใส่บอส +25%)',
     risk: 2,
   },
   demo: {
@@ -70,7 +70,7 @@ export const MISSIONS: Record<ZoneMission, { code: string; name: string; th: str
     th: 'ระเบิดคลังกระสุน',
     base: 'hunt',
     brief: 'คลังกระสุนที่ฝูงยึดไว้มี Juggernaut เฝ้าอยู่ ฆ่ามันแล้วเคลียร์พื้นที่เพื่อวางระเบิด',
-    reward: 'wave ที่เหลือในเขตนี้ศัตรูลดลง 20%',
+    reward: 'วันที่เหลือในเขตนี้ศัตรูลดลง 20%',
     risk: 3,
   },
   recon: {
@@ -167,6 +167,8 @@ export interface CampaignState {
   storySeen: string[];
   /** Number of intel missions succeeded (drives intel story triggers & ending check) */
   intelFound: number;
+  /** Campaign days fought so far, across all districts (drives the 'day' story conversations) */
+  daysStarted?: number;
   /** Whether Mission 0 tutorial has been completed or skipped on this campaign */
   mission0Done?: boolean;
   /** Whether Sgt. Sak survived Mission 0 and joined the roster */
@@ -194,11 +196,11 @@ export interface CommanderRank {
 
 export const COMMANDER_RANKS: CommanderRank[] = [
   { code: '2LT', name: 'Second Lieutenant', th: 'ร้อยตรี', xp: 0, weaponWave: 0, squadBonus: 0, rewards: [], unlockText: 'เริ่มต้น' },
-  { code: '1LT', name: 'First Lieutenant', th: 'ร้อยโท', xp: 150, weaponWave: 4, squadBonus: 0, rewards: [{ kind: 'attachment', tier: 'tactical' }], unlockText: 'ปืนระดับ wave 4 · ของแต่ง TACTICAL' },
-  { code: 'CPT', name: 'Captain', th: 'ร้อยเอก', xp: 400, weaponWave: 6, squadBonus: 1, rewards: [{ kind: 'recruit' }], unlockText: 'ปืนระดับ wave 6 · ทีม +1 ที่ · ทหารใหม่ 1 นาย' },
-  { code: 'MAJ', name: 'Major', th: 'พันตรี', xp: 750, weaponWave: 8, squadBonus: 1, rewards: [{ kind: 'attachment', tier: 'spec' }], unlockText: 'ปืนระดับ wave 8 · ของแต่ง SPEC-OPS' },
-  { code: 'LTC', name: 'Lieutenant Colonel', th: 'พันโท', xp: 1150, weaponWave: 10, squadBonus: 2, rewards: [{ kind: 'recruit' }], unlockText: 'ปืนระดับ wave 10 · ทีม +1 ที่ · ทหารใหม่ 1 นาย · บุก HIVE ได้' },
-  { code: 'COL', name: 'Colonel', th: 'พันเอก', xp: 1700, weaponWave: 14, squadBonus: 2, rewards: [{ kind: 'attachment', tier: 'elite' }], unlockText: 'ปืนระดับ wave 14 · ของแต่ง ELITE' },
+  { code: '1LT', name: 'First Lieutenant', th: 'ร้อยโท', xp: 150, weaponWave: 4, squadBonus: 0, rewards: [{ kind: 'attachment', tier: 'tactical' }], unlockText: 'ปืนระดับ 4 · ของแต่ง TACTICAL' },
+  { code: 'CPT', name: 'Captain', th: 'ร้อยเอก', xp: 400, weaponWave: 6, squadBonus: 1, rewards: [{ kind: 'recruit' }], unlockText: 'ปืนระดับ 6 · ทีม +1 ที่ · ทหารใหม่ 1 นาย' },
+  { code: 'MAJ', name: 'Major', th: 'พันตรี', xp: 750, weaponWave: 8, squadBonus: 1, rewards: [{ kind: 'attachment', tier: 'spec' }], unlockText: 'ปืนระดับ 8 · ของแต่ง SPEC-OPS' },
+  { code: 'LTC', name: 'Lieutenant Colonel', th: 'พันโท', xp: 1150, weaponWave: 10, squadBonus: 2, rewards: [{ kind: 'recruit' }], unlockText: 'ปืนระดับ 10 · ทีม +1 ที่ · ทหารใหม่ 1 นาย · บุก HIVE ได้' },
+  { code: 'COL', name: 'Colonel', th: 'พันเอก', xp: 1700, weaponWave: 14, squadBonus: 2, rewards: [{ kind: 'attachment', tier: 'elite' }], unlockText: 'ปืนระดับ 14 · ของแต่ง ELITE' },
   { code: 'MG', name: 'Major General', th: 'พลตรี', xp: 2600, weaponWave: 99, squadBonus: 2, rewards: [{ kind: 'attachment', tier: 'proto' }], unlockText: 'ปืนทุกกระบอก · ของแต่ง PROTOTYPE' },
 ];
 
@@ -233,7 +235,7 @@ export const CAMPAIGN_RULES = {
 export const MISSION_FAIL: Record<ZoneMission, string> = {
   rescue: 'ไม่ได้ทหารใหม่',
   intel: 'ไม่รู้ทางลัด และไม่เห็นจุดอ่อนบอส',
-  demo: 'wave บอสศัตรูเพิ่ม +20%',
+  demo: 'วันบอสศัตรูเพิ่ม +20%',
   recon: 'ไม่ได้ของระดับบอส',
 };
 
@@ -520,6 +522,14 @@ export function getCity(): City | null {
   if (!c) return null;
   if (!cityCache || cityCache.seed !== c.seed) cityCache = generateCity(c.seed);
   return cityCache;
+}
+
+/** A campaign day (wave) has started: count it for the between-day conversations */
+export function noteCampaignDay() {
+  const c = getCampaign();
+  if (!c) return;
+  c.daysStarted = (c.daysStarted ?? 0) + 1;
+  saveCampaign();
 }
 
 export function saveCampaign() {

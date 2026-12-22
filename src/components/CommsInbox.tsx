@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getCampaign, getCity, rankIndex } from '../game/campaign';
 import { SPEAKER_META, allScenes, isSeen, markSeen, type StoryScene } from '../game/story';
-import { StoryPortraitMockup } from './StoryScene';
+import { StoryPortrait } from './StoryScene';
 
 type CommsTab = 'inbox' | 'intel' | 'archive';
 
@@ -210,7 +210,7 @@ export function CommsInbox({
                   const meta = SPEAKER_META[l.speaker];
                   return (
                     <div key={idx} className="border p-4 flex items-start gap-4" style={{ borderColor: 'var(--border-hair)', background: 'rgba(10,12,16,0.88)' }}>
-                      <StoryPortraitMockup speaker={l.speaker} size={64} />
+                      <StoryPortrait speaker={l.speaker} mood={l.mood} size={64} />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-baseline gap-2">
                           <span className="text-[14px] font-semibold" style={{ color: meta.accent }}>

@@ -77,7 +77,7 @@ export function SaveSlots({ onPicked }: { onPicked?: (n: number) => void }) {
               <Num label="Districts" v={s.campaign ? `${s.campaign.held}/${s.campaign.total}` : '—'} />
               <Num label="Rank" v={s.campaign?.rank || '—'} />
               <Num label="Medals" v={pad(s.medals)} />
-              <Num label="Endless" v={s.endlessUnlocked ? (s.endless ? `W${pad(s.endless.wave)}` : 'OPEN') : <Icon name="lock" size={16} color="var(--text-dim)" />} />
+              <Num label="Endless" v={s.endlessUnlocked ? (s.endless ? `D${pad(s.endless.wave)}` : 'OPEN') : <Icon name="lock" size={16} color="var(--text-dim)" />} />
             </div>
           </div>
 
@@ -100,7 +100,7 @@ export function SaveSlots({ onPicked }: { onPicked?: (n: number) => void }) {
               )}
               {s.bestWave > 0 && (
                 <span className="inline-flex items-center gap-1.5">
-                  <Icon name="wave" size={12} /> Endless สูงสุด wave {pad(s.bestWave)}
+                  <Icon name="wave" size={12} /> Endless สูงสุดวันที่ {pad(s.bestWave)}
                 </span>
               )}
             </div>
@@ -174,7 +174,7 @@ export function SaveSlots({ onPicked }: { onPicked?: (n: number) => void }) {
         </div>
       ))}
       <div className="tp-label leading-relaxed">
-        1 slot = 1 เส้นทางการเล่น · มีทั้งเซฟอัตโนมัติ (จบ wave / เข้า-ออกภารกิจ) และกดเซฟเองได้ในเมนูหยุดเกม · ซิงก์ทั้ง 3 slot เข้าบัญชี
+        1 slot = 1 เส้นทางการเล่น · มีทั้งเซฟอัตโนมัติ (จบวัน / เข้า-ออกภารกิจ) และกดเซฟเองได้ในเมนูหยุดเกม · ซิงก์ทั้ง 3 slot เข้าบัญชี
       </div>
     </div>
   );

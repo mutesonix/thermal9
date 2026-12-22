@@ -109,7 +109,7 @@ export function ZombieIndex({ optic, onClose }: { optic: OpticMode; onClose: () 
               )}
               <div className="flex-1 min-w-0">
                 <div className="tp-label">
-                  {CODE[sel]} · {d.isBoss ? 'BOSS' : d.isMiniBoss ? 'MINI-BOSS' : 'INFECTED'} · พบตั้งแต่ WAVE {pad(d.unlockWave)}
+                  {CODE[sel]} · {d.isBoss ? 'BOSS' : d.isMiniBoss ? 'MINI-BOSS' : 'INFECTED'} · พบตั้งแต่วันที่ {pad(d.unlockWave)}
                 </div>
                 <div className="tp-head mt-1 !text-[20px]">{d.name}</div>
                 <div className="tp-label">{d.thaiName}</div>
