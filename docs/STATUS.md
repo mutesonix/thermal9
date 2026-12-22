@@ -66,4 +66,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | gemini/story-s7-ending | gemini | #34 | S7: Podium choice ending, intel-branched epilogue, credits & post-credit | merged via claude/project-thread-a4eace |
 | claude/project-thread-hpv7a4 | claude | #62 | Side ops: infected never appear on camera or cut through scenery, difficulty climbs by day | open |
 | claude/project-thread-owaqn7 | claude | #64 | Filmic depth of field with a FILMIC / OFF setting (on top of #63) | open |
-| claude/project-thread-m2o75u | claude | — | Bio-Spitter venom is a liquid stream instead of a ball | open |
+| claude/project-thread-m2o75u | claude | #66 | Bio-Spitter venom is a liquid stream instead of a ball | open |
