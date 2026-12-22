@@ -1,7 +1,7 @@
 # Large infected redesigned, armour that breaks apart
 - Date: 2026-12-22
 - Agent: claude
-- Branch / PR: claude/project-thread-3onupl
+- Branch / PR: claude/project-thread-3onupl · #71
 - สรุป: ปั้นบอส มินิบอส และตัวพิเศษใหม่ทั้งหมดแทนตัวแคปซูล เกราะแตกเป็นชิ้นตามเลือดที่ลด เศษกระเด็น กลิ้ง และกองบนพื้นด้วยฟิสิกส์
 
 ## What changed
