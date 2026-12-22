@@ -1,4 +1,5 @@
-import { OPERATOR_CALLSIGNS, type AttachmentTier } from '../config/balance';
+import { type AttachmentTier } from '../config/balance';
+import { isOldCallsign, nameForOldSoldier } from './names';
 import { advanceBase, baseEffects, newBase, type BaseState } from './fobBase';
 import type { SideOpId } from './sideops';
 
@@ -437,19 +438,19 @@ const KEY = 'thermal9.campaign.v1';
 let cache: CampaignState | null = null;
 let cityCache: City | null = null;
 
-/** Sgt. Sak's squad callsign (the HUD shows the first word) */
-export const SAK_CALLSIGN = 'SAK // จ่าศักดิ์';
+/** Sgt. Sak's name in the squad */
+export const SAK_CALLSIGN = 'จ่าศักดิ์';
 
 /**
- * Thana is the commander and never a squad member. Saves from before 2026-12-22 have him in the squad:
- * that soldier keeps his level, class, gun and kills, but becomes the ordinary operator of his slot.
+ * Old saves: soldiers with an English callsign get a Thai name and keep their level, class, gun and kills.
+ * That includes "THANA": he is the commander and never a squad member, so that soldier becomes an ordinary one.
  */
 export function fixSquadNames(squad: unknown) {
-  const ops = (squad as { operators?: { id: number; callsign?: string }[] } | null | undefined)?.operators;
+  const ops = (squad as { operators?: { id: number; callsign?: string; portraitSeed?: number }[] } | null | undefined)?.operators;
   if (!Array.isArray(ops)) return;
   for (const o of ops) {
-    if (o.callsign === 'THANA (THERMAL)') o.callsign = OPERATOR_CALLSIGNS[o.id % OPERATOR_CALLSIGNS.length];
-    else if (o.callsign === 'SGT SAK') o.callsign = SAK_CALLSIGN;
+    if (isOldCallsign(o.callsign)) o.callsign = nameForOldSoldier(o.id, o.portraitSeed);
+    else if (o.callsign === 'SGT SAK' || o.callsign === 'SAK // จ่าศักดิ์') o.callsign = SAK_CALLSIGN;
   }
 }
 

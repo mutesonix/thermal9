@@ -1243,12 +1243,3 @@ export const B10_TTK_BENCHMARKS: readonly {
   { label: 'Glock → Shambler', weaponId: 'G19', enemyId: 'SHAM', proficientClass: 'BREACHER', pvtMk1: 5.8, sgtMk2: 3.5, cptMk3: 2.7 },
   { label: 'M82 → Juggernaut (W5)', weaponId: 'M82', enemyId: 'JUG', proficientClass: 'MARKSMAN', pvtMk1: 123.3, sgtMk2: 62.1, cptMk3: 50.7 },
 ];
-
-export const OPERATOR_CALLSIGNS = [
-  'ALPHA-1 // MILLER',
-  'BRAVO-2 // REYES',
-  'CHARLIE-3 // VANCE',
-  'DELTA-4 // CHEN',
-  'ECHO-5 // KOWALSKI',
-  'FOXTROT-6 // FROST',
-] as const;

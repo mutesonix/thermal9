@@ -21,7 +21,6 @@ import {
   ENEMIES,
   hasClassSkill,
   MK_TIERS,
-  OPERATOR_CALLSIGNS,
   RANKS,
   RANK_RULES,
   SLOT_LABELS,
@@ -112,6 +111,7 @@ import {
   campaignWeaponWave,
   checkpointOp,
   SAK_CALLSIGN,
+  fixSquadNames,
   completeMission0,
   finishOp,
   getCampaign,
@@ -127,6 +127,7 @@ import {
   type OpReport,
   type ZoneMission,
 } from './campaign';
+import { randomSoldierName, shortName } from './names';
 import {
   HIVE_PHASE_LABEL_TH,
   nestBossTag,
@@ -549,20 +550,19 @@ export class GameEngine {
     this.thermalEvents = [];
     this.agcWhiteoutPulse = 0;
 
-    this.operators = [
-      // Round 12: everyone deploys with a sidearm only; rifles are bought or looted
-      this.createOperator(0, OPERATOR_CALLSIGNS[0], 'G19', 101),
-      this.createOperator(1, OPERATOR_CALLSIGNS[1], 'M9A4', 202),
-      this.createOperator(2, OPERATOR_CALLSIGNS[2], 'G19', 303),
-    ];
+    // Round 12: everyone deploys with a sidearm only; rifles are bought or looted
+    this.operators = [];
+    this.reserveOps = [];
+    this.addSoldier(0, 'G19', 101);
+    this.addSoldier(1, 'M9A4', 202);
+    this.addSoldier(2, 'G19', 303);
     // ---- permanent COMMAND UPGRADES applied at the start of every run
-    if (metaExtraOperator()) this.operators.push(this.createOperator(3, OPERATOR_CALLSIGNS[3], 'M9A4', 404));
+    if (metaExtraOperator()) this.addSoldier(3, 'M9A4', 404);
     this.lootFeed = [];
     this.sideOp = null;
     this.salvageRunsLeft = SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
     this.sideOpUsedThisBreak = false;
     this.lastSideOpResult = null;
-    this.reserveOps = [];
     this.hpWaveBonus = 0;
     this.mission0 = null;
     this.m0Standby = [];
@@ -587,6 +587,14 @@ export class GameEngine {
 
     this.showRadio('Corridor-B fortified (130m). Squad standing by.');
     this.notifyUI(true);
+  }
+
+  /** a new ordinary soldier with a generated Thai name joins the squad */
+  private addSoldier(id: number, weaponId: string, seed: number): OperatorEntity {
+    const name = randomSoldierName(seed, [...this.operators, ...this.reserveOps].map((o) => o.callsign));
+    const op = this.createOperator(id, name, weaponId, seed);
+    this.operators.push(op);
+    return op;
   }
 
   private createOperator(id: number, callsign: string, weaponId: string, seed: number): OperatorEntity {
@@ -4014,7 +4022,7 @@ export class GameEngine {
     SoundEngine.init();
     this.resetGame();
     // everyone in Mission 0 carries a handgun and no army kit (Tawan): Thana left the army, the rest are police
-    const thana = this.createOperator(0, 'THANA (THERMAL)', 'M9A4', 101);
+    const thana = this.createOperator(0, 'ธนา', 'M9A4', 101);
     thana.unitClass = 'RIFLEMAN';
     thana.hp = SIDE_OP_RULES.OP_HP;
     thana.psxModel = MISSION0_MODELS.thana;
@@ -4048,7 +4056,7 @@ export class GameEngine {
     };
     // Sgt. Sak and the cop already hold the roadblock: visible from the start, they open fire once Thana gets there
     const posts = mission0Posts();
-    const sak = this.createOperator(1, 'SGT SAK', 'M9A4', 202);
+    const sak = this.createOperator(1, SAK_CALLSIGN, 'M9A4', 202);
     sak.unitClass = 'BREACHER';
     sak.hp = SIDE_OP_RULES.OP_HP;
     sak.psxModel = MISSION0_MODELS.sak;
@@ -4056,7 +4064,7 @@ export class GameEngine {
     sak.x = posts.sak.x;
     sak.z = posts.sak.z;
     sak.yaw = 0;
-    const cop = this.createOperator(2, 'COP-01', 'M9A4', 303);
+    const cop = this.createOperator(2, randomSoldierName(303), 'M9A4', 303);
     cop.unitClass = 'RECRUIT';
     cop.hp = SIDE_OP_RULES.OP_HP;
     cop.psxModel = 'Character_17_Police';
@@ -4064,8 +4072,10 @@ export class GameEngine {
     cop.x = posts.cop.x;
     cop.z = posts.cop.z;
     cop.yaw = 0;
+    const policeNames = [cop.callsign];
     const extraCops = posts.extra.map((pt, i) => {
-      const c = this.createOperator(3 + i, `COP-0${i + 2}`, 'M9A4', 304 + i);
+      const c = this.createOperator(3 + i, randomSoldierName(303, policeNames), 'M9A4', 304 + i);
+      policeNames.push(c.callsign);
       c.unitClass = 'RECRUIT';
       c.hp = SIDE_OP_RULES.OP_HP;
       c.psxModel = pt.model;
@@ -4425,7 +4435,7 @@ export class GameEngine {
     // never leave the FOB empty: a wiped full squad gets one green replacement
     if (this.operators.length === 0) {
       const id = 50 + Math.floor(Math.random() * 1000);
-      this.operators.push(this.createOperator(id, OPERATOR_CALLSIGNS[id % OPERATOR_CALLSIGNS.length], 'G19', id * 7));
+      this.addSoldier(id, 'G19', id * 7);
       this.showRadio('REPLACEMENT RECRUIT ASSIGNED TO THE FOB.');
     }
     if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
@@ -4639,6 +4649,7 @@ export class GameEngine {
     this.bossesKilled = data.bossesKilled;
     this.doctrines = [...data.doctrines];
     this.operators = data.operators.map((o) => ({ ...o }));
+    fixSquadNames(this); // endless saves are not converted anywhere else
     this.selectedOperatorId = data.selectedOperatorId;
     this.inventoryWeapons = data.inventoryWeapons;
     this.inventoryAttachments = data.inventoryAttachments;
@@ -4767,10 +4778,9 @@ export class GameEngine {
     const used = new Set([...this.operators, ...this.reserveOps].map((o) => o.id));
     let id = 0;
     while (used.has(id)) id++;
-    const callsign = OPERATOR_CALLSIGNS[id % OPERATOR_CALLSIGNS.length] ?? `UNIT-${id + 1}`;
-    this.operators.push(this.createOperator(id, callsign, 'G19', 101 + id * 137));
+    const recruit = this.addSoldier(id, 'G19', 101 + id * 137);
     this.repositionOperators();
-    return `${callsign.split(' ')[0]} JOINED THE SQUAD`;
+    return `${shortName(recruit.callsign)} JOINED THE SQUAD`;
   }
 
   /** settle the op in the campaign and show the result screen */
@@ -4911,13 +4921,11 @@ export class GameEngine {
     this.scrap -= cost;
 
     const idx = this.operators.length;
-    const callsign = OPERATOR_CALLSIGNS[idx] ?? `UNIT-${idx + 1}`;
-    const op = this.createOperator(idx, callsign, 'G19', 101 + idx * 137);
-    this.operators.push(op);
+    const op = this.addSoldier(idx, 'G19', 101 + idx * 137);
     this.selectedOperatorId = op.id;
     this.repositionOperators();
     SoundEngine.playClick(950);
-    this.showRadio(`${callsign.split(' ')[0]} DEPLOYED TO BARRICADE.`);
+    this.showRadio(`${shortName(op.callsign)} DEPLOYED TO BARRICADE.`);
     this.notifyUI(true);
   }
 
