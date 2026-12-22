@@ -1,11 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { AfterimagePass } from 'three/addons/postprocessing/AfterimagePass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { WAVE_CONFIG, WEAPON_BY_ID, type FovMode, type OpticMode, type QualityMode } from '../config/balance';
 import { SoundEngine } from '../game/audio';
@@ -13,6 +11,8 @@ import { computeEffectiveWeaponStats } from '../game/combat';
 import { FLARE_BURN, FLARE_RISE, flareRadius, type GameEngine } from '../game/engine';
 import { FlameSystem } from './fx/flames';
 import { FireFlipbook } from './fx/fireFlipbook';
+import { FilmicDofPass, SceneDepthPass } from './fx/filmicDof';
+import { depthOfFieldOn, onDepthOfField } from '../lens';
 import { SIDE_OP_RULES } from '../game/sideops';
 import { MISSION0_CRASH } from '../game/mission0';
 import type { ThermalEvent } from '../game/types';
@@ -44,6 +44,9 @@ import { rotorWash } from './fx/rotorWash';
 import { createWispySmokeTextures } from './fx/wispSmoke';
 import { preloadPsxHuman, spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
 import { buildArena, type ArenaKind, type ArenaLayout } from '../game/arena';
+import { buildFobDressing, type StreetDressing } from './procedural/streetDressing';
+import { getStreetKit, loadStreetKit } from './procedural/streetKit';
+import type { DecorPuff } from './procedural/streetAtmosphere';
 import { loadMission0Layout, mission0LayoutVersion } from '../game/mission0Layout';
 import { collectMaterials, gpuIdle, loadersIdle, materialSwatches, nextPaint, pinPrograms, withEverythingVisible } from './warmup';
 import { getCityKit, loadCityKit } from './procedural/cityKit';
@@ -163,37 +166,6 @@ interface ShockRing {
 // ============================================================================
 // PROCEDURAL CANVAS ALPHA TEXTURES (Organic Blood, Smoke, Craters, Footprints)
 // ============================================================================
-function createSoftSmokeTexture(): THREE.CanvasTexture {
-  const size = 128;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const ctx = c.getContext('2d')!;
-  ctx.clearRect(0, 0, size, size);
-
-  // Layered offset radial puffs for organic cloud shape
-  const puffs = [
-    [64, 64, 54, 0.72],
-    [48, 56, 38, 0.55],
-    [78, 58, 36, 0.55],
-    [60, 76, 34, 0.5],
-    [66, 46, 32, 0.45],
-  ];
-  for (const [x, y, r, a] of puffs) {
-    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
-    g.addColorStop(0, `rgba(255,255,255,${a})`);
-    g.addColorStop(0.55, `rgba(235,235,235,${a * 0.48})`);
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 function createBloodSplatterTexture(seed: number): THREE.CanvasTexture {
   const size = 128;
   const c = document.createElement('canvas');
@@ -313,6 +285,7 @@ const MOTION_TRAIL_DAMP = 0.62;
 const _tmpVec = new THREE.Vector3();
 const _upAxis = new THREE.Vector3(0, 1, 0);
 const _projVec = new THREE.Vector3();
+const _viewDir = new THREE.Vector3();
 
 // Default tactical gimbal framing: shows ALL soldiers + FOB barricades at bottom & 68m of highway kill-zone!
 // Locked sensor framing (Tawan's chosen shot): oblique ~34° look over the FOB wall down the
@@ -321,6 +294,10 @@ const DEFAULT_TARGET_X = 1.5;
 const DEFAULT_TARGET_Z = -14;
 const DEFAULT_YAW_RAD = 0.57;
 const DEFAULT_PITCH_DEG = 34;
+/** Depth of field: fully sharp within this share of the focus distance, both ways */
+const SHARP_BAND = 0.17;
+/** Side ops look down steeply: the street is nearly flat to the lens, so a tighter band only softens the rooftops */
+const SHARP_BAND_SIDE_OP = 0.09;
 /** side ops look down steeply into the alleys */
 const SIDE_OP_PITCH_DEG = 68;
 const DEFAULT_ZOOM_MULT = 0.7;
@@ -343,11 +320,12 @@ export class DroneRenderer {
   private thermalRT: THREE.WebGLRenderTarget;
   private thermalComposer: EffectComposer;
   private thermalPostPass: ShaderPass;
-  private thermalDof: BokehPass;
+  private thermalDof: FilmicDofPass;
+  private offDofSetting: () => void;
   private thermalAo: GTAOPass | null = null;
   private nvgAo: GTAOPass | null = null;
   private dressing: DressingHandles;
-  private nvgDof: BokehPass;
+  private nvgDof: FilmicDofPass;
   private nvgComposer: EffectComposer;
   private nvgBloomPass: UnrealBloomPass;
   private nvgPostPass: ShaderPass;
@@ -394,7 +372,6 @@ export class DroneRenderer {
   private shockRings: ShockRing[] = [];
 
   // Procedural textures
-  private smokeTex: THREE.CanvasTexture;
   /** torn, uneven puffs for smoke that should curl and drift (fx/wispSmoke.ts) */
   private wispTex: THREE.CanvasTexture[];
   private bloodSplatterTextures: THREE.CanvasTexture[];
@@ -484,7 +461,6 @@ export class DroneRenderer {
     this.isSoftwareGl = detectSoftwareWebGL();
 
     // Procedural alpha-masked textures for organic splatters, billowing smoke & blast craters
-    this.smokeTex = createSoftSmokeTexture();
     this.wispTex = createWispySmokeTextures();
     this.bloodSplatterTextures = [
       createBloodSplatterTexture(11),
@@ -744,9 +720,11 @@ export class DroneRenderer {
       samples: this.isSoftwareGl || IS_PHONE ? 0 : LITE_RENDER ? 2 : 4, // MSAA: clean silhouettes instead of stair-stepped edges
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
+      depthTexture: new THREE.DepthTexture(640, 512, THREE.UnsignedIntType), // read by the depth of field
     });
     this.thermalComposer = new EffectComposer(this.renderer, this.thermalRT);
-    this.thermalComposer.addPass(new RenderPass(this.scene, this.camera));
+    const thermalScene = new SceneDepthPass(this.scene, this.camera);
+    this.thermalComposer.addPass(thermalScene);
     // round 19: ground-truth ambient occlusion (contact shading in corners, under cars, along walls); HIGH only
     if (!this.isSoftwareGl && !IS_PHONE) {
       this.thermalAo = new GTAOPass(this.scene, this.camera, 640, 512);
@@ -755,13 +733,14 @@ export class DroneRenderer {
       aoSkipTransparent(this.thermalAo);
       this.thermalComposer.addPass(this.thermalAo);
     }
-    // Telephoto depth of field: the look point is sharp, the near wall edge and the far avenue soften
-    this.thermalDof = new BokehPass(this.scene, this.camera, { focus: 80, aperture: 0.00011, maxblur: 0.0045 });
+    // Filmic depth of field: the look point is sharp, the near wall edge and the far avenue melt into bokeh
+    this.thermalDof = new FilmicDofPass(thermalScene, this.camera, 640, 512);
     this.thermalComposer.addPass(this.thermalDof);
     // Drone-video persistence: hot movers leave a faint, fast-fading smear (applied to the heat image,
     // before the palette / grain pass, so the sensor noise itself stays crisp)
     this.thermalComposer.addPass(new AfterimagePass(MOTION_TRAIL_DAMP));
     this.thermalPostPass = new ShaderPass(ThermalPostShader);
+    this.thermalPostPass.uniforms.tCoc.value = this.thermalDof.cocTexture;
     this.thermalComposer.addPass(this.thermalPostPass);
 
     // NVG renders at the same low 640x512 sensor resolution as FLIR (soft intensified-tube look, cheap)
@@ -769,9 +748,11 @@ export class DroneRenderer {
       samples: this.isSoftwareGl || IS_PHONE ? 0 : 2,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
+      depthTexture: new THREE.DepthTexture(640, 512, THREE.UnsignedIntType),
     });
     this.nvgComposer = new EffectComposer(this.renderer, nvgRT);
-    this.nvgComposer.addPass(new RenderPass(this.scene, this.camera));
+    const nvgScene = new SceneDepthPass(this.scene, this.camera);
+    this.nvgComposer.addPass(nvgScene);
     if (!this.isSoftwareGl && !IS_PHONE) {
       this.nvgAo = new GTAOPass(this.scene, this.camera, 640, 512);
       this.nvgAo.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.5, thickness: 2.0, scale: 1.0, samples: 12 });
@@ -779,7 +760,7 @@ export class DroneRenderer {
       aoSkipTransparent(this.nvgAo);
       this.nvgComposer.addPass(this.nvgAo);
     }
-    this.nvgDof = new BokehPass(this.scene, this.camera, { focus: 80, aperture: 0.00011, maxblur: 0.004 });
+    this.nvgDof = new FilmicDofPass(nvgScene, this.camera, 640, 512);
     this.nvgComposer.addPass(this.nvgDof);
     this.nvgBloomPass = new UnrealBloomPass(
       new THREE.Vector2(320, 256),
@@ -791,6 +772,9 @@ export class DroneRenderer {
     this.nvgComposer.addPass(new AfterimagePass(MOTION_TRAIL_DAMP));
     this.nvgPostPass = new ShaderPass(NvgPostShader);
     this.nvgComposer.addPass(this.nvgPostPass);
+
+    this.offDofSetting = onDepthOfField(() => this.applyQualityState(this.currentQuality));
+    this.applyQualityState(this.engine.quality); // also applies the saved depth of field choice
 
     // Bind events (including RMB Pan, Shift+RMB / MMB Orbit, Wheel Zoom, WASD Pan)
     this.onResizeBound = () => this.handleResize();
@@ -830,6 +814,8 @@ export class DroneRenderer {
     this.scheduleNextFrame();
   }
 
+  /** Mission 0's street detail along the FOB avenue */
+  private fobStreet: StreetDressing | null = null;
   private alleys: Alley[] = [];
 
   /**
@@ -850,7 +836,7 @@ export class DroneRenderer {
     for (const top of this.scene.children) {
       const name = top.name || '';
       const fort = name.startsWith('Fortifications');
-      if (!(fort || /^(GlbVehicles|GlbStreetProps|SceneDressing|GlbBuildings)$/.test(name))) continue;
+      if (!(fort || /^(GlbVehicles|GlbStreetProps|SceneDressing|FobStreetDressing|GlbBuildings)$/.test(name))) continue;
       if (!top.visible) continue;
       top.traverse((o) => {
         const mesh = o as THREE.Mesh;
@@ -930,6 +916,7 @@ export class DroneRenderer {
         });
     };
     // round 30: city kit for the procedural side-op maps, loaded in the background (not on the loading screen)
+    void loadStreetKit().catch((err) => console.warn('[GLB] street kit skipped', err));
     void loadCityKit().catch((err) => console.warn('[GLB] city kit skipped', err));
     // Ground layout is order-dependent (site mask): city roads -> buildings -> vegetation
     const groundChain = (async () => {
@@ -942,7 +929,7 @@ export class DroneRenderer {
         IS_PHONE ? Promise.resolve(null) : soft(loadForest(this.scene, this.reg), 'forest'),
         soft(Promise.resolve().then(() => buildGrass(this.scene, this.reg, site, { count: this.isSoftwareGl || IS_PHONE ? 5000 : LITE_RENDER ? 12000 : 26000 })), 'grass'),
       ]);
-      return { city, forest };
+      return { city, buildings, forest };
     })();
     const [, , , , ground, props] = await Promise.all([
       soft(this.glbZombies.load(), 'zombies'),
@@ -962,7 +949,18 @@ export class DroneRenderer {
     ]);
     const { city, forest } = ground;
     if (this.disposed) return;
-    this.glbVehicles.populate(this.scene);
+    const kit = await loadStreetKit().catch(() => null);
+    if (this.disposed) return;
+    this.glbVehicles.populate(this.scene, kit, this.alleys);
+    if (kit) {
+      this.fobStreet = buildFobDressing(this.reg, kit, {
+        halfW: WAVE_CONFIG.CORRIDOR_HALF_W,
+        buildings: ground.buildings,
+        alleys: this.alleys,
+        free: (x, z, r) => site.get(x, z) !== Cell.Building && site.get(x + r, z) !== Cell.Building && site.get(x - r, z) !== Cell.Building && !this.glbVehicles.near(x, z, r + 0.6),
+      });
+      this.scene.add(this.fobStreet.group);
+    }
     if (this.glbVehicles.ready) {
       // GLB wrecks take the procedural sedans' / trucks' spots (see GlbVehicles.populate)
       this.envHandles.proceduralVehicles.forEach((v) => (v.visible = false));
@@ -1077,7 +1075,7 @@ export class DroneRenderer {
     let dropSwatches = () => {};
     try {
       await step('characters', async () => {
-        await Promise.all([loadMission0Layout(), loadCityKit(), ...characters.map(preloadPsxHuman)]);
+        await Promise.all([loadMission0Layout(), loadCityKit(), loadStreetKit(), ...characters.map(preloadPsxHuman)]);
       });
       await step('mission 0 scene', async () => {
         // phones: too little memory to hold a second scene
@@ -1098,7 +1096,7 @@ export class DroneRenderer {
         this.rain!.visible = false;
         this.spawnCoolingDecal(0, -20, 1, 0.7, 0.2, 30, this.craterTex, 0, 0x14130f);
         this.spawnCoolingCorpse(0, -20, 1, 0, 1, false);
-        const swatches = materialSwatches([...collectMaterials(this), new THREE.SpriteMaterial({ map: this.smokeTex, transparent: true, depthWrite: false })]);
+        const swatches = materialSwatches([...collectMaterials(this), new THREE.SpriteMaterial({ map: this.wispTex[0], transparent: true, depthWrite: false })]);
         dropSwatches = swatches.dispose;
         bench.add(swatches.group);
         scene.add(bench);
@@ -1303,11 +1301,10 @@ export class DroneRenderer {
     this.renderer.shadowMap.enabled = high;
     this.moonLight.castShadow = high;
     this.nvgBloomPass.enabled = high;
-    this.thermalDof.enabled = high;
     if (this.thermalAo) this.thermalAo.enabled = high;
     if (this.nvgAo) this.nvgAo.enabled = high;
-    // NVG DoF re-renders the whole scene into a depth buffer every frame; invisible on a soft tube image
-    this.nvgDof.enabled = false;
+    this.thermalDof.enabled = this.nvgDof.enabled = high && depthOfFieldOn();
+    this.thermalPostPass.uniforms.uDof.value = this.thermalDof.enabled ? 1 : 0;
 
     // Both presets keep the 640x512 uncooled-sensor look (soft, compressed downlink feel);
     // HIGH adds real-time shadows, bloom and depth of field on top.
@@ -2217,19 +2214,19 @@ export class DroneRenderer {
     baseOpacity: number,
     opts?: PuffOpts
   ) {
-    // Mission 0's burning street needs room for its smoke columns
-    const cap = (this.currentQuality === 'HIGH' ? 200 : 70) * (this.engine.sideOp?.arena.kind === 'mission0' ? 2 : 1);
+    // the burning streets of Mission 0 and the side ops need room for their smoke columns
+    const cap = (this.currentQuality === 'HIGH' ? 200 : 70) * (this.engine.sideOp ? 2 : 1);
     if (this.smokePuffs.length >= cap) {
       const old = this.smokePuffs.shift()!;
       this.scene.remove(old.sprite);
       old.mat.dispose();
     }
-    // Mission 0 has no round puffs at all: every smoke there is a torn wisp (round 8). Other maps can opt in.
-    if (!opts?.map && this.engine.sideOp?.arena.kind === 'mission0') {
+    // no round puffs on any map: smoke is a torn wisp unless the caller brings its own sprite
+    if (!opts?.map) {
       opts = { ...opts, map: this.wispTex[Math.floor(Math.random() * this.wispTex.length)], rot: Math.random() * Math.PI * 2, spin: opts?.spin ?? (Math.random() - 0.5) * 0.6 };
     }
     const mat = new THREE.SpriteMaterial({
-      map: opts?.map ?? this.smokeTex,
+      map: opts.map,
       color: colorHex,
       transparent: true,
       opacity: baseOpacity,
@@ -2256,6 +2253,32 @@ export class DroneRenderer {
       windZ: opts?.windZ,
     });
   }
+
+  /** smoke a dressed map asks for: drain steam, rotor dust, flare and wreck plumes, columns over burning blocks */
+  private readonly spawnDecorPuff = (mx: number, my: number, mz: number, kind: DecorPuff) => {
+    const nvg = this.currentOptic === 'nvg';
+    if (kind === 'dust') {
+      // rotor wash: low, wide, fast-spreading grit
+      this.spawnSmokePuff(mx, my, mz, (Math.random() - 0.5) * 2.4, 0.5 + Math.random() * 0.4, (Math.random() - 0.5) * 2.4, 0.8, 4.2, 1.8, nvg ? 0x4a4a40 : 0x9a9a98, 0.34, {
+        spin: (Math.random() - 0.5) * 1.2,
+      });
+    } else if (kind === 'tower') {
+      // the city burning: tall, slow columns leaning off with the wind
+      this.spawnSmokePuff(mx, my, mz, 0.7 + (Math.random() - 0.5) * 0.3, 2.4 + Math.random() * 0.8, -0.35, 2.6, 11, 9.5, nvg ? 0x161412 : 0x7c7c7c, 0.42);
+    } else if (kind === 'flare') {
+      // road-flare smoke: a thin dense jet off the stick that curls, widens and leans off on the breeze
+      // as it climbs (Tawan, round 8)
+      this.spawnSmokePuff(mx, my, mz, (Math.random() - 0.5) * 0.25, 0.55 + Math.random() * 0.35, (Math.random() - 0.5) * 0.25, 0.22, 3.4 + Math.random() * 1.4, 4.2 + Math.random() * 1.2, nvg ? 0x7a4a44 : 0xd8d8d8, 0.36, {
+        spin: (Math.random() - 0.5) * 0.7,
+        windX: 0.32,
+        windZ: -0.1,
+      });
+    } else if (kind === 'plume') {
+      this.spawnSmokePuff(mx, my, mz, 0.5 + (Math.random() - 0.5) * 0.3, 2.2 + Math.random() * 0.6, -0.25, 1.2, 6.5, 7.0, nvg ? 0x1a1816 : 0x8c8c8c, 0.5);
+    } else {
+      this.spawnSmokePuff(mx, my, mz, 0.26 + (Math.random() - 0.5) * 0.22, 1.35 + Math.random() * 0.35, -0.2 + (Math.random() - 0.5) * 0.18, 0.36, 1.65, 3.0, nvg ? 0x9aa29a : 0xe8ecf0, 0.44);
+    }
+  };
 
   private handleThermalEvent(ev: ThermalEvent) {
     const isNvg = this.currentOptic === 'nvg';
@@ -2920,12 +2943,13 @@ export class DroneRenderer {
       | { kind: 'box'; rig: ReturnType<typeof buildCivilianRig>; dispose: () => void }
       | null;
     decor: Mission0Decor | null;
-    kit: boolean;
+    /** which model kits it was built with (a kit that arrives late rebuilds the map) */
+    kit: string;
   } | null = null;
   private extractionSmoke = 0;
 
   private buildArenaView(arena: ArenaLayout, withCiv: boolean): NonNullable<DroneRenderer['arenaView']> {
-    const meshes = buildArenaMeshes(arena, this.reg, getCityKit());
+    const meshes = buildArenaMeshes(arena, this.reg, getCityKit(), getStreetKit());
     this.scene.add(meshes.group);
     let civ: NonNullable<DroneRenderer['arenaView']>['civ'] = null;
     if (withCiv) {
@@ -2942,7 +2966,7 @@ export class DroneRenderer {
       }
     }
     const decor = arena.kind === 'mission0' ? createMission0Decor(this.reg, this.scene) : null;
-    return { seed: arena.seed, kind: arena.kind, meshes, civ, decor, kit: !!getCityKit() };
+    return { seed: arena.seed, kind: arena.kind, meshes, civ, decor, kit: kitsIn() };
   }
 
   private syncArena(dt: number) {
@@ -2950,7 +2974,7 @@ export class DroneRenderer {
     const seed = s ? s.arena.seed : -1;
     const kind = s ? s.arena.kind : '';
     // the city kit finished loading after the op started: rebuild the map with it
-    const kitLate = !!this.arenaView && !this.arenaView.kit && !!getCityKit();
+    const kitLate = !!this.arenaView && this.arenaView.kit !== kitsIn();
     if (this.arenaView && (this.arenaView.seed !== seed || this.arenaView.kind !== kind || kitLate)) {
       this.arenaView.meshes.dispose();
       this.arenaView.civ?.dispose();
@@ -2958,7 +2982,11 @@ export class DroneRenderer {
       this.arenaView = null;
       this.cameraSnap = true;
     }
-    if (!s) return;
+    if (this.fobStreet) this.fobStreet.group.visible = !s; // a side op is fought 2 km away
+    if (!s) {
+      this.fobStreet?.update({ dt: this.engine.pausedByModal ? 0 : dt, elapsed: this.elapsed, x: this.targetX, z: this.targetZ, spawnPuff: this.spawnDecorPuff });
+      return;
+    }
     if (!this.arenaView) {
       const warm = this.warmMission0;
       if (kind === 'mission0' && warm && warm.layout === mission0LayoutVersion()) {
@@ -2973,7 +3001,6 @@ export class DroneRenderer {
     const decor = this.arenaView.decor;
     if (decor) {
       this.engine.setMission0HeliDown(decor.heliDown());
-      const nvg = this.currentOptic === 'nvg';
       decor.update({
         dt,
         elapsed: this.elapsed,
@@ -2981,37 +3008,10 @@ export class DroneRenderer {
         crashT: this.engine.getMission0CrashT(),
         camera: this.camera,
         extraction: s.arena.extraction,
-        spawnPuff: (mx, my, mz, kind) => {
-          if (kind === 'dust') {
-            // rotor wash: low, wide, fast-spreading grit
-            // torn wisps too: with the soft round sprite the wash read as floating balls (round 8)
-            this.spawnSmokePuff(mx, my, mz, (Math.random() - 0.5) * 2.4, 0.5 + Math.random() * 0.4, (Math.random() - 0.5) * 2.4, 0.8, 4.2, 1.8, nvg ? 0x4a4a40 : 0x9a9a98, 0.34, {
-              map: this.wispTex[Math.floor(Math.random() * this.wispTex.length)],
-              rot: Math.random() * Math.PI * 2,
-              spin: (Math.random() - 0.5) * 1.2,
-            });
-          } else if (kind === 'tower') {
-            // the city burning: tall, slow columns leaning off with the wind
-            this.spawnSmokePuff(mx, my, mz, 0.7 + (Math.random() - 0.5) * 0.3, 2.4 + Math.random() * 0.8, -0.35, 2.6, 11, 9.5, nvg ? 0x161412 : 0x7c7c7c, 0.42);
-          } else if (kind === 'flare') {
-            // road-flare smoke: a thin dense jet off the stick that curls, widens and leans off on the breeze
-            // as it climbs, torn wisps instead of round puffs (Tawan, round 8)
-            const wisp = this.wispTex[Math.floor(Math.random() * this.wispTex.length)];
-            this.spawnSmokePuff(mx, my, mz, (Math.random() - 0.5) * 0.25, 0.55 + Math.random() * 0.35, (Math.random() - 0.5) * 0.25, 0.22, 3.4 + Math.random() * 1.4, 4.2 + Math.random() * 1.2, nvg ? 0x7a4a44 : 0xd8d8d8, 0.36, {
-              map: wisp,
-              rot: Math.random() * Math.PI * 2,
-              spin: (Math.random() - 0.5) * 0.7,
-              windX: 0.32,
-              windZ: -0.1,
-            });
-          } else if (kind === 'plume') {
-            this.spawnSmokePuff(mx, my, mz, 0.5 + (Math.random() - 0.5) * 0.3, 2.2 + Math.random() * 0.6, -0.25, 1.2, 6.5, 7.0, nvg ? 0x1a1816 : 0x8c8c8c, 0.5);
-          } else {
-            this.spawnSmokePuff(mx, my, mz, 0.26 + (Math.random() - 0.5) * 0.22, 1.35 + Math.random() * 0.35, -0.2 + (Math.random() - 0.5) * 0.18, 0.36, 1.65, 3.0, nvg ? 0x9aa29a : 0xe8ecf0, 0.44);
-          }
-        },
+        spawnPuff: this.spawnDecorPuff,
       });
     }
+    this.arenaView.meshes.dressing?.update({ dt: this.engine.pausedByModal ? 0 : dt, elapsed: this.elapsed, x: this.targetX, z: this.targetZ, spawnPuff: this.spawnDecorPuff });
     const civView = this.arenaView.civ;
     if (civView && s.civ) {
       if (civView.kind === 'psx') {
@@ -3457,6 +3457,7 @@ export class DroneRenderer {
     this.goalZoomMult = THREE.MathUtils.clamp(this.goalZoomMult, ZOOM_MIN, ZOOM_MAX);
 
     // Smooth exponential damping for stabilized drone gimbal (a map change cuts straight over)
+    const cut = this.cameraSnap;
     if (this.cameraSnap) {
       this.cameraSnap = false;
       this.targetX = this.goalTargetX;
@@ -3501,14 +3502,20 @@ export class DroneRenderer {
     this.camera.position.set(camX, camY, camZ);
     this.camera.lookAt(this.targetX + shakeX * 0.5, 0, this.targetZ + shakeY * 0.5);
 
-    // Focus the DoF on the look point (slant range); narrower FOV = shallower depth of field
-    const focus = this.camera.position.distanceTo(_projVec.set(this.targetX, 0, this.targetZ));
-    // gentle: ~±25 m around the look point stays crisp, the foreground wall and far avenue soften
-    const aperture = 0.00011 * (34 / this.currentFov);
-    for (const dof of [this.thermalDof, this.nvgDof]) {
-      (dof.uniforms as Record<string, { value: number }>).focus.value = focus;
-      (dof.uniforms as Record<string, { value: number }>).aperture.value = aperture;
+    // Sharp round the look point: on the FOB map that covers the wall and the ground in front of it
+    this.camera.getWorldDirection(_viewDir);
+    const viewDepth = (x: number, z: number) => _projVec.set(x, 0, z).sub(this.camera.position).dot(_viewDir);
+    const focus = viewDepth(this.targetX, this.targetZ);
+    const band = so && !isM0Cam ? SHARP_BAND_SIDE_OP : SHARP_BAND;
+    let sharpNear = focus * (1 - band);
+    let sharpFar = focus * (1 + band);
+    // while the player holds the IR mark, the sharp range reaches out to what is being marked; the squad stays in it
+    if (this.engine.laserActive) {
+      const mark = viewDepth(this.engine.laserWorldX, this.engine.laserWorldZ);
+      sharpNear = Math.min(sharpNear, mark * 0.95);
+      sharpFar = Math.max(sharpFar, mark * 1.05);
     }
+    for (const dof of [this.thermalDof, this.nvgDof]) dof.pullFocus(sharpNear, sharpFar, dt, cut);
 
     // Keep the sun's shadow map centred on what the sensor is looking at (snapped to texels to avoid shimmer)
     const texel = (62 * 2) / 4096;
@@ -3581,6 +3588,9 @@ export class DroneRenderer {
 
   public dispose() {
     this.disposed = true;
+    this.offDofSetting();
+    this.thermalDof.dispose();
+    this.nvgDof.dispose();
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
     const dom = this.renderer.domElement;
@@ -3595,7 +3605,6 @@ export class DroneRenderer {
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('keyup', this.onKeyUpBound);
     dom.removeEventListener('webglcontextlost', this.onContextLostBound);
-    this.smokeTex.dispose();
     for (const t of this.wispTex) t.dispose();
     this.bloodSplatterTextures.forEach((t) => t.dispose());
     this.craterTex.dispose();
@@ -3608,6 +3617,9 @@ export class DroneRenderer {
     }
   }
 }
+
+/** the model kits that are loaded: the side-op maps are rebuilt when this changes */
+const kitsIn = () => `${getCityKit() ? 'city' : ''}|${getStreetKit() ? 'street' : ''}`;
 
 function detectSoftwareWebGL(): boolean {
   try {

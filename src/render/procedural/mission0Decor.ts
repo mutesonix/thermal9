@@ -64,7 +64,7 @@ export interface Mission0Decor {
 const X = ARENA_X;
 
 /** which way each model's nose points in its own file (yaw that turns it to +z) */
-const MODEL_FRONT_YAW: Record<string, number> = {
+export const MODEL_FRONT_YAW: Record<string, number> = {
   '2005_nissan_march.glb': 0,
   '2015_mazda2.glb': 0,
   '2016_toyota_crown_police.glb': 0,
@@ -125,7 +125,7 @@ function normalized(obj: THREE.Object3D, yaw = 0): { group: THREE.Group; size: T
 }
 
 /** horizontal direction from a prop's base (its lowest vertices) to the middle of its footprint: a lamp's arm */
-function armDirection(obj: THREE.Object3D): THREE.Vector2 {
+export function armDirection(obj: THREE.Object3D): THREE.Vector2 {
   obj.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(obj, true);
   const v = new THREE.Vector3();
@@ -1642,7 +1642,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
 // touch into vehicles, sort them into car / van / truck by shape.
 // ----------------------------------------------------------------------------
 type PackProto = { group: THREE.Group; size: THREE.Vector3 };
-function splitPack(gltf: GLTF): Record<'car' | 'van' | 'truck', PackProto[]> {
+export function splitPack(gltf: GLTF): Record<'car' | 'van' | 'truck', PackProto[]> {
   const sceneRoot = gltf.scene;
   sceneRoot.updateMatrixWorld(true);
   const meshes: THREE.Mesh[] = [];
@@ -1704,7 +1704,7 @@ function splitPack(gltf: GLTF): Record<'car' | 'van' | 'truck', PackProto[]> {
 // ----------------------------------------------------------------------------
 // crates.glb: pull the separate pieces (pallet stack, pallet, crates, cardboard box) out of the file
 // ----------------------------------------------------------------------------
-function cratePieces(g: GLTF): { group: THREE.Group; scale: number }[] {
+export function cratePieces(g: GLTF): { group: THREE.Group; scale: number }[] {
   const want: [RegExp, number][] = [
     [/^palet_low_assembled$/i, 1.25],
     [/^Palet_low$/i, 1.2],
@@ -1745,7 +1745,7 @@ function cratePieces(g: GLTF): { group: THREE.Group; scale: number }[] {
 // rotor motion blur: a radial alpha map (clear hub, streaky rings, soft rim)
 // ----------------------------------------------------------------------------
 /** soft, lumpy mist sheet: a few overlapping blobs fading out to the edges */
-function fogBankTexture(): THREE.Texture {
+export function fogBankTexture(): THREE.Texture {
   const N = 128;
   const c = document.createElement('canvas');
   c.width = c.height = N;
