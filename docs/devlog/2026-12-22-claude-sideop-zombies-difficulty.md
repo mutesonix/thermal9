@@ -1,7 +1,7 @@
 # Side ops: no more warping infected, difficulty climbs by day
 - Date: 2026-12-22
 - Agent: claude
-- Branch / PR: claude/project-thread-hpv7a4
+- Branch / PR: claude/project-thread-hpv7a4 · #62
 - สรุป: ซอมบี้ใน side op เกิดนอกสายตากล้องเสมอ เดินอ้อมตึก ตู้ รถ และของขวาง ไม่ค้างตามมุมซอย ส่วนความยากไต่ตามวัน ภารกิจบังคับวันแรกๆ ชนะได้ด้วยปืนพก
 
 ## What changed
