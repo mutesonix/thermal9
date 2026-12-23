@@ -94,6 +94,12 @@ jobs:
           $setup = Get-Item "src-tauri/target/release/bundle/nsis/*_${env:VERSION}_x64-setup.exe"
           $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "The installer failed with exit code $($p.ExitCode)" }
+          # Lets the check look inside the game window. Machine-wide policy, because the build account is an
+          # administrator and WebView2 ignores the environment variable then. Only on this throwaway machine.
+          $key = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $key -Force | Out-Null
+          # no graphics card here either, so WebGL runs in software
+          New-ItemProperty $key -Name 'thermal9.exe' -Force -Value '--remote-debugging-port=9222 --remote-allow-origins=* --enable-unsafe-swiftshader --ignore-gpu-blocklist' | Out-Null
           bun scripts/pc-smoke-test.ts "$env:LOCALAPPDATA\THERMAL-9\thermal9.exe" $env:VERSION pc-smoke-test.png
 
       - name: Keep the installer and screenshot
@@ -123,7 +129,7 @@ jobs:
             live=$(curl -sfL "$url" || true)
             if [ "$(jq -r .version <<<"$live" 2>/dev/null | tr -d '\r')" = "$VERSION" ]; then
               setup=$(jq -r '.platforms["windows-x86_64"].url' <<<"$live" | tr -d '\r')
-              curl -sfIL "$setup" >/dev/null || { echo "::error::latest.json points to a file nobody can download: $setup"; exit 1; }
+              curl -sfL -r 0-0 -H 'Accept: application/octet-stream' "$setup" -o /dev/null || { echo "::error::latest.json points to a file nobody can download: $setup"; exit 1; }
               echo "Players now get v$VERSION: $setup" | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
             fi

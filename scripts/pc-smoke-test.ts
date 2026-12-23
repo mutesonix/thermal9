@@ -1,26 +1,21 @@
 // Starts the installed Windows game and checks that it really is the build we just made: the loading screen / menu
 // must show this version and this commit. Used by .github/workflows/release-pc.yml before a release goes out.
-//   bun scripts/pc-smoke-test.ts <path to thermal9.exe> <version> <screenshot.png>
+//   bun scripts/pc-smoke-test.ts <path to thermal9.exe> <version> <screenshot.png> [commit, default: HEAD]
+// The game must already be allowed to open debugging port 9222 (the workflow sets the WebView2 policy for that).
 import { execSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 
-const [exe, version, shot] = process.argv.slice(2);
-const sha = execSync('git rev-parse --short HEAD').toString().trim();
+const [exe, version, shot, commit] = process.argv.slice(2);
+const sha = commit || execSync('git rev-parse --short HEAD').toString().trim();
 const PORT = 9222;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const game = spawn(exe, [], {
-  stdio: 'ignore',
-  env: {
-    ...process.env,
-    // the build machine has no graphics card, so WebGL runs in software here
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT} --remote-allow-origins=* --enable-unsafe-swiftshader --ignore-gpu-blocklist`,
-  },
-});
+const game = spawn(exe, [], { stdio: 'ignore' });
 let exited: number | null | undefined;
 game.on('exit', (code) => (exited = code));
 
 async function connect() {
+  let last = 'nothing answers on the debugging port';
   for (let i = 0; i < 60; i++) {
     if (exited !== undefined) throw new Error(`the game closed by itself (exit code ${exited})`);
     try {
@@ -31,10 +26,12 @@ async function connect() {
         await new Promise((ok, bad) => { ws.onopen = ok; ws.onerror = bad; });
         return ws;
       }
-    } catch { /* not up yet */ }
+    } catch (e) {
+      last = String(e); // not up yet
+    }
     await sleep(1000);
   }
-  throw new Error('the game window did not open within 60 s');
+  throw new Error(`could not reach the game window within 60 s (${last})`);
 }
 
 let failed = '';

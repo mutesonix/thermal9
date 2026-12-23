@@ -6,32 +6,25 @@ on:
 permissions: { actions: read, contents: read }
 jobs:
   d:
-    strategy: { fail-fast: false, matrix: { how: [env, hkcu, hklm] } }
+    strategy: { fail-fast: false, matrix: { sha: ['3ae2a2b', 'badc0de'] } }
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
       - uses: actions/download-artifact@v7
         with: { name: THERMAL-9-0.34.0, run-id: 51239271984, github-token: '${{ github.token }}', path: a }
       - shell: pwsh
         run: |
           $setup = Get-ChildItem a -Recurse -Filter *setup.exe
           Start-Process $setup.FullName -ArgumentList '/S' -Wait
-          $exe = "$env:LOCALAPPDATA\THERMAL-9\thermal9.exe"; Get-ChildItem (Split-Path $exe)
-          $a = '--remote-debugging-port=9222 --remote-allow-origins=* --enable-unsafe-swiftshader --ignore-gpu-blocklist'
-          if ('${{ matrix.how }}' -eq 'env') { $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $a }
-          else {
-            $root = if ('${{ matrix.how }}' -eq 'hkcu') { 'HKCU:' } else { 'HKLM:' }
-            $k = "$root\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
-            New-Item $k -Force | Out-Null; New-ItemProperty $k -Name 'thermal9.exe' -Value $a -Force | Out-Null
-          }
-          $p = Start-Process $exe -PassThru; Start-Sleep 25
-          "exited: $($p.HasExited) $($p.ExitCode)"
-          Get-CimInstance Win32_Process | ? { $_.Name -match 'webview2|thermal9' } | % { $c = "$($_.CommandLine)"; "$($_.ProcessId) $($_.Name) " + $c.Substring(0, [Math]::Min(1500, $c.Length)) } | select -First 4
-          curl.exe -s -m 5 http://127.0.0.1:9222/json; curl.exe -s -m 5 http://127.0.0.1:9222/json/version
-          netstat -ano | Select-String 9222
-          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-          $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $m = New-Object Drawing.Bitmap $b.Width,$b.Height
-          [Drawing.Graphics]::FromImage($m).CopyFromScreen(0,0,0,0,$m.Size); $m.Save("$pwd\desk.png")
-          exit 0
+          # Lets the check look inside the game window. Machine-wide policy, because the build account is an
+          # administrator and WebView2 ignores the environment variable then. Only on this throwaway machine.
+          $key = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $key -Force | Out-Null
+          # no graphics card here either, so WebGL runs in software
+          New-ItemProperty $key -Name 'thermal9.exe' -Force -Value '--remote-debugging-port=9222 --remote-allow-origins=* --enable-unsafe-swiftshader --ignore-gpu-blocklist' | Out-Null
+          bun scripts/pc-smoke-test.ts "$env:LOCALAPPDATA\THERMAL-9\thermal9.exe" 0.34.0 shot.png ${{ matrix.sha }}
       - uses: actions/upload-artifact@v7
-        with: { name: 'desk-${{ matrix.how }}', path: desk.png }
+        if: always()
+        with: { name: 'shot-${{ matrix.sha }}', path: shot.png }
