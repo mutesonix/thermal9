@@ -5,6 +5,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
 | claude/project-thread-030f7i | claude | #80 | Mission 0 characters no longer left standing at the FOB wall | open |
+| claude/project-thread-qh70m2 | claude | #82 | Beta welcome after loading + Feedback button in the main menu | open |
 | claude/project-thread-aajvoy | claude | #78 | Real Blender models for the engineer turrets | open |
 | procedural-city | claude | #1 | Procedural downtown maps for Escort and Hunt side ops | open |
 | claude/project-thread-8bricg | claude | #41 | Wave counter shown as days (one wave = one day), text only | open |
