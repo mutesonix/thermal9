@@ -1,7 +1,7 @@
 # Beta welcome and Feedback button
 - Date: 2026-12-23
 - Agent: claude
-- Branch / PR: claude/project-thread-qh70m2 · PRNUM
+- Branch / PR: claude/project-thread-qh70m2 · #82
 - สรุป: เปิดเกมโหลดเสร็จแล้วมีหน้าต้อนรับ บอกว่าเกมเป็น Beta และเวอร์ชันอะไร เมนูหลักมีปุ่ม Feedback ส่งอีเมลถึง sunn.studio.cnx@gmail.com
 
 ## What changed
