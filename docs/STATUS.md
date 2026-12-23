@@ -65,7 +65,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-xugokf (2) | claude | #65 | Darker roofs without a visible repeat, and a second layer of detail on every map | open |
 | claude/project-thread-hy930l | claude | #68 | FOB Humvees: windows, doors and camouflage visible again in WHOT / BHOT | open |
 | claude/project-thread-22q5f6 | claude | #56 | Browser build held to 60 fps (PC app uncapped) | open |
-| claude/project-thread-o19xd4 | claude | #67 | Generated Thai names for soldiers (old saves converted) | open |
+| claude/project-thread-o19xd4 | claude | #67 | Generated Thai names for soldiers (old saves converted); contains #66, #68, #71 | open |
 | claude/project-thread-vrtai4 | claude | — | Thana is the commander only: out of the campaign squad (old saves converted), Sak stays | open |
 | gemini/story-s7-ending | gemini | #34 | S7: Podium choice ending, intel-branched epilogue, credits & post-credit | merged via claude/project-thread-a4eace |
 | claude/project-thread-hpv7a4 | claude | #62 | Side ops: infected never appear on camera or cut through scenery, difficulty climbs by day | open |
