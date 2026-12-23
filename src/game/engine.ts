@@ -51,6 +51,7 @@ import {
   TURRETS,
   TURRET_SLOTS_X,
   TURRET_Z,
+  TURRET_CLEAR,
   fobNextCost,
   fobValue,
   specialistMinLevel,
@@ -697,6 +698,13 @@ export class GameEngine {
         op.x = startX + step * (idx + 1);
         op.z = WAVE_CONFIG.OPERATOR_Z;
       });
+    }
+    // nobody stands inside a turret: step aside to the nearer edge, towards the middle when it is a tie
+    for (const op of this.operators) {
+      const t = this.turrets.find((x) => Math.abs(op.x - x.x) < TURRET_CLEAR);
+      if (!t) continue;
+      const dx = op.x - t.x;
+      op.x = t.x + (Math.abs(dx) < 0.05 ? -Math.sign(t.x) : Math.sign(dx)) * TURRET_CLEAR;
     }
   }
 
@@ -3740,6 +3748,7 @@ export class GameEngine {
     const t = this.turrets.find((x) => x.id === id);
     if (!t || this.phase !== 'PREP') return;
     this.turrets = this.turrets.filter((x) => x !== t);
+    this.repositionOperators();
     this.scrap += Math.round(TURRETS[t.type].cost * 0.4);
     SoundEngine.playClick(560);
     this.notifyUI(true);
@@ -3769,6 +3778,7 @@ export class GameEngine {
           targetId: null,
           flash: 1,
         });
+        this.repositionOperators();
         this.showRadio(`${TURRETS[op.build.turret].name.toUpperCase()} ONLINE — BUILT BY ${op.callsign.split(' ')[0]}`);
       }
       op.build = null;
@@ -3810,24 +3820,30 @@ export class GameEngine {
       const dirX = Math.sin(yaw);
       const dirZ = Math.cos(yaw);
       const speed = def.splash ? (t.type === 'ROCKET' ? 70 : 110) : 140;
-      const mx = t.x + dirX * 1.2;
-      const mz = t.z + dirZ * 1.2;
-      this.thermalEvents.push({ type: 'muzzle', x: mx, y: 1.5, z: mz, yaw, heavy: t.type !== 'SENTRY' });
+      // the round leaves the model's muzzle, but never beyond a target that is already closer than that
+      const m = def.muzzle;
+      t.barrel = t.barrel === 1 ? -1 : 1;
+      const fwd = Math.min(m.fwd, Math.max(0.3, dist - 0.8));
+      const side = m.side * t.barrel;
+      const mx = t.x + dirX * fwd + Math.cos(t.yaw) * side;
+      const mz = t.z + dirZ * fwd - Math.sin(t.yaw) * side;
+      this.thermalEvents.push({ type: 'muzzle', x: mx, y: m.y, z: mz, yaw, heavy: t.type !== 'SENTRY' });
       SoundEngine.playGunshot(t.type === 'SENTRY' ? 'LMG' : 'LAUNCHER', false, t.type === 'CANNON');
       this.projectiles.push({
         id: this.projIdCounter++,
         x: mx,
-        y: 1.5,
+        y: m.y,
         z: mz,
         vx: dirX * speed,
-        vy: -0.15,
+        // down over the wall to chest height at the target
+        vy: -((m.y - 1.1) * speed) / Math.max(4, dist),
         vz: dirZ * speed,
         dirX,
         dirZ,
         speed,
         traveled: 0,
         maxRange: def.range * 1.15,
-        missDist: def.splash ? dist + 0.5 : def.range * 1.15,
+        missDist: def.splash ? dist - fwd + 0.5 : def.range * 1.15,
         isIntentionalMiss: false,
         dmg: def.dmg,
         pen: def.pen,
@@ -4828,7 +4844,7 @@ export class GameEngine {
     this.ammoStock = data.ammoStock ?? AMMO.START;
     this.medkits = data.medkits ?? 0;
     if (data.grenades) this.grenades = { ...data.grenades, flare: data.grenades.flare ?? 0, molotov: data.grenades.molotov ?? 0 };
-    this.turrets = data.turrets ?? [];
+    this.turrets = (data.turrets ?? []).map((t) => ({ ...t, z: TURRET_Z }));
     this.mines = data.mines ?? [];
     this.fieldIdCounter = 1 + Math.max(0, ...this.turrets.map((t) => t.id), ...this.mines.map((m) => m.id));
     // refill magazines with the (possibly upgraded) weapon stats

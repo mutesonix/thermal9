@@ -139,6 +139,8 @@ export interface TurretDef {
   rpm: number;
   range: number;
   splash: number;
+  /** where rounds leave the model (tools/turrets): height, metres ahead of the pivot, metres to the side (pods take turns) */
+  muzzle: { y: number; fwd: number; side: number };
   desc: string;
 }
 
@@ -154,6 +156,7 @@ export const TURRETS: Record<TurretId, TurretDef> = {
     rpm: 520,
     range: 65,
     splash: 0,
+    muzzle: { y: 2.05, fwd: 1.25, side: 0 },
     desc: 'ยิงเร็ว กวาดฝูง Shambler/Runner ใกล้กำแพง',
   },
   CANNON: {
@@ -167,6 +170,7 @@ export const TURRETS: Record<TurretId, TurretDef> = {
     rpm: 110,
     range: 90,
     splash: 2.2,
+    muzzle: { y: 2.05, fwd: 2.9, side: 0 },
     desc: 'กระสุนระเบิด เจาะเกราะ Plated/Riot ได้ ระยะไกล',
   },
   ROCKET: {
@@ -180,13 +184,16 @@ export const TURRETS: Record<TurretId, TurretDef> = {
     rpm: 26,
     range: 115,
     splash: 5,
+    muzzle: { y: 2.1, fwd: 0.75, side: 0.47 },
     desc: 'ชุดจรวดลงกลุ่มใหญ่ ทำดาเมจหนักใส่ Juggernaut/บอส',
   },
 };
 export const TURRET_ORDER: TurretId[] = ['SENTRY', 'CANNON', 'ROCKET'];
-/** turret pads just behind the wall, outboard of the squad */
+/** turret pads behind the wall, outboard of the squad; the guns fire over the sandbags (about 1.65 m) */
 export const TURRET_SLOTS_X = [-11.5, 11.5, -7.5, 7.5];
-export const TURRET_Z = 0.9;
+export const TURRET_Z = 1.45;
+/** room a turret needs on the firing line: soldiers stand at least this far from its centre */
+export const TURRET_CLEAR = 1.35;
 
 export type MineTier = 1 | 2 | 3;
 export interface MineDef {
