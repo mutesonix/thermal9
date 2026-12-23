@@ -85,6 +85,7 @@ drone goes back to `engine.playerOptic`, which is also what the save keeps.
 | `src/version.ts` | Version label (package.json version + build stamp + commit), injected by `vite.config.ts` |
 | `worker/index.ts` | `/api/login`, `/api/logout`, `/api/me`, `/api/save`, `/api/admin/*`, `/api/health`; D1 `thermal9-db` |
 | `src/render/turrets.ts` + `tools/turrets/` | Engineer turrets: Blender-built models (base / head / gun), recoil, flash, barrel heat. See `docs/TURRETS.md` |
+| `src/render/procedural/villageKit.ts` + `tools/village/` | Blender-built Thai houses, stalls, motorbikes and power poles of the narrow-alley district, placed by `districtScene.ts`. See "Narrow alley" in `MAPS.md` |
 | `public/models/` | GLB assets (compress before commit, max 25 MB) |
 | `docs/` | Game data lists (`GUN_LIST.md`, `ATTACHMENT_LIST.md`), this page, `STATUS.md`, `devlog/` |
 
