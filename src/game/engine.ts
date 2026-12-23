@@ -3116,10 +3116,6 @@ export class GameEngine {
     for (let i = this.acidGlobs.length - 1; i >= 0; i--) {
       const g = this.acidGlobs[i];
       g.progress += dt / g.duration;
-      const t = Math.min(1, g.progress);
-      g.x = g.startX + (g.targetX - g.startX) * t;
-      g.z = g.startZ + (g.targetZ - g.startZ) * t;
-      g.y = 1.4 + Math.sin(t * Math.PI) * 5.2;
 
       if (g.progress >= 1) {
         this.thermalEvents.push({ type: 'acid_splash', x: g.targetX, y: 0.2, z: g.targetZ });
@@ -3233,9 +3229,6 @@ export class GameEngine {
           }
           this.acidGlobs.push({
             id: this.projIdCounter++,
-            x: e.x,
-            y: 1.5,
-            z: e.z,
             startX: e.x,
             startZ: e.z,
             targetX: targetOp ? targetOp.x : e.x,
