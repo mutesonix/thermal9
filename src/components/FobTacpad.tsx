@@ -134,6 +134,7 @@ export function FobTacpad({
               <button
                 key={a.id}
                 type="button"
+                data-guide={`app-${a.id}`}
                 onClick={a.act}
                 className="relative shrink-0 flex flex-col items-center justify-center gap-1 w-[68px] lg:w-[78px] h-[60px] lg:h-[70px] tp-reveal hover:bg-white/[0.05]"
                 style={{
@@ -406,6 +407,7 @@ function MapPane({
             )}
             <button
               type="button"
+              data-guide="open-map"
               disabled={!worldReady}
               className={`${needM0 ? 'tp-chip !py-2.5 !px-4' : 'aaa-btn-amber px-5 py-2.5 text-[12px] tracking-[0.12em]'} disabled:opacity-40`}
               onClick={() => onOpen(sel)}
@@ -458,7 +460,7 @@ function BasePane({ camp, onChange }: { camp: CampaignState | null; onChange: ()
       ) : (
         <FobSkyline base={campaignBase()} rank={camp ? rankIndex(camp.xp) : 0} rankCount={COMMANDER_RANKS.length} />
       )}
-      {camp ? <BaseBuilder onChange={onChange} room={room} onRoom={setRoom} /> : <Empty>เริ่มแคมเปญก่อนจึงจะขุดและสร้างห้องได้</Empty>}
+      {camp ? <div data-guide="dig"><BaseBuilder onChange={onChange} room={room} onRoom={setRoom} /></div> : <Empty>เริ่มแคมเปญก่อนจึงจะขุดและสร้างห้องได้</Empty>}
     </div>
   );
 }
@@ -639,7 +641,7 @@ function Tasking({
 
   const tone = { amber: AMBER, red: HOSTILE, blue: FRIEND, dim: 'var(--text-dim)' } as const;
   return (
-    <section className="p-3 sm:p-4 border-b" style={{ borderColor: 'var(--border-hair)' }}>
+    <section data-guide="tasking" className="p-3 sm:p-4 border-b" style={{ borderColor: 'var(--border-hair)' }}>
       <ColHead icon="task" title="Tasking · ภารกิจ" right={`${tasks.length}`} />
       <div className="flex flex-col gap-1.5">
         {tasks.map((t, i) => (
@@ -668,7 +670,7 @@ function Tasking({
               <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                 {t.extra}
                 {t.act ? (
-                  <button type="button" disabled={!worldReady} className="aaa-btn-amber px-2.5 py-1 text-[10.5px] tracking-[0.1em] disabled:opacity-40" onClick={t.act}>
+                  <button type="button" data-guide={`task-${t.key}`} disabled={!worldReady} className="aaa-btn-amber px-2.5 py-1 text-[10.5px] tracking-[0.1em] disabled:opacity-40" onClick={t.act}>
                     {t.actLabel}
                   </button>
                 ) : (

@@ -848,3 +848,47 @@ body,
 @media (prefers-reduced-motion: reduce) {
   .m0-cut-blur, .m0-letterbox { animation: none; }
 }
+
+/* Button guide (Guide.tsx): everything but the button to press goes dark. Over every menu, under story scenes. */
+.guide { position: fixed; inset: 0; z-index: 110; pointer-events: none; font-family: var(--font-ui); user-select: none; -webkit-user-select: none; }
+.guide-shade { position: absolute; left: 0; top: 0; background: rgba(2, 3, 3, 0.68); pointer-events: auto; }
+.guide[data-soft='true'] .guide-shade { background: rgba(2, 3, 3, 0.36); pointer-events: none; }
+.guide-ring { position: absolute; left: 0; top: 0; }
+.guide-ring > i { position: absolute; width: 14px; height: 14px; border: 0 solid var(--signal-amber); filter: drop-shadow(0 0 4px rgba(232, 163, 61, 0.55)); }
+.guide-ring > i:nth-child(1) { left: -3px; top: -3px; border-width: 3px 0 0 3px; }
+.guide-ring > i:nth-child(2) { right: -3px; top: -3px; border-width: 3px 3px 0 0; }
+.guide-ring > i:nth-child(3) { left: -3px; bottom: -3px; border-width: 0 0 3px 3px; }
+.guide-ring > i:nth-child(4) { right: -3px; bottom: -3px; border-width: 0 3px 3px 0; }
+.guide-ring::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--signal-amber); opacity: 0.45; }
+.guide-ring[data-press='true']::after { animation: guide-ping 1.3s ease-out infinite; }
+@keyframes guide-ping { 0% { inset: 0; opacity: 0.9; } 75%, 100% { inset: -13px; opacity: 0; } }
+.guide-arrow { position: absolute; left: 0; top: 0; width: 0; height: 0; color: var(--signal-amber); }
+.guide-arrow > svg { position: absolute; left: -14px; top: -19px; animation: guide-nudge 0.7s ease-in-out infinite alternate; filter: drop-shadow(0 1px 3px #000); }
+@keyframes guide-nudge { from { transform: translateY(-5px); } to { transform: translateY(3px); } }
+.guide-card {
+  position: absolute; left: 0; top: 0; width: min(330px, calc(100vw - 20px)); padding: 11px 14px 9px; pointer-events: auto;
+  color: var(--text-main); background: rgba(6, 7, 7, 0.97); border: 1px solid var(--signal-amber); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.7);
+}
+.guide-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--signal-amber); }
+.guide-pips { display: flex; gap: 3px; }
+.guide-pips > i { width: 9px; height: 3px; background: var(--border-strong); }
+.guide-pips > i[data-on='true'] { background: var(--signal-amber); }
+.guide-card-text { margin-top: 5px; font-size: 16.5px; line-height: 1.4; font-weight: 500; }
+.guide-card-hint { margin-top: 2px; font-size: 13px; line-height: 1.45; color: var(--text-muted); }
+.guide-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 5px; min-height: 34px; }
+.guide-link { display: inline-flex; align-items: center; gap: 5px; padding: 8px 0; font-size: 12.5px; color: var(--text-muted); }
+.guide-link:hover { color: var(--text-main); }
+.guide-next { min-height: 34px; padding: 0 22px; font-size: 14px; }
+.guide-note {
+  position: fixed; z-index: 110; left: 50%; top: 18%; transform: translateX(-50%); padding: 9px 16px; font-size: 14px; pointer-events: none;
+  font-family: var(--font-ui); color: var(--text-main); background: rgba(6, 7, 7, 0.96); border: 1px solid var(--border-strong);
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .guide-card { width: min(290px, calc(100vw - 20px)); padding: 8px 12px 5px; }
+  .guide-card-text { font-size: 15px; margin-top: 3px; }
+  .guide-card-hint { font-size: 12.5px; }
+  .guide-card-foot { margin-top: 2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide-ring[data-press='true']::after, .guide-arrow > svg { animation: none; }
+}

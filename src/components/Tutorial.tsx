@@ -3,6 +3,7 @@ import { ATTACHMENT_TIERS, TIER_ORDER } from '../config/balance';
 import { ClassIcon } from '../art/classIcon';
 import { Icon, type IconName } from '../art/uiIcons';
 import { IS_TOUCH } from '../game/device';
+import { restartGuide } from './guideState';
 import { AMBER, HAIR, TacAlt, TacBar, TacFrame, TacGo, TacRail, TacRes, useEsc } from './Tac';
 
 /**
@@ -198,6 +199,16 @@ export function TutorialModal({ onClose }: { onClose: () => void }) {
   return (
     <TacFrame z={90} label="วิธีเล่น">
       <TacBar back="กลับ" onBack={onClose} title="How to play" sub="วิธีเล่น">
+        <TacAlt
+          icon="hit"
+          color={AMBER}
+          onClick={() => {
+            restartGuide();
+            onClose();
+          }}
+        >
+          สอนกดปุ่มจริง
+        </TacAlt>
         <TacRes icon="book" value={`${i + 1}/${CHAPTERS.length}`} label="หัวข้อ" />
       </TacBar>
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row short:flex-row">

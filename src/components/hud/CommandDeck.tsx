@@ -231,7 +231,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
 
       {/* ── Right: Armory & Phase-Aware Primary Actions ─────────────────── */}
       <div className="flex items-stretch shrink-0 border-l" style={{ borderColor: 'var(--border-hair)' }}>
-        <button onClick={onOpenArmory} className="hud-tile !min-w-0" title="คลังแสงและแต่งปืน (TAB)">
+        <button data-guide="deck-armory" onClick={onOpenArmory} className="hud-tile !min-w-0" title="คลังแสงและแต่งปืน (TAB)">
           <span className="flex items-center gap-2 text-[12px]">
             <Icon name="cat-AR" size={18} />
             ARMORY
@@ -244,6 +244,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
 
         {snap.phase === 'PREP' && damaged && (
           <button
+            data-guide="deck-repair"
             onClick={() => engine.repairFob()}
             disabled={!canRepair}
             className="hud-tile !min-w-0 hidden sm:flex"
@@ -290,6 +291,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
         {snap.phase === 'PREP' ? (
           snap.campaign?.missionDue ? (
             <button
+              data-guide="deck-ops"
               onClick={onOpenSideOps}
               className="px-5 flex items-center gap-3 text-left whitespace-nowrap aaa-btn-danger"
               title="แคมเปญ: ต้องออกภารกิจของเขตก่อน จึงจะเริ่มวันถัดไปได้"
@@ -302,6 +304,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
             </button>
           ) : (
             <button
+              data-guide="deck-start"
               onClick={() => engine.startNextWave()}
               className={`px-5 text-[13px] tracking-[0.06em] whitespace-nowrap ${isMajorBossNext || isMiniBossNext ? 'aaa-btn-danger' : 'aaa-btn-amber'}`}
             >
@@ -342,7 +345,7 @@ function SupportTile({
   title?: string;
 }) {
   return (
-    <button onClick={onClick} disabled={disabled} title={title} className="hud-tile" data-on={armed}>
+    <button onClick={onClick} disabled={disabled} title={title} className="hud-tile" data-on={armed} data-guide={`tile-${icon}`}>
       {cdPct > 0 && <div className="aaa-cd-fill" style={{ height: `${cdPct}%` }} />}
       {activePct > 0 && <div className="aaa-active-bar" style={{ width: `${activePct}%` }} />}
       <span className="flex items-center justify-between gap-3">

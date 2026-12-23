@@ -49,7 +49,7 @@ export function GunShop({
   return (
     <>
       <TacHead title="ซื้อปืน" note="เลือกคนที่จะถือ แล้วแตะปืนเพื่อเทียบกับกระบอกเดิม" />
-      <div className="flex gap-2 overflow-x-auto aaa-scroll pb-1 mb-3" role="group" aria-label="ซื้อให้ใคร">
+      <div className="flex gap-2 overflow-x-auto aaa-scroll pb-1 mb-3" role="group" aria-label="ซื้อให้ใคร" data-guide="buy-for">
         <button
           type="button"
           aria-pressed={!buyFor}
@@ -65,6 +65,7 @@ export function GunShop({
             <button
               key={op.id}
               type="button"
+              data-soldier
               aria-pressed={on}
               onClick={() => onBuyFor(op.id)}
               className="shrink-0 w-[184px] h-[66px] border flex text-left overflow-hidden hover:bg-white/[0.05]"
@@ -119,7 +120,7 @@ export function GunShop({
                   {w.name}
                 </span>
               </button>
-              <div className="px-3 pb-3">
+              <div className="px-3 pb-3" data-guide={!why && w.category !== 'HANDGUN' ? 'gun-buy' : undefined}>
                 {locked ? (
                   <span className="min-h-[36px] flex items-center gap-1.5 text-[12px]" style={{ color: 'var(--text-muted)' }}>
                     <Icon name={w.lootOnly ? 'kills' : 'lock'} size={14} /> {why}

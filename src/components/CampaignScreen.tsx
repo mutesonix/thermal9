@@ -179,6 +179,7 @@ export function CampaignScreen({
         )}
         {camp.active && (
           <button
+            data-guide="map-resume"
             className="px-5 py-2.5 border text-[14px] hover:bg-white hover:text-black"
             style={{ borderColor: 'var(--text-main)', background: 'rgba(5,5,5,0.8)' }}
             onClick={() => engine.resumeCampaignOp() && onLaunched()}
@@ -449,6 +450,7 @@ function DistrictCard({ zone, camp, onLaunch, onClose }: { zone: Zone; camp: Cam
   const missions = !ours ? zone.missions : [];
   return (
     <div
+      data-guide="map-card"
       className="absolute left-1/2 -translate-x-1/2 bottom-4 sm:bottom-6 w-[min(560px,94vw)] border coach-in"
       style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.92)', marginBottom: 'env(safe-area-inset-bottom)' }}
     >
@@ -485,6 +487,7 @@ function DistrictCard({ zone, camp, onLaunch, onClose }: { zone: Zone; camp: Cam
         </div>
         {!block && !ours && (
           <button
+            data-guide="map-launch"
             onClick={onLaunch}
             className="shrink-0 px-6 py-3.5 text-[15px] border transition-colors hover:bg-white hover:text-black focus-visible:outline focus-visible:outline-2"
             style={{ borderColor: defend ? HOSTILE : 'var(--text-main)', color: defend ? HOSTILE : undefined }}

@@ -96,7 +96,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose,
   const hasPane = page !== 'fob' && page !== 'spec';
 
   return (
-    <TacFrame z={40} label="คลังแสง">
+    <TacFrame z={40} label="คลังแสง" guide="armory">
       <TacBar back="สนามรบ" onBack={onClose} title="Armory" sub="คลังแสง">
         <TacRes icon="salvage" value={snap.scrap} label="Salvage" amber />
         <TacRes icon="parts" value={snap.parts} label="Parts" />
@@ -204,7 +204,9 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose,
               <>
                 <TacHead title="ฐานและเสบียง" note="แตะส่วนของฐานในภาพเพื่ออัปเกรด ของที่ใช้หมดซื้อเพิ่มได้ด้านล่าง" />
                 <FobUpgradeBoard snap={snap} engine={engine} onViewBase={onViewBase} />
-                <SupplyBoard snap={snap} engine={engine} />
+                <div data-guide="supply">
+                  <SupplyBoard snap={snap} engine={engine} />
+                </div>
               </>
             )}
             {page === 'spec' && <SpecialistPanel snap={snap} engine={engine} />}

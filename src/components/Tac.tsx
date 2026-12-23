@@ -23,6 +23,7 @@ export function TacFrame({
   label,
   tone,
   onDismiss,
+  guide,
   children,
 }: {
   size?: 'full' | 'lg' | 'md' | 'sm';
@@ -32,6 +33,8 @@ export function TacFrame({
   tone?: string;
   /** click outside a smaller pad */
   onDismiss?: () => void;
+  /** name the button guide (Guide.tsx) finds this screen by */
+  guide?: string;
   children: ReactNode;
 }) {
   const box = { full: 'flex-1 self-stretch', lg: 'w-full max-w-[1120px] max-h-full', md: 'w-full max-w-[760px] max-h-full', sm: 'w-full max-w-[520px] max-h-full' }[size];
@@ -40,6 +43,7 @@ export function TacFrame({
       className="fixed inset-0 p-2 sm:p-4 short:p-1 tp-fade flex items-center justify-center select-none"
       style={{ zIndex: z, background: size === 'full' ? 'rgba(3,3,3,0.93)' : 'rgba(3,3,3,0.8)', fontFamily: 'var(--font-ui)' }}
       role="dialog"
+      data-guide={guide}
       aria-modal="true"
       aria-label={label}
       onClick={onDismiss ? (e) => e.target === e.currentTarget && onDismiss() : undefined}
@@ -69,7 +73,7 @@ export function TacBar({
   return (
     <header className="shrink-0 flex items-center gap-3 px-3 sm:px-4 min-h-[46px] short:min-h-[38px] border-b" style={HAIR}>
       {onBack && (
-        <button type="button" onClick={onBack} className="shrink-0 flex items-center gap-1.5 tp-chip !px-2.5 !py-1.5 !text-[12px] !tracking-normal" title={`${back ?? 'กลับ'} (ESC)`}>
+        <button type="button" data-guide="back" onClick={onBack} className="shrink-0 flex items-center gap-1.5 tp-chip !px-2.5 !py-1.5 !text-[12px] !tracking-normal" title={`${back ?? 'กลับ'} (ESC)`}>
           <Icon name="back" size={12} /> {back ?? 'กลับ'}
         </button>
       )}
@@ -131,6 +135,7 @@ export function TacRail<T extends string>({ items, value, onPick, label, wide }:
           <button
             key={s.id}
             type="button"
+            data-guide={`rail-${s.id}`}
             disabled={s.disabled}
             onClick={() => onPick(s.id)}
             aria-current={on || undefined}
@@ -248,9 +253,9 @@ export function TacStat({ icon, label, value, pct, from, better }: { icon?: Icon
 }
 
 /** the one thing to press on a page */
-export function TacGo({ icon, children, onClick, disabled, className = '' }: { icon?: IconName; children: ReactNode; onClick?: () => void; disabled?: boolean; className?: string }) {
+export function TacGo({ icon, children, onClick, disabled, guide, className = '' }: { guide?: string; icon?: IconName; children: ReactNode; onClick?: () => void; disabled?: boolean; className?: string }) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} className={`aaa-btn-amber min-h-[48px] px-6 py-2 inline-flex items-center justify-center gap-2.5 text-[15px] tracking-[0.03em] ${className}`}>
+    <button type="button" data-guide={guide} onClick={onClick} disabled={disabled} className={`aaa-btn-amber min-h-[48px] px-6 py-2 inline-flex items-center justify-center gap-2.5 text-[15px] tracking-[0.03em] ${className}`}>
       {icon && <Icon name={icon} size={20} />}
       {children}
     </button>

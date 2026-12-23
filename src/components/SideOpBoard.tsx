@@ -435,6 +435,7 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
               <div className="shrink-0 p-2.5 lg:w-[300px] flex flex-col justify-center">
                 <button
                   type="button"
+                  data-guide="ops-go"
                   disabled={!!block || team.length === 0}
                   onClick={() => engine.startSideOp(sel, team) && onClose()}
                   className="aaa-btn-amber w-full h-[64px] px-4 flex items-center justify-center gap-3 disabled:opacity-35"

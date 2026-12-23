@@ -21,7 +21,7 @@ import { MainMenu } from './components/MainMenu';
 import { FrontEnd, type FrontView } from './components/FrontEnd';
 import { CampaignScreen } from './components/CampaignScreen';
 import { IntroSequence, introSeen } from './components/IntroSequence';
-import { CampaignCoach } from './components/CampaignCoach';
+import { Guide } from './components/Guide';
 import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
 import { StoryPortrait, StorySceneOverlay } from './components/StoryScene';
@@ -324,6 +324,8 @@ function GameApp() {
 
   // Sync modal pause flag to engine
   // Between-day conversations + Hive pre/recon scenes: shown in the campaign prep break before deploying
+  // the button guide holds the fight still while it points at a fire-support button
+  const [guidePause, setGuidePause] = useState(false);
   const [storyTick, setStoryTick] = useState(0);
   const prepStory: StoryScene | null =
     snap.campaign && snap.phase === 'PREP' && !snap.sideOp && !snap.mission0 && !menuMode && !previewStory && !snap.pendingDebrief && !snap.pendingAirdrop && !snap.pendingPromotionModal && !showArmory && !showSideOps && !showBriefing
@@ -332,8 +334,8 @@ function GameApp() {
   void storyTick;
 
   useEffect(() => {
-    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null || previewStory !== null || prepStory !== null || showEnding);
-  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode, previewStory, prepStory, showEnding]);
+    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null || previewStory !== null || prepStory !== null || showEnding || guidePause);
+  }, [engine, guidePause, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode, previewStory, prepStory, showEnding]);
 
   const canViewBase = snap.phase === 'PREP' && !snap.sideOp && !snap.mission0;
   useEffect(() => {
@@ -422,10 +424,10 @@ function GameApp() {
         {/* Compact (phone / iPad portrait): edge tabs open the roster & unit drawers */}
         {compact && !snap.mission0 && (
           <>
-            <button className="c2-edge-tab" data-side="left" onClick={() => setDrawer((d) => (d === 'squad' ? null : 'squad'))}>
+            <button className="c2-edge-tab" data-guide="edge-squad" data-side="left" onClick={() => setDrawer((d) => (d === 'squad' ? null : 'squad'))}>
               SQUAD {snap.operators.length}
             </button>
-            <button className="c2-edge-tab" data-side="right" onClick={() => setDrawer((d) => (d === 'unit' ? null : 'unit'))}>
+            <button className="c2-edge-tab" data-guide="edge-unit" data-side="right" onClick={() => setDrawer((d) => (d === 'unit' ? null : 'unit'))}>
               UNIT
             </button>
           </>
@@ -685,7 +687,17 @@ function GameApp() {
         setBooted(true);
       }} />}
       {booted && intro && <IntroSequence key={intro} titleOnly={intro === 'title'} onStage={setIntroStage} onDone={() => setIntro(null)} />}
-      {booted && !menuMode && snap.campaign && <CampaignCoach snap={snap} engine={engine} paused={showArmory || showSideOps || showBriefing} />}
+      {booted && (
+        <Guide
+          snap={snap}
+          engine={engine}
+          screen={menuMode === 'title' ? (frontView === 'base-campaign' ? 'fob' : null) : menuMode === 'campaign' ? 'map' : menuMode === null && snap.campaign && !snap.mission0 ? 'field' : null}
+          blocked={!!intro || chapterCard || !!previewStory || !!prepStory || showEnding || showBriefing || showTutorial || showIntel}
+          compact={compact}
+          onStep={() => setDrawer(null)}
+          onPause={setGuidePause}
+        />
+      )}
       {booted && menuMode === 'campaign' && (
         <CampaignScreen
           snap={snap}

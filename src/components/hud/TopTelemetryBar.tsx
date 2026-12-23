@@ -97,7 +97,7 @@ export function TopTelemetryBar({
           </div>
         )}
 
-        <div className="hud-cell flex-1 !shrink min-w-[130px] max-w-[300px]">
+        <div data-guide="hud-fob" className="hud-cell flex-1 !shrink min-w-[130px] max-w-[300px]">
           <div className="flex items-baseline justify-between gap-2">
             <span className="hud-label">FOB</span>
             <span className="tabular-nums text-[13px]" style={{ color: hpColor }}>
@@ -108,7 +108,7 @@ export function TopTelemetryBar({
           <HudBar pct={hpPct} color={hpColor} height={6} />
         </div>
 
-        <HudCell label="SALVAGE" value={snap.scrap} color="var(--signal-amber)" title="ใช้ซื้อของ เรียกยิงสนับสนุน และเลื่อนยศ" />
+        <HudCell guide="hud-salvage" label="SALVAGE" value={snap.scrap} color="var(--signal-amber)" title="ใช้ซื้อของ เรียกยิงสนับสนุน และเลื่อนยศ" />
         <HudCell label="PARTS" value={snap.parts} title="ชิ้นส่วนอัปเกรดปืน" />
         <HudCell
           label={snap.ammoStock < 1 ? 'แม็กหมด' : 'แม็กในคลัง'}

@@ -60,7 +60,7 @@ export function UnitInspectorDrawer({ snap, engine, operator, open, compact, onO
   return (
     <>
       {!compact && !open && (
-        <button onClick={onOpen} className="hud-panel hud-key absolute right-[8px] top-[59px] h-[34px] z-[26]" style={{ color: 'var(--text-main)' }} title="เปิดข้อมูลทหาร (I)">
+        <button data-guide="open-unit" onClick={onOpen} className="hud-panel hud-key absolute right-[8px] top-[59px] h-[34px] z-[26]" style={{ color: 'var(--text-main)' }} title="เปิดข้อมูลทหาร (I)">
           {canPayPromo && <span className="w-2 h-2 aaa-pulse-amber" style={{ background: 'var(--signal-amber)' }} />}
           <Icon name="soldier" size={14} color="var(--signal-amber)" />
           <span>{name}</span>
@@ -179,7 +179,7 @@ export function UnitInspectorDrawer({ snap, engine, operator, open, compact, onO
           {/* orders */}
           <div className="hud-section">
             <SectionTitle>เลือกยิงเป้า</SectionTitle>
-            <div className="grid grid-cols-3 border" style={{ borderColor: 'var(--border-hair)' }}>
+            <div data-guide="prio" className="grid grid-cols-3 border" style={{ borderColor: 'var(--border-hair)' }}>
               {PRIORITIES.map((m) => (
                 <button key={m.id} onClick={() => engine.setOperatorPriority(operator.id, m.id)} className="hud-key h-[30px]" data-on={operator.targetMode === m.id}>
                   {m.label}

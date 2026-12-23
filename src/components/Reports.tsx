@@ -123,7 +123,7 @@ export function DebriefModal({ snap, engine }: { snap: UISnapshot; engine: GameE
         )}
       </div>
       <Foot>
-        <TacGo icon={waiting > 0 ? 'xp' : 'play'} onClick={() => engine.closeDebrief()} className="w-full sm:w-auto sm:min-w-[260px]">
+        <TacGo icon={waiting > 0 ? 'xp' : 'play'} onClick={() => engine.closeDebrief()} guide="debrief-go" className="w-full sm:w-auto sm:min-w-[260px]">
           {waiting > 0 ? `เลื่อนยศ ${waiting} นาย` : 'ไปต่อ'}
         </TacGo>
       </Foot>

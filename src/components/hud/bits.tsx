@@ -18,9 +18,9 @@ export function HudHead({ icon, title, right, children }: { icon: IconName; titl
 }
 
 /** Tacpad readout: a big thin figure over a small label */
-export function HudCell({ label, value, color, title, className = '' }: { label: string; value: ReactNode; color?: string; title?: string; className?: string }) {
+export function HudCell({ label, value, color, title, guide, className = '' }: { guide?: string; label: string; value: ReactNode; color?: string; title?: string; className?: string }) {
   return (
-    <div className={`hud-cell ${className}`} title={title}>
+    <div className={`hud-cell ${className}`} title={title} data-guide={guide}>
       <div className="hud-num" style={color ? { color } : undefined}>
         {value}
       </div>
