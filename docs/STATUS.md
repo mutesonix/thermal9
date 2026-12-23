@@ -69,6 +69,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-vrtai4 | claude | — | Thana is the commander only: out of the campaign squad (old saves converted), Sak stays | open |
 | gemini/story-s7-ending | gemini | #34 | S7: Podium choice ending, intel-branched epilogue, credits & post-credit | merged via claude/project-thread-a4eace |
 | claude/project-thread-hpv7a4 | claude | #62 | Side ops: infected never appear on camera or cut through scenery, difficulty climbs by day | open |
+| claude/project-thread-3onupl | claude | #71 | Large infected redesigned (sculpted models), armour breaks into shards with physics | open |
 | claude/project-thread-owaqn7 | claude | #64 | Filmic depth of field with a FILMIC / OFF setting (on top of #63) | open |
 | claude/project-thread-m2o75u | claude | #66 | Bio-Spitter venom is a liquid stream instead of a ball | open |
 | claude/project-thread-j4n9pl | claude | #69 | Battle HUD in the tacpad look: soldier health, name, buffs on cards, in the dossier and under each soldier | open |

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { heatPair, splitShards } from './heavyInfected';
+import type { DebrisField, ShardShape } from './fx/debris';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { Cell, SiteMask } from './siteMask';
 import { WAVE_CONFIG } from '../config/balance';
@@ -160,12 +162,21 @@ function bakeToRoot(src: THREE.Object3D, clone: (o: THREE.Object3D) => THREE.Obj
   return { root, frame, copy };
 }
 
+const aimA = new THREE.Vector3();
+const aimB = new THREE.Vector3();
+const aimC = new THREE.Vector3();
+const aimS = new THREE.Vector3();
+const aimUp = new THREE.Vector3(0, 1, 0);
+const aimP = new THREE.Quaternion();
+const aimQ = new THREE.Quaternion();
+
 // ----------------------------------------------------------------------------
 // 1. SKINNED ZOMBIE HORDE
 // ----------------------------------------------------------------------------
 interface ZombieVariant {
   template: THREE.Group;
   clip: THREE.AnimationClip | null;
+  material: string;
 }
 
 interface ZombieInstance {
@@ -175,17 +186,62 @@ interface ZombieInstance {
   lastX: number;
   lastZ: number;
   yaw: number;
+  /** pool this body goes back to */
+  pool: string;
+  gear: { item: GearItem; mesh: THREE.Mesh }[];
+  arm?: { upper: THREE.Object3D; fore: THREE.Object3D; hand: THREE.Object3D };
 }
 
 const GLB_ZOMBIE_TYPES = new Set(['SHAM', 'RUN']);
 const ZOMBIE_HEIGHT = 1.78;
+/** the same bodies stand up straight at about this height (they are normalised in a hunched walking pose) */
+const ZOMBIE_UPRIGHT = 1.95;
+
+/** something worn on a scanned body: a part from infected/parts.glb, hung on a bone */
+interface GearItem {
+  part: string;
+  bone: RegExp;
+  /** anchor in the bind pose: from this joint, metres left (+x) / up / forward */
+  at: [number, number, number];
+  scale?: number | [number, number, number];
+  /** carried upright in front of the body instead of hanging on the bone */
+  held?: boolean;
+  /** falls off (or shatters, when the part has shards) when its bearer dies */
+  drops?: boolean;
+}
+interface SpecialLook {
+  /** material of the body to use, one of zombies.glb's four */
+  body: RegExp;
+  scale: number;
+  runner?: boolean;
+  gear: GearItem[];
+  /** left arm holds the shield */
+  shield?: boolean;
+}
+const RIOT_GEAR: GearItem[] = [
+  { part: 'helmet', bone: /^Head_?\d*$/, at: [0, 0.075, 0.015], drops: true },
+  { part: 'vest', bone: /^Spine1/, at: [0, 0.13, 0.0], scale: [1, 0.92, 1.02] },
+  { part: 'shield', bone: /^Spine2/, at: [0, 0, 0], held: true, drops: true },
+];
+/** special infected drawn with a scanned body and worn parts (round: large infected redesign) */
+const SPECIAL_LOOKS: Record<string, SpecialLook> = {
+  RIOT: { body: /body_M/i, scale: 1.1, gear: RIOT_GEAR, shield: true },
+  RRUN: { body: /body_M/i, scale: 1.0, runner: true, gear: RIOT_GEAR, shield: true },
+  BOMB: { body: /yaku/i, scale: 1.16, gear: [{ part: 'belly', bone: /^Spine_?\d*$/, at: [0, 0.02, 0.1], scale: [1.26, 1.14, 1.24] }] },
+  BROOD: { body: /prisoner/i, scale: 1.18, gear: [{ part: 'womb', bone: /^Spine_?\d*$/, at: [0, 0.01, 0.13], scale: 1.2 }] },
+  SPIT: { body: /clown/i, scale: 1.06, gear: [{ part: 'sacs', bone: /^Spine2/, at: [0, 0.16, -0.02], scale: 1.1 }] },
+  SPAWN: { body: /prisoner/i, scale: 0.62, runner: true, gear: [] },
+};
+/** specials are drawn as real bodies before the crowd's own budget is spent */
+const SPECIAL_CAP = 70;
 
 export class GlbZombieHorde {
   public group = new THREE.Group();
   public ready = false;
   private variants: ZombieVariant[] = [];
   private active = new Map<number, ZombieInstance>();
-  private free: ZombieInstance[][] = [];
+  private free: Record<string, ZombieInstance[]> = {};
+  private parts = new Map<string, { mesh: THREE.Mesh; pair: DualMaterialPair; shards: ShardShape[]; shardPair: DualMaterialPair | null }>();
   private reg: MaterialRegistry;
   private fleshPair: DualMaterialPair;
   private handled = new Set<number>();
@@ -250,23 +306,43 @@ export class GlbZombieHorde {
       scaled.add(root);
       const template = new THREE.Group();
       template.add(scaled);
-      this.variants.push({ template, clip: variantClip });
+      let material = '';
+      template.traverse((o) => {
+        const m = o as THREE.SkinnedMesh;
+        if (m.isSkinnedMesh && !/glass|hair/i.test(firstMaterial(m).name)) material = firstMaterial(m).name;
+      });
+      this.variants.push({ template, clip: variantClip, material });
     }
+
+    const partsGlb = await loadOptionalGlb('infected/parts.glb');
+    partsGlb?.scene.updateMatrixWorld(true);
+    partsGlb?.scene.children.forEach((g) => {
+      const mesh = g.getObjectByProperty('isMesh', true) as THREE.Mesh | undefined;
+      if (!mesh || /_shards$/.test(g.name)) return;
+      const broken = partsGlb.scene.getObjectByName(`${g.name}_shards`)?.getObjectByProperty('isMesh', true) as THREE.Mesh | undefined;
+      const geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+      this.parts.set(g.name, {
+        mesh: new THREE.Mesh(geometry),
+        pair: heatPair(this.reg, firstMaterial(mesh)),
+        shards: broken ? splitShards(broken).filter(Boolean) : [], // a tiny shard can be lost to decimation
+        shardPair: broken ? heatPair(this.reg, firstMaterial(broken)) : null,
+      });
+    });
 
     this.ready = this.variants.length > 0;
     console.info(`[GLB] zombie variants: ${this.variants.length}`);
   }
 
-  private acquire(id: number): ZombieInstance {
-    const vIdx = id % this.variants.length;
+  private acquire(id: number, special?: string): ZombieInstance {
+    const look = special ? SPECIAL_LOOKS[special] : undefined;
+    const vIdx = look ? Math.max(0, this.variants.findIndex((v) => look.body.test(v.material))) : id % this.variants.length;
     const variant = this.variants[vIdx];
-    const pool = (this.free[vIdx] ??= []);
-    let inst = pool.pop();
+    const key = special ?? String(vIdx);
+    let inst = this.free[key]?.pop();
     if (!inst) {
       const body = SkeletonUtils.clone(variant.template) as THREE.Group;
       const root = new THREE.Group();
       root.add(body);
-      root.userData.variant = vIdx;
       // Clones share the template's original textured materials -> reuse them for NVG
       body.traverse((o) => {
         const m = o as THREE.Mesh;
@@ -281,38 +357,129 @@ export class GlbZombieHorde {
         const action = mixer.clipAction(variant.clip);
         action.play();
       }
-      inst = { root, body, mixer, lastX: 0, lastZ: 0, yaw: 0 };
+      inst = { root, body, mixer, lastX: 0, lastZ: 0, yaw: 0, pool: key, gear: [] };
+      if (look) this.dress(inst, look);
       this.group.add(root);
     }
     // De-sync the walk cycle per zombie
     inst.mixer.setTime(((id * 0.618) % 1) * 3);
     inst.root.visible = true;
+    for (const g of inst.gear) g.mesh.visible = true;
     return inst;
   }
 
-  /** Build the pool of bodies up front: cloning a skinned character mid-wave costs a frame */
-  public fillPool(count: number) {
-    if (!this.ready) return;
-    const made: ZombieInstance[] = [];
-    for (let i = 0; i < count; i++) made.push(this.acquire(i));
-    for (const inst of made) {
-      inst.root.visible = false;
-      (this.free[inst.root.userData.variant as number] ??= []).push(inst);
+  /** hang the worn parts on the body's bones, measured in its bind pose (each scan has its own proportions) */
+  private dress(inst: ZombieInstance, look: SpecialLook) {
+    let skin: THREE.SkinnedMesh | undefined;
+    inst.body.traverse((o) => {
+      const m = o as THREE.SkinnedMesh;
+      if (m.isSkinnedMesh && (!skin || m.skeleton.bones.length > skin.skeleton.bones.length)) skin = m;
+    });
+    if (!skin) return;
+    const { bones, boneInverses } = skin.skeleton;
+    const find = (re: RegExp) => bones.findIndex((b) => re.test(b.name));
+    const bind = (i: number) => boneInverses[i].clone().invert();
+    const joint = (re: RegExp) => new THREE.Vector3().setFromMatrixPosition(bind(find(re)));
+    const up = joint(/^HeadTop/).sub(joint(/^Hips/)).normalize();
+    const left = joint(/^LeftArm/).sub(joint(/^RightArm/));
+    left.addScaledVector(up, -left.dot(up)).normalize();
+    const front = new THREE.Vector3().crossVectors(left, up);
+    const metre = joint(/^HeadTop/).sub(joint(/^LeftToe_?End/)).dot(up) / ZOMBIE_UPRIGHT;
+    const axes = new THREE.Matrix4().makeBasis(left, up, front);
+    for (const item of look.gear) {
+      const part = this.parts.get(item.part);
+      const i = find(item.bone);
+      if (!part || i < 0) continue;
+      const mesh = part.mesh.clone();
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      if (item.held) {
+        this.reg.bind(mesh, part.pair);
+        inst.root.add(mesh);
+        inst.gear.push({ item, mesh });
+        continue;
+      }
+      const s = new THREE.Vector3(1, 1, 1);
+      if (Array.isArray(item.scale)) s.set(...item.scale);
+      else s.setScalar(item.scale ?? 1);
+      const place = new THREE.Matrix4().compose(
+        joint(item.bone).add(new THREE.Vector3(...item.at).multiplyScalar(metre).applyMatrix4(axes)),
+        new THREE.Quaternion().setFromRotationMatrix(axes),
+        s.multiplyScalar(metre)
+      );
+      place.premultiply(boneInverses[i]).decompose(mesh.position, mesh.quaternion, mesh.scale);
+      this.reg.bind(mesh, part.pair);
+      bones[i].add(mesh);
+      inst.gear.push({ item, mesh });
+    }
+    if (look.shield) inst.arm = { upper: bones[find(/^LeftArm/)], fore: bones[find(/^LeftForeArm/)], hand: bones[find(/^LeftHand_?\d*$/)] };
+  }
+
+  /** swing one bone so that its child lies along `d` (creature axes), over the walk clip */
+  private point(bone: THREE.Object3D, child: THREE.Object3D, yaw: number, x: number, y: number, z: number) {
+    bone.updateWorldMatrix(true, false);
+    const from = aimA.copy(child.position).applyMatrix4(bone.matrixWorld).sub(aimB.setFromMatrixPosition(bone.matrixWorld)).normalize();
+    const to = aimB.set(x, y, z).normalize().applyAxisAngle(aimUp, yaw);
+    bone.parent!.matrixWorld.decompose(aimC, aimP, aimS);
+    aimQ.setFromUnitVectors(from, to);
+    // world turn, brought into the parent's axes
+    bone.quaternion.premultiply(aimP.clone().invert().multiply(aimQ).multiply(aimP));
+  }
+
+  /** a bearer died: its shield shatters and its helmet rolls away */
+  public dropGear(id: number | undefined, dx: number, dz: number, field: DebrisField) {
+    const inst = id === undefined ? undefined : this.active.get(id);
+    if (!inst) return;
+    inst.root.updateMatrixWorld(true);
+    for (const { item, mesh } of inst.gear) {
+      const part = this.parts.get(item.part);
+      if (!item.drops || !part?.shardPair) continue;
+      mesh.visible = false;
+      const k = 0.7 + Math.random() * 0.8;
+      const base = new THREE.Vector3(dx * 1.6 * k + (Math.random() - 0.5), 1.2 + Math.random() * 1.4, dz * 1.6 * k + (Math.random() - 0.5));
+      const at = new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld);
+      for (const s of part.shards) {
+        const m = new THREE.Mesh(s.geometry);
+        m.userData.pair = part.shardPair;
+        const vel = s.centre.clone().applyMatrix4(mesh.matrixWorld).sub(at).multiplyScalar(3.2).add(base);
+        const spin = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(13);
+        field.add(s, m, mesh.matrixWorld, vel, spin);
+      }
     }
   }
 
-  /** Draws up to `cap` ordinary infected as skinned GLBs; returns their ids so the instanced horde skips them. */
+  /** Build the pool of bodies up front: cloning a skinned character mid-wave costs a frame */
+  public fillPool(count: number, specials = 0) {
+    if (!this.ready) return;
+    const made: ZombieInstance[] = [];
+    for (let i = 0; i < count; i++) made.push(this.acquire(i));
+    for (const type of Object.keys(SPECIAL_LOOKS)) for (let i = 0; i < specials; i++) made.push(this.acquire(i, type));
+    for (const inst of made) this.release(inst);
+  }
+
+  private release(inst: ZombieInstance) {
+    inst.root.visible = false;
+    (this.free[inst.pool] ??= []).push(inst);
+  }
+
+  /** Draws the special infected and up to `cap` ordinary ones as skinned GLBs; returns their ids so the instanced horde skips them. */
   public sync(enemies: readonly EnemyEntity[], dt: number, cap: number): Set<number> {
     this.handled.clear();
     if (!this.ready) return this.handled;
 
+    let crowd = 0;
+    let special = 0;
     for (const e of enemies) {
-      if (this.handled.size >= cap) break;
-      if (e.isBoss || e.isMiniBoss || !GLB_ZOMBIE_TYPES.has(e.type)) continue;
+      const look = this.parts.size ? SPECIAL_LOOKS[e.type] : undefined;
+      if (e.isBoss || e.isMiniBoss || (!look && !GLB_ZOMBIE_TYPES.has(e.type))) continue;
+      if (look ? special >= SPECIAL_CAP : crowd >= cap) continue;
+      if (look) special++;
+      else crowd++;
       this.handled.add(e.id);
       let inst = this.active.get(e.id);
       if (!inst) {
-        inst = this.acquire(e.id);
+        inst = this.acquire(e.id, look ? e.type : undefined);
         inst.lastX = e.x;
         inst.lastZ = e.z - 0.1;
         this.active.set(e.id, inst);
@@ -331,9 +498,9 @@ export class GlbZombieHorde {
       inst.lastX = e.x;
       inst.lastZ = e.z;
 
-      const isRunner = e.type === 'RUN';
+      const isRunner = look ? !!look.runner : e.type === 'RUN';
       const seed = (e.id * 1664525 + 1013904223) % 1000;
-      const scale = (isRunner ? 0.95 : 1.0) * (0.93 + (seed % 15) * 0.01);
+      const scale = (look ? look.scale : isRunner ? 0.95 : 1.0) * (0.93 + (seed % 15) * 0.01);
       inst.root.position.set(e.x, 0, e.z);
       inst.root.rotation.set(0, inst.yaw, 0);
       inst.root.scale.setScalar(scale);
@@ -346,13 +513,29 @@ export class GlbZombieHorde {
       const atBarricade = e.attacking ?? e.z >= -3.6;
       const rate = atBarricade ? 0.55 : THREE.MathUtils.clamp((e.speedNow ?? e.baseSpeed) / 1.25, 0.6, 3.4);
       inst.mixer.update(dt * rate);
+      if (inst.arm) {
+        // shield in front, knocked back by hits; upper arm forward, forearm across the chest to the grip
+        const g = inst.gear.find((q) => q.item.held);
+        const sway = Math.sin(e.stridePhase);
+        g?.mesh.position.set(0.08 + sway * 0.03, 0.86 + Math.abs(sway) * 0.03, (isRunner ? 0.92 : 0.68) - e.hitFlinch * 0.6);
+        g?.mesh.rotation.set((isRunner ? 0.2 : -0.04) - e.hitFlinch * 0.8, 0.16 + sway * 0.06, sway * 0.04);
+        this.point(inst.arm.upper, inst.arm.fore, inst.yaw, 0.2, -0.6, 0.75);
+        this.point(inst.arm.fore, inst.arm.hand, inst.yaw, -0.25, -0.15, 0.95);
+      }
+      for (const g of inst.gear) {
+        if (g.item.part === 'belly' || g.item.part === 'sacs') {
+          // gas building up under the skin
+          const p = 1 + Math.sin(e.stridePhase * (g.item.part === 'belly' ? 1.6 : 1.1)) * 0.035;
+          const b = (g.mesh.userData.base ??= g.mesh.scale.clone()) as THREE.Vector3;
+          g.mesh.scale.copy(b).multiplyScalar(p);
+        }
+      }
     }
 
     for (const [id, inst] of this.active) {
       if (!this.handled.has(id)) {
-        inst.root.visible = false;
         this.active.delete(id);
-        (this.free[inst.root.userData.variant as number] ??= []).push(inst);
+        this.release(inst);
       }
     }
     return this.handled;

@@ -3010,6 +3010,7 @@ export class GameEngine {
         dirZ,
         isCrit,
         enemyType: e.type,
+        enemyId: e.id,
       });
 
       if (e.type === 'BOMB') this.detonateBomber(e, false);
