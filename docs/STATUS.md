@@ -63,6 +63,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-cqv2hb | claude | — | Black shadow wedges on the ground in WHOT/BHOT (stale explosion-light shadow) | open |
 | claude/project-thread-xugokf | claude | #63 | Mission 0's cars, litter, wires, fog and smoke on every side-op map and the FOB map (on top of #60 and #61) | merged |
 | claude/project-thread-xugokf (2) | claude | #65 | Darker roofs without a visible repeat, and a second layer of detail on every map | open |
+| claude/project-thread-hy930l | claude | #68 | FOB Humvees: windows, doors and camouflage visible again in WHOT / BHOT | open |
 | claude/project-thread-22q5f6 | claude | #56 | Browser build held to 60 fps (PC app uncapped) | open |
 | claude/project-thread-o19xd4 | claude | #67 | Generated Thai names for soldiers (old saves converted) | open |
 | claude/project-thread-vrtai4 | claude | — | Thana is the commander only: out of the campaign squad (old saves converted), Sak stays | open |

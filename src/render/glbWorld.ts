@@ -1307,10 +1307,10 @@ export async function loadHumvees(scene: THREE.Scene, reg: MaterialRegistry): Pr
   const lengthAlongZ = size.z >= size.x;
   const s = HUMVEE_LENGTH / Math.max(size.x, size.z);
 
-  // FOB vehicles were driven recently: engine/hood and tyres warmer than the hull
-  const hull = reg.createDualMaterial({ temp: 0.3, nvgColor: 0x4a4f44, metalness: 0.3, solar: 0.08 });
+  // FOB vehicles were driven recently: warmer than the ground, or their shaded side melts into it
+  const hull = reg.createDualMaterial({ temp: 0.36, nvgColor: 0x4a4f44, metalness: 0.3, solar: 0.08 });
   const dimmed = new Map<string, THREE.MeshStandardMaterial>();
-  const wheel = reg.createDualMaterial({ temp: 0.44, nvgColor: 0x1a1a1a });
+  const wheel = reg.createDualMaterial({ temp: 0.36, nvgColor: 0x1a1a1a });
 
   const out = new THREE.Group();
   out.name = 'GlbHumvees';
@@ -1341,7 +1341,12 @@ export async function loadHumvees(scene: THREE.Scene, reg: MaterialRegistry): Pr
         if ('emissive' in dim && dim.emissive) dim.emissive.setHex(0x000000);
         dimmed.set(orig.uuid, dim);
       }
-      reg.bind(m, pairWithOriginal(/wheel/i.test(m.name) ? wheel : hull, dim, 0.14));
+      // Windows, doors, grille and camouflage exist only in the paint texture: with a weak detail the model
+      // reads as a plain box in WHOT / BHOT. The texture is dark, so centre the detail on its own mean.
+      const isWheel = /wheel/i.test(m.name);
+      const pair = pairWithOriginal(isWheel ? wheel : hull, dim, isWheel ? 0.4 : 0.55);
+      (pair.thermal as THREE.ShaderMaterial).uniforms.uDetailMid.value = isWheel ? 0.36 : 0.28;
+      reg.bind(m, pair);
     });
     out.add(placed);
   }
