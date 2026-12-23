@@ -47,7 +47,8 @@ async function copy(text: string): Promise<boolean> {
 /** the whole message with its address, for players with neither a mail app nor Gmail */
 export const copyFeedback = (kind: FeedbackKind, text: string) => copy(`${FEEDBACK_EMAIL}\n${subjectOf(kind)}\n\n${bodyOf(text)}`);
 
-async function openLink(url: string) {
+/** opens a link outside the game, in the browser and in the PC app */
+export async function openLink(url: string) {
   if (isTauriDesktop()) {
     // the PC app's web view must not navigate away from the game: Windows opens the link instead
     const { openUrl } = await import('@tauri-apps/plugin-opener');

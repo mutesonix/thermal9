@@ -64,10 +64,19 @@ assert(persisted.endingOutcome === 'truth_full', 'recordEnding did not persist t
 // 4. Credits carry fiction disclaimer
 assert(CREDITS.claims.some((line) => /fiction/i.test(line)), 'CREDITS.claims must carry a fiction disclaimer');
 
+// 5. Real-world card: every figure has a dated source, matches the standard, and blames nobody
+const F = await import('../src/game/realFacts');
+assert(F.LATEST_ROUND.rivers.every((r) => r.max > F.ARSENIC_STANDARD && r.label.endsWith(String(r.max))), 'a listed river is not over the standard, or its label and bar differ');
+assert(F.timesOverStandard(F.PEAK.value) === 28, 'peak multiple is not 28');
+for (const f of [F.LATEST_ROUND, F.PEAK, F.PEOPLE]) assert(/25\d\d$/.test(f.source) && f.sourceUrl.startsWith('https://'), `source without a date or link: ${f.source}`);
+assert(F.READ_MORE.url.startsWith('https://'), 'QR link is not https');
+assert(!/เหมือง|บริษัท|จีน|เมียนมา/.test(JSON.stringify(F)), 'the real-world card must not blame anyone');
+assert(F.RIVER_PHOTO === null || !!F.RIVER_PHOTO.credit, 'river photo has no credit');
+
 if (errors.length) {
   console.error(`check-ending FAILED (${errors.length} error(s)):`);
   for (const e of errors) console.error(' -', e);
   process.exit(1);
 }
 
-console.log('check-ending OK: 3 ending branches (smile / truth_partial / truth_full), Neon Elegy cues, persistence & fiction disclaimer verified.');
+console.log('check-ending OK: 3 ending branches (smile / truth_partial / truth_full), Neon Elegy cues, persistence, fiction disclaimer & real-world card verified.');
