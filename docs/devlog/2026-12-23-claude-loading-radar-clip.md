@@ -1,7 +1,7 @@
 # Loading screen: radar sweep stays inside the ring
 - Date: 2026-12-23
 - Agent: claude
-- Branch / PR: claude/project-thread-e4rd35 · #PRNUM
+- Branch / PR: claude/project-thread-e4rd35 · #79
 - สรุป: เส้นสแกนบนหน้าโหลดไม่หลุดออกนอกวงแล้ว
 
 ## What changed
