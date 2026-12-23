@@ -1,7 +1,7 @@
 # Story script: more tension, scenes for the later days
 - Date: 2026-12-23
 - Agent: claude
-- Branch / PR: claude/project-thread-df5imp
+- Branch / PR: claude/project-thread-df5imp · #88
 - สรุป (Thai): ปรับบทเกมทั้งเรื่องให้เข้มข้นขึ้นโดยคงเนื้อเรื่องเดิม เพิ่มบทคุยระหว่างวันอีก 8 ฉาก (วันที่ 14 ถึง 31) และฉากก่อนบุกรังอีกแบบสำหรับคนที่เก็บแฟ้มลับครบ 5
 
 ## What changed
