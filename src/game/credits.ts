@@ -21,3 +21,6 @@ export const CREDITS = {
 };
 
 export const copyrightLine = () => `© ${CREDITS.year} ${CREDITS.studio}. All rights reserved.`;
+
+/** test stage players see (welcome screen, sign-in page): change it here only */
+export const TEST_STAGE = 'Alpha Test';
