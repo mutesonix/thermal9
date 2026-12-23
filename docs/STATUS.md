@@ -9,6 +9,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-it81m8 | claude | #51 | Infected no longer get stuck on cars (main map + Mission 0) | merged |
 | claude/project-thread-it81m8 (2) | claude | — | Escort / Hunt: infected walk round parked cars | open |
 | campaign-reclaim | claude | #2 | OPERATION RECLAIM campaign (reclaim districts, missions, ranks) | open |
+| claude/project-thread-smgold | claude | #73 | Every FOB / command upgrade stands on the battlefield; upgrade screens are a hologram of the base | open |
 | claude/project-thread-nefgx7 | claude | #49 | Fullscreen / windowed + window size settings (PC app and browser) | open |
 | claude/fob-base-build | claude | #15 | FOB base building in the campaign (dig, rooms, power, adjacency) | merged |
 | claude/project-thread-8xp7y0 | claude | #24 | FOB skyline art prompts (layers that grow with base rooms) | merged via claude/project-thread-a4eace |

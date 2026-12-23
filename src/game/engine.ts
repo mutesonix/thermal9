@@ -516,7 +516,11 @@ export class GameEngine {
     this.notifyUI(true);
   }
 
+  /** goes up whenever another run is put on the field (new game, load, campaign op) */
+  public runSerial = 0;
+
   public resetGame() {
+    this.runSerial++;
     this.campaign = null;
     this.campaignReport = null;
     this.campaignWonPending = false;

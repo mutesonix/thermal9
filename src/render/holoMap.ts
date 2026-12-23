@@ -101,10 +101,10 @@ export function syncGlassFog(mats: THREE.ShaderMaterial[], fog: THREE.Fog, t: nu
 
 // ------------------------------------------------------------------------------------------------ ground grid
 /** thin grid lines drawn in a shader (crisp at any distance), additive over the ground, city and outskirts alike */
-export function createGridPlane(size: number, cell: number, track: <T extends { dispose: () => void }>(o: T) => T, crossScale = 1) {
+export function createGridPlane(size: number, cell: number, track: <T extends { dispose: () => void }>(o: T) => T, crosses = 0.45) {
   const mat = track(
     new THREE.ShaderMaterial({
-      uniforms: { uCell: { value: cell }, uCross: { value: crossScale }, uFogNear: { value: 2000 }, uFogFar: { value: 5000 } },
+      uniforms: { uCell: { value: cell }, uCross: { value: crosses }, uFogNear: { value: 2000 }, uFogFar: { value: 5000 } },
       vertexShader: /* glsl */ `
         varying vec2 vXZ;
         varying float vDist;
@@ -130,10 +130,10 @@ export function createGridPlane(size: number, cell: number, track: <T extends { 
           float major = lines(vXZ / uCell, 1.0);
           float minor = lines(vXZ / (uCell / 4.0), 0.8) * 0.3;
           // small crosses at the major intersections
-          vec2 c = abs(fract(vXZ / uCell - 0.5) - 0.5) * uCell / uCross;
-          float cross = (step(c.x, 0.6) * step(c.y, 5.0) + step(c.y, 0.6) * step(c.x, 5.0)) > 0.0 ? 1.0 : 0.0;
+          vec2 c = abs(fract(vXZ / uCell - 0.5) - 0.5) * uCell;
+          float cross = (step(c.x, uCell * 0.01) * step(c.y, uCell / 12.0) + step(c.y, uCell * 0.01) * step(c.x, uCell / 12.0)) > 0.0 ? 1.0 : 0.0;
           float fog = 1.0 - smoothstep(uFogNear, uFogFar, vDist);
-          float a = max(max(major * 0.16, minor * 0.14), cross * 0.45) * fog;
+          float a = max(max(major * 0.16, minor * 0.14), cross * uCross) * fog;
           gl_FragColor = vec4(vec3(a), 1.0);
         }`,
       transparent: true,

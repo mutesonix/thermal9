@@ -20,9 +20,10 @@ import { Icon } from '../art/uiIcons';
 
 /**
  * FOB Anchor excavation grid (campaign base): dig rock, build rooms, watch jobs finish turn by turn.
+ * The room looked at here is lit in the FOB hologram above it (FobTacpad's Base tab).
  * Rules and effects live in src/game/fobBase.ts; salvage is the squad's own (roster.scrap).
  */
-export function BaseBuilder({ onChange }: { onChange?: () => void } = {}) {
+export function BaseBuilder({ onChange, room: shown, onRoom }: { onChange?: () => void; /** room lit in the hologram above */ room?: RoomId | null; onRoom?: (r: RoomId) => void } = {}) {
   const [, setTick] = useState(0);
   const [sel, setSel] = useState<number | null>(null);
   const refresh = () => {
@@ -108,7 +109,7 @@ export function BaseBuilder({ onChange }: { onChange?: () => void } = {}) {
       {chips.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-2">
           {chips.map((c) => (
-            <span key={c} className="text-[10.5px] px-2 py-0.5 border" style={{ borderColor: 'var(--signal-ok)', color: 'var(--signal-ok)' }}>
+            <span key={c} className="text-[10.5px] px-2 py-0.5 border" style={{ borderColor: 'rgba(255,255,255,0.3)', color: 'var(--text-main)' }}>
               {c}
             </span>
           ))}
@@ -154,14 +155,18 @@ export function BaseBuilder({ onChange }: { onChange?: () => void } = {}) {
           return (
             <button
               key={i}
-              onClick={() => setSel(on ? null : i)}
+              onClick={() => {
+                setSel(on ? null : i);
+                const r = c.room ?? (job && job.kind !== 'dig' ? job.kind : null);
+                if (r) onRoom?.(r);
+              }}
               className="relative text-left p-3 min-h-[112px] flex flex-col justify-between gap-2 hover:bg-white/[0.05]"
               style={{
                 background: rock
-                  ? `repeating-linear-gradient(135deg, rgba(${reach ? '22,20,18' : '12,12,12'},0.96) 0 9px, rgba(${reach ? '30,27,24' : '18,18,18'},0.96) 9px 18px)`
+                  ? `repeating-linear-gradient(135deg, rgba(${reach ? '15,16,16' : '6,7,7'},0.96) 0 7px, rgba(${reach ? '27,29,29' : '12,13,13'},0.96) 7px 8px)`
                   : room
-                    ? 'rgba(127,182,217,0.07)'
-                    : 'rgba(8,8,8,0.92)',
+                    ? 'linear-gradient(180deg, rgba(255,255,255,0.13), rgba(255,255,255,0.03))'
+                    : 'rgba(6,7,7,0.92)',
                 boxShadow: on ? 'inset 0 0 0 1px var(--signal-amber)' : job ? 'inset 0 0 0 1px rgba(232,163,61,0.35)' : undefined,
               }}
             >
@@ -172,7 +177,7 @@ export function BaseBuilder({ onChange }: { onChange?: () => void } = {}) {
                   strokeWidth={1.4}
                   color={room ? 'var(--text-main)' : job ? 'var(--signal-amber)' : 'var(--text-dim)'}
                 />
-                {adj && <span className="tp-label" style={{ color: 'var(--signal-ok)' }}>ADJ +</span>}
+                {adj && <span className="tp-label" style={{ color: 'var(--text-main)' }}>โบนัส +</span>}
                 {job && (
                   <span className="tp-label" style={{ color: 'var(--signal-amber)' }}>
                     T-{job.turns}
@@ -233,6 +238,8 @@ export function BaseBuilder({ onChange }: { onChange?: () => void } = {}) {
                     extra={`${d.power < 0 ? `ไฟ +${-d.power}` : `ไฟ ${d.power}`} · ${d.turns} ตา`}
                     block={block === 'ยศยังไม่ถึง' ? `ต้องยศ ${COMMANDER_RANKS[d.rank].code}` : block}
                     label="สร้าง"
+                    lit={shown === id}
+                    onLook={() => onRoom?.(id)}
                     onGo={() => doBuild(sel, id)}
                   />
                 );
@@ -282,6 +289,8 @@ function ActionRow({
   block,
   label,
   danger,
+  lit,
+  onLook,
   onGo,
 }: {
   icon: Parameters<typeof Icon>[0]['name'];
@@ -293,10 +302,17 @@ function ActionRow({
   block: string | null;
   label: string;
   danger?: boolean;
+  /** its building is lit in the hologram */
+  lit?: boolean;
+  onLook?: () => void;
   onGo: () => void;
 }) {
   return (
-    <div className="flex items-center gap-3 px-2 py-1.5 border" style={{ borderColor: 'var(--border-hair)' }}>
+    <div
+      className={`flex items-center gap-3 px-2 py-1.5 border ${onLook ? 'cursor-pointer hover:bg-white/[0.05]' : ''}`}
+      style={{ borderColor: lit ? 'var(--signal-amber)' : 'var(--border-hair)' }}
+      onClick={onLook}
+    >
       <Icon name={icon} size={18} strokeWidth={1.4} color={block ? 'var(--text-dim)' : 'var(--text-main)'} />
       <div className="min-w-0 flex-1">
         <div className="text-[13px]" style={{ fontWeight: 500, color: block ? 'var(--text-muted)' : undefined }}>

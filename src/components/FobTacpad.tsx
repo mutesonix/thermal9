@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useBkkClock } from './useBkkClock';
 import { BaseBuilder } from './BaseBuilder';
 import { CityMap3D } from './CityMap3D';
+import { FobHolo } from './FobHolo';
 import { FobSkyline } from './FobSkyline';
 import { GameEngine } from '../game/engine';
 import { getMeta } from '../game/meta';
@@ -21,7 +22,8 @@ import {
   type CampaignState,
   type City,
 } from '../game/campaign';
-import { activeJobs, baseEffects } from '../game/fobBase';
+import { ROOM_ORDER, activeJobs, baseEffects, type RoomId } from '../game/fobBase';
+import { campaignFobState, type StructId } from '../game/fobState';
 import { SPEAKER_META, pendingScenes, sceneDelivery, type StoryScene } from '../game/story';
 import { Icon, type IconName } from '../art/uiIcons';
 import { ClassIcon } from '../art/classIcon';
@@ -179,11 +181,7 @@ export function FobTacpad({
                 onStartMission0={onStartMission0}
               />
             ) : tab === 'base' ? (
-              <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll p-3 sm:p-4">
-                <PaneHead icon="fob" title="FOB Anchor · ผังฐาน" note="ห้องที่สร้างใต้ดินจะขึ้นเป็นสิ่งก่อสร้างบนผิวดิน" />
-                <FobSkyline base={campaignBase()} rank={camp ? rankIndex(camp.xp) : 0} rankCount={COMMANDER_RANKS.length} />
-                {camp ? <BaseBuilder onChange={refresh} /> : <Empty>เริ่มแคมเปญก่อนจึงจะขุดและสร้างห้องได้</Empty>}
-              </div>
+              <BasePane camp={camp} onChange={refresh} />
             ) : (
               <SquadPane roster={roster} sakRecruited={!!camp?.sakRecruited} />
             )}
@@ -428,6 +426,36 @@ function Legend({ col, label }: { col: string; label: string }) {
       {label}
       <i className="inline-block w-2.5 h-2.5" style={{ background: col }} />
     </span>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ base
+const ROOM_IDS = ROOM_ORDER.map((r): StructId => `room:${r}`);
+
+/** The base above ground (hologram of the battlefield's own models, or Tawan's skyline art) over the dig below it */
+function BasePane({ camp, onChange }: { camp: CampaignState | null; onChange: () => void }) {
+  const [view, setView] = useState<'holo' | 'art'>('holo');
+  const [room, setRoom] = useState<RoomId | null>(null);
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll p-3 sm:p-4">
+      <div className="flex items-start justify-between gap-3">
+        <PaneHead icon="fob" title="FOB Anchor · ผังฐาน" note="ห้องที่สร้างใต้ดินจะขึ้นเป็นสิ่งก่อสร้างในสนามรบด้วย" />
+        <div className="flex gap-1 shrink-0">
+          <button type="button" className="tp-chip" data-on={view === 'holo'} onClick={() => setView('holo')}>
+            โฮโลแกรม
+          </button>
+          <button type="button" className="tp-chip" data-on={view === 'art'} onClick={() => setView('art')}>
+            ภาพฐาน
+          </button>
+        </div>
+      </div>
+      {view === 'holo' ? (
+        <FobHolo state={campaignFobState()} focus={room && `room:${room}`} ids={ROOM_IDS} onPick={(id) => setRoom(id.slice(5) as RoomId)} className="h-[260px] sm:h-[340px] xl:h-[400px]" />
+      ) : (
+        <FobSkyline base={campaignBase()} rank={camp ? rankIndex(camp.xp) : 0} rankCount={COMMANDER_RANKS.length} />
+      )}
+      {camp ? <BaseBuilder onChange={onChange} room={room} onRoom={setRoom} /> : <Empty>เริ่มแคมเปญก่อนจึงจะขุดและสร้างห้องได้</Empty>}
+    </div>
   );
 }
 

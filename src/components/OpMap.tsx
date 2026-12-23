@@ -444,7 +444,7 @@ function buildScene(L: ArenaLayout) {
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(cx, 0, cz);
   scene.add(ground);
-  const grid = createGridPlane(1600, 24, track, 0.28);
+  const grid = createGridPlane(1600, 24, track);
   grid.position.set(cx, 0.1, cz);
   scene.add(grid);
 

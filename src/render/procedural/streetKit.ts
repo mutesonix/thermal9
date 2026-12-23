@@ -103,7 +103,7 @@ function bake(obj: THREE.Object3D, finish: THREE.Matrix4): StreetPiece {
 }
 
 /** Bake a model turned by `yaw`, `length` metres long (0 = as authored), centred and standing on the ground */
-function bakeCentred(obj: THREE.Object3D, yaw: number, length: number): StreetPiece {
+export function bakeCentred(obj: THREE.Object3D, yaw: number, length: number): StreetPiece {
   const turn = new THREE.Matrix4().makeRotationY(yaw);
   obj.updateMatrixWorld(true);
   const probe = bake(obj, turn);
