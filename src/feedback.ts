@@ -3,7 +3,7 @@ import { VERSION_LABEL } from './version';
 
 /**
  * Player feedback is an email to the studio, sent from the player's own mail app or Gmail: the game has no
- * mail server. The message is written in the game (components/BetaNotes.tsx) and handed over ready to send.
+ * mail server. The message is written in the game (components/TestNotes.tsx) and handed over ready to send.
  */
 export const FEEDBACK_EMAIL = 'sunn.studio.cnx@gmail.com';
 

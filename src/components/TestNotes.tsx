@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Icon, type IconName } from '../art/uiIcons';
 import { copyFeedback, deviceInfo, FEEDBACK_EMAIL, sendFeedback, type FeedbackKind, type FeedbackVia } from '../feedback';
+import { TEST_STAGE } from '../game/credits';
 import { IS_TOUCH } from '../game/device';
 import { APP_BUILD } from '../version';
 import { AMBER, HAIR, TacAlt, TacBar, TacBlock, TacFrame, TacGo, TacPick, useEsc } from './Tac';
@@ -8,7 +9,7 @@ import { AMBER, HAIR, TacAlt, TacBar, TacBlock, TacFrame, TacGo, TacPick, useEsc
 /** the version whose welcome the player asked not to see again */
 const HIDE_KEY = 'thermal9.betaWelcomeHidden.v1';
 
-export function betaWelcomeWanted(): boolean {
+export function testWelcomeWanted(): boolean {
   try {
     return localStorage.getItem(HIDE_KEY) !== APP_BUILD.version;
   } catch {
@@ -23,10 +24,10 @@ const ABOUT: { icon: IconName; text: string }[] = [
 ];
 
 /**
- * First thing after the loading screen: who made the game, what it is, that it is a beta, and which version.
+ * First thing after the loading screen: who made the game, what it is, which test stage it is in, and which version.
  * It comes before the intro, so the button press that closes it also lets the browser play the intro's sound.
  */
-export function BetaWelcome({ onClose }: { onClose: () => void }) {
+export function TestWelcome({ onClose }: { onClose: () => void }) {
   const [hide, setHide] = useState(false);
   const [feedback, setFeedback] = useState(false);
   const close = () => {
@@ -46,7 +47,7 @@ export function BetaWelcome({ onClose }: { onClose: () => void }) {
       <TacFrame size="md" z={97} label="ยินดีต้อนรับสู่ THERMAL-9">
         <TacBar title="Welcome">
           <span className="text-[12px] tracking-[0.12em] px-2 py-0.5 border" style={{ color: AMBER, borderColor: AMBER }}>
-            BETA TEST
+            {TEST_STAGE.toUpperCase()}
           </span>
         </TacBar>
         <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll">
@@ -62,7 +63,7 @@ export function BetaWelcome({ onClose }: { onClose: () => void }) {
               </div>
             </div>
           </div>
-          {/* side by side on a phone held sideways, so the beta note shows without scrolling */}
+          {/* side by side on a phone held sideways, so the test note shows without scrolling */}
           <div className="short:flex short:border-b short:[&>section]:flex-1 short:[&>section]:border-b-0" style={HAIR}>
             <TacBlock title="สวัสดีครับ จาก Sunn Studio">
               <p className="text-[14px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
@@ -80,7 +81,7 @@ export function BetaWelcome({ onClose }: { onClose: () => void }) {
               </ul>
             </TacBlock>
           </div>
-          <TacBlock title="ตอนนี้อยู่ในช่วง Beta Test" color={AMBER}>
+          <TacBlock title={`ตอนนี้อยู่ในช่วง ${TEST_STAGE}`} color={AMBER}>
             <p className="text-[14px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
               เกมยังไม่เสร็จ อาจเจอบั๊กหรือจุดที่ยังไม่ลงตัว เจออะไรหรืออยากได้อะไร กดปุ่ม Feedback ที่มุมขวาบนของเมนูหลักได้ตลอดครับ
             </p>

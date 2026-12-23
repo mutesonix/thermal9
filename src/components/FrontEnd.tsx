@@ -12,7 +12,7 @@ import { TutorialModal } from './Tutorial';
 import { ZombieIndex } from './ZombieIndex';
 import { AccountBar } from './AccountScreens';
 import { VERSION_LABEL } from '../version';
-import { FeedbackPanel } from './BetaNotes';
+import { FeedbackPanel } from './TestNotes';
 
 /**
  * Front end — its own full screens, never drawn over the battlefield (Tawan, 2026-12-17):

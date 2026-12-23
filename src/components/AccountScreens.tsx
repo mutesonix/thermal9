@@ -1,3 +1,4 @@
+import { TEST_STAGE } from '../game/credits';
 import { useEffect, useState, type FormEvent } from 'react';
 import { adminDelete, adminListUsers, adminSaveUser, currentUser, guestToLogin, login, logout, playLocal, type AdminUserRow, type AccountUser } from '../account';
 
@@ -23,7 +24,7 @@ export function LoginScreen({ onDone }: { onDone: (u: AccountUser) => void }) {
       <form onSubmit={submit} className="w-[360px] max-w-full flex flex-col gap-6">
         <div>
           <div className="text-[10px] tracking-[0.3em]" style={{ color: 'var(--text-muted)' }}>
-            JSOC // ISR TASK FORCE · CLOSED BETA
+            JSOC // ISR TASK FORCE · CLOSED {TEST_STAGE.toUpperCase()}
           </div>
           <div className="mt-4 flex items-start justify-between">
             <div className="tp-display text-[64px] menu-big">T9</div>
