@@ -216,11 +216,9 @@ export interface ProjectileEntity {
   tracerWidth: number;
 }
 
+/** One spit. The renderer draws it as a stream (fx/venomStream.ts) whose front lands at progress = 1 */
 export interface AcidGlobEntity {
   id: number;
-  x: number;
-  y: number;
-  z: number;
   startX: number;
   startZ: number;
   targetX: number;
@@ -253,6 +251,8 @@ export interface ThermalEvent {
   radius?: number;
   heavy?: boolean;
   enemyType?: EnemyTypeId;
+  /** corpse: which contact died */
+  enemyId?: number;
   suppressed?: boolean;
   isCrit?: boolean;
   /** explosion look (renderer picks one from radius/heavy when unset) */

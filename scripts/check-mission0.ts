@@ -93,8 +93,11 @@ assert(camp2.mission0Done === true && camp2.sakRecruited === true, 'skip Mission
 const started = engine.startCampaignOp(C.buildOp(C.getCity()!.zones.find((z) => !C.zoneBlock(z.id))!.id));
 assert(started, 'startCampaignOp failed after Mission 0');
 const squad = () => engine.getSnapshot().operators;
-const hasThana = () => squad().some((o) => /thana/i.test(o.callsign));
+/** all written in Thai, and no two share the first name the HUD shows */
+const thaiNames = (list: string[]) => list.every((n) => /^[\u0E00-\u0E7F ]+$/.test(n)) && new Set(list.map((n) => n.split(' ')[0])).size === list.length;
+const hasThana = () => squad().some((o) => /thana|ธนา/i.test(o.callsign));
 assert(squad().some((o) => o.callsign === C.SAK_CALLSIGN), 'Sak did not join campaign starter squad');
+assert(thaiNames(squad().map((o) => o.callsign)), `squad names should be Thai and unique: ${squad().map((o) => o.callsign).join()}`);
 assert(!hasThana(), 'Thana must not be in the campaign squad (he is the commander)');
 assert(squad().length === 3, `starter squad should be 3, got ${squad().length}`);
 
@@ -103,7 +106,8 @@ assert(squad().length === 3, `starter squad should be 3, got ${squad().length}`)
   const old = (sq: unknown) => {
     const d = JSON.parse(JSON.stringify(sq)) as { operators: { callsign: string; level: number; kills: number }[] };
     Object.assign(d.operators[0], { callsign: 'THANA (THERMAL)', level: 4, kills: 77 });
-    d.operators[1].callsign = 'SGT SAK';
+    d.operators[1].callsign = 'SAK // จ่าศักดิ์';
+    d.operators[2].callsign = 'CHARLIE-3 // VANCE';
     return d;
   };
   const key = 'thermal9.campaign.v1';
@@ -115,13 +119,29 @@ assert(squad().length === 3, `starter squad should be 3, got ${squad().length}`)
   store[key] = JSON.stringify(saved);
   const SL = await import('../src/game/slots');
   const names = SL.slotSummary(SL.activeSlot()).campaign?.squad.join() ?? '';
-  assert(!/thana/i.test(names) && names.includes('SAK //'), `slot card squad not migrated: ${names}`);
+  assert(thaiNames(names.split(',')) && names.includes(C.SAK_CALLSIGN), `slot card squad not migrated: ${names}`);
   for (const start of [() => engine.resumeCampaignOp(), () => engine.startCampaignOp(C.getCampaign()!.active!.op)]) {
     assert(start(), 'old save did not load');
     const o = squad().find((x) => x.id === 0);
-    assert(!hasThana() && o?.callsign === 'ALPHA-1 // MILLER' && o.level === 4 && o.kills === 77, `old save not migrated: ${JSON.stringify(o?.callsign)}`);
+    assert(!hasThana() && thaiNames(squad().map((x) => x.callsign)) && names === squad().map((x) => x.callsign).join() && !!o && o.level === 4 && o.kills === 77, `old save not migrated: ${JSON.stringify(o?.callsign)}`);
     assert(squad().some((x) => x.callsign === C.SAK_CALLSIGN), 'Sak lost in old save migration');
   }
+}
+
+// Endless: hired soldiers get Thai names too, and an old save's English callsigns are converted on load
+{
+  const e = new GameEngine();
+  e.fobLevels.barracks = 9;
+  e.scrap = 1e6;
+  for (let i = 0; i < 3; i++) e.recruitOperator();
+  const ops = () => e.getSnapshot().operators.map((o) => o.callsign);
+  assert(ops().length > 3 && thaiNames(ops()), `hired soldiers' names: ${ops().join()}`);
+  e.saveGame('manual');
+  const key = 'thermal9.save.v1.manual';
+  const data = JSON.parse(store[key]);
+  ['ALPHA-1 // MILLER', 'BRAVO-2 // REYES', 'CHARLIE-3 // VANCE', 'DELTA-4 // CHEN', 'ECHO-5 // KOWALSKI', 'FOXTROT-6 // FROST'].forEach((n, i) => data.operators[i] && (data.operators[i].callsign = n));
+  store[key] = JSON.stringify(data);
+  assert(e.loadGame('manual') && thaiNames(ops()), `old endless save not migrated: ${ops().join()}`);
 }
 
 if (errors.length) {

@@ -63,11 +63,15 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-cqv2hb | claude | — | Black shadow wedges on the ground in WHOT/BHOT (stale explosion-light shadow) | open |
 | claude/project-thread-xugokf | claude | #63 | Mission 0's cars, litter, wires, fog and smoke on every side-op map and the FOB map (on top of #60 and #61) | merged |
 | claude/project-thread-xugokf (2) | claude | #65 | Darker roofs without a visible repeat, and a second layer of detail on every map | open |
+| claude/project-thread-hy930l | claude | #68 | FOB Humvees: windows, doors and camouflage visible again in WHOT / BHOT | open |
 | claude/project-thread-22q5f6 | claude | #56 | Browser build held to 60 fps (PC app uncapped) | open |
+| claude/project-thread-o19xd4 | claude | #67 | Generated Thai names for soldiers (old saves converted); contains #66, #68, #71 | open |
 | claude/project-thread-vrtai4 | claude | — | Thana is the commander only: out of the campaign squad (old saves converted), Sak stays | open |
 | gemini/story-s7-ending | gemini | #34 | S7: Podium choice ending, intel-branched epilogue, credits & post-credit | merged via claude/project-thread-a4eace |
 | claude/project-thread-hpv7a4 | claude | #62 | Side ops: infected never appear on camera or cut through scenery, difficulty climbs by day | open |
+| claude/project-thread-3onupl | claude | #71 | Large infected redesigned (sculpted models), armour breaks into shards with physics | open |
 | claude/project-thread-owaqn7 | claude | #64 | Filmic depth of field with a FILMIC / OFF setting (on top of #63) | open |
+| claude/project-thread-m2o75u | claude | #66 | Bio-Spitter venom is a liquid stream instead of a ball | open |
 | claude/project-thread-j4n9pl | claude | #69 | Battle HUD in the tacpad look: soldier health, name, buffs on cards, in the dossier and under each soldier | open |
 | claude/project-thread-hqo543 | claude | #72 | Medkits from day 1 and a late-game Combat Medic class (on top of #69 and #70) | open |
 | claude/project-thread-0t2div | claude | #74 | Every remaining submenu in the tacpad look: armory, gunsmith, reports, promotion, pause menu, settings, how to play, infected index, comms (contains #69, #70, #72, #73) | open |

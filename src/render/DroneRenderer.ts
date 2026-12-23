@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { HeavyInfected } from './heavyInfected';
+import { DebrisField } from './fx/debris';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -40,6 +42,7 @@ import { buildGrass } from './procedural/vegetation';
 import { createImpactFlashMaterial, jitterMuzzleFlash, TracerSystem } from './fx/gunfx';
 import { FireballSystem, type BallOpts } from './fireball';
 import { SmokeTrailSystem } from './fx/smokeTrails';
+import { VenomStreamSystem } from './fx/venomStream';
 import { FX, hex } from './fx/fxPresets';
 import { buildArenaMeshes, buildCivilianRig, type ArenaMeshes } from './procedural/arenaMesh';
 import { createMission0Decor, type Mission0Decor } from './procedural/mission0Decor';
@@ -345,6 +348,9 @@ export class DroneRenderer {
   private bossRigs = new Map<number, BossRig>();
   private zombieHorde: ZombieHordeInstancedRenderer;
   private glbZombies: GlbZombieHorde;
+  /** Tyrant / Juggernaut / Plated, and the armour that breaks off them */
+  private heavies: HeavyInfected;
+  private debris: DebrisField;
   private soldierKit = new GlbSoldierKit();
   private glbVehicles: GlbVehicles;
   private glbAircraft: GlbAircraft;
@@ -367,7 +373,6 @@ export class DroneRenderer {
   private clodMat = new THREE.MeshBasicMaterial({ color: 0x2e2820 });
   private impactFlashMat = createImpactFlashMaterial();
   private tracerScratch: { x: number; y: number; z: number; dx: number; dy: number; dz: number; len: number; width: number }[] = [];
-  private acidPool: THREE.Mesh[] = [];
   private particles: KineticParticle[] = [];
   private smokePuffs: SmokePuff[] = [];
   private washTmp = new THREE.Vector3();
@@ -386,8 +391,6 @@ export class DroneRenderer {
   private tracerHaloGeo: THREE.ConeGeometry;
   private tracerCoreMat: THREE.MeshBasicMaterial;
   private tracerHaloMat: THREE.MeshBasicMaterial;
-  private acidGeo = new THREE.SphereGeometry(0.24, 7, 7);
-  private acidMat = new THREE.MeshBasicMaterial({ color: 0xbfffb8 });
   private casingGeo = new THREE.CylinderGeometry(0.013, 0.013, 0.078, 6); // round 19: 40% smaller
   private casingMat = new THREE.MeshBasicMaterial({ color: 0xffd896 });
   private magGeo = new THREE.BoxGeometry(0.09, 0.30, 0.14);
@@ -396,6 +399,7 @@ export class DroneRenderer {
   private sparkMat: THREE.MeshBasicMaterial;
   private bloodDropGeo: THREE.ConeGeometry;
   private bloodDropMat: THREE.MeshBasicMaterial;
+  private venomDropMat = new THREE.MeshBasicMaterial({ color: 0x9fe88f, transparent: true, opacity: 0.9 });
   private decalPlaneGeo = new THREE.PlaneGeometry(1.0, 1.0);
 
   // Raycasting
@@ -655,6 +659,7 @@ export class DroneRenderer {
     }
     this.fireballs = new FireballSystem(this.scene);
     this.smokeTrails = new SmokeTrailSystem(this.scene);
+    this.venom = new VenomStreamSystem(this.scene);
     // round 26: molotov / napalm flames + three always-present fire lights (intensity only)
     this.flames = new FlameSystem(this.scene);
     // round 27: Tawan's filmed fire, baked into looping 32-frame atlases (public/assets/fx)
@@ -683,6 +688,38 @@ export class DroneRenderer {
     // GLB drop-in assets (zombies / city / vehicles / forest); each falls back silently
     this.glbZombies = new GlbZombieHorde(this.reg);
     this.scene.add(this.glbZombies.group);
+    this.debris = new DebrisField(
+      (m) => this.reg.bind(m, m.userData.pair as DualMaterialPair),
+      (m) => this.reg.unbind(m),
+      this.isSoftwareGl || IS_PHONE ? 70 : 220,
+      (x, z, speed) => {
+        if (speed > 4 && Math.random() < 0.25) this.dust(x, z, 0.25);
+      }
+    );
+    this.scene.add(this.debris.group);
+    this.heavies = new HeavyInfected(this.reg, this.debris, {
+      step: (kind, x, z) => {
+        if (kind === 'ARMR') return;
+        this.dust(x, z, kind === 'TYR' ? 0.9 : 0.45);
+        if (kind === 'TYR') this.shakeMag = Math.max(this.shakeMag, 0.12);
+      },
+      crack: (kind, p) => {
+        const nvg = this.currentOptic === 'nvg';
+        const k = kind === 'TYR' ? 1.5 : 0.8;
+        for (let i = 0; i < 2; i++)
+          this.spawnSmokePuff(p.x, p.y, p.z, (Math.random() - 0.5) * 1.6, 0.3 + Math.random() * 0.6, (Math.random() - 0.5) * 1.6, 0.25 * k, 1.1 * k, 0.7, nvg ? 0x5a6158 : 0xb4b4b4, 0.34);
+      },
+      thud: (kind, x, z) => {
+        const k = kind === 'TYR' ? 2.2 : kind === 'JUG' ? 1.3 : 0.5;
+        for (let i = 0; i < 6; i++) this.dust(x + (Math.random() - 0.5) * k * 2, z + (Math.random() - 0.2) * k * 2, k);
+        if (kind !== 'ARMR') this.shakeMag = Math.max(this.shakeMag, kind === 'TYR' ? 0.7 : 0.35);
+      },
+      breath: (p, charging) => {
+        const nvg = this.currentOptic === 'nvg';
+        this.spawnSmokePuff(p.x, p.y, p.z, (Math.random() - 0.5) * 0.4, 0.5, charging ? 1.4 : 0.6, 0.14, charging ? 0.9 : 0.6, charging ? 0.7 : 0.9, nvg ? 0x6f8a6d : 0xe8e8e8, charging ? 0.38 : 0.2);
+      },
+    });
+    this.scene.add(this.heavies.group);
     this.glbVehicles = new GlbVehicles(this.reg);
     this.glbAircraft = new GlbAircraft(this.reg);
     this.scene.add(this.glbAircraft.group);
@@ -949,6 +986,7 @@ export class DroneRenderer {
         if (p?.tents) this.envHandles.tent.forEach((m) => (m.visible = false));
         return p;
       }),
+      soft(this.heavies.load(), 'large infected'),
     ]);
     const { city, forest } = ground;
     if (this.disposed) return;
@@ -1098,7 +1136,9 @@ export class DroneRenderer {
       });
       await step('fob field', async () => {
         this.syncOperators(0);
-        this.glbZombies.fillPool(this.isSoftwareGl || IS_PHONE ? 30 : 90);
+        this.glbZombies.fillPool(this.isSoftwareGl || IS_PHONE ? 30 : 90, this.isSoftwareGl || IS_PHONE ? 2 : 8);
+        this.heavies.fillPool(this.isSoftwareGl || IS_PHONE ? { TYR: 1, JUG: 1, ARMR: 2 } : { TYR: 1, JUG: 3, ARMR: 10 });
+        for (const m of this.heavies.swatches()) bench.add(m);
         // things the game only builds when they first appear
         for (const type of ['TYR', 'JUG'] as const) bench.add(createBossRigV2(type, this.modelMats, this.reg).root);
         for (const type of ['MG', 'ROCKET']) bench.add(this.buildTurretRig(type).root);
@@ -1618,7 +1658,8 @@ export class DroneRenderer {
     this.syncFobUpgrades(realDt);
     this.syncArena(realDt);
     this.syncEnemies();
-    this.syncProjectilesAndAcid();
+    this.syncProjectiles();
+    this.syncVenom(realDt);
     this.syncParticlesAndDecals(realDt);
     this.syncTacticalOverlays(realDt);
     this.updateCameraAndSensors(realDt);
@@ -1921,6 +1962,7 @@ export class DroneRenderer {
   private shakeMag = 0;
   private fireballs!: FireballSystem;
   private smokeTrails!: SmokeTrailSystem;
+  private venom!: VenomStreamSystem;
   private cameraSnap = false;
   private readonly droneViewProj = new THREE.Matrix4();
   private opWalkPhase = new Map<number, number>();
@@ -1969,6 +2011,7 @@ export class DroneRenderer {
 
   private spawnExplosionFx(ev: ThermalEvent, isNvg: boolean) {
     const baseRadius = ev.radius ?? 5.0;
+    this.debris.blast(ev.x, 0, ev.z, baseRadius);
     const heavy = !!ev.heavy;
     const variant = ev.variant ?? (baseRadius < 4.5 ? 'grenade' : heavy ? (Math.random() < 0.5 ? 'cluster' : 'he') : Math.random() < 0.3 ? 'cluster' : 'he');
     // FX presets (public/fx/presets.json, tuned in the FX Editor): multipliers, 1 = shipped look
@@ -2366,6 +2409,7 @@ export class DroneRenderer {
         maxLife: 5.0,
       });
     } else if (ev.type === 'blood') {
+      this.heavies.hit(ev.x, ev.z, ev.dirX ?? 0, ev.dirZ ?? 0);
       const dx = ev.dirX ?? 0;
       const dz = ev.dirZ ?? -1;
       const dropCount = ev.isCrit ? 10 : 5;
@@ -2439,12 +2483,18 @@ export class DroneRenderer {
         0x101411
       );
     } else if (ev.type === 'corpse') {
+      this.glbZombies.dropGear(ev.enemyId, ev.dirX ?? 0, ev.dirZ ?? -1, this.debris);
+      if (this.heavies.die(ev.enemyId, ev.dirX ?? 0, ev.dirZ ?? -1)) {
+        this.spawnBloodPool(ev.x, ev.z, ev.enemyType === 'TYR' ? 2.6 : ev.enemyType === 'JUG' ? 1.5 : 1.1, ev.dirX ?? 0, ev.dirZ ?? -1);
+        return;
+      }
       const scale = ev.enemyType === 'TYR' ? 2.35 : ev.enemyType === 'JUG' ? 1.52 : 1.0;
       this.spawnCoolingCorpse(ev.x, ev.z, scale, ev.dirX ?? 0, ev.dirZ ?? -1, !!ev.isCrit);
     } else if (ev.type === 'explosion') {
       this.spawnExplosionFx(ev, isNvg);
     } else if (ev.type === 'acid_splash') {
-      // Toxic vapor cloud + organic splatter decal
+      // Front of the jet lands: burst of drops, toxic vapor + organic splatter decal
+      this.spawnVenomDrops(ev.x, ev.y + 0.6, ev.z, 0, 0, 12);
       for (let i = 0; i < 4; i++) {
         this.spawnSmokePuff(
           ev.x + (Math.random() - 0.5) * 0.9,
@@ -2541,10 +2591,20 @@ export class DroneRenderer {
       deathRig,
     });
 
-    // Organic dark blood pool spreading under the collapsed body
+    this.spawnBloodPool(x, z, scale, dirX, dirZ);
+  }
+
+  /** Organic dark blood pool spreading under a collapsed body */
+  private spawnBloodPool(x: number, z: number, scale: number, dirX: number, dirZ: number) {
     const splatTex = this.bloodSplatterTextures[Math.floor(Math.random() * this.bloodSplatterTextures.length)];
     const poolAngle = Math.atan2(dirX, dirZ);
     this.spawnCoolingDecal(x + dirX * 0.35, z + dirZ * 0.35, 1.55 * scale, 0.86, 0.30, 32, splatTex, poolAngle, 0x141a15);
+  }
+
+  /** a low puff of road dust */
+  private dust(x: number, z: number, size: number) {
+    const nvg = this.currentOptic === 'nvg';
+    this.spawnSmokePuff(x, 0.12, z, (Math.random() - 0.5) * 0.9, 0.25 + Math.random() * 0.25, (Math.random() - 0.5) * 0.9, 0.3 * size, 1.5 * size, 1.0, nvg ? 0x4a5048 : 0x8c8c8c, 0.26);
   }
 
   private removeOldestDecal() {
@@ -3126,12 +3186,14 @@ export class DroneRenderer {
     const animDt = this.engine.pausedByModal ? 0 : this.lastRealDt * this.engine.gameSpeed;
     const glbCap = this.currentQuality === 'LOW' || this.isSoftwareGl ? 30 : 90;
     const glbIds = this.glbZombies.sync(this.engine.enemies, animDt, glbCap);
+    this.heavies.sync(this.engine.enemies, animDt, glbIds);
+    this.debris.update(animDt);
     this.zombieHorde.sync(this.engine.enemies, glbIds);
     this.glbAircraft.update(this.lastRealDt);
 
     const activeBossIds = new Set<number>();
     for (const e of this.engine.enemies) {
-      if (!e.isBoss && !e.isMiniBoss) continue;
+      if ((!e.isBoss && !e.isMiniBoss) || glbIds.has(e.id)) continue; // the capsule bodies are only a fallback for a missing model
       activeBossIds.add(e.id);
       let rig = this.bossRigs.get(e.id);
       if (!rig) {
@@ -3171,7 +3233,7 @@ export class DroneRenderer {
   }
 
   private rocketPuff = new Map<number, number>();
-  private syncProjectilesAndAcid() {
+  private syncProjectiles() {
     // Motion-blurred tracer streaks: length ≈ distance travelled during a ~1/40 s camera exposure,
     // never shorter than the round's authored tracer length; width from the calibre.
     // Round 17: like real sensor footage, each round only shows as a long thin streak for 1-3 frames,
@@ -3221,21 +3283,46 @@ export class DroneRenderer {
     if (seen.size > 600) for (const id of seen.keys()) if (!alive.has(id)) seen.delete(id);
     if (this.rocketPuff.size > 40) for (const id of this.rocketPuff.keys()) if (!alive.has(id)) this.rocketPuff.delete(id);
     this.tracers.update(this.camera, this.elapsed, rounds);
+  }
 
-    const globs = this.engine.acidGlobs;
-    while (this.acidPool.length < globs.length) {
-      const m = new THREE.Mesh(this.acidGeo, this.acidMat);
-      this.scene.add(m);
-      this.acidPool.push(m);
-    }
-    for (let i = 0; i < this.acidPool.length; i++) {
-      const m = this.acidPool[i];
-      if (i < globs.length) {
-        m.visible = true;
-        m.position.set(globs[i].x, globs[i].y, globs[i].z);
-      } else {
-        m.visible = false;
+  /** Spitter jets: a puff of mist at the mouth, the stream itself, and drops kicked up where it lands */
+  private syncVenom(realDt: number) {
+    const isNvg = this.currentOptic === 'nvg';
+    const dt = this.engine.pausedByModal ? 0 : Math.min(0.1, realDt) * this.engine.gameSpeed;
+    const mist = isNvg ? 0x8eff84 : 0xffffff;
+    this.venom.update(
+      dt,
+      this.engine.acidGlobs,
+      isNvg,
+      (x, y, z, dx, dz) => this.spawnSmokePuff(x + dx * 0.2, y, z + dz * 0.2, dx * 2.4, 0.3, dz * 2.4, 0.2, 0.85, 0.4, mist, 0.4),
+      (x, y, z, dx, dz) => {
+        if (Math.random() > dt * 60) return;
+        this.spawnVenomDrops(x, y, z, dx, dz, 1);
+        if (Math.random() < 0.15) this.spawnSmokePuff(x, y, z, dx * 0.8, 0.7, dz * 0.8, 0.3, 1.1, 0.5, mist, 0.3);
       }
+    );
+  }
+
+  private spawnVenomDrops(x: number, y: number, z: number, dx: number, dz: number, count: number) {
+    for (let i = 0; i < count && this.particles.length <= 210; i++) {
+      const m = new THREE.Mesh(this.bloodDropGeo, this.currentOptic === 'nvg' ? this.venomDropMat : this.bloodDropMat);
+      m.position.set(x, y, z);
+      m.scale.setScalar(0.7 + Math.random() * 0.8);
+      this.scene.add(m);
+      this.particles.push({
+        mesh: m,
+        // carries on along the jet, sprayed sideways
+        vx: dx * (0.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 4.5,
+        vy: 1.2 + Math.random() * 3.2,
+        vz: dz * (0.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 4.5,
+        gravity: 14,
+        drag: 0.96,
+        rx: 0,
+        rz: 0,
+        life: 0.3 + Math.random() * 0.3,
+        maxLife: 0.6,
+        alignToVelocity: true,
+      });
     }
   }
 
