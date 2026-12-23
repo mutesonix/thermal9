@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import type { DroneRenderer } from '../render/DroneRenderer';
 import type { GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { getCampaign } from '../game/campaign';
@@ -99,6 +100,7 @@ function reveal(el: Element) {
 export function Guide({
   snap,
   engine,
+  rendererRef,
   screen,
   blocked,
   compact,
@@ -107,6 +109,7 @@ export function Guide({
 }: {
   snap: UISnapshot;
   engine: GameEngine;
+  rendererRef: RefObject<DroneRenderer | null>;
   /** which screen the player is on; null = none the guide teaches */
   screen: GuideScreen | null;
   /** a story scene, intro or manual is over everything */
@@ -138,6 +141,14 @@ export function Guide({
     let lastReveal = 0;
     let last = performance.now();
 
+    const inView = () => {
+      const r = rendererRef.current;
+      if (!r) return 0;
+      return engine.enemies.filter((e) => {
+        const p = r.projectToScreen(e.x, 0.5, e.z);
+        return !!p && p.x > 20 && p.x < window.innerWidth - 20 && p.y > 70 && p.y < window.innerHeight - 80;
+      }).length;
+    };
     const show = (next: Shown | null, el: Element | null) => {
       target.current = el;
       const hold = !!next?.step.pause;
@@ -163,7 +174,10 @@ export function Guide({
       const firstOp = (getCampaign()?.turn ?? 1) === 1;
       if (!scr || stop || st.off || (!firstOp && !st.replay) || s.phase === 'GAMEOVER') return show(null, null);
 
-      const ctx: GuideCtx = { snap: s, engine, compact: small, replay: st.replay, fight, at, has: (sel) => findAll(sel).length > 0 };
+      const ctx: GuideCtx = { snap: s, engine, compact: small, replay: st.replay, fight, at, inView, has: (sel) => findAll(sel).length > 0 };
+      // finishing a step often ends the situation it belongs to (the day starts, the skill cools down), so look at that first
+      const open = GUIDE_STEPS.find((q) => q.id === stepId);
+      if (open?.done && !st.seen.includes(open.id) && open.screen === scr && open.done(ctx)) saveGuide({ seen: [...st.seen, open.id] });
       let step: GuideStep | undefined;
       for (const cand of GUIDE_STEPS) {
         if (cand.screen !== scr || guideState().seen.includes(cand.id) || (cand.when && !cand.when(ctx))) continue;
@@ -217,7 +231,7 @@ export function Guide({
       document.removeEventListener('click', onClick, true);
       if (held) live.current.onPause(false);
     };
-  }, [engine]);
+  }, [engine, rendererRef]);
 
   // ---- follow the button on screen
   useEffect(() => {
@@ -245,8 +259,8 @@ export function Guide({
         shades.current.forEach((d) => px(d, 0, 0, 0, 0));
         if (ring.current) ring.current.style.opacity = '0';
         if (arrow.current) arrow.current.style.opacity = '0';
-        // words only: clear of the fight in the middle and the button strip at the bottom
-        c.style.transform = `translate(${(W - cw) / 2}px,${Math.max(EDGE, Math.min(H - ch - EDGE, H * 0.2))}px)`;
+        // words only: off to the right, so the ground to look at or tap stays clear
+        c.style.transform = `translate(${W - cw - Math.min(44, W * 0.05)}px,${Math.max(EDGE, Math.min(H - ch - EDGE, Math.max(122, H * 0.16)))}px)`;
         c.style.opacity = '1';
         return;
       }

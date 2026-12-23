@@ -64,6 +64,8 @@ drone goes back to `engine.playerOptic`, which is also what the save keeps.
 | `src/art/mountedGun.tsx` + `src/config/gunMounts.json` | Procedural attachment fitting: per-gun mount anchors + mm/px (scripts/gun-mounts.py); parts' cut-outs (scripts/cutout-attachments.py → public/assets/attachments, listed in src/config/attachmentArt.json) are sized by real mm and placed on the photo |
 | `src/components/GunsmithScreen.tsx` | Full-screen Gunsmith: stats with hover deltas, gun with slot callouts, slot tabs + part cards (equip/unequip/sell/build) |
 | `src/components/Tac.tsx` | **The tacpad kit. Every submenu is built from it**: `TacFrame` (full screen or a smaller pad), `TacBar`, `TacRail` (pictogram rail: side on PC and on a phone held sideways, swipe row in portrait), `TacBlock`, `TacTile`, `TacPick`, `TacGo` (the one amber button per page), `TacAlt`, `TacBuy`, `useEsc` (closes only the top screen). Rules: picture first, short Thai label, one line of help, no text under 11px, no tabs inside tabs. The Tailwind variant `short:` (index.css) is a phone held sideways |
+| `src/uiFeel.ts` + `src/styles/feel.css` | **Feel of every button**, from one document listener: sink, spring back, heat print, metal click, vibration (Android), knock when locked. Do not add press effects or click sounds to single buttons. The kind is guessed from the button (amber = go, tab-like = tab); set it with `data-feel="back / buy / go / tab / tap / none"`. Drawn in a fixed layer (z 9000, no pointer events) |
+| `src/components/motion.tsx` | `GlideMark` = the amber mark of a picked tab, slides from the last one (button needs `relative isolate`); `Roll` = a number that counts to its new value. Both respect `prefers-reduced-motion` |
 | `src/components/ArmoryModal.tsx` + `armory/` + `LoadoutBoard.tsx` + `FobPanels.tsx` | Armory: one rail (ทีม, ซื้อปืน, ซื้อของแต่ง, ของแต่งที่มี, ฐานและเสบียง, หน่วยพิเศษ), the picked gun or part in the right pane. `GunShop` compares with the gun the chosen soldier holds; stat names and class names in Thai live in `armory/gunStats.tsx` |
 | `src/components/Promotion.tsx`, `Reports.tsx`, `Settings.tsx` | Promotion (class / perk); day report, airdrop, first briefing, game over, campaign report, side-op result; the one settings list used by both the front end and the pause menu. `DebugOverlay.tsx` is the F3 dev tool |
 | `src/components/cityMapLife.ts` | Ambient life on the campaign tacmap: convoys/drone with trails, heat signatures, fire/smoke, flood ripples, FOB lights, LZ sonar; zoom-based LOD |
@@ -88,3 +90,8 @@ to https://thermal9.sunn-studio-cnx.workers.dev. Other branches get preview buil
   check script `npx tsx scripts/check-campaign.ts`. Map hook: `engine.campaign {mapSeed, archetype, hazard, tier}`.
 - #3 `claude-gamedev-skills` — `.claude/skills/` design guides.
 Move these into the tables above once they merge.
+
+## Button guide
+`src/components/Guide.tsx` lights up the real button to press, one step at a time (first campaign op, or restarted from "How to play").
+Lessons live in `guideSteps.ts`; each lists the controls that lead to it, deepest first. Controls are found by `data-guide="…"`, so keep
+those attributes when you restyle a screen, and add one when a lesson needs a new button. Overlay z-index is 110: above menus, below story scenes.

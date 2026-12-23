@@ -691,6 +691,7 @@ function GameApp() {
         <Guide
           snap={snap}
           engine={engine}
+          rendererRef={rendererRef}
           screen={menuMode === 'title' ? (frontView === 'base-campaign' ? 'fob' : null) : menuMode === 'campaign' ? 'map' : menuMode === null && snap.campaign && !snap.mission0 ? 'field' : null}
           blocked={!!intro || chapterCard || !!previewStory || !!prepStory || showEnding || showBriefing || showTutorial || showIntel}
           compact={compact}

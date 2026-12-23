@@ -58,8 +58,9 @@ export function FobUpgradeRow({
           <span className="flex gap-[3px] mt-1.5" aria-hidden>
             {Array.from({ length: pips }, (_, i) => (
               <i
-                key={i}
-                className="h-[3px] flex-1"
+                // keyed by lit / unlit, so a pip that was just bought fills in
+                key={`${i}${i < level ? '+' : ''}`}
+                className={`h-[3px] flex-1 ${i < level ? 'tac-pip' : ''}`}
                 style={{ background: i < level ? '#e9ebe9' : i === level && next !== null && on ? 'var(--signal-amber)' : 'rgba(255,255,255,0.14)' }}
               />
             ))}
@@ -82,6 +83,7 @@ export function FobUpgradeRow({
       </button>
       <button
         type="button"
+        data-feel="buy"
         onClick={() => {
           onPick();
           onBuy();

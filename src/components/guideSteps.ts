@@ -20,6 +20,8 @@ export interface GuideCtx {
   fight: number;
   /** the squad as it was when the step began */
   at: { guns: number; longGuns: number };
+  /** infected the drone camera shows right now, clear of the HUD strips */
+  inView: () => number;
   /** is a control of this name on screen (even if scrolled away)? */
   has: (selector: string) => boolean;
 }
@@ -282,7 +284,7 @@ export const GUIDE_STEPS: GuideStep[] = [
     id: 'rapid',
     part: 'ในสนามรบ',
     screen: 'field',
-    when: (c) => combat(c) && c.fight > 9 && c.snap.cooldowns.flare <= 0,
+    when: (c) => combat(c) && c.fight > 9 && c.inView() >= 3 && c.snap.cooldowns.flare <= 0,
     pause: true,
     ways: [{ sel: g('tile-rapid'), text: 'กดให้ทั้งทีมยิงเร็วขึ้นชั่วครู่', hint: 'ใช้ฟรี แต่ต้องรอก่อนใช้ใหม่ เกมหยุดรอคุณอยู่' }],
     done: (c) => c.snap.cooldowns.flare > 0,
@@ -291,7 +293,7 @@ export const GUIDE_STEPS: GuideStep[] = [
     id: 'mortar',
     part: 'ในสนามรบ',
     screen: 'field',
-    when: (c) => combat(c) && c.fight > 14 && c.snap.cooldowns.mortar <= 0 && (c.snap.armedSupport === 'mortar' || c.snap.scrap >= SUPPORTS.MORTAR.cost),
+    when: (c) => combat(c) && c.snap.cooldowns.mortar <= 0 && (c.snap.armedSupport === 'mortar' || (c.fight > 14 && c.inView() >= 5 && c.snap.scrap >= SUPPORTS.MORTAR.cost)),
     pause: true,
     ways: [
       { when: (c) => c.snap.armedSupport === 'mortar', text: IS_TOUCH ? 'แตะพื้นกลางฝูงเพื่อยิง' : 'คลิกพื้นกลางฝูงเพื่อยิง', soft: true },

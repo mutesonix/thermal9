@@ -4,6 +4,7 @@ import { BaseBuilder } from './BaseBuilder';
 import { CityMap3D } from './CityMap3D';
 import { FobHolo } from './FobHolo';
 import { FobSkyline } from './FobSkyline';
+import { GlideMark, Roll } from './motion';
 import { GameEngine } from '../game/engine';
 import { getMeta } from '../game/meta';
 import {
@@ -124,7 +125,7 @@ export function FobTacpad({
   return (
     <div className="relative flex-1 min-h-0 flex flex-col overflow-y-auto lg:overflow-hidden aaa-scroll px-3 sm:px-6 pt-3 sm:pt-4 pb-3">
       {/* the device: a hairline bezel with drafting corners */}
-      <div className="tp-frame relative shrink-0 lg:shrink lg:flex-1 lg:min-h-0 flex flex-col border" style={{ borderColor: 'var(--border-strong)', background: 'rgba(6,7,7,0.86)' }}>
+      <div className="tp-frame tac-boot relative shrink-0 lg:shrink lg:flex-1 lg:min-h-0 flex flex-col border" style={{ borderColor: 'var(--border-strong)', background: 'rgba(6,7,7,0.86)' }}>
         <StatusBar mode={mode} camp={camp} unread={pending.length} onMail={() => openOverlay('comms')} onSettings={() => openOverlay('settings')} onBack={onBack} />
 
         <div className="lg:flex-1 lg:min-h-0 flex flex-col lg:flex-row">
@@ -136,15 +137,14 @@ export function FobTacpad({
                 type="button"
                 data-guide={`app-${a.id}`}
                 onClick={a.act}
-                className="relative shrink-0 flex flex-col items-center justify-center gap-1 w-[68px] lg:w-[78px] h-[60px] lg:h-[70px] tp-reveal hover:bg-white/[0.05]"
+                className="relative isolate shrink-0 flex flex-col items-center justify-center gap-1 w-[68px] lg:w-[78px] h-[60px] lg:h-[70px] tp-reveal hover:bg-white/[0.05]"
                 style={{
                   ['--i' as string]: i,
                   color: a.on ? AMBER : 'var(--text-muted)',
-                  background: a.on ? 'var(--signal-amber-bg)' : undefined,
-                  boxShadow: a.on ? `inset 2px 0 0 ${AMBER}` : undefined,
                 }}
                 aria-current={a.on ? 'page' : undefined}
               >
+                {a.on && <GlideMark />}
                 <Icon name={a.icon} size={20} strokeWidth={1.4} />
                 <span className="text-[9px] tracking-[0.14em] uppercase">{a.label}</span>
                 {a.badge && (
@@ -253,7 +253,7 @@ function StatusBar({
   const rank = camp ? COMMANDER_RANKS[rankIndex(camp.xp)] : null;
   return (
     <header className="shrink-0 flex items-center gap-3 px-3 sm:px-4 h-[46px] border-b" style={{ borderColor: 'var(--border-hair)' }}>
-      <button type="button" onClick={onBack} className="flex items-center gap-1.5 tp-chip !px-2" title="กลับเมนู (ESC)">
+      <button type="button" data-feel="back" onClick={onBack} className="flex items-center gap-1.5 tp-chip !px-2" title="กลับเมนู (ESC)">
         <Icon name="back" size={12} /> HUB
       </button>
       <img src="/brand/thermal9-mark.svg" alt="" className="h-5 w-auto opacity-80 hidden sm:block" onError={(e) => ((e.target as HTMLImageElement).style.display = 'none')} />
@@ -808,7 +808,7 @@ function Readouts({ mode, camp, city, medals, bestWave }: { mode: 'campaign' | '
       {cells.map((c) => (
         <div key={c.label} className="px-3 sm:px-4 py-2 border-r min-w-[84px]" style={{ borderColor: 'var(--border-hair)' }}>
           <div className="tp-num text-[20px] leading-none" style={c.accent ? { color: c.accent } : undefined}>
-            {c.v}
+            <Roll value={c.v} delta />
           </div>
           <div className="tp-label mt-1">{c.label}</div>
         </div>
