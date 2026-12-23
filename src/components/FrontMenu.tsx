@@ -6,6 +6,7 @@ import { COMMANDER_RANKS, campaignCompleted, generateCity, getCampaign, rankInde
 import { activeSlot, allSlots, deleteSlot, renameActiveSlot, slotCampaign, switchSlot, type SlotSummary } from '../game/slots';
 import { Icon, type IconName } from '../art/uiIcons';
 import { CityMap3D } from './CityMap3D';
+import { GlideMark } from './motion';
 import { useBkkClock } from './useBkkClock';
 
 /**
@@ -75,7 +76,7 @@ export function FrontMenu({
 
   return (
     <div className="relative flex-1 min-h-0 flex flex-col overflow-y-auto lg:overflow-hidden aaa-scroll px-3 sm:px-6 pt-3 sm:pt-4 pb-3">
-      <div className="tp-frame relative shrink-0 lg:shrink lg:flex-1 lg:min-h-0 flex flex-col border" style={{ borderColor: 'var(--border-strong)', background: 'rgba(6,7,7,0.86)' }}>
+      <div className="tp-frame tac-boot relative shrink-0 lg:shrink lg:flex-1 lg:min-h-0 flex flex-col border" style={{ borderColor: 'var(--border-strong)', background: 'rgba(6,7,7,0.86)' }}>
         <MenuBar view={view} name={slot.name} onSlots={() => setView('slots')} onSettings={() => openOverlay('settings')} />
         <div className="lg:flex-1 lg:min-h-0 flex flex-col lg:flex-row">
           {view === 'slots' ? (
@@ -101,7 +102,7 @@ function MenuBar({ view, name, onSlots, onSettings }: { view: 'slots' | 'hub'; n
   return (
     <header className="shrink-0 flex items-center gap-3 px-3 sm:px-4 h-[52px] border-b" style={HAIR}>
       {view === 'hub' && (
-        <button type="button" onClick={onSlots} className="flex items-center gap-1.5 tp-chip !px-2" title="เลือกเซฟ (ESC)">
+        <button type="button" data-feel="back" onClick={onSlots} className="flex items-center gap-1.5 tp-chip !px-2" title="เลือกเซฟ (ESC)">
           <Icon name="back" size={12} /> SLOTS
         </button>
       )}
@@ -221,9 +222,10 @@ function SlotsScreen({
             onClick={() => pick(x.n)}
             onDoubleClick={() => void play()}
             aria-pressed={x.n === picked}
-            className="tp-reveal text-left px-4 py-4 border-b flex gap-4 hover:bg-white/[0.04]"
-            style={{ ...HAIR, ...rowOn(x.n === picked), ['--i' as string]: i }}
+            className="relative isolate tp-reveal text-left px-4 py-4 border-b flex gap-4 hover:bg-white/[0.04]"
+            style={{ ...HAIR, ['--i' as string]: i }}
           >
+            {x.n === picked && <GlideMark />}
             <span className="tp-num text-[46px] w-9 shrink-0" style={{ color: x.n === picked ? AMBER : 'var(--text-dim)' }}>
               {x.n}
             </span>

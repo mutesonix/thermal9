@@ -1,0 +1,129 @@
+/* ============================================================================
+   UI FEEL (2026-12-23): button presses (src/uiFeel.ts) and tacpad motion (components/motion.tsx)
+   Thermal language: a press leaves a heat print that cools off, frames power on like a scope.
+   ========================================================================== */
+.feel-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  pointer-events: none;
+  contain: strict;
+}
+.feel-box {
+  --heat: 212, 162, 76;
+  position: absolute;
+}
+body.optic-nvg .feel-box { --heat: 185, 240, 168; }
+.feel-box[data-kind='go'] { --heat: 255, 250, 236; }
+.feel-box[data-kind='back'] { --heat: 233, 233, 231; }
+.feel-box[data-kind='deny'] { --heat: 212, 84, 78; }
+.feel-box i { position: absolute; display: block; pointer-events: none; }
+.feel-box .feel-clip { inset: 0; overflow: hidden; }
+.feel-heat {
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.6) 0%, rgba(var(--heat), 0.5) 16%, rgba(var(--heat), 0.2) 42%, rgba(var(--heat), 0) 70%);
+}
+.feel-box[data-kind='deny'] .feel-heat {
+  background: radial-gradient(circle, rgba(var(--heat), 0.5) 0%, rgba(var(--heat), 0.22) 40%, rgba(var(--heat), 0) 70%);
+}
+.feel-corners {
+  --c: rgb(var(--heat));
+  background:
+    linear-gradient(var(--c), var(--c)) 0 0 / 9px 1.5px, linear-gradient(var(--c), var(--c)) 0 0 / 1.5px 9px,
+    linear-gradient(var(--c), var(--c)) 100% 0 / 9px 1.5px, linear-gradient(var(--c), var(--c)) 100% 0 / 1.5px 9px,
+    linear-gradient(var(--c), var(--c)) 0 100% / 9px 1.5px, linear-gradient(var(--c), var(--c)) 0 100% / 1.5px 9px,
+    linear-gradient(var(--c), var(--c)) 100% 100% / 9px 1.5px, linear-gradient(var(--c), var(--c)) 100% 100% / 1.5px 9px;
+  background-repeat: no-repeat;
+}
+.feel-ring { border: 1px solid var(--signal-amber); }
+.feel-spark { width: 3px; height: 3px; background: var(--signal-amber); box-shadow: 0 0 6px var(--signal-amber); }
+
+/* hover on a mouse: the edge warms up before the press */
+@media (hover: hover) {
+  .aaa-btn:hover:not(:disabled) { border-color: var(--signal-amber-border); }
+  nav > button:not(:disabled) svg { transition: scale 0.18s cubic-bezier(0.3, 1.9, 0.5, 1); }
+  nav > button:hover:not(:disabled) svg { scale: 1.1; }
+}
+
+/* picked item of a rail / tab row; slides from the one before */
+.tac-mark {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--signal-amber-bg);
+  pointer-events: none;
+}
+.tac-mark-left { box-shadow: inset 3px 0 0 var(--signal-amber); }
+.tac-mark-bottom { box-shadow: inset 0 -2px 0 var(--signal-amber); }
+
+/* a tacpad frame powers on: a line in the middle opens to the full screen */
+.tac-boot {
+  animation: tac-boot 0.36s cubic-bezier(0.2, 0.8, 0.15, 1) backwards;
+}
+.tac-boot::before,
+.tac-boot::after {
+  animation: tac-corner 0.3s cubic-bezier(0.3, 1.7, 0.5, 1) 0.24s backwards;
+}
+@keyframes tac-boot {
+  0% { clip-path: inset(49.6% 0 49.6% 0); filter: brightness(2.6); }
+  40% { filter: brightness(1.5); }
+  100% { clip-path: inset(0 0 0 0); filter: brightness(1); }
+}
+@keyframes tac-corner {
+  from { opacity: 0; scale: 3; }
+}
+
+/* page heading: wiped in from the left behind an amber edge */
+.tac-wipe {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  animation: tac-wipe 0.36s cubic-bezier(0.2, 0.75, 0.2, 1) backwards;
+}
+.tac-wipe::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 3px;
+  background: var(--signal-amber);
+  opacity: 0;
+  animation: tac-edge 0.46s ease-out;
+}
+@keyframes tac-wipe { from { clip-path: inset(0 100% 0 0); translate: -8px 0; } to { clip-path: inset(0 0 0 0); } }
+@keyframes tac-edge { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+
+/* the amber button: a glint now and then says "press me" */
+.tac-go:not(:disabled) {
+  background-image: linear-gradient(105deg, transparent 42%, rgba(255, 255, 255, 0.55) 50%, transparent 58%);
+  background-size: 260% 100%;
+  background-repeat: no-repeat;
+  background-position: 130% 0;
+  animation: tac-glint 5s ease-in-out 1s infinite;
+}
+@keyframes tac-glint {
+  0% { background-position: 130% 0; }
+  16%, 100% { background-position: -30% 0; }
+}
+
+.tac-slide { transition: width 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), left 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.tac-pip { transform-origin: left; animation: tac-pip 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+@keyframes tac-pip { 0% { transform: scale(0, 1); background: var(--signal-amber); } 60% { transform: scale(1, 2.4); background: var(--signal-amber); } }
+.tac-delta {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 5;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  text-shadow: 0 0 4px #000, 0 0 2px #000;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tac-boot, .tac-boot::before, .tac-boot::after, .tac-wipe, .tac-wipe::after, .tac-go:not(:disabled), .tac-pip { animation: none; }
+  .tac-slide { transition: none; }
+}

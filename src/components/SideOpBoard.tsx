@@ -10,6 +10,7 @@ import { MEDKIT } from '../config/fob';
 import type { GameEngine } from '../game/engine';
 import { SIDE_OP_ORDER, SIDE_OP_RULES, buildSideOpQueue, sideOpSalvage, type SideOpId } from '../game/sideops';
 import type { UISnapshot } from '../game/types';
+import { GlideMark } from './motion';
 import { OpMap, type OpPin } from './OpMap';
 import { allMissions, opView } from './SideOps';
 import { PORTRAIT } from './ZombieIndex';
@@ -193,11 +194,11 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
 
   const empty = order.length === 0;
   return (
-    <div className="fixed inset-0 z-[60] p-2 sm:p-4 tp-fade flex" style={{ background: 'rgba(3,3,3,0.93)', fontFamily: 'var(--font-ui)' }}>
-      <div className="tp-frame relative flex-1 min-w-0 flex flex-col border overflow-y-auto lg:overflow-hidden aaa-scroll" style={{ borderColor: 'var(--border-strong)', background: 'rgba(6,7,7,0.96)' }}>
+    <div className="fixed inset-0 z-[60] p-2 sm:p-4 flex" style={{ background: 'rgba(3,3,3,0.93)', fontFamily: 'var(--font-ui)' }}>
+      <div className="tp-frame tac-boot relative flex-1 min-w-0 flex flex-col border overflow-y-auto lg:overflow-hidden aaa-scroll" style={{ borderColor: 'var(--border-strong)', background: 'rgba(6,7,7,0.96)' }}>
         {/* status bar */}
         <header className="shrink-0 flex items-center gap-3 px-3 sm:px-4 h-[46px] border-b" style={{ borderColor: 'var(--border-hair)' }}>
-          <button type="button" onClick={onClose} className="flex items-center gap-1.5 tp-chip !px-2" title="กลับฐาน (ESC)">
+          <button type="button" data-feel="back" onClick={onClose} className="flex items-center gap-1.5 tp-chip !px-2" title="กลับฐาน (ESC)">
             <Icon name="back" size={12} /> FOB
           </button>
           <div className="min-w-0 leading-tight">
@@ -236,15 +237,14 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                       type="button"
                       onClick={() => pick(id)}
                       aria-current={on || undefined}
-                      className="relative shrink-0 w-[132px] lg:w-full px-3 py-3 lg:py-4 flex flex-col items-center gap-1.5 text-center tp-reveal hover:bg-white/[0.04] border-r lg:border-r-0 lg:border-b"
+                      className="relative isolate shrink-0 w-[132px] lg:w-full px-3 py-3 lg:py-4 flex flex-col items-center gap-1.5 text-center tp-reveal hover:bg-white/[0.04] border-r lg:border-r-0 lg:border-b"
                       style={{
                         ['--i' as string]: i,
                         borderColor: 'var(--border-hair)',
                         color: on ? AMBER : 'var(--text-main)',
-                        background: on ? 'var(--signal-amber-bg)' : undefined,
-                        boxShadow: on ? `inset 3px 0 0 ${AMBER}` : undefined,
                       }}
                     >
+                      {on && <GlideMark />}
                       <span style={{ opacity: locked ? 0.35 : 1 }}>
                         <OpGlyph id={m ?? id} size={58} />
                       </span>

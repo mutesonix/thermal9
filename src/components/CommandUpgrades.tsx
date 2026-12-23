@@ -14,8 +14,10 @@ import {
 } from '../game/meta';
 import { WeaponCardSvg } from '../art/tacticalSvg';
 import { Icon, type IconName } from '../art/uiIcons';
+import { SoundEngine } from '../game/audio';
 import { FobHolo } from './FobHolo';
 import { FobUpgradeRow } from './FobUpgradeRow';
+import { GlideMark, Roll } from './motion';
 import { RED, TacAlt, TacEmpty, TacHead } from './Tac';
 
 const BRANCHES: { id: Branch; th: string; icon: IconName }[] = [
@@ -44,8 +46,8 @@ export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: (
   const refresh = () => force((n) => n + 1);
 
   return (
-    <div className="fixed inset-0 z-[90] flex p-2 sm:p-4 lg:p-6 tp-fade" style={{ background: '#040404', fontFamily: 'var(--font-ui)' }}>
-      <div className="tp-frame flex-1 min-w-0 flex flex-col border" style={{ borderColor: 'var(--border-strong)', background: 'rgba(6,7,7,0.92)' }}>
+    <div className="fixed inset-0 z-[90] flex p-2 sm:p-4 lg:p-6" style={{ background: '#040404', fontFamily: 'var(--font-ui)' }}>
+      <div className="tp-frame tac-boot flex-1 min-w-0 flex flex-col border" style={{ borderColor: 'var(--border-strong)', background: 'rgba(6,7,7,0.92)' }}>
         <header className="shrink-0 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 sm:px-5 py-2.5 border-b" style={{ borderColor: 'var(--border-hair)' }}>
           <div className="flex items-center gap-3">
             <Icon name="doctrine" size={22} strokeWidth={1.3} color="var(--signal-amber)" />
@@ -69,7 +71,7 @@ export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: (
               <button type="button" className="tp-chip !py-1.5" data-on={tab === 'vault'} onClick={() => setTab('vault')}>
                 คลังปืน {meta.vault.length}
               </button>
-              <button type="button" className="tp-chip !py-1.5 inline-flex items-center gap-1" onClick={onBack}>
+              <button type="button" className="tp-chip !py-1.5 inline-flex items-center gap-1" data-feel="back" onClick={onBack}>
                 <Icon name="back" size={11} /> กลับ
               </button>
             </div>
@@ -98,10 +100,11 @@ export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: (
                         setBranch(b.id);
                         setSel(idsOf(b.id)[0]);
                       }}
-                      className="flex flex-col items-center gap-1 py-2.5 px-0.5 hover:bg-white/[0.05]"
-                      style={{ color: on ? 'var(--signal-amber)' : 'var(--text-muted)', background: on ? 'var(--signal-amber-bg)' : undefined, boxShadow: on ? 'inset 0 -2px 0 var(--signal-amber)' : undefined }}
+                      className="relative isolate flex flex-col items-center gap-1 py-2.5 px-0.5 hover:bg-white/[0.05]"
+                      style={{ color: on ? 'var(--signal-amber)' : 'var(--text-muted)' }}
                       aria-pressed={on}
                     >
+                      {on && <GlideMark bar="bottom" />}
                       <Icon name={b.icon} size={18} strokeWidth={1.4} />
                       <span className="text-[11px] leading-tight text-center">{b.th}</span>
                     </button>
@@ -130,7 +133,11 @@ export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: (
                       adds={cur < u.maxLevel}
                       on={sel === id}
                       onPick={() => setSel(id)}
-                      onBuy={() => buyUpgrade(u.id) && refresh()}
+                      onBuy={() => {
+                        if (!buyUpgrade(u.id)) return;
+                        SoundEngine.playUpgrade();
+                        refresh();
+                      }}
                     />
                   );
                 })}
@@ -205,7 +212,7 @@ function Readout({ label, value, amber }: { label: string; value: number; amber?
     <div className="text-right">
       <div className="tp-label">{label}</div>
       <div className="tp-num text-[22px]" style={{ color: amber ? 'var(--signal-amber)' : undefined }}>
-        {value}
+        <Roll value={value} delta />
       </div>
     </div>
   );

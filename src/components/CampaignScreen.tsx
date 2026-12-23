@@ -503,7 +503,7 @@ function DistrictCard({ zone, camp, onLaunch, onClose }: { zone: Zone; camp: Cam
 
 function Shell({ children }: { children: ReactNode }) {
   return (
-    <div className="fixed inset-0 z-[85] select-none tp-fade overflow-hidden" style={{ fontFamily: 'var(--font-ui)', background: '#050606' }}>
+    <div className="fixed inset-0 z-[85] select-none overflow-hidden" style={{ fontFamily: 'var(--font-ui)', background: '#050606' }}>
       {children}
     </div>
   );

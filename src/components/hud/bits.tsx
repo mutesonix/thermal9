@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Icon, type IconName } from '../../art/uiIcons';
+import { Roll } from '../motion';
 import { TONE_COLOR, type StatusEffect } from './soldierStatus';
 
 /** Shared pieces of the battle HUD, in the FOB tacpad's language (hairline cells, amber icon heads, thin numerals) */
@@ -22,7 +23,7 @@ export function HudCell({ label, value, color, title, className = '' }: { label:
   return (
     <div className={`hud-cell ${className}`} title={title}>
       <div className="hud-num" style={color ? { color } : undefined}>
-        {value}
+        <Roll value={value} />
       </div>
       <div className="hud-label">{label}</div>
     </div>

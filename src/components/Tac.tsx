@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { GlideMark, Roll } from './motion';
 import { Icon, type IconName } from '../art/uiIcons';
 
 /**
@@ -37,14 +38,15 @@ export function TacFrame({
   const box = { full: 'flex-1 self-stretch', lg: 'w-full max-w-[1120px] max-h-full', md: 'w-full max-w-[760px] max-h-full', sm: 'w-full max-w-[520px] max-h-full' }[size];
   return (
     <div
-      className="fixed inset-0 p-2 sm:p-4 short:p-1 tp-fade flex items-center justify-center select-none"
+      // a full screen covers what is behind it at once (then the frame powers on); a small pad fades in over the feed
+      className={`fixed inset-0 p-2 sm:p-4 short:p-1 ${size === 'full' ? '' : 'tp-fade'} flex items-center justify-center select-none`}
       style={{ zIndex: z, background: size === 'full' ? 'rgba(3,3,3,0.93)' : 'rgba(3,3,3,0.8)', fontFamily: 'var(--font-ui)' }}
       role="dialog"
       aria-modal="true"
       aria-label={label}
       onClick={onDismiss ? (e) => e.target === e.currentTarget && onDismiss() : undefined}
     >
-      <div className={`tp-frame relative min-w-0 flex flex-col border ${box}`} style={{ borderColor: tone ?? 'var(--border-strong)', background: 'rgba(6,7,7,0.96)', marginLeft: 'env(safe-area-inset-left)', marginRight: 'env(safe-area-inset-right)' }}>
+      <div className={`tp-frame tac-boot relative min-w-0 flex flex-col border ${box}`} style={{ borderColor: tone ?? 'var(--border-strong)', background: 'rgba(6,7,7,0.96)', marginLeft: 'env(safe-area-inset-left)', marginRight: 'env(safe-area-inset-right)' }}>
         {children}
       </div>
     </div>
@@ -69,7 +71,7 @@ export function TacBar({
   return (
     <header className="shrink-0 flex items-center gap-3 px-3 sm:px-4 min-h-[46px] short:min-h-[38px] border-b" style={HAIR}>
       {onBack && (
-        <button type="button" onClick={onBack} className="shrink-0 flex items-center gap-1.5 tp-chip !px-2.5 !py-1.5 !text-[12px] !tracking-normal" title={`${back ?? 'กลับ'} (ESC)`}>
+        <button type="button" data-feel="back" onClick={onBack} className="shrink-0 flex items-center gap-1.5 tp-chip !px-2.5 !py-1.5 !text-[12px] !tracking-normal" title={`${back ?? 'กลับ'} (ESC)`}>
           <Icon name="back" size={12} /> {back ?? 'กลับ'}
         </button>
       )}
@@ -95,7 +97,7 @@ export function TacRes({ icon, value, label, amber }: { icon: IconName; value: R
     <span className="shrink-0 flex items-center gap-1.5" title={label} aria-label={`${label} ${value}`}>
       <Icon name={icon} size={16} color={amber ? AMBER : 'var(--text-muted)'} />
       <span className="tp-num text-[20px]" style={amber ? { color: AMBER } : undefined}>
-        {value}
+        <Roll value={value} delta />
       </span>
       <span className="hidden md:inline text-[11px]" style={{ color: 'var(--text-muted)' }}>
         {label}
@@ -134,17 +136,16 @@ export function TacRail<T extends string>({ items, value, onPick, label, wide }:
             disabled={s.disabled}
             onClick={() => onPick(s.id)}
             aria-current={on || undefined}
-            className={`relative shrink-0 tp-reveal hover:bg-white/[0.04] disabled:opacity-35 disabled:hover:bg-transparent border-r lg:border-r-0 short:border-r-0 lg:border-b short:border-b ${
+            className={`relative isolate shrink-0 tp-reveal hover:bg-white/[0.04] disabled:opacity-35 disabled:hover:bg-transparent border-r lg:border-r-0 short:border-r-0 lg:border-b short:border-b ${
               wide ? 'flex items-center gap-3 px-3.5 py-2.5 short:px-2.5 short:gap-2 text-left min-w-[150px] lg:min-w-0 short:min-w-0' : 'flex flex-col items-center gap-1.5 px-2 py-2.5 lg:py-3.5 short:px-1 short:py-1.5 short:gap-0.5 text-center w-[92px] lg:w-full short:w-full'
             }`}
             style={{
               ['--i' as string]: i,
               ...HAIR,
               color: on ? AMBER : 'var(--text-main)',
-              background: on ? 'var(--signal-amber-bg)' : undefined,
-              boxShadow: on ? `inset 3px 0 0 ${AMBER}` : undefined,
             }}
           >
+            {on && <GlideMark />}
             <Icon name={s.icon} size={wide ? 20 : 25} strokeWidth={1.35} />
             <span className="min-w-0 flex-1">
               <span className="block text-[13px] leading-tight">{s.th}</span>
@@ -174,7 +175,10 @@ export function TacHead({ title, note, children }: { title: string; note?: React
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 mb-3 short:mb-2">
       <div className="min-w-0">
-        <div className="tp-display text-[26px] short:text-[19px] !leading-[1.15]">{title}</div>
+        {/* keyed: the heading wipes in again when the page changes */}
+        <div key={title} className="tp-display tac-wipe text-[26px] short:text-[19px] !leading-[1.15]">
+          {title}
+        </div>
         {note && (
           <div className="text-[12.5px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
             {note}
@@ -237,8 +241,8 @@ export function TacStat({ icon, label, value, pct, from, better }: { icon?: Icon
         <span className="truncate">{label}</span>
       </span>
       <span className="relative block h-[5px]" style={{ background: 'rgba(255,255,255,0.1)' }}>
-        <span className="absolute inset-y-0 left-0" style={{ width: `${Math.min(a, b)}%`, background: 'var(--text-main)' }} />
-        {col && <span className="absolute inset-y-0" style={{ left: `${Math.min(a, b)}%`, width: `${Math.abs(b - a)}%`, background: col }} />}
+        <span className="tac-slide absolute inset-y-0 left-0" style={{ width: `${Math.min(a, b)}%`, background: 'var(--text-main)' }} />
+        {col && <span className="tac-slide absolute inset-y-0" style={{ left: `${Math.min(a, b)}%`, width: `${Math.abs(b - a)}%`, background: col }} />}
       </span>
       <span className="text-right tabular-nums" style={col ? { color: col } : undefined}>
         {value}
@@ -250,7 +254,7 @@ export function TacStat({ icon, label, value, pct, from, better }: { icon?: Icon
 /** the one thing to press on a page */
 export function TacGo({ icon, children, onClick, disabled, className = '' }: { icon?: IconName; children: ReactNode; onClick?: () => void; disabled?: boolean; className?: string }) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} className={`aaa-btn-amber min-h-[48px] px-6 py-2 inline-flex items-center justify-center gap-2.5 text-[15px] tracking-[0.03em] ${className}`}>
+    <button type="button" onClick={onClick} disabled={disabled} className={`aaa-btn-amber tac-go min-h-[48px] px-6 py-2 inline-flex items-center justify-center gap-2.5 text-[15px] tracking-[0.03em] ${className}`}>
       {icon && <Icon name={icon} size={20} />}
       {children}
     </button>
@@ -281,6 +285,7 @@ export function TacBuy({ get, price, unit, onClick, disabled, why, quiet, classN
       onClick={onClick}
       disabled={disabled}
       title={why ?? undefined}
+      data-feel="buy"
       className={`${disabled || quiet ? 'aaa-btn' : 'aaa-btn-amber'} min-h-[36px] px-3 py-1.5 inline-flex items-center justify-center gap-2 text-[13px] ${className}`}
       style={quiet && !disabled ? { color: AMBER, borderColor: 'var(--signal-amber-border)' } : undefined}
     >
@@ -307,8 +312,9 @@ export function TacPick<T extends string>({ items, value, onPick, label }: { ite
             aria-pressed={on}
             onClick={() => onPick(it.id)}
             className="min-h-[32px] px-2.5 -ml-px -mt-px first:ml-0 border inline-flex items-center gap-1.5 text-[12px] hover:bg-white/[0.05]"
-            style={{ borderColor: on ? AMBER : 'var(--border-hair)', color: on ? AMBER : 'var(--text-muted)', background: on ? 'var(--signal-amber-bg)' : undefined, position: 'relative', zIndex: on ? 1 : 0 }}
+            style={{ borderColor: on ? AMBER : 'var(--border-hair)', color: on ? AMBER : 'var(--text-muted)', position: 'relative', isolation: 'isolate', zIndex: on ? 1 : 0 }}
           >
+            {on && <GlideMark bar="none" />}
             {it.icon && <Icon name={it.icon} size={15} />}
             {it.label}
           </button>

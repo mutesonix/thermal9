@@ -95,7 +95,7 @@ export function FrontEnd({
   }
 
   return (
-    <div className="fixed inset-0 z-[80] select-none tp-fade overflow-hidden" style={{ fontFamily: 'var(--font-ui)', background: '#040404' }}>
+    <div className="fixed inset-0 z-[80] select-none overflow-hidden" style={{ fontFamily: 'var(--font-ui)', background: '#040404' }}>
       {/* backdrop: the held title frame, pushed far back */}
       <div
         className="absolute inset-0"
