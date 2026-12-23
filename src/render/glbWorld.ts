@@ -190,6 +190,9 @@ interface ZombieInstance {
   pool: string;
   gear: { item: GearItem; mesh: THREE.Mesh }[];
   arm?: { upper: THREE.Object3D; fore: THREE.Object3D; hand: THREE.Object3D };
+  /** cold infected: how far this body has warmed up on the thermal camera (0 = the road's temperature, 1 = like the rest) */
+  heat?: number;
+  heatStep?: number;
 }
 
 const GLB_ZOMBIE_TYPES = new Set(['SHAM', 'RUN']);
@@ -234,6 +237,8 @@ const SPECIAL_LOOKS: Record<string, SpecialLook> = {
 };
 /** specials are drawn as real bodies before the crowd's own budget is spent */
 const SPECIAL_CAP = 70;
+/** thermal look of a cold infected, from unseen to as warm as any other */
+const COLD_TEMPS = [0.17, 0.28, 0.4, 0.5, 0.6];
 
 export class GlbZombieHorde {
   public group = new THREE.Group();
@@ -244,6 +249,7 @@ export class GlbZombieHorde {
   private parts = new Map<string, { mesh: THREE.Mesh; pair: DualMaterialPair; shards: ShardShape[]; shardPair: DualMaterialPair | null }>();
   private reg: MaterialRegistry;
   private fleshPair: DualMaterialPair;
+  private coldPairs: DualMaterialPair[];
   private handled = new Set<number>();
 
   constructor(reg: MaterialRegistry) {
@@ -251,6 +257,19 @@ export class GlbZombieHorde {
     this.group.name = 'GlbZombieHorde';
     // Infected run cooler than living operators (MODELING_GUIDE 3.3: temp 0.5)
     this.fleshPair = reg.createDualMaterial({ temp: 0.6, nvgColor: 0x4a4f46, noiseScale: 3.2, noiseAmp: 0.08, solar: 0.02 });
+    this.coldPairs = COLD_TEMPS.map((temp, i) => reg.createDualMaterial({ temp, nvgColor: 0x4a4f46, noiseScale: 3.2, noiseAmp: 0.02 + i * 0.015, solar: 0.02 }));
+  }
+
+  /** warm a cold body up a step at a time once it has been seen */
+  private warm(inst: ZombieInstance, seen: boolean, dt: number) {
+    inst.heat = seen ? Math.min(1, (inst.heat ?? 0) + dt / 0.7) : 0;
+    const step = Math.round(inst.heat * (COLD_TEMPS.length - 1));
+    if (step === inst.heatStep) return;
+    inst.heatStep = step;
+    inst.body.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) this.reg.rebind(m, pairWithOriginal(this.coldPairs[step], m.userData.original as THREE.Material, 0.06 + step * 0.08));
+    });
   }
 
   public async load() {
@@ -337,7 +356,8 @@ export class GlbZombieHorde {
     const look = special ? SPECIAL_LOOKS[special] : undefined;
     const vIdx = look ? Math.max(0, this.variants.findIndex((v) => look.body.test(v.material))) : id % this.variants.length;
     const variant = this.variants[vIdx];
-    const key = special ?? String(vIdx);
+    // cold ones share the ordinary bodies but not their heat, so they keep a pool of their own
+    const key = special ? (look ? special : `${special}${vIdx}`) : String(vIdx);
     let inst = this.free[key]?.pop();
     if (!inst) {
       const body = SkeletonUtils.clone(variant.template) as THREE.Group;
@@ -349,6 +369,7 @@ export class GlbZombieHorde {
         if (m.isMesh) {
           m.frustumCulled = false;
           m.castShadow = true;
+          m.userData.original = firstMaterial(m);
           this.reg.bind(m, pairWithOriginal(this.fleshPair, firstMaterial(m), 0.38));
         }
       });
@@ -472,14 +493,16 @@ export class GlbZombieHorde {
     let special = 0;
     for (const e of enemies) {
       const look = this.parts.size ? SPECIAL_LOOKS[e.type] : undefined;
-      if (e.isBoss || e.isMiniBoss || (!look && !GLB_ZOMBIE_TYPES.has(e.type))) continue;
-      if (look ? special >= SPECIAL_CAP : crowd >= cap) continue;
-      if (look) special++;
+      const cold = e.type === 'COLD';
+      if (e.isBoss || e.isMiniBoss || (!look && !cold && !GLB_ZOMBIE_TYPES.has(e.type))) continue;
+      if (look || cold ? special >= SPECIAL_CAP : crowd >= cap) continue;
+      if (look || cold) special++;
       else crowd++;
       this.handled.add(e.id);
       let inst = this.active.get(e.id);
       if (!inst) {
-        inst = this.acquire(e.id, look ? e.type : undefined);
+        inst = this.acquire(e.id, look || cold ? e.type : undefined);
+        inst.heat = 0;
         inst.lastX = e.x;
         inst.lastZ = e.z - 0.1;
         this.active.set(e.id, inst);
@@ -497,6 +520,8 @@ export class GlbZombieHorde {
       }
       inst.lastX = e.x;
       inst.lastZ = e.z;
+
+      if (cold) this.warm(inst, !!e.revealed, dt);
 
       const isRunner = look ? !!look.runner : e.type === 'RUN';
       const seed = (e.id * 1664525 + 1013904223) % 1000;

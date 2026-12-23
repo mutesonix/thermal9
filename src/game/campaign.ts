@@ -1,7 +1,8 @@
-import { type AttachmentTier } from '../config/balance';
+import { type AttachmentTier, type EnemyTypeId } from '../config/balance';
 import { isOldCallsign, nameForOldSoldier } from './names';
 import { advanceBase, baseEffects, newBase, type BaseState } from './fobBase';
 import type { SideOpId } from './sideops';
+import { DISTRICTS, type DistrictRule } from './districts';
 
 // ============================================================================
 // OPERATION RECLAIM — campaign layer (persists in localStorage 'thermal9.campaign.v1', synced with the account)
@@ -139,6 +140,10 @@ export interface CampaignOp {
   bossCountMult?: number;
   /** intel located the nest boss's weak point: it takes WEAK_POINT_MULT damage */
   weakPoint?: boolean;
+  /** what the district forces on the FOB's defence (districts.ts); null = nothing, missing = an op from an older save */
+  rule?: DistrictRule | null;
+  /** the infected this district is known for */
+  signature?: EnemyTypeId | null;
   /** operator ids killed during this op: they stay dead even if the op is lost (permadeath) */
   kia?: number[];
 }
@@ -672,6 +677,15 @@ export function zoneBlock(zoneId: number): string | null {
   return null;
 }
 
+/** the first district of a campaign is fought without a forced rule: the player is still learning the FOB */
+export function zoneRule(zoneId: number): DistrictRule | null {
+  const c = getCampaign();
+  const city = getCity();
+  if (!c || !city) return null;
+  const first = !city.zones.some((z) => z.archetype !== 'lz' && c.zones[z.id].everCaptured);
+  return first ? null : DISTRICTS[city.zones[zoneId].archetype]?.rule ?? null;
+}
+
 export function buildOp(zoneId: number): CampaignOp {
   const c = getCampaign()!;
   const z = getCity()!.zones[zoneId];
@@ -695,6 +709,8 @@ export function buildOp(zoneId: number): CampaignOp {
     missions: kind === 'capture' ? z.missions.filter((m) => !s.missionsDone.includes(m)) : [],
     missionsDone: [],
     countMult: 1,
+    rule: zoneRule(zoneId),
+    signature: DISTRICTS[z.archetype]?.signature ?? null,
   };
 }
 
