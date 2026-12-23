@@ -23,23 +23,33 @@
 
 ---
 
-## 2. วิธี Compile ตัวใหม่ส่งให้ Tester
+## 2. วิธีออกเวอร์ชันใหม่ให้ Tester
 
-ทำได้ 2 วิธี (เลือกวิธีไหนก็ได้):
+### วิธี A: กดผ่านหน้าเว็บ GitHub (แนะนำ)
+1. รวม (merge) งานทั้งหมดเข้า `main` ก่อน เพราะตัวติดตั้งสร้างจากโค้ดล่าสุดใน `main` ตอนที่กด
+2. เปิด [Release PC Build (Windows)](https://github.com/mutesonix/thermal9/actions/workflows/release-pc.yml) → **Run workflow** → ปล่อย branch เป็น `main`
+3. ช่อง **Version** ปล่อยว่างได้ ระบบใช้เลขถัดไปให้เอง (ถ้าจะขึ้นเลขใหญ่ เช่น 0.35.0 ให้พิมพ์เอง หรือแก้ `version` ใน `package.json`)
+4. ช่อง **What is new** ใส่ข้อความที่อยากให้ผู้เล่นเห็นในหน้าต่างอัปเดต (ไม่ใส่ก็ได้)
+5. กด **Run workflow** ระบบจะ build → ติดตั้งจริงบน Windows → เปิดเกมเช็กว่าเลขเวอร์ชันกับ commit ตรง → **publish ให้เอง**
 
-### วิธี A: กดผ่านหน้าเว็บ GitHub
-1. เข้าแท็บ **Actions** บน GitHub → เลือก **Release PC Build (Windows)**
-2. กด **Run workflow** → พิมพ์เลขเวอร์ชันใหม่ (เช่น `v0.33.0`)
-3. รอ ~4–6 นาที → เข้าหน้า **Releases** จะเห็น Draft Release พร้อมไฟล์:
-   * `THERMAL-9_0.33.0_x64-setup.exe` (ตัวติดตั้งสำหรับ Tester ใหม่)
-   * `latest.json` + `.sig` (ไฟล์สำหรับระบบ Auto-Update ของ Tester เดิม)
-4. ตรวจรายละเอียดแล้วกด **Publish release**
+ถ้ายังไม่อยากส่งให้ผู้เล่น ให้เอาติ๊ก **Send to players now** ออก จะได้เป็น Draft ใน Releases แทน
+Draft **ไม่ขึ้นที่ปุ่ม Update ในเกม** จนกว่าจะกด **Publish release** เอง ถ้ารันจาก branch อื่นที่ไม่ใช่ `main` จะได้ Draft เสมอ
 
-### วิธี B: ติด Tag จากเครื่อง
+### วิธี B: ติด Tag จากเครื่อง (publish ให้เองเหมือนกัน)
 ```powershell
-git tag v0.33.0
-git push origin v0.33.0
+git fetch origin
+git tag v0.35.0 origin/main
+git push origin v0.35.0
 ```
+
+### เลขเวอร์ชัน
+- แหล่งเดียวคือ `version` ใน `package.json` (`tauri.conf.json` อ่านจากไฟล์นี้) workflow ใส่เลขของรอบนั้นให้ตอน build โดยไม่ commit กลับ
+- workflow ไม่ยอมใช้เลขซ้ำ หรือเลขที่ไม่สูงกว่าตัวที่ publish แล้ว เพราะผู้เล่นจะไม่ได้อัปเดต
+
+### ถ้ารันแล้วแดง
+- ดูบรรทัด error ในรอบนั้น ถ้าเกมเปิดไม่ขึ้นหรือเลขไม่ตรง จะไม่ถูก publish ผู้เล่นยังอยู่เวอร์ชันเดิม
+- ภาพหน้าจอเกมที่เปิดบนเครื่อง build อยู่ใน **Artifacts** ของรอบนั้น (`pc-smoke-test.png`)
+- PR ที่แตะ `src-tauri/`, `package.json`, `bun.lock` หรือ workflow นี้ จะ build และเปิดเกมทดสอบให้อัตโนมัติ โดยไม่ออก release
 
 ---
 

@@ -1,72 +1,133 @@
 name: Release PC Build (Windows)
 
+# How to use it: docs/DESKTOP_RELEASE.md
+#   Run workflow (on main) -> build, install and start the game on Windows, then publish. Players get the in-game update.
+#   Push a v* tag          -> the same, with the tag as the version.
+#   Pull request           -> build and start-up check only. No release, no signing key.
+
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, e.g. 0.34.1. Leave empty for the next number'
+        required: false
+        type: string
+      notes:
+        description: 'What is new (shown to players in the update window)'
+        required: false
+        type: string
+      publish:
+        description: 'Send to players now. Untick to keep it as a draft'
+        type: boolean
+        default: true
   push:
     tags:
       - 'v*'
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Release tag / version (e.g. v0.33.0)'
-        required: true
-        default: 'v0.32.1'
+  pull_request:
+    paths:
+      - '.github/workflows/release-pc.yml'
+      - 'src-tauri/**'
+      - 'scripts/pc-*.ts'
+      - 'src/updater.ts'
+      - 'package.json'
+      - 'bun.lock'
+
+concurrency:
+  group: release-pc-${{ github.event_name == 'pull_request' && github.ref || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: write
 
 jobs:
-  release-windows:
+  windows:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@v2
 
       - name: Install JS dependencies
-        run: bun install
+        run: bun install --frozen-lockfile
 
-      - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Type check
+        run: bun run lint
 
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
+      - name: Pick the version
+        id: prepare
+        run: bun scripts/pc-release-prepare.ts
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          PUBKEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
 
-      - name: Sync version & optional public key for build
-        shell: pwsh
+      # Always uploads to a draft first. It is published below, once the installed game has started.
+      - name: Build the installer
+        id: build
+        uses: tauri-apps/tauri-action@v1
         env:
-          INPUT_TAG: ${{ github.event.inputs.tag }}
-          PUBKEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY }}
-        run: |
-          $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG } else { $env:GITHUB_REF_NAME }
-          $ver = $tag -replace '^v', ''
-          if ($ver -match '^\d+\.\d+\.\d+') {
-            $pkg = Get-Content package.json -Raw | ConvertFrom-Json
-            $pkg.version = $ver
-            $pkg | ConvertTo-Json -Depth 10 | Set-Content package.json
-
-            $conf = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
-            $conf.version = $ver
-            if ($env:PUBKEY) { $conf.plugins.updater.pubkey = $env:PUBKEY }
-            $conf | ConvertTo-Json -Depth 10 | Set-Content src-tauri/tauri.conf.json
-
-            (Get-Content src-tauri/Cargo.toml -Raw) -replace '(?m)^version = "[^"]+"', "version = `"$ver`"" | Set-Content src-tauri/Cargo.toml
-          }
-
-      - name: Build Tauri NSIS installer & updater artifacts
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name != 'pull_request' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         with:
-          tagName: ${{ github.event.inputs.tag || github.ref_name }}
-          releaseName: 'THERMAL-9 ${{ github.event.inputs.tag || github.ref_name }} (Windows Tester Build)'
-          releaseBody: 'Windows PC Tester Build. Install once via the NSIS `.exe` — future updates can be installed directly inside the game via the Update button.'
+          tagName: ${{ steps.prepare.outputs.tag }}
+          releaseName: ${{ steps.prepare.outputs.tag && format('THERMAL-9 {0} (Windows)', steps.prepare.outputs.tag) || '' }}
+          releaseBody: ${{ inputs.notes || format('THERMAL-9 {0}', steps.prepare.outputs.version) }}
+          releaseCommitish: ${{ github.sha }}
           releaseDraft: true
           prerelease: false
-          includeUpdaterJson: true
-          args: --bundles nsis
+          uploadUpdaterJson: true
+          args: --bundles nsis --config src-tauri/tauri.ci.conf.json
+
+      - name: Install it and start the game
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.prepare.outputs.version }}
+        run: |
+          $setup = Get-Item "src-tauri/target/release/bundle/nsis/*_${env:VERSION}_x64-setup.exe"
+          $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "The installer failed with exit code $($p.ExitCode)" }
+          bun scripts/pc-smoke-test.ts "$env:LOCALAPPDATA\THERMAL-9\thermal9.exe" $env:VERSION pc-smoke-test.png
+
+      - name: Keep the installer and screenshot
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: THERMAL-9-${{ steps.prepare.outputs.version }}
+          path: |
+            src-tauri/target/release/bundle/nsis/*_${{ steps.prepare.outputs.version }}_x64-setup.exe
+            pc-smoke-test.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # The in-game update button only sees published releases, never drafts.
+      - name: Publish to players
+        if: ${{ github.ref_type == 'tag' || (inputs.publish && github.ref == 'refs/heads/main') }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.build.outputs.releaseId }}
+          VERSION: ${{ steps.prepare.outputs.version }}
+        run: |
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -F draft=false -f make_latest=true --jq .html_url
+          # read it back the way the game does
+          url="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json"
+          for i in 1 2 3 4 5 6; do
+            live=$(curl -sfL "$url" || true)
+            if [ "$(jq -r .version <<<"$live" 2>/dev/null | tr -d '\r')" = "$VERSION" ]; then
+              setup=$(jq -r '.platforms["windows-x86_64"].url' <<<"$live" | tr -d '\r')
+              curl -sfIL "$setup" >/dev/null || { echo "::error::latest.json points to a file nobody can download: $setup"; exit 1; }
+              echo "Players now get v$VERSION: $setup" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Published, but the update feed does not show v$VERSION: $url"
+          exit 1
