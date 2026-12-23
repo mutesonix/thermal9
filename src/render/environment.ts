@@ -91,7 +91,6 @@ export function buildEnvironment3D(scene: THREE.Scene, reg: MaterialRegistry): E
   const sandbagMat = reg.createDualMaterial({ temp: 0.28, nvgColor: 0x4d4a3f, roughness: 0.94, noiseScale: 0.6, noiseAmp: 0.04 });
   const coldMetalMat = reg.createDualMaterial({ temp: 0.20, nvgColor: 0x2a302c, roughness: 0.55, metalness: 0.55 });
   const warmEngineMat = reg.createDualMaterial({ temp: 0.78, nvgColor: 0x353e35, roughness: 0.50, metalness: 0.45 });
-  const hotGenMat = reg.createDualMaterial({ temp: 0.86, nvgColor: 0x3f473e, roughness: 0.48, metalness: 0.5 });
   const tentMat = reg.createDualMaterial({ temp: 0.31, nvgColor: 0x384236, roughness: 0.92, noiseAmp: 0.05 });
   const woodMat = reg.createDualMaterial({ temp: 0.19, nvgColor: 0x2b2923, roughness: 0.94 });
   const foliageMat = reg.createDualMaterial({ temp: 0.16, nvgColor: 0x1b2b1c, roughness: 0.95, noiseScale: 0.4, noiseAmp: 0.06 });
@@ -435,10 +434,6 @@ export function buildEnvironment3D(scene: THREE.Scene, reg: MaterialRegistry): E
   mrapGroup.position.set(-10.5, 0, 7.6);
   mrapGroup.rotation.y = 0.25;
   envGroup.add(mrapGroup);
-
-  // Hot field generator (temp 0.86) + exhaust pipe + sandbag blast wall
-  add(new THREE.BoxGeometry(2.1, 1.35, 1.3), hotGenMat, 11.2, 0.68, 6.8, true);
-  add(new THREE.CylinderGeometry(0.11, 0.13, 1.9, 8), hotGenMat, 11.9, 1.65, 6.8, false);
 
   // Command Tent
   const tentBase = add(new THREE.BoxGeometry(5.6, 2.1, 4.4), tentMat, 5.2, 1.05, 9.6, true);

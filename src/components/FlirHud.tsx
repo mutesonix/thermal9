@@ -147,7 +147,7 @@ export function FlirHud({ snap, rendererRef }: { snap: UISnapshot; rendererRef: 
         </svg>
 
         {/* Depression scale (clear of left SquadDock) */}
-        <svg x="20%" y="50%" overflow="visible" className="hidden lg:block">
+        <svg x="24%" y="50%" overflow="visible" className="hidden lg:block">
           {depTicks}
           <text x={14} y={4} fontSize={11} fill="currentColor" stroke="none">
             {'<'}
@@ -157,7 +157,7 @@ export function FlirHud({ snap, rendererRef }: { snap: UISnapshot; rendererRef: 
       </svg>
 
       {/* Heading tape (above CommandDeck & control hint) */}
-      <svg className="aaa-flir-ambient absolute overflow-visible hidden sm:block" style={{ left: '50%', bottom: 118, width: 1, height: 1 }}>
+      <svg className="aaa-flir-ambient absolute overflow-visible hidden sm:block" style={{ left: '50%', bottom: 140, width: 1, height: 1 }}>
         <clipPath id="tapeClip">
           <rect x={-SPAN * PX} y={-20} width={2 * SPAN * PX} height={40} />
         </clipPath>
@@ -170,7 +170,7 @@ export function FlirHud({ snap, rendererRef }: { snap: UISnapshot; rendererRef: 
       </svg>
 
       {/* Top-left ambient timestamp + optical sensor readout (clear of TopTelemetryBar & SquadDock) */}
-      <div className={`${blk} left-3 lg:left-[248px] top-[60px]`}>
+      <div className={`${blk} left-3 lg:left-[286px] top-[70px]`}>
         {`${date} · ${time} UTC${tz >= 0 ? '+' : ''}${tz.toFixed(0)}\n`}
         <span className="tag">{sensor}</span>
         {`  ${snap.fovMode} ${Math.round(t.fov)}° · ${snap.phase === 'COMBAT' ? 'TRK' : 'STBY'}`}
@@ -179,7 +179,7 @@ export function FlirHud({ snap, rendererRef }: { snap: UISnapshot; rendererRef: 
       {/* NUC calibration badge */}
       {snap.nucActive && (
         <div
-          className="absolute top-[62px] right-3 z-20 px-2 py-0.5 border font-mono-tech text-[10px] font-semibold"
+          className="tac-drop absolute top-[100px] right-3 z-20 px-2 py-0.5 border font-mono-tech text-[10px] font-semibold"
           style={{ borderColor: 'var(--signal-amber)', background: 'var(--dock-bg-strong)', color: 'var(--signal-amber)' }}
         >
           NUC CALIBRATING
@@ -189,38 +189,39 @@ export function FlirHud({ snap, rendererRef }: { snap: UISnapshot; rendererRef: 
       {/* High-priority Armed Fire-Support Cue (100% opacity Tactical Amber) */}
       {armedInfo && (
         <div
-          className="absolute top-[62px] left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 border font-mono-tech text-center shadow-lg"
+          key={armedInfo.title}
+          className="hud-panel tac-drop absolute top-[68px] left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 border font-mono-tech text-center shadow-lg"
           style={{
             borderColor: 'var(--signal-amber)',
             background: 'var(--dock-bg-strong)',
             color: 'var(--signal-amber)',
           }}
         >
-          <div className="text-[11px] font-semibold tracking-[0.14em]">{armedInfo.title} ARMED</div>
-          <div className="text-[9.5px] tracking-[0.1em]" style={{ color: 'var(--text-main)' }}>
-            {armedInfo.action} · [ESC] CANCEL
+          <div className="text-[13px] tracking-[0.08em]">{armedInfo.title}</div>
+          <div className="text-[11.5px]" style={{ color: 'var(--text-main)' }}>
+            {armedInfo.action} · Esc ยกเลิก
           </div>
         </div>
       )}
 
       {/* Bottom-left: aircraft block + recording (clear of SquadDock & CommandDeck) */}
-      <div className={`${blk} hidden lg:block left-[248px] bottom-[88px]`}>
+      <div className={`${blk} hidden lg:block left-[286px] bottom-[98px]`}>
         {`ACFT ${fmtLat(acft.lat)} ${fmtLon(acft.lon)}\nALT  ${Math.round(altFt).toLocaleString('en-US')} FT`}
       </div>
-      <div className={`${blk} hidden lg:block left-[248px] bottom-[70px]`}>
+      <div className={`${blk} hidden lg:block left-[286px] bottom-[80px]`}>
         <span className="rec-dot" />
         RECORDING
       </div>
 
       {/* Bottom-right: target block */}
-      <div className={`${blk} hidden md:block text-right right-4 bottom-[74px]`}>
+      <div className={`${blk} hidden md:block text-right right-4 bottom-[80px]`}>
         {`TGT  ${fmtLat(look.lat)}\n     ${fmtLon(look.lon)}\nRNG ${gndNm.toFixed(1)} NM · ELV ${tgtElevFt} FT · SLR ${slantNm.toFixed(1)} NM`}
       </div>
 
       {/* Control hint (subtle, centred above CommandDeck) */}
       <div
         className="aaa-flir-ambient absolute left-1/2 -translate-x-1/2 text-[9px] tracking-[0.12em] whitespace-nowrap hidden xl:block"
-        style={{ bottom: 66 }}
+        style={{ bottom: 74 }}
       >
         LMB HOLD IR MARK · RMB PAN · SHIFT+RMB / [ ] ORBIT · WHEEL ZOOM · C RESET
       </div>

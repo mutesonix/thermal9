@@ -40,11 +40,54 @@ export type IconName =
   | 'signal'
   | 'task'
   | 'back'
+  | 'acid'
+  | 'flame'
+  | 'rapid'
+  | 'drone'
+  | 'cloud'
+  | 'mortar'
+  | 'jet'
+  | 'flash'
+  | 'flare'
+  | 'molotov'
+  | 'mine'
+  | 'medkit'
+  | 'play'
+  | 'save'
+  | 'load'
+  | 'book'
+  | 'settings'
+  | 'sound'
+  | 'screen'
+  | 'exit'
+  | 'film'
+  | 'power'
   | `slot-${AttachmentSlot}`
   | 'slot-stock'
   | `cat-${WeaponCategory}`;
 
 const P: Record<string, React.ReactNode> = {
+  // menu
+  play: <path d="M7 4 L19 12 L7 20 Z" />,
+  save: (
+    <>
+      <path d="M4 4 H17 L20 7 V20 H4 Z" />
+      <path d="M8 4 V9 H15 V4 M7 20 V13 H17 V20" />
+    </>
+  ),
+  load: <path d="M3 19 V5 H9 L11 8 H21 V19 Z M12 11 V16 M9.5 13.5 L12 11 L14.5 13.5" />,
+  book: <path d="M12 6 Q8 4 3 5 V19 Q8 18 12 20 Q16 18 21 19 V5 Q16 4 12 6 Z M12 6 V20" />,
+  settings: (
+    <>
+      <path d="M3 6 H13 M17 6 H21 M3 12 H6 M10 12 H21 M3 18 H12 M16 18 H21" />
+      <path d="M13 4 H17 V8 H13 Z M6 10 H10 V14 H6 Z M12 16 H16 V20 H12 Z" />
+    </>
+  ),
+  sound: <path d="M3 9.5 H7 L12 5 V19 L7 14.5 H3 Z M15.5 9 Q17.5 12 15.5 15 M18 6.5 Q21.5 12 18 17.5" />,
+  screen: <path d="M3 5 H21 V16 H3 Z M9 20 H15 M12 16 V20" />,
+  exit: <path d="M14 4 H4 V20 H14 M9 12 H21 M17 8 L21 12 L17 16" />,
+  film: <path d="M3 5 H21 V19 H3 Z M7 5 V19 M17 5 V19 M3 9.7 H7 M3 14.3 H7 M17 9.7 H21 M17 14.3 H21" />,
+  power: <path d="M12 3 V12 M7 6 A8 8 0 1 0 17 6" />,
   // people
   squad: (
     <>
@@ -275,6 +318,79 @@ const P: Record<string, React.ReactNode> = {
       <rect x="13.5" y="4" width="6.5" height="6.5" />
       <rect x="4" y="13.5" width="6.5" height="6.5" />
       <rect x="13.5" y="13.5" width="6.5" height="6.5" />
+    </>
+  ),
+  // battle HUD: soldier effects + support calls
+  acid: (
+    <>
+      <path d="M12 3 Q18.5 11 18.5 15 A6.5 6.5 0 0 1 5.5 15 Q5.5 11 12 3 Z" />
+      <path d="M9 15.5 A3 3 0 0 0 12 18.5" />
+    </>
+  ),
+  flame: (
+    <>
+      <path d="M12 2.5 Q18.5 9 18 15 Q17.5 21 12 21 Q6.5 21 6 15 Q6 11.5 8.5 9.5 Q9 12 10.5 12.5 Q9.5 7 12 2.5 Z" />
+    </>
+  ),
+  rapid: (
+    <>
+      <path d="M3 6 L9 12 L3 18 M9.5 6 L15.5 12 L9.5 18 M16 6 L22 12 L16 18" />
+    </>
+  ),
+  drone: (
+    <>
+      <path d="M2 10 H22 M12 5 V16 M8 19 H16 M12 16 L8 19 M12 16 L16 19" />
+      <path d="M2 10 L12 7.5 L22 10" />
+    </>
+  ),
+  cloud: (
+    <>
+      <path d="M6 14 Q2.5 14 2.5 10.8 Q2.5 8 5.8 7.8 Q7 4 11.5 4 Q16 4 17 7.8 Q21.5 8 21.5 11 Q21.5 14 18 14 Z" />
+      <path d="M7 17.5 L6 20.5 M12 17.5 L11 20.5 M17 17.5 L16 20.5" />
+    </>
+  ),
+  mortar: (
+    <>
+      <path d="M7 17 L15 5 L18.5 7.3 L10.5 19.3 Z" />
+      <path d="M4 20.5 H15 M14 13.5 L19 20.5" />
+    </>
+  ),
+  jet: (
+    <>
+      <path d="M12 2.5 L13.5 8 L22 13 V15.5 L13.5 14 L13 18.5 L16 21 H8 L11 18.5 L10.5 14 L2 15.5 V13 L10.5 8 Z" />
+    </>
+  ),
+  flash: (
+    <>
+      <circle cx="12" cy="12" r="3.4" />
+      <path d="M12 2 V6 M12 18 V22 M2 12 H6 M18 12 H22 M5 5 L7.8 7.8 M16.2 16.2 L19 19 M5 19 L7.8 16.2 M16.2 7.8 L19 5" />
+    </>
+  ),
+  flare: (
+    <>
+      <path d="M4 9 Q12 -1 20 9 Z" />
+      <path d="M4 9 L12 17 L20 9 M12 9 V17" />
+      <path d="M10.5 18.5 H13.5 V21.5 H10.5 Z" />
+    </>
+  ),
+  molotov: (
+    <>
+      <path d="M10 9 H14 V12 L16.5 14.5 V21.5 H7.5 V14.5 L10 12 Z" />
+      <path d="M12 9 Q9 6.5 12 2.5 Q15 6 12 9" />
+      <path d="M7.5 17 H16.5" />
+    </>
+  ),
+  mine: (
+    <>
+      <path d="M3 18 H21 L18.5 12 H5.5 Z" />
+      <path d="M9.5 12 V9.5 H14.5 V12 M12 9.5 V5" />
+    </>
+  ),
+  medkit: (
+    <>
+      <path d="M3 8 H21 V20 H3 Z" />
+      <path d="M8.5 8 V4.5 H15.5 V8" />
+      <path d="M12 10.8 V17.2 M8.8 14 H15.2" />
     </>
   ),
   // attachment slots

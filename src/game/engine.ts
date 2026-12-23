@@ -45,6 +45,8 @@ import {
   AMMO,
   FOB_UPGRADES,
   MAG_COST,
+  MEDIC,
+  MEDKIT,
   MINES,
   SPECIALIST_RULES,
   TURRETS,
@@ -52,6 +54,8 @@ import {
   TURRET_Z,
   fobNextCost,
   fobValue,
+  specialistMinLevel,
+  specialistUnlock,
   type FobUpgradeId,
   type MineTier,
   type TurretId,
@@ -94,14 +98,16 @@ import {
   buildSideOpQueue,
   sideOpHpBonus,
   sideOpJuggernaut,
+  sideOpSalvage,
   markBlackSiteUsed,
+  SIDE_OP_ARENA,
   SIDE_OP_ORDER,
   type SideOpId,
   type SideOpResult,
   type SideOpView,
 } from './sideops';
 import { mission0LayoutVersion } from './mission0Layout';
-import { buildArena, clampToWalk, navPath, pointAlong, segmentClear, type ArenaKind, type ArenaLayout } from './arena';
+import { buildArena, clampToWalk, navPath, pointAlong, segmentClear, type ArenaLayout } from './arena';
 import {
   CAMPAIGN_RULES,
   MISSIONS,
@@ -253,6 +259,7 @@ export interface SaveData {
   sideOpUsedThisBreak?: boolean;
   fobLevels?: Record<FobUpgradeId, number>;
   ammoStock?: number;
+  medkits?: number;
   grenades?: Record<GrenadeType, number>;
   turrets?: TurretEntity[];
   mines?: MineEntity[];
@@ -333,6 +340,8 @@ export class GameEngine {
   // ---- round 16: FOB logistics, turrets and mines (see config/fob.ts)
   public fobLevels: Record<FobUpgradeId, number> = { barracks: 1, bunker: 1, locker: 1 };
   public ammoStock: number = AMMO.START;
+  /** medkits in the FOB store (bought, none to start with) */
+  public medkits = 0;
   public turrets: TurretEntity[] = [];
   public mines: MineEntity[] = [];
   private fieldIdCounter = 1;
@@ -390,6 +399,9 @@ export class GameEngine {
     /** campaign: the district mission this op is played for, and its flood / fire clock (s) */
     mission: ZoneMission | null;
     hazardLeft: number | null;
+    /** medkits the team may still use, and whether a medic's STABILIZE is spent */
+    kitsLeft: number;
+    stabilized: boolean;
   } | null = null;
   public salvageRunsLeft: number = SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
   public sideOpUsedThisBreak = false;
@@ -504,7 +516,11 @@ export class GameEngine {
     this.notifyUI(true);
   }
 
+  /** goes up whenever another run is put on the field (new game, load, campaign op) */
+  public runSerial = 0;
+
   public resetGame() {
+    this.runSerial++;
     this.campaign = null;
     this.campaignReport = null;
     this.campaignWonPending = false;
@@ -519,6 +535,7 @@ export class GameEngine {
     this.wallLevel = 1;
     this.fobLevels = { barracks: 1, bunker: 1, locker: 1 };
     this.ammoStock = AMMO.START;
+    this.medkits = 0;
     this.turrets = [];
     this.mines = [];
     this.dryWarned = false;
@@ -680,10 +697,11 @@ export class GameEngine {
   /** FOB and squad can't be hurt */
   public devGod = false;
 
-  public devGive(kind: 'salvage' | 'parts' | 'medals' | 'ammo' | 'grenades') {
+  public devGive(kind: 'salvage' | 'parts' | 'medals' | 'ammo' | 'grenades' | 'medkits') {
     if (kind === 'salvage') this.scrap += 1000;
     else if (kind === 'parts') this.parts += 10;
     else if (kind === 'ammo') this.ammoStock = this.ammoCap();
+    else if (kind === 'medkits') this.medkits = MEDKIT.CAP;
     else if (kind === 'grenades') for (const t of Object.keys(this.grenades) as GrenadeType[]) this.grenades[t] += 5;
     else {
       getMeta().medals += 10;
@@ -1935,6 +1953,12 @@ export class GameEngine {
       const covering = !!s.civ && !m0 && !bounding && ops.length > 1;
       // movers aim a little past their slot so the leapfrog reads; coverers hold where they are
       let slot = this.sideOpSlot(idx, ops.length, bounding ? 2.2 : 0);
+      // a medic on the way to a patient leaves the formation and kneels down beside them
+      const patient = op.treating && op.treating.patientId !== op.id ? ops.find((o) => o.id === op.treating!.patientId) : undefined;
+      if (patient) {
+        const pd = Math.hypot(op.x - patient.x, op.z - patient.z) || 1;
+        slot = { x: patient.x + ((op.x - patient.x) / pd) * 0.9, z: patient.z + ((op.z - patient.z) / pd) * 0.9 };
+      }
       if (m0) {
         // the police never leave their cars (Tawan, round 5): they hold the roadblock from the moment Thana arrives
         // until the Huey is down, then everyone runs for its doors and climbs aboard
@@ -1955,8 +1979,8 @@ export class GameEngine {
       const dz = slot.z - op.z;
       const d = Math.hypot(dx, dz);
       // smooth follow with eased speed: no dead-zone stop/start (that read as stutter-stepping)
-      const cap = m0?.stage === 'heli_extract' ? 4.4 : bounding ? 3.6 : 2.4;
-      const want = (covering && d < 3.2) || d < 0.03 ? 0 : Math.min(cap, d * 2.5);
+      const cap = m0?.stage === 'heli_extract' ? 4.4 : bounding || patient ? 3.6 : 2.4;
+      const want = (covering && !patient && d < 3.2) || d < 0.03 ? 0 : Math.min(cap, d * 2.5);
       const cur = op.moveSpeed ?? 0;
       const sp = cur + (want - cur) * (1 - Math.exp(-6 * dt));
       op.moveSpeed = sp < 0.02 ? 0 : sp;
@@ -1973,7 +1997,8 @@ export class GameEngine {
         const walkYaw = m0 && m0.stage !== 'heli_extract' ? Math.atan2(-dx, -dz) : Math.atan2(dx, dz);
         if ((op.currentTargetId === null || bounding) && op.moveSpeed > 0.4) op.yaw = turnToward(op.yaw, walkYaw, OP_TURN_RATE * dt);
       }
-      op.noFire = bounding && d > 0.5;
+      op.noFire = (bounding && d > 0.5) || !!op.treating;
+      if (patient && op.moveSpeed <= 0.4) op.yaw = turnToward(op.yaw, Math.atan2(patient.x - op.x, patient.z - op.z), OP_TURN_RATE * dt);
     });
   }
 
@@ -2231,6 +2256,7 @@ export class GameEngine {
     this.updateDelayedStrikes(dt);
 
     // Operators
+    this.updateFirstAid(dt);
     this.updateOperators(dt);
     this.updateTurrets(dt);
     this.updateMines();
@@ -2415,9 +2441,10 @@ export class GameEngine {
 
   private updateOperators(dt: number) {
     const rapid = this.fireDisciplineTimer > 0;
+    const decon = this.operators.some((o) => hasClassSkill(o, 'decon') && !(o.wounded && !this.sideOp)) ? 2 : 1;
 
     for (const op of this.operators) {
-      if (op.acidDebuffTimer > 0) op.acidDebuffTimer = Math.max(0, op.acidDebuffTimer - dt);
+      if (op.acidDebuffTimer > 0) op.acidDebuffTimer = Math.max(0, op.acidDebuffTimer - dt * decon);
       if (op.muzzleFlash > 0) op.muzzleFlash = Math.max(0, op.muzzleFlash - dt);
       if (op.recoilOffset > 0) op.recoilOffset = Math.max(0, op.recoilOffset - dt * 2.6);
       // Exponential barrel cooling (§C2)
@@ -3549,13 +3576,125 @@ export class GameEngine {
     this.notifyUI(true);
   }
 
+  /** When something gated by wave opens, in the days the player sees (a campaign district counts its own days) */
+  public unlockText(wave: number): string {
+    if (!this.campaign) return `ปลดหลังผ่านวันที่ ${wave - 1}`;
+    if (wave <= this.campaign.finalWave) return `ปลดวันที่ ${wave - this.campaign.firstWave + 1} ของเขตนี้`;
+    const tier = Object.keys(CAMPAIGN_RULES.TIER_FIRST_WAVE)
+      .map(Number)
+      .find((t) => CAMPAIGN_RULES.TIER_FIRST_WAVE[t] + CAMPAIGN_RULES.TIER_WAVES[t] - 1 >= wave);
+    return `ปลดในเขตระดับ ${tier}`;
+  }
+
+  // ---- first aid: bought medkits (from day 1) and the MEDIC's own bag
+  public buyMedkit() {
+    if (this.shopLockedBySideOp()) return;
+    if (this.scrap < MEDKIT.COST) return;
+    if (this.medkits >= MEDKIT.CAP) {
+      this.showRadio(`MEDKIT STORE FULL (${MEDKIT.CAP})`);
+      return;
+    }
+    this.scrap -= MEDKIT.COST;
+    this.medkits++;
+    SoundEngine.playUpgrade();
+    this.notifyUI(true);
+  }
+
+  /** Why a medkit can't be used on this soldier right now (null = it can) */
+  public medkitBlock(opId: number): string | null {
+    const op = this.operators.find((o) => o.id === opId);
+    if (!op || this.mission0) return 'ใช้ไม่ได้ตอนนี้';
+    if (this.sideOp) {
+      if (this.sideOp.kitsLeft <= 0) return 'medkit หมด';
+      if (op.treating || this.operators.some((o) => o.treating?.patientId === op.id)) return 'กำลังทำแผล';
+      return (op.hp ?? SIDE_OP_RULES.OP_HP) >= SIDE_OP_RULES.OP_HP ? 'เลือดเต็ม' : null;
+    }
+    if (!op.wounded) return 'ไม่บาดเจ็บ';
+    if (this.phase !== 'PREP') return 'ทำได้ช่วงพักเท่านั้น';
+    return this.medkits <= 0 ? 'ไม่มี medkit' : null;
+  }
+
+  /** The soldier a medkit does the most for: lowest health on a side op, anyone wounded at the FOB */
+  public medkitPatient(): OperatorEntity | null {
+    return (
+      this.operators
+        .filter((o) => !this.medkitBlock(o.id))
+        .sort((a, b) => (a.hp ?? SIDE_OP_RULES.OP_HP) - (b.hp ?? SIDE_OP_RULES.OP_HP))[0] ?? null
+    );
+  }
+
+  /** Side op: the soldier patches themselves up (no shooting meanwhile). FOB: a wounded one is fit again at once. */
+  public useMedkit(opId = this.medkitPatient()?.id) {
+    if (opId === undefined || this.medkitBlock(opId)) return false;
+    const op = this.operators.find((o) => o.id === opId)!;
+    this.medkits--;
+    if (this.sideOp) {
+      this.sideOp.kitsLeft--;
+      op.treating = { patientId: op.id, left: MEDKIT.TIME, total: MEDKIT.TIME, heal: MEDKIT.HEAL, wait: 0, kit: true };
+      SoundEngine.playClick(620);
+    } else {
+      op.wounded = false;
+      SoundEngine.playUpgrade();
+      this.showRadio(`${op.callsign.split(' ')[0]} PATCHED UP — BACK ON THE LINE`);
+    }
+    this.notifyUI(true);
+    return true;
+  }
+
+  /** Side op, every tick: medics pick patients, treatment under way gives its health back bit by bit */
+  private updateFirstAid(dt: number) {
+    if (!this.sideOp || this.mission0) return;
+    const max = SIDE_OP_RULES.OP_HP;
+    for (const op of this.operators) {
+      if (op.aidRest) op.aidRest = Math.max(0, op.aidRest - dt);
+      if (!op.treating && (op.aidLeft ?? 0) > 0 && !op.aidRest) {
+        const patient = this.operators
+          .filter(
+            (o) =>
+              (o.hp ?? max) < MEDIC.BELOW_HP &&
+              Math.hypot(o.x - op.x, o.z - op.z) <= MEDIC.RANGE &&
+              !o.treating &&
+              !this.operators.some((m) => m.treating?.patientId === o.id)
+          )
+          .sort((a, b) => (a.hp ?? max) - (b.hp ?? max))[0];
+        if (patient) op.treating = { patientId: patient.id, left: MEDIC.TIME, total: MEDIC.TIME, heal: MEDIC.HEAL, wait: MEDIC.GIVE_UP, kit: false };
+      }
+      const t = op.treating;
+      if (!t) continue;
+      const patient = this.operators.find((o) => o.id === t.patientId);
+      if (!patient) {
+        op.treating = null;
+        continue;
+      }
+      if (t.left === t.total && !t.kit) {
+        if (Math.hypot(patient.x - op.x, patient.z - op.z) > MEDIC.REACH) {
+          t.wait -= dt;
+          if (t.wait <= 0) {
+            op.treating = null;
+            op.aidRest = MEDIC.REST;
+          }
+          continue;
+        }
+        op.aidLeft = (op.aidLeft ?? 1) - 1; // the bag is only opened once they get there
+      }
+      const step = Math.min(dt, t.left);
+      patient.hp = Math.min(max, (patient.hp ?? max) + (t.heal * step) / t.total);
+      t.left -= step;
+      if (t.left <= 1e-6) {
+        op.treating = null;
+        if (!t.kit) op.aidRest = MEDIC.REST;
+      }
+    }
+  }
+
   /** Why an operator can't retrain into a specialist yet (null = can) */
   public retrainBlock(opId: number, cls: SoldierClassId): string | null {
     const op = this.operators.find((o) => o.id === opId);
     if (!op) return 'ไม่พบทหาร';
     if (SPECIALIST_FROM[cls] !== op.unitClass) return `ต้องเป็น ${CLASSES[SPECIALIST_FROM[cls]!].name}`;
-    if (this.wave < SPECIALIST_RULES.UNLOCK_WAVE) return `ปลดหลังผ่านวันที่ ${this.dayLabel(SPECIALIST_RULES.UNLOCK_WAVE - 1)}`;
-    if (op.level < SPECIALIST_RULES.MIN_LEVEL) return 'ต้องยศ SSG (LV.5) ขึ้นไป';
+    if (this.wave < specialistUnlock(cls)) return this.unlockText(specialistUnlock(cls));
+    const min = specialistMinLevel(cls);
+    if (op.level < min) return `ต้องยศ ${RANKS[min - 1].code} (LV.${min}) ขึ้นไป`;
     if (this.scrap < SPECIALIST_RULES.RETRAIN_COST) return `ต้องใช้ ${SPECIALIST_RULES.RETRAIN_COST} SALVAGE`;
     if (this.phase !== 'PREP') return 'ทำได้ช่วงพักเท่านั้น';
     return null;
@@ -3910,6 +4049,14 @@ export class GameEngine {
     return this.campaign?.missions.find((m) => MISSIONS[m].base === id) ?? null;
   }
 
+  /** endless: the next map of each op, rolled when the board first shows it */
+  private opSeeds: Partial<Record<SideOpId, number>> = {};
+  /** Map seed of an op: the district's own in the campaign, so a mission map belongs to its district */
+  public sideOpSeed(id: SideOpId): number {
+    if (this.campaign) return (this.campaign.mapSeed ^ ((SIDE_OP_ORDER.indexOf(id) + 1) * 0x9e3779b1)) >>> 0;
+    return (this.opSeeds[id] ??= (Math.random() * 1e9) >>> 0);
+  }
+
   public startSideOp(id: SideOpId, teamIds: number[]) {
     if (this.sideOpBlock(id)) return false;
     const def = SIDE_OPS[id];
@@ -3924,6 +4071,9 @@ export class GameEngine {
       op.hp = SIDE_OP_RULES.OP_HP;
       op.currentTargetId = null;
       op.secondWindUsed = false;
+      op.treating = null;
+      op.aidLeft = hasClassSkill(op, 'field_medic') ? MEDIC.CHARGES : 0;
+      op.aidRest = 0;
     }
     if (!team.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = team[0].id;
 
@@ -3935,10 +4085,9 @@ export class GameEngine {
     this.sideOpUsedThisBreak = true;
     this.lastSideOpResult = null;
     this.hpWaveBonus = sideOpHpBonus(id, this.wave);
-    const kind: ArenaKind = id === 'salvage' ? 'alley' : id === 'convoy' ? 'street' : id === 'hunt' ? 'plaza' : 'compound';
-    // campaign: the district's own seed, so a mission map belongs to its district
-    const arenaSeed = this.campaign ? (this.campaign.mapSeed ^ (SIDE_OP_ORDER.indexOf(id) + 1) * 0x9e3779b1) >>> 0 : (Math.random() * 1e9) >>> 0;
-    const arena = buildArena(kind, arenaSeed);
+    // the same map the mission board showed; endless rolls a new one for the next time
+    const arena = buildArena(SIDE_OP_ARENA[id], this.sideOpSeed(id));
+    delete this.opSeeds[id];
     this.carNav = buildCarNav(arena);
     this.droneView = null;
     this.tallBlocks = arena.blocks
@@ -3961,6 +4110,8 @@ export class GameEngine {
       boundTimer: SIDE_OP_RULES.BOUND_TIME,
       mission,
       hazardLeft: this.campaign?.hazard ? CAMPAIGN_RULES.HAZARD_SECONDS[id] ?? null : null,
+      kitsLeft: Math.min(MEDKIT.PER_OP, this.medkits),
+      stabilized: false,
     };
     this.repositionOperators();
     this.phase = 'COMBAT';
@@ -3997,6 +4148,13 @@ export class GameEngine {
       this.showRadio(`${op.callsign.split(' ')[0]}: SECOND WIND — STILL IN THE FIGHT!`);
     }
     if (op.hp > 0) return;
+    const saver = this.sideOp.stabilized ? undefined : this.operators.find((o) => o !== op && hasClassSkill(o, 'stabilize'));
+    if (saver) {
+      this.sideOp.stabilized = true;
+      op.hp = MEDIC.STABILIZE_HP;
+      this.showRadio(`${saver.callsign.split(' ')[0]}: GOT ${op.callsign.split(' ')[0]} STABILIZED — STILL WITH US!`);
+      return;
+    }
     // KIA — permanent. The weapon (and everything mounted on it) is lost with them.
     this.operators = this.operators.filter((o) => o !== op);
     this.sideOp.kia.push(op.callsign);
@@ -4045,6 +4203,8 @@ export class GameEngine {
       boundTimer: SIDE_OP_RULES.BOUND_TIME,
       mission: null,
       hazardLeft: null,
+      kitsLeft: 0,
+      stabilized: false,
     };
     // Sgt. Sak and the cop already hold the roadblock: visible from the start, they open fire once Thana gets there
     const posts = mission0Posts();
@@ -4343,10 +4503,9 @@ export class GameEngine {
 
     if (outcome === 'success') {
       gained = [...s.haul];
-      if (s.id === 'salvage') salvage = 60 + this.wave * 12;
+      salvage = sideOpSalvage(s.id, this.wave);
       if (s.id === 'convoy') {
         roll('boss', 'elite');
-        salvage = 120 + this.wave * 10;
         this.rollLauncher(0.1, 'CONVOY');
       }
       if (s.id === 'hunt') roll('miniboss', 'spec');
@@ -4404,12 +4563,18 @@ export class GameEngine {
     }
 
     // survivors: badly hurt ones sit out the next main wave
+    // (a fit medic with AID STATION, on the op or left at the FOB, puts the worst one back on their feet for free)
     const wounded: string[] = [];
+    const treated: string[] = [];
+    const hurt = this.operators.filter((o) => (o.hp ?? 100) < SIDE_OP_RULES.WOUND_PCT).sort((a, b) => (a.hp ?? 0) - (b.hp ?? 0));
+    if (hurt.length && [...this.operators, ...this.reserveOps].some((o) => hasClassSkill(o, 'aid_station') && !o.wounded && !hurt.includes(o)))
+      treated.push(hurt.shift()!.callsign);
+    for (const op of hurt) {
+      op.wounded = true;
+      wounded.push(op.callsign);
+    }
     for (const op of this.operators) {
-      if ((op.hp ?? 100) < SIDE_OP_RULES.WOUND_PCT) {
-        op.wounded = true;
-        wounded.push(op.callsign);
-      }
+      op.treating = null;
       op.hp = SIDE_OP_RULES.OP_HP;
       op.acidDebuffTimer = 0;
       op.reloading = 0;
@@ -4430,7 +4595,7 @@ export class GameEngine {
     }
     if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
 
-    this.lastSideOpResult = { id: s.id, outcome, gained, salvage, vaultWeapon, kia: [...s.kia], wounded };
+    this.lastSideOpResult = { id: s.id, outcome, gained, salvage, vaultWeapon, kia: [...s.kia], wounded, treated };
     this.sideOp = null;
     this.hpWaveBonus = 0;
     this.enemies = [];
@@ -4604,6 +4769,7 @@ export class GameEngine {
       sideOpUsedThisBreak: this.sideOpUsedThisBreak,
       fobLevels: { ...this.fobLevels },
       ammoStock: this.ammoStock,
+      medkits: this.medkits,
       grenades: { ...this.grenades },
       turrets: this.turrets.map((t) => ({ ...t })),
       mines: this.mines.map((m) => ({ ...m })),
@@ -4655,6 +4821,7 @@ export class GameEngine {
       locker: 1,
     };
     this.ammoStock = data.ammoStock ?? AMMO.START;
+    this.medkits = data.medkits ?? 0;
     if (data.grenades) this.grenades = { ...data.grenades, flare: data.grenades.flare ?? 0, molotov: data.grenades.molotov ?? 0 };
     this.turrets = data.turrets ?? [];
     this.mines = data.mines ?? [];
@@ -5091,16 +5258,16 @@ export class GameEngine {
     const att = ATTACHMENT_BY_ID[attachmentBaseId];
     if (!wDef || !att) return { ok: false, reason: 'Invalid item' };
     if (!WEAPON_SLOTS[wDef.category].includes(att.slot)) {
-      return { ok: false, reason: `${wDef.name} ไม่มีจุดติดตั้ง ${SLOT_LABELS[att.slot].en}` };
+      return { ok: false, reason: 'ปืนนี้ไม่มีช่องนี้' };
     }
     if (weapon.attachments.includes(attachmentBaseId)) {
-      return { ok: false, reason: 'ติดตั้งชุดแต่งรุ่นนี้ไปแล้ว' };
+      return { ok: false, reason: 'ติดอยู่แล้ว' };
     }
     // Mounting into an occupied slot swaps the old part out, so it doesn't consume a new mount point
     const occupied = weapon.attachments.some((a) => ATTACHMENT_BY_ID[a]?.slot === att.slot);
     const maxSlots = MK_TIERS[weapon.mk].attachmentSlots;
     if (!occupied && weapon.attachments.length >= maxSlots) {
-      return { ok: false, reason: `ใช้จุดติดตั้งครบ (${maxSlots}/${maxSlots}) — Merge เป็น Mk สูงขึ้นเพื่อปลดล็อกเพิ่ม` };
+      return { ok: false, reason: `ช่องเต็ม ${maxSlots}/${maxSlots}` };
     }
     if (att.allowedCategories && !att.allowedCategories.includes(wDef.category)) {
       return { ok: false, reason: `ใช้ได้เฉพาะ ${att.allowedCategories.join('/')}` };
@@ -5412,6 +5579,7 @@ export class GameEngine {
       ammoStock: this.ammoStock,
       ammoCap: this.ammoCap(),
       grenadeCap: this.grenadeCap(),
+      medkits: this.sideOp ? this.sideOp.kitsLeft : this.medkits,
       turrets: this.turrets.map((t) => ({ ...t })),
       mines: this.mines.map((m) => ({ ...m })),
       mineCap: this.mineCap(),

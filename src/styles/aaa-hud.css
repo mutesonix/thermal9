@@ -245,3 +245,245 @@ body.optic-nvg {
 .c2-touch.c2-compact .aaa-dock-top button {
   min-height: 36px;
 }
+
+/* ============================================================================
+   BATTLE HUD AS THE TACPAD (2026-12-22)
+   One device around the battlefield: top strip, bottom strip and side panels share
+   hairlines with no gaps, the live feed is the main pane. Same bits as FobTacpad.
+   ========================================================================== */
+:root {
+  --hud-bg: rgba(6, 7, 7, 0.88);
+  --hud-inset: 8px;
+  --hud-top: 52px;
+  --hud-bottom: 60px;
+}
+body.optic-nvg {
+  --hud-bg: rgba(4, 11, 6, 0.88);
+}
+
+.hud-panel {
+  background: var(--hud-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--border-strong);
+}
+.hud-strip {
+  position: absolute;
+  left: var(--hud-inset);
+  right: var(--hud-inset);
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+.hud-strip-top {
+  top: calc(var(--hud-inset) + env(safe-area-inset-top));
+  height: var(--hud-top);
+}
+.hud-strip-bottom {
+  bottom: calc(var(--hud-inset) + env(safe-area-inset-bottom));
+  min-height: var(--hud-bottom);
+}
+/* drafting corners of the device */
+.hud-strip::before,
+.hud-strip::after {
+  content: '';
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border: 0 solid var(--text-main);
+  pointer-events: none;
+}
+.hud-strip-top::before { left: -1px; top: -1px; border-width: 1px 0 0 1px; }
+.hud-strip-top::after { right: -1px; top: -1px; border-width: 1px 1px 0 0; }
+.hud-strip-bottom::before { left: -1px; bottom: -1px; border-width: 0 0 1px 1px; }
+.hud-strip-bottom::after { right: -1px; bottom: -1px; border-width: 0 1px 1px 0; }
+
+/* side panels hang off the top strip and stop above the bottom one */
+.hud-side {
+  position: absolute;
+  top: calc(var(--hud-inset) + var(--hud-top) - 1px);
+  max-height: calc(100% - 2 * var(--hud-inset) - var(--hud-top) - var(--hud-bottom) + 2px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.hud-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+  min-height: 34px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border-hair);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  color: var(--text-main);
+}
+.hud-mono {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.hud-label {
+  font-size: 10.5px;
+  line-height: 1.3;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.hud-num {
+  font-size: 19px;
+  font-weight: 300;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+.hud-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 0 13px;
+  border-right: 1px solid var(--border-hair);
+}
+.hud-bar {
+  position: relative;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.13);
+}
+.hud-bar > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  transition: width 0.12s linear;
+}
+/* strip buttons fill their cell, like the tacpad's app rail */
+.hud-key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 0 11px;
+  border-right: 1px solid var(--border-hair);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.hud-key:last-child { border-right: 0; }
+.hud-key:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-main);
+}
+.hud-key[data-on='true'] {
+  color: var(--signal-amber);
+  background: var(--signal-amber-bg);
+  box-shadow: inset 0 -2px 0 var(--signal-amber);
+}
+.hud-key:focus-visible,
+.hud-tile:focus-visible,
+.hud-card:focus-visible {
+  outline: 1px solid var(--signal-amber);
+  outline-offset: -2px;
+}
+
+/* roster card */
+.hud-card {
+  position: relative;
+  display: flex;
+  gap: 9px;
+  flex-shrink: 0;
+  padding: 7px 10px 7px 11px;
+  border-bottom: 1px solid var(--border-hair);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.12s ease;
+}
+.hud-card:hover { background: rgba(255, 255, 255, 0.04); }
+.hud-card[data-on='true'] {
+  background: var(--signal-amber-bg);
+  box-shadow: inset 2px 0 0 var(--signal-amber);
+}
+.hud-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 5px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+.hud-chip b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+}
+.hud-chip > i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 1px;
+  background: currentColor;
+}
+.hud-effect {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 6px 9px 6px 10px;
+  background: rgba(255, 255, 255, 0.035);
+}
+.hud-section {
+  padding: 10px;
+  border-bottom: 1px solid var(--border-hair);
+}
+
+/* command deck tile */
+.hud-tile {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  flex-shrink: 0;
+  min-width: 78px;
+  padding: 5px 9px;
+  text-align: left;
+  border-right: 1px solid var(--border-hair);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+.hud-tile:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); }
+.hud-tile:disabled { cursor: not-allowed; }
+.hud-tile:disabled:not([data-on='true']) > span { opacity: 0.45; }
+.hud-tile[data-on='true'] {
+  color: var(--signal-amber);
+  background: var(--signal-amber-bg);
+  box-shadow: inset 0 2px 0 var(--signal-amber);
+}
+.hud-tile > span { position: relative; z-index: 1; }
+.hud-tile[data-on='true'] > .aaa-cd-fill { display: none; }
+
+/* phones and small tablets: thinner strips, the roster panels are drawers */
+.c2-compact {
+  --hud-inset: 4px;
+  --hud-top: 44px;
+  --hud-bottom: 50px;
+}
+.c2-compact .hud-cell { padding: 0 9px; }
+.c2-compact .hud-num { font-size: 15px; }
+.c2-compact .hud-tile { min-width: 72px; padding: 4px 8px; }
+.c2-compact .hud-key { padding: 0 9px; }
+.c2-compact > header.hud-strip,
+.c2-compact > footer.hud-strip { overflow: visible; }

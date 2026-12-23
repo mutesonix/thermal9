@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { Icon } from '../art/uiIcons';
 import { getCampaign, getCity, rankIndex } from '../game/campaign';
 import { SPEAKER_META, allScenes, isSeen, markSeen, type StoryScene } from '../game/story';
 import { StoryPortrait } from './StoryScene';
+import { AMBER, HAIR, TacAlt, TacBar, TacEmpty, TacFrame, TacHead, TacRail, TacRes, useEsc } from './Tac';
+import { GlideMark } from './motion';
 
 type CommsTab = 'inbox' | 'intel' | 'archive';
 
@@ -26,9 +29,12 @@ function isUnlockedMail(scene: StoryScene): boolean {
 export function CommsInbox({
   onClose,
   onPlayScene,
+  scenePlaying,
 }: {
   onClose: () => void;
   onPlayScene: (scene: StoryScene) => void;
+  /** a scene is on top: ESC belongs to it */
+  scenePlaying: boolean;
 }) {
   const camp = getCampaign();
   const scenes = allScenes();
@@ -50,13 +56,7 @@ export function CommsInbox({
     return (unread ?? inboxScenes[0] ?? intelScenes[0])?.id ?? null;
   });
 
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+  useEsc(onClose, !scenePlaying);
 
   const intelCount = camp?.intelFound ?? 0;
   const listForTab = tab === 'inbox' ? inboxScenes : tab === 'intel' ? intelScenes : archiveScenes;
@@ -79,150 +79,94 @@ export function CommsInbox({
   const unreadIntel = intelScenes.filter((s) => isItemUnlocked(s) && !isSeen(s.id, camp)).length;
 
   return (
-    <div className="fixed inset-0 z-[90] bg-[#040507] flex flex-col select-none" style={{ fontFamily: 'var(--font-ui)' }}>
-      <div className="sensor-overlay absolute inset-0 pointer-events-none" />
-
-      {/* Top header */}
-      <div className="relative px-5 sm:px-8 py-4 border-b flex flex-wrap items-center justify-between gap-3" style={{ borderColor: 'var(--border-hair)' }}>
-        <div>
-          <div className="tp-label" style={{ color: 'var(--signal-amber)' }}>
-            FOB ANCHOR // COMMS &amp; INTEL TERMINAL
-          </div>
-          <h2 className="tp-display text-[30px] sm:text-[36px] leading-none mt-0.5">ศูนย์สื่อสารและข่าวกรอง</h2>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="tp-chip font-mono">INTEL {Math.min(5, intelCount)}/5</span>
-          <button type="button" className="tp-chip" onClick={onClose}>
-            ESC · BACK
-          </button>
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="relative px-5 sm:px-8 py-2.5 border-b flex flex-wrap gap-2" style={{ borderColor: 'var(--border-hair)' }}>
-        <button
-          type="button"
-          data-on={tab === 'inbox'}
-          onClick={() => setTab('inbox')}
-          className="tp-chip"
-        >
-          INBOX · ข้อความ ({inboxScenes.length}){unreadInbox > 0 ? ` · NEW ${unreadInbox}` : ''}
-        </button>
-        <button
-          type="button"
-          data-on={tab === 'intel'}
-          onClick={() => setTab('intel')}
-          className="tp-chip"
-        >
-          INTEL · แฟ้มต้นน้ำ ({Math.min(intelCount, intelScenes.length)}/{intelScenes.length}){unreadIntel > 0 ? ` · NEW ${unreadIntel}` : ''}
-        </button>
-        <button
-          type="button"
-          data-on={tab === 'archive'}
-          onClick={() => setTab('archive')}
-          className="tp-chip"
-        >
-          ARCHIVE · ย้อนดูฉาก ({archiveScenes.length})
-        </button>
-      </div>
-
-      {/* Main split pane */}
-      <div className="relative flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[340px_1fr] overflow-hidden">
-        {/* Left list */}
-        <div className="border-b md:border-b-0 md:border-r overflow-y-auto aaa-scroll p-3 space-y-2" style={{ borderColor: 'var(--border-hair)' }}>
+    <TacFrame z={90} label="ศูนย์สื่อสาร">
+      <TacBar back="กลับ" onBack={onClose} title="Comms" sub="ข้อความและข่าวกรอง">
+        <TacRes icon="codex" value={`${Math.min(intelScenes.length, intelCount)}/${intelScenes.length}`} label="แฟ้มลับ" />
+      </TacBar>
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row short:flex-row">
+        <TacRail
+          label="กล่องข้อความ"
+          value={tab}
+          onPick={setTab}
+          items={[
+            { id: 'inbox', icon: 'mail', th: 'ข้อความ', en: 'Inbox', badge: unreadInbox || inboxScenes.length, alert: unreadInbox > 0 },
+            { id: 'intel', icon: 'codex', th: 'แฟ้มลับ', en: 'Intel', badge: unreadIntel || undefined, alert: unreadIntel > 0 },
+            { id: 'archive', icon: 'film', th: 'ดูฉากย้อนหลัง', en: 'Replay', badge: archiveScenes.length || undefined },
+          ]}
+        />
+        <div className="shrink-0 max-h-[34dvh] lg:max-h-none short:max-h-none lg:w-[330px] short:w-[250px] overflow-y-auto aaa-scroll border-b lg:border-b-0 short:border-b-0 lg:border-r short:border-r" style={HAIR}>
           {listForTab.length === 0 ? (
-            <div className="p-4 border text-[12px]" style={{ borderColor: 'var(--border-hair)', color: 'var(--text-dim)' }}>
-              {tab === 'inbox'
-                ? 'ยังไม่มีข้อความเข้า — เลื่อนยศหรือยึดเขตเพื่อรับรายงาน'
-                : 'ยังไม่มีฉากที่บันทึกไว้'}
+            <div className="p-3">
+              <TacEmpty icon={tab === 'inbox' ? 'mail' : 'film'}>{tab === 'inbox' ? 'ยังไม่มีข้อความ เลื่อนยศหรือยึดเขตเพื่อรับรายงาน' : 'ยังไม่มีฉากที่ดูแล้ว'}</TacEmpty>
             </div>
           ) : (
-            listForTab.map((scene) => {
+            listForTab.map((scene, i) => {
               const unlocked = isItemUnlocked(scene);
               const unread = unlocked && !isSeen(scene.id, camp);
-              const firstSpeaker = scene.lines[0]?.speaker ?? 'narrator';
-              const meta = SPEAKER_META[firstSpeaker];
+              const who = scene.lines[0]?.speaker ?? 'narrator';
               const active = selected?.id === scene.id;
               return (
                 <button
-                  key={scene.id}
+                  key={`${tab}-${scene.id}`}
                   type="button"
                   onClick={() => selectItem(scene)}
-                  className="w-full text-left p-3 border transition-colors"
-                  style={{
-                    borderColor: active ? 'var(--signal-amber)' : 'var(--border-hair)',
-                    background: active ? 'rgba(232,163,61,0.1)' : 'rgba(10,12,16,0.85)',
-                    opacity: unlocked ? 1 : 0.55,
-                  }}
+                  aria-pressed={active}
+                  className="relative isolate tp-reveal w-full text-left px-3 py-2.5 border-b flex items-center gap-3 hover:bg-white/[0.04]"
+                  style={{ ...HAIR, ['--i' as string]: Math.min(i, 12) }}
                 >
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                    <span style={{ color: unlocked ? meta.accent : 'var(--text-dim)' }}>
-                      {unlocked ? `${meta.code} · ${meta.name}` : 'ENCRYPTED FILE'}
+                  {active && <GlideMark />}
+                  {unlocked ? (
+                    <StoryPortrait speaker={who} mood={scene.lines[0]?.mood} size={46} />
+                  ) : (
+                    <span className="shrink-0 w-[46px] h-[46px] border flex items-center justify-center" style={HAIR}>
+                      <Icon name="lock" size={20} color="var(--text-dim)" />
                     </span>
-                    {unread && (
-                      <span className="px-1.5 py-0.5 text-[9px]" style={{ background: 'var(--signal-amber)', color: '#000' }}>
-                        NEW
-                      </span>
-                    )}
-                    {!unlocked && <span style={{ color: 'var(--text-dim)' }}>LOCKED</span>}
-                  </div>
-                  <div className="text-[13px] mt-1 font-medium" style={{ color: 'var(--text-main)' }}>
-                    {unlocked ? scene.subject ?? scene.id : `แฟ้มข่าวกรอง #${scene.trigger.kind === 'intel' ? scene.trigger.count : '?'}`}
-                  </div>
+                  )}
+                  <span className="min-w-0 flex-1 leading-tight" style={{ color: unlocked ? undefined : 'var(--text-dim)' }}>
+                    <span className="block text-[13.5px]" style={{ fontWeight: unread ? 600 : 400 }}>
+                      {unlocked ? (scene.subject ?? SPEAKER_META[who].name) : `แฟ้มลับที่ ${scene.trigger.kind === 'intel' ? scene.trigger.count : '?'}`}
+                    </span>
+                    <span className="block text-[12px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                      {unlocked ? SPEAKER_META[who].name : 'ยังเปิดไม่ได้'}
+                    </span>
+                  </span>
+                  {unread && <i className="aaa-pulse-amber shrink-0 w-2.5 h-2.5" style={{ background: AMBER }} title="ยังไม่ได้อ่าน" />}
                 </button>
               );
             })
           )}
         </div>
 
-        {/* Right reader */}
-        <div className="overflow-y-auto aaa-scroll p-5 sm:p-8">
-          {!selected ? (
-            <div className="text-[13px]" style={{ color: 'var(--text-dim)' }}>
-              เลือกรายการทางซ้ายเพื่อเปิดอ่าน
-            </div>
-          ) : !isItemUnlocked(selected) ? (
-            <div className="max-w-xl border p-6" style={{ borderColor: 'var(--border-hair)', background: 'rgba(10,12,16,0.9)' }}>
-              <div className="tp-label" style={{ color: 'var(--accent-crimson)' }}>
-                ENCRYPTED TRANSMISSION
+        <main key={selected?.id} className="flex-1 min-w-0 min-h-0 overflow-y-auto aaa-scroll p-4 sm:p-6 short:p-3 tp-fade">
+          {!selected ? null : !isItemUnlocked(selected) ? (
+            <TacEmpty icon="lock">
+              <div className="text-[18px] mb-1" style={{ color: 'var(--text-main)' }}>
+                แฟ้มนี้ยังเปิดไม่ได้
               </div>
-              <h3 className="text-[20px] mt-1 font-semibold">ข้อมูลยังถูกเข้ารหัส</h3>
-              <p className="text-[13px] mt-2" style={{ color: 'var(--text-muted)' }}>
-                ทำภารกิจเก็บข่าวกรอง (Intel) ในเขตเมืองให้สำเร็จเพื่อถอดรหัสแฟ้มลับจาก ดร.พิม (SOURCE)
-              </p>
-            </div>
+              ทำภารกิจเก็บข่าวกรองในเมืองให้สำเร็จเพื่อเปิดแฟ้ม
+            </TacEmpty>
           ) : (
-            <div className="max-w-2xl space-y-4">
-              <div className="border-b pb-4 flex flex-wrap items-center justify-between gap-3" style={{ borderColor: 'var(--border-hair)' }}>
-                <div>
-                  <div className="font-mono text-[10.5px] tracking-[0.16em]" style={{ color: 'var(--signal-amber)' }}>
-                    {selected.trigger.kind.toUpperCase()} // {selected.id.toUpperCase()}
-                  </div>
-                  <h3 className="text-[22px] sm:text-[26px] font-semibold mt-1">{selected.subject ?? selected.id}</h3>
-                </div>
-                <button type="button" className="aaa-btn-amber px-3.5 py-2 text-[11px] tracking-[0.14em]" onClick={() => onPlayScene(selected)}>
-                  REPLAY SCENE ▶
-                </button>
-              </div>
-
-              <div className="space-y-3">
+            <div className="max-w-[760px]">
+              <TacHead title={selected.subject ?? SPEAKER_META[selected.lines[0]?.speaker ?? 'narrator'].name}>
+                <TacAlt icon="play" color={AMBER} onClick={() => onPlayScene(selected)}>
+                  ดูฉากนี้
+                </TacAlt>
+              </TacHead>
+              <div className="flex flex-col">
                 {selected.lines.map((l, idx) => {
                   const meta = SPEAKER_META[l.speaker];
+                  // the same speaker going on: keep the text under the first portrait
+                  const again = idx > 0 && selected.lines[idx - 1].speaker === l.speaker;
                   return (
-                    <div key={idx} className="border p-4 flex items-start gap-4" style={{ borderColor: 'var(--border-hair)', background: 'rgba(10,12,16,0.88)' }}>
-                      <StoryPortrait speaker={l.speaker} mood={l.mood} size={64} />
+                    <div key={idx} className={`tp-reveal flex gap-4 ${again ? 'pt-2' : idx ? 'pt-4 mt-4 border-t' : ''}`} style={{ ...HAIR, ['--i' as string]: Math.min(idx * 2, 16) }}>
+                      <span className="shrink-0 w-[58px]">{!again && <StoryPortrait speaker={l.speaker} mood={l.mood} size={58} />}</span>
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-baseline gap-2">
-                          <span className="text-[14px] font-semibold" style={{ color: meta.accent }}>
+                        {!again && (
+                          <div className="text-[13px] mb-1" style={{ color: meta.accent }}>
                             {meta.name}
-                          </span>
-                          <span className="text-[11px]" style={{ color: 'var(--text-dim)' }}>
-                            {meta.role}
-                          </span>
-                        </div>
-                        <p className="text-[14px] sm:text-[15px] leading-relaxed mt-1.5" style={{ color: 'var(--text-main)' }}>
-                          {l.th}
-                        </p>
+                          </div>
+                        )}
+                        <p className="text-[15px] leading-relaxed">{l.th}</p>
                       </div>
                     </div>
                   );
@@ -230,8 +174,8 @@ export function CommsInbox({
               </div>
             </div>
           )}
-        </div>
+        </main>
       </div>
-    </div>
+    </TacFrame>
   );
 }
