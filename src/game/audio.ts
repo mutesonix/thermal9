@@ -28,11 +28,28 @@ const SAMPLE_FILES = {
   gameOver: ['ui_gameover.mp3'],
   upgrade: ['ui_upgradedone.mp3'],
   merge: ['ui_mergecomplete.mp3'],
+  // buttons: real metal clicks cut from the reload recordings (no synth beeps), see docs/AUDIO.md
+  uiPress: ['ui/ui_press_1.wav', 'ui/ui_press_2.wav'],
+  uiTap: ['ui/ui_tap_1.wav', 'ui/ui_tap_2.wav', 'ui/ui_tap_3.wav'],
+  uiGo: ['ui/ui_go.wav'],
+  uiBack: ['ui/ui_back.wav'],
+  uiDeny: ['ui/ui_deny.wav'],
   ambient: ['ambient_bg.mp3'],
 } as const satisfies Record<string, readonly string[]>;
 type SampleKey = keyof typeof SAMPLE_FILES;
 /** Interface stingers and menu music stay clean; everything else is heard through the camera feed */
-const UI_KEYS = new Set<SampleKey>(['waveStart', 'gameOver', 'upgrade', 'merge']);
+const UI_KEYS = new Set<SampleKey>(['waveStart', 'gameOver', 'upgrade', 'merge', 'uiPress', 'uiTap', 'uiGo', 'uiBack', 'uiDeny']);
+/** button feedback, played by src/uiFeel.ts */
+export type UiSound = 'press' | 'tap' | 'tab' | 'go' | 'back' | 'deny' | 'notch';
+const UI_SOUND: Record<UiSound, { key: SampleKey; vol: number; rate?: number }> = {
+  press: { key: 'uiPress', vol: 0.16 },
+  tap: { key: 'uiTap', vol: 0.34 },
+  tab: { key: 'uiTap', vol: 0.24, rate: 1.25 },
+  go: { key: 'uiGo', vol: 0.5 },
+  back: { key: 'uiBack', vol: 0.36 },
+  deny: { key: 'uiDeny', vol: 0.42 },
+  notch: { key: 'uiPress', vol: 0.1, rate: 1.3 },
+};
 
 type GunKey = 'gun22' | 'gun556' | 'gun762' | 'gun54r' | 'shotgun' | 'launcher';
 type ReloadKey = 'reloadAR' | 'reloadAK' | 'reloadPistol' | 'reloadDMR' | 'reloadPump' | 'reloadBreach';
@@ -566,6 +583,10 @@ class SoundEngineImpl {
   }
   public playGameOver() {
     this.playSample('gameOver', 0.6);
+  }
+  public playUi(sound: UiSound) {
+    const s = UI_SOUND[sound];
+    this.playSample(s.key, s.vol, { rate: s.rate });
   }
   public playUpgrade(merge = false) {
     this.playSample(merge ? 'merge' : 'upgrade', merge ? 0.6 : 1.0); // the chime is very spiky: needs more level

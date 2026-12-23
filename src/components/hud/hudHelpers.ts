@@ -20,10 +20,10 @@ export function cancelArmedSupport(engine: GameEngine, armed: ArmedSupport) {
 
 /** Human-readable HUD designation label for an armed support or ordnance item. */
 export function getArmedLabel(armed: NonNullable<ArmedSupport>): { title: string; action: string } {
-  if (armed === 'mortar') return { title: '60MM MORTAR', action: 'CLICK FIELD TO DESIGNATE' };
-  if (armed === 'a10') return { title: 'A-10 30MM STRAFE', action: 'CLICK FIELD TO DESIGNATE' };
-  if (armed === 'napalm') return { title: 'NAPALM RUN', action: 'CLICK FIELD TO DESIGNATE' };
-  if (armed.startsWith('mine')) return { title: `MINE T${armed.slice(4)}`, action: 'TAP FIELD TO PLANT' };
+  if (armed === 'mortar') return { title: '60MM MORTAR', action: 'คลิกบนสนามเพื่อเลือกจุดยิง' };
+  if (armed === 'a10') return { title: 'A-10 30MM STRAFE', action: 'คลิกบนสนามเพื่อเลือกจุดยิง' };
+  if (armed === 'napalm') return { title: 'NAPALM RUN', action: 'คลิกบนสนามเพื่อเลือกจุดยิง' };
+  if (armed.startsWith('mine')) return { title: `MINE T${armed.slice(4)}`, action: 'คลิกบนสนามเพื่อวาง' };
   const map: Record<'frag' | 'flash' | 'stun' | 'flare' | 'molotov', string> = {
     frag: 'M67 FRAG',
     flash: 'M84 FLASHBANG',
@@ -31,5 +31,5 @@ export function getArmedLabel(armed: NonNullable<ArmedSupport>): { title: string
     flare: 'RED PARA FLARE',
     molotov: 'MOLOTOV',
   };
-  return { title: map[armed as keyof typeof map] ?? armed.toUpperCase(), action: 'CLICK FIELD TO THROW' };
+  return { title: map[armed as keyof typeof map] ?? armed.toUpperCase(), action: 'คลิกบนสนามเพื่อขว้าง' };
 }

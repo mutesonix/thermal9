@@ -149,7 +149,23 @@ interface MapView {
 // One WebGL context for every city map (menu backdrop, FOB tacpad, full tacmap), and finished scenes kept per
 // city. They used to be rebuilt, shaders included, each time a screen with a map opened.
 let sharedGl: THREE.WebGLRenderer | null = null;
-let shown: MapView | null = null;
+let shown: { detach: (el?: HTMLDivElement) => void } | null = null;
+/** Another map screen (OpMap) borrows the shared context: whoever is showing lets go of the canvas first */
+export function claimMapRenderer(owner: { detach: (el?: HTMLDivElement) => void }): THREE.WebGLRenderer | null {
+  try {
+    sharedGl ??= createMapRenderer();
+  } catch {
+    return null;
+  }
+  if (shown !== owner) shown?.detach();
+  shown = owner;
+  return sharedGl;
+}
+/** a map is on screen right now (warm-up must not take the canvas from it) */
+export const mapRendererBusy = () => shown !== null;
+export function releaseMapRenderer(owner: { detach: (el?: HTMLDivElement) => void }) {
+  if (shown === owner) shown = null;
+}
 const views = new Map<number, MapView>();
 /** three save slots + an empty slot's city + the next new campaign; touch devices have less memory */
 const MAX_VIEWS = IS_TOUCH ? 2 : 5;
@@ -639,7 +655,7 @@ function Pin({
               {hive ? <circle r={3.5} fill={HOSTILE} /> : <path d="M-6 -6L6 6M6 -6L-6 6" stroke={col} strokeWidth="1" />}
             </>
           )}
-          {on && <path d="M-22 -14v-6h6M22 -14v-6h-6M-22 14v6h6M22 14v6h-6" fill="none" stroke="#fff" strokeWidth="1.5" />}
+          {on && <path className="tac-lock" d="M-22 -14v-6h6M22 -14v-6h-6M-22 14v6h6M22 14v6h-6" fill="none" stroke="#fff" strokeWidth="1.5" />}
         </svg>
       </button>
     </div>

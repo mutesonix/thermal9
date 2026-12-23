@@ -65,6 +65,12 @@ export function ClassIcon({
           <circle cx="15.6" cy="3.2" r="0.9" fill={c} stroke="none" />
         </g>
       )}
+      {cls === 'MEDIC' && (
+        <g {...common}>
+          <path d="M9.5 6 H14.5 V9.5 H18 V14.5 H14.5 V18 H9.5 V14.5 H6 V9.5 H9.5 Z" />
+          <path d="M3 7 V3 H7 M17 3 H21 V7 M21 17 V21 H17 M7 21 H3 V17" />
+        </g>
+      )}
       {cls === 'BREACHER' && (
         <g {...common}>
           <path d="M12 3 L20.5 12 L12 21 L3.5 12 Z" />

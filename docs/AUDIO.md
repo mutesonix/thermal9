@@ -28,6 +28,20 @@ Who uses what (`src/game/audio.ts` `CATEGORY_VOICE`, overrides in `WEAPON_VOICE`
 
 Suppressed: 42% level, 1.5 kHz low-pass, pitch ×1.08, almost no echo.
 
+## Button sounds
+`public/assets/sounds/ui/` (WAV, so there is no encoder delay): single metal clicks cut from the `reload_*` files,
+35-200 ms, peak -1.5 dBFS. Never synth tones: beeps were removed earlier because they read as odd chirps.
+`SoundEngine.playUi()` sets the levels (`UI_SOUND` in `audio.ts`), called only from `src/uiFeel.ts`. They follow the
+SFX slider and skip the camera-mic chain. On touch only the click sounds, not the press, so scrolling a list is silent.
+
+| File | From | Used for |
+|---|---|---|
+| ui_press_1-2 | pistol, breach | mouse button down, slider notches |
+| ui_tap_1-3 | breach, DMR, pump | normal buttons, tabs (pitched up) |
+| ui_go | AR bolt release | amber button, buying |
+| ui_back | DMR | back |
+| ui_deny | AK, low-passed, twice | locked button |
+
 ## Mix
 - Every one-shot is loudness-matched when decoded: its loudest 300 ms is scaled to -12 dB RMS, but its peak is never
   lifted past 0 dBFS. So call-site volumes are the mix, not compensation for how a file was mastered.

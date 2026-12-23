@@ -1,235 +1,325 @@
-import React from 'react';
-import { CLASSES, CLASS_STYLE, classSkillsFor, type SoldierClassId } from '../config/balance';
+import React, { type ReactNode } from 'react';
+import { CLASS_STYLE, ECONOMY, RANKS, SPECIALIST_FROM, classSkillsFor, hasClassSkill, type SoldierClassId } from '../config/balance';
 import {
   AMMO,
-  FOB_UPGRADES,
-  FOB_UPGRADE_ORDER,
+  MEDIC,
+  MEDKIT,
   MINES,
+  SPECIALIST_ORDER,
   SPECIALIST_RULES,
   TURRETS,
   TURRET_ORDER,
-  fobNextCost,
-  fobValue,
+  specialistMinLevel,
+  specialistUnlock,
   type MineTier,
 } from '../config/fob';
-import type { GameEngine } from '../game/engine';
+import { GRENADES, type GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { ClassIcon } from '../art/classIcon';
+import { OperatorPortraitSvg } from '../art/tacticalSvg';
+import { Icon, type IconName } from '../art/uiIcons';
+import { CLASS_TH } from './armory/gunStats';
+import { soldierName } from './hud/soldierName';
+import { HAIR, TacAlt, TacBuy, TacHead } from './Tac';
 
-/** FOB upgrades (barracks / ammo bunker / ordnance locker) + the ammo crate */
-export const FobLogistics: React.FC<{ snap: UISnapshot; engine: GameEngine }> = ({ snap, engine }) => {
-  const ammoPct = Math.min(100, (snap.ammoStock / Math.max(1, snap.ammoCap)) * 100);
+const RED = 'var(--signal-danger)';
+
+/** one consumable: how many are left, what it is for, buy one more */
+function Supply({
+  icon,
+  name,
+  use,
+  value,
+  cap,
+  pips,
+  low,
+  get,
+  price,
+  why,
+  onBuy,
+  children,
+  index,
+}: {
+  icon: IconName;
+  name: string;
+  use: string;
+  value: ReactNode;
+  cap?: ReactNode;
+  /** filled / total, 0..1 */
+  pips: number;
+  low?: boolean;
+  get: string;
+  price: number;
+  why: string | null;
+  onBuy: () => void;
+  children?: ReactNode;
+  index: number;
+}) {
   return (
-    <>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        {FOB_UPGRADE_ORDER.map((id, i) => {
-          const def = FOB_UPGRADES[id];
-          const lv = snap.fobLevels[id];
-          const cost = fobNextCost(id, lv);
-          const now = fobValue(id, lv);
-          const next = cost !== null ? fobValue(id, lv + 1) : null;
-          return (
-            <button
-              key={id}
-              onClick={() => engine.upgradeFob(id)}
-              disabled={cost === null || snap.scrap < cost}
-              className="tp-item tp-reveal p-3 flex flex-col gap-1 text-left"
-              style={{ ['--i' as string]: i }}
-            >
-              <span className="tp-label">{def.name}</span>
-              <span className="flex items-baseline gap-2">
-                <span className="tp-num text-[36px]">LV{lv}</span>
-                <span className="text-[13px]">
-                  {now} {def.unit}
-                  {next !== null && <span style={{ color: 'var(--text-dim)' }}> → {next}</span>}
-                </span>
-              </span>
-              <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                {def.th}
-              </span>
-              <span className="text-[11px] tracking-[0.1em]">{cost === null ? 'MAX LEVEL' : `UPGRADE · ${cost} SALVAGE`}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="mt-2 tp-item p-3 flex flex-wrap items-center gap-3">
-        <div className="flex-1 min-w-[180px]">
-          <div className="tp-label">Ammunition · แม็กสำรองของทั้งหมู่</div>
-          <div className="flex items-baseline gap-2">
-            <span className="tp-num text-[32px]" style={{ color: snap.ammoStock < 6 ? 'var(--accent-crimson)' : undefined }}>
-              {Math.floor(snap.ammoStock)}
-            </span>
+    <div className="tp-item tp-reveal p-3 flex flex-col gap-2" style={{ ['--i' as string]: index }}>
+      <div className="flex items-start gap-3">
+        <Icon name={icon} size={30} strokeWidth={1.25} color={low ? RED : 'var(--text-main)'} />
+        <div className="min-w-0 flex-1">
+          <div className="text-[13.5px] leading-tight">{name}</div>
+          <div className="text-[12px] leading-snug mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            {use}
+          </div>
+        </div>
+        <div className="shrink-0 tp-num text-[26px]" style={low ? { color: RED } : undefined}>
+          {value}
+          {cap !== undefined && (
             <span className="text-[13px]" style={{ color: 'var(--text-dim)' }}>
-              / {snap.ammoCap} แม็ก
+              /{cap}
             </span>
-          </div>
-          <div className="tp-bar mt-1">
-            <i style={{ width: `${ammoPct}%`, background: snap.ammoStock < 6 ? 'var(--accent-crimson)' : undefined }} />
-          </div>
-          <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
-            ทุกการรีโหลดใช้แม็กจากคลัง (LMG 2 · Rifle 1 · SMG ¾ · Pistol ½) · จบวันได้ฟรี +{AMMO.WAVE_RESUPPLY} · หมดคลัง = รีโหลดช้าลง ×
-            {AMMO.DRY_RELOAD_MULT}
-          </div>
-        </div>
-        <button
-          onClick={() => engine.buyAmmo()}
-          disabled={snap.scrap < AMMO.CRATE_COST || snap.ammoStock >= snap.ammoCap - 0.01 || !!engine.sideOp}
-          className="c2-btn-amber px-4 py-2 text-[12px] tracking-[0.1em] disabled:opacity-35"
-        >
-          {snap.ammoStock >= snap.ammoCap - 0.01 ? 'BUNKER FULL' : `+${AMMO.CRATE_MAGS} MAGS · ${AMMO.CRATE_COST} SALVAGE`}
-        </button>
-      </div>
-    </>
-  );
-};
-
-/** Late-game specialists: retraining, engineer turret builds, demo minefield */
-export const SpecialistPanel: React.FC<{ snap: UISnapshot; engine: GameEngine }> = ({ snap, engine }) => {
-  const locked = snap.wave < SPECIALIST_RULES.UNLOCK_WAVE;
-  const engineers = snap.operators.filter((o) => o.unitClass === 'ENGINEER');
-  const demos = snap.operators.filter((o) => o.unitClass === 'DEMO');
-  const candidates = snap.operators.filter((o) => o.unitClass === 'GUNNER' || o.unitClass === 'BREACHER');
-
-  return (
-    <div className="mt-5">
-      <div className="tp-label mb-1.5">
-        Specialists · หน่วยพิเศษ {locked ? `(ปลดหลังผ่านวันที่ ${engine.dayLabel(SPECIALIST_RULES.UNLOCK_WAVE - 1)})` : ''}
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        {(['ENGINEER', 'DEMO'] as SoldierClassId[]).map((cls) => (
-          <div key={cls} className="tp-item p-3" style={{ boxShadow: `inset 0 2px 0 ${CLASS_STYLE[cls].accent}`, opacity: locked ? 0.6 : 1 }}>
-            <div className="flex items-center gap-2">
-              <ClassIcon cls={cls} size={20} />
-              <span className="text-[13px] font-bold" style={{ color: CLASS_STYLE[cls].accent }}>
-                {CLASSES[cls].name}
-              </span>
-            </div>
-            <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
-              {CLASSES[cls].thaiName} · {CLASSES[cls].desc}
-            </div>
-            <ul className="text-[11px] mt-1.5 space-y-0.5">
-              {classSkillsFor(cls).map((s) => (
-                <li key={s.id}>
-                  <span style={{ color: CLASS_STYLE[cls].accent }}>LV{s.level} {s.name}</span>{' '}
-                  <span style={{ color: 'var(--text-muted)' }}>{s.th}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
-
-      {!locked && candidates.length > 0 && (
-        <div className="mt-2 tp-item p-3">
-          <div className="tp-label mb-1">
-            Retrain · ต้องยศ SSG (LV.{SPECIALIST_RULES.MIN_LEVEL})+ · {SPECIALIST_RULES.RETRAIN_COST} SALVAGE
-          </div>
-          <div className="flex flex-col gap-1.5">
-            {candidates.map((op) => {
-              const to: SoldierClassId = op.unitClass === 'GUNNER' ? 'ENGINEER' : 'DEMO';
-              const block = engine.retrainBlock(op.id, to);
-              return (
-                <div key={op.id} className="flex items-center gap-2 text-[12px]">
-                  <ClassIcon cls={op.unitClass} size={14} />
-                  <span className="flex-1 truncate">
-                    {op.callsign} · LV{op.level}
-                  </span>
-                  <button
-                    onClick={() => engine.retrainSpecialist(op.id, to)}
-                    disabled={!!block}
-                    className="tp-chip disabled:opacity-35"
-                    title={block ?? ''}
-                    style={{ color: CLASS_STYLE[to].accent }}
-                  >
-                    {block ?? `→ ${CLASSES[to].name}`}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {engineers.length > 0 && (
-        <div className="mt-2 tp-item p-3">
-          <div className="tp-label mb-1">
-            Turrets · ป้อมปืน {snap.turrets.length}/{SPECIALIST_RULES.MAX_TURRETS} (สร้างเสร็จหลังเคลียร์วัน)
-          </div>
-          {engineers.map((op) => (
-            <div key={op.id} className="mb-2">
-              <div className="text-[12px] mb-1" style={{ color: CLASS_STYLE.ENGINEER.accent }}>
-                {op.callsign}
-                {op.build ? ` · กำลังสร้าง ${TURRETS[op.build.turret].name} — อีก ${op.build.wavesLeft} วัน` : ' · ว่าง'}
-              </div>
-              {!op.build && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                  {TURRET_ORDER.map((id) => {
-                    const t = TURRETS[id];
-                    return (
-                      <button
-                        key={id}
-                        onClick={() => engine.startTurretBuild(op.id, id)}
-                        disabled={snap.scrap < t.cost || snap.phase !== 'PREP'}
-                        className="tp-item p-2 text-left flex flex-col gap-0.5 disabled:opacity-40"
-                      >
-                        <span className="text-[12px] font-bold">{t.name}</span>
-                        <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                          {t.th} · {t.desc}
-                        </span>
-                        <span className="text-[10px]">
-                          DMG {t.dmg} · {t.rpm} RPM · {t.range} ม.
-                        </span>
-                        <span className="text-[11px] tracking-[0.08em]">
-                          {t.waves} DAY · {t.cost} SALVAGE
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          ))}
-          {snap.turrets.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 mt-1">
-              {snap.turrets.map((t) => (
-                <button key={t.id} onClick={() => engine.dismantleTurret(t.id)} disabled={snap.phase !== 'PREP'} className="tp-chip disabled:opacity-35">
-                  {TURRETS[t.type].name} · ⌫ รื้อ (+{Math.round(TURRETS[t.type].cost * 0.4)})
-                </button>
-              ))}
-            </div>
           )}
         </div>
-      )}
-
-      {demos.length > 0 && (
-        <div className="mt-2 tp-item p-3">
-          <div className="tp-label mb-1">
-            Minefield · กับระเบิด {snap.mines.length}/{snap.mineCap} · กดเลือกแล้วแตะบนสนามเพื่อวาง
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-            {([1, 2, 3] as MineTier[]).map((tier) => {
-              const m = MINES[tier];
-              return (
-                <button
-                  key={tier}
-                  onClick={() => engine.armMine(tier)}
-                  disabled={snap.scrap < m.cost || snap.mines.length >= snap.mineCap}
-                  className="tp-item p-2 text-left flex flex-col gap-0.5 disabled:opacity-40"
-                >
-                  <span className="text-[12px] font-bold">
-                    T{tier} · {m.name}
-                  </span>
-                  <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                    {m.th} · DMG {m.dmg} · รัศมี {m.radius} ม.
-                  </span>
-                  <span className="text-[11px] tracking-[0.08em]">{m.cost} SALVAGE</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      </div>
+      <div className="h-[4px]" style={{ background: 'rgba(255,255,255,0.1)' }}>
+        <div className="tac-grow tac-slide h-full" style={{ width: `${Math.max(0, Math.min(1, pips)) * 100}%`, background: low ? RED : 'var(--text-main)' }} />
+      </div>
+      {children}
+      <TacBuy quiet get={get} price={price} unit="salvage" why={why} disabled={!!why} onClick={onBuy} className="mt-auto w-full" />
     </div>
   );
+}
+
+const NADE_USE = { frag: 'ฆ่าเป็นวง', flash: 'หยุดฝูงชั่วครู่', stun: 'ทำให้ช้าลง', flare: 'ส่องพื้นที่มืด', molotov: 'เผาพื้น' } as const;
+const NADE_ICON = { frag: 'grenade', flash: 'flash', stun: 'cloud', flare: 'flare', molotov: 'molotov' } as const;
+
+/** FOB page: everything that runs out, as one row of tiles */
+export const SupplyBoard: React.FC<{ snap: UISnapshot; engine: GameEngine }> = ({ snap, engine }) => {
+  const busy = engine.sideOp ? 'ซื้อไม่ได้ระหว่างภารกิจ' : null;
+  const poor = (c: number) => (snap.scrap < c ? `Salvage ขาด ${c - snap.scrap}` : null);
+  const wounded = snap.sideOp ? [] : snap.operators.filter((o) => o.wounded);
+  const repairCost = ECONOMY.repairCost(snap.wave);
+  const hp = snap.baseHp / Math.max(1, snap.baseMaxHp);
+  const left = ECONOMY.MAX_REPAIRS_PER_WAVE - snap.repairsThisWave;
+  return (
+    <section className="mt-5">
+      <div className="text-[15px] mb-2">เสบียง</div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+        <Supply
+          index={0}
+          icon="fob"
+          name="ซ่อมฐาน"
+          use={`ซ่อมได้อีก ${Math.max(0, left)} ครั้งวันนี้`}
+          value={`${Math.round(hp * 100)}%`}
+          pips={hp}
+          low={hp < 0.4}
+          get={`ซ่อม +${ECONOMY.REPAIR_HP}`}
+          price={repairCost}
+          why={snap.phase !== 'PREP' ? 'ซ่อมได้ช่วงพัก' : hp >= 1 ? 'ฐานเต็มแล้ว' : left <= 0 ? 'ครบแล้ววันนี้' : poor(repairCost)}
+          onBuy={() => engine.repairFob()}
+        />
+        <Supply
+          index={1}
+          icon="slot-magazine"
+          name="แม็กกระสุน"
+          use={`ใช้ทุกครั้งที่รีโหลด หมดแล้วรีโหลดช้า ${AMMO.DRY_RELOAD_MULT} เท่า จบวันได้ฟรี ${AMMO.WAVE_RESUPPLY}`}
+          value={Math.floor(snap.ammoStock)}
+          cap={snap.ammoCap}
+          pips={snap.ammoStock / Math.max(1, snap.ammoCap)}
+          low={snap.ammoStock < 6}
+          get={`ซื้อ +${AMMO.CRATE_MAGS}`}
+          price={AMMO.CRATE_COST}
+          why={busy ?? (snap.ammoStock >= snap.ammoCap - 0.01 ? 'คลังเต็ม' : poor(AMMO.CRATE_COST))}
+          onBuy={() => engine.buyAmmo()}
+        />
+        <Supply
+          index={2}
+          icon="medkit"
+          name="ชุดปฐมพยาบาล"
+          use={`ในภารกิจกด X ฟื้น ${MEDKIT.HEAL} HP พกได้ ${MEDKIT.PER_OP} ชุด`}
+          value={snap.medkits}
+          cap={MEDKIT.CAP}
+          pips={snap.medkits / MEDKIT.CAP}
+          get="ซื้อ +1"
+          price={MEDKIT.COST}
+          why={busy ?? (snap.medkits >= MEDKIT.CAP ? 'คลังเต็ม' : poor(MEDKIT.COST))}
+          onBuy={() => engine.buyMedkit()}
+        >
+          {wounded.map((o) => (
+            <TacAlt key={o.id} icon="medkit" color="var(--signal-ok)" onClick={() => engine.useMedkit(o.id)} disabled={!!engine.medkitBlock(o.id)}>
+              รักษา {soldierName(o.callsign).short}
+            </TacAlt>
+          ))}
+        </Supply>
+        {(['frag', 'flash', 'stun', 'flare', 'molotov'] as const).map((t, i) => (
+          <Supply
+            key={t}
+            index={i + 3}
+            icon={NADE_ICON[t]}
+            name={GRENADES[t].th}
+            use={NADE_USE[t]}
+            value={snap.grenades[t]}
+            cap={snap.grenadeCap}
+            pips={snap.grenades[t] / Math.max(1, snap.grenadeCap)}
+            get="ซื้อ +1"
+            price={GRENADES[t].cost}
+            why={busy ?? (snap.grenades[t] >= snap.grenadeCap ? 'คลังเต็ม' : poor(GRENADES[t].cost))}
+            onBuy={() => engine.buyGrenade(t)}
+          />
+        ))}
+      </div>
+    </section>
+  );
 };
+
+const JOB: Partial<Record<SoldierClassId, string>> = {
+  MEDIC: 'วิ่งไปทำแผลให้เพื่อนเองในภารกิจ ไม่เปลืองชุดปฐมพยาบาล',
+  ENGINEER: 'สร้างป้อมปืนอัตโนมัติให้ฐาน',
+  DEMO: 'วางกับระเบิดในสนาม ถือได้แค่ปืนพกกับปืนกลมือ',
+};
+
+/** Late-game specialists: one column each — what they do, who can train, and their work */
+export const SpecialistPanel: React.FC<{ snap: UISnapshot; engine: GameEngine }> = ({ snap, engine }) => (
+  <>
+    <TacHead title="หน่วยพิเศษ" note={`ฝึกทหารที่ยศถึงให้เป็นหน่วยพิเศษ ใช้ ${SPECIALIST_RULES.RETRAIN_COST} Salvage ต่อคน เปลี่ยนกลับไม่ได้`} />
+    <div className="grid grid-cols-1 lg:grid-cols-3 short:grid-cols-3 gap-3 items-start">
+      {SPECIALIST_ORDER.map((cls, i) => {
+        const locked = snap.wave < specialistUnlock(cls);
+        const from = SPECIALIST_FROM[cls]!;
+        const accent = CLASS_STYLE[cls].accent;
+        const mine = snap.operators.filter((o) => o.unitClass === cls);
+        const pool = snap.operators.filter((o) => o.unitClass === from);
+        return (
+          <section key={cls} className="border tp-reveal" style={{ ['--i' as string]: i, ...HAIR, boxShadow: `inset 0 2px 0 ${locked ? 'var(--border-strong)' : accent}` }} aria-label={CLASS_TH[cls]}>
+            <div className="p-4 border-b" style={HAIR}>
+              <div className="flex items-center gap-3">
+                <span style={{ opacity: locked ? 0.45 : 1 }}>
+                  <ClassIcon cls={cls} size={46} />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[18px] leading-tight">{CLASS_TH[cls]}</div>
+                  <div className="text-[12px] mt-0.5 flex items-center gap-1.5" style={{ color: locked ? 'var(--signal-amber)' : 'var(--text-muted)' }}>
+                    {locked ? (
+                      <>
+                        <Icon name="lock" size={13} /> {engine.unlockText(specialistUnlock(cls))}
+                      </>
+                    ) : (
+                      <>
+                        ฝึกจาก <ClassIcon cls={from} size={14} /> {CLASS_TH[from]} ยศ {RANKS[specialistMinLevel(cls) - 1].code}
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="text-[13px] mt-3 leading-snug">{JOB[cls]}</div>
+              <ul className="mt-3 flex flex-col gap-1.5 text-[12px] leading-snug" style={{ color: 'var(--text-muted)' }}>
+                {classSkillsFor(cls).map((s) => (
+                  <li key={s.id} className="flex gap-2">
+                    <span className="shrink-0 w-[34px] tabular-nums" style={{ color: locked ? undefined : accent }}>
+                      LV {s.level}
+                    </span>
+                    <span>{s.th}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {!locked && (
+              <div className="p-3 flex flex-col gap-2">
+                {pool.length === 0 && mine.length === 0 && (
+                  <div className="text-[12.5px] py-1" style={{ color: 'var(--text-muted)' }}>
+                    ยังไม่มี{CLASS_TH[from]}ในทีม
+                  </div>
+                )}
+                {pool.map((op) => {
+                  const block = engine.retrainBlock(op.id, cls);
+                  return (
+                    <SoldierRow key={op.id} op={op} snap={snap}>
+                      <TacBuy get="ฝึก" price={SPECIALIST_RULES.RETRAIN_COST} unit="salvage" why={block} disabled={!!block} onClick={() => engine.retrainSpecialist(op.id, cls)} />
+                    </SoldierRow>
+                  );
+                })}
+                {mine.map((op) => (
+                  <React.Fragment key={op.id}>
+                    <SoldierRow op={op} snap={snap}>
+                      <span className="text-[12px]" style={{ color: op.wounded ? RED : 'var(--signal-ok)' }}>
+                        {op.wounded ? 'บาดเจ็บ' : cls === 'ENGINEER' && op.build ? `อีก ${op.build.wavesLeft} วัน` : 'พร้อม'}
+                      </span>
+                    </SoldierRow>
+                    {cls === 'MEDIC' && (
+                      <div className="text-[12px] leading-snug" style={{ color: 'var(--text-muted)' }}>
+                        ทำแผลได้ {MEDIC.CHARGES} ครั้งต่อภารกิจ ครั้งละ {MEDIC.HEAL} HP
+                        {hasClassSkill(op, 'aid_station') ? ' และรักษาคนบาดเจ็บฟรีหลังภารกิจ' : ' ถึง LV 5 จะรักษาคนบาดเจ็บฟรีหลังภารกิจ'}
+                      </div>
+                    )}
+                    {cls === 'ENGINEER' &&
+                      (op.build ? (
+                        <div className="text-[12.5px]" style={{ color: accent }}>
+                          กำลังสร้าง{TURRETS[op.build.turret].th}
+                        </div>
+                      ) : (
+                        TURRET_ORDER.map((id) => {
+                          const t = TURRETS[id];
+                          const why = snap.phase !== 'PREP' ? 'สร้างได้ช่วงพัก' : snap.scrap < t.cost ? 'Salvage ไม่พอ' : null;
+                          return <Job key={id} title={t.th} note={`${t.desc} · ยิงไกล ${t.range} ม. · ใช้ ${t.waves} วัน`} price={t.cost} why={why} get="สร้าง" onGo={() => engine.startTurretBuild(op.id, id)} />;
+                        })
+                      ))}
+                  </React.Fragment>
+                ))}
+                {cls === 'ENGINEER' && snap.turrets.length > 0 && (
+                  <>
+                    <div className="text-[12.5px] mt-1">
+                      ป้อมที่ตั้งอยู่ {snap.turrets.length}/{SPECIALIST_RULES.MAX_TURRETS}
+                    </div>
+                    {snap.turrets.map((t) => (
+                      <div key={t.id} className="flex items-center justify-between gap-2 text-[12.5px]">
+                        {TURRETS[t.type].th}
+                        <TacAlt icon="dismantle" onClick={() => engine.dismantleTurret(t.id)} disabled={snap.phase !== 'PREP'}>
+                          รื้อ ได้คืน {Math.round(TURRETS[t.type].cost * 0.4)}
+                        </TacAlt>
+                      </div>
+                    ))}
+                  </>
+                )}
+                {cls === 'DEMO' && mine.length > 0 && (
+                  <>
+                    <div className="text-[12.5px] mt-1">
+                      กับระเบิดในสนาม {snap.mines.length}/{snap.mineCap} · เลือกแล้วแตะพื้นเพื่อวาง
+                    </div>
+                    {([1, 2, 3] as MineTier[]).map((tier) => {
+                      const m = MINES[tier];
+                      const why = snap.mines.length >= snap.mineCap ? 'วางครบแล้ว' : snap.scrap < m.cost ? 'Salvage ไม่พอ' : null;
+                      return <Job key={tier} title={m.th} note={`ดาเมจ ${m.dmg} · รัศมี ${m.radius} ม.`} price={m.cost} why={why} get="เลือก" onGo={() => engine.armMine(tier)} />;
+                    })}
+                  </>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  </>
+);
+
+function SoldierRow({ op, snap, children }: { op: UISnapshot['operators'][number]; snap: UISnapshot; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2.5 border pr-2" style={HAIR}>
+      <OperatorPortraitSvg seed={op.portraitSeed} level={op.level} unitClass={op.unitClass} optic={snap.optic} className="w-[40px] h-[46px]" />
+      <span className="min-w-0 flex-1 leading-tight">
+        <span className="block text-[13px] truncate">{soldierName(op.callsign).name}</span>
+        <span className="block text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+          LV {op.level}
+        </span>
+      </span>
+      {children}
+    </div>
+  );
+}
+
+function Job({ title, note, price, why, get, onGo }: { title: string; note: string; price: number; why: string | null; get: string; onGo: () => void }) {
+  return (
+    <div className="flex items-center gap-3 border px-3 py-2" style={HAIR}>
+      <span className="min-w-0 flex-1 leading-snug">
+        <span className="block text-[13px]">{title}</span>
+        <span className="block text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+          {note}
+        </span>
+      </span>
+      <TacBuy get={get} price={price} unit="salvage" why={why} disabled={!!why} onClick={onGo} />
+    </div>
+  );
+}
