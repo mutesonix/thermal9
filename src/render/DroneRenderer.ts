@@ -2647,10 +2647,13 @@ export class DroneRenderer {
   >();
 
   private syncOperators(dt: number) {
-    const activeIds = new Set<number>();
+    // Mission 0's people and the FOB squad use the same ids (0, 1, 2...): track them apart, or the old
+    // bodies stay standing at the wall once a squad member takes over their id
+    const soldierIds = new Set<number>();
+    const psxIds = new Set<number>();
 
     for (const op of this.engine.renderOperators()) {
-      activeIds.add(op.id);
+      (op.psxModel ? psxIds : soldierIds).add(op.id);
       if (op.psxModel) {
         // Mission 0's cop: a Characters_PSX policeman (idle at his car, a death fall when he is taken)
         let p = this.psxOpRigs.get(op.id);
@@ -2888,13 +2891,13 @@ export class DroneRenderer {
     }
 
     for (const [id, rig] of this.operatorRigs.entries()) {
-      if (!activeIds.has(id)) {
+      if (!soldierIds.has(id)) {
         this.scene.remove(rig.root);
         this.operatorRigs.delete(id);
       }
     }
     for (const [id, p] of this.psxOpRigs.entries()) {
-      if (!activeIds.has(id)) {
+      if (!psxIds.has(id)) {
         p.h.dispose();
         p.gun.traverse((o) => {
           if ((o as THREE.Mesh).isMesh) this.reg.unbind(o as THREE.Mesh);
