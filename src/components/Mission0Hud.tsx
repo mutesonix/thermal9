@@ -14,10 +14,10 @@ import { StorySceneOverlay } from './StoryScene';
  * without text, then the game moves on to the FOB.
  */
 const NARRATION = [
-  'ธนาลืมตาขึ้นท่ามกลางซากเหล็กที่ยังลุกไหม้',
-  'ดาวหายไป เหลือเพียงรอยลากบนถนน ที่มุ่งลงไปใต้ดิน',
-  'สามวันต่อมา ศบฟ. ยื่นข้อเสนอเดียวให้เขา: กลับมาสวมเครื่องแบบ แล้วยึดเมืองคืน',
-  'เขาตอบตกลง ไม่ใช่เพื่อชาติ แต่เพื่อตามหาเธอ',
+  'ธนาลืมตาขึ้นมา มือข้างที่จับดาวไว้ว่างเปล่า',
+  'ไม่มีเลือด ไม่มีร่าง มีแค่รอยลากบนถนน ที่มุ่งลงไปใต้ดิน',
+  'สามวันต่อมา ศบฟ. ยื่นข้อเสนอเดียวให้เขา: ยึดเมืองคืนมา แล้วจะได้เธอคืน',
+  'เขาตอบตกลง โดยไม่ถามสักคำว่า ทำไมต้องเป็นเขา',
 ];
 
 type After = 'eyes' | 'narration' | 'intro';
@@ -168,12 +168,17 @@ export function Mission0Hud({
 /** letterbox + shake/blur + subtitles over the live crash, and a full-screen catcher so nothing can be clicked */
 function CrashCutscene({ crashT, dark }: { crashT: number; dark: boolean }) {
   const C = MISSION0_CRASH;
+  // same words as the m0_heli_crash scene in storyScript.ts; Dao's "ขอโทษนะ" is answered in the ending
   const line =
-    crashT >= C.grab - 0.2 && crashT < C.grab + 2.2
-      ? { who: 'ดาว', th: 'ธนา!! ช่วยด้วย—!!' }
-      : crashT >= C.grab + 2.2 && crashT < C.impact + 0.6
-        ? { who: 'ธนา', th: 'ดาว!! ไม่—!!' }
-        : null;
+    crashT >= C.burst + 0.2 && crashT < C.grab - 0.2
+      ? { who: 'จ่าศักดิ์', th: 'ผู้พัน! ข้างล่าง!' }
+      : crashT >= C.grab - 0.2 && crashT < C.grab + 1
+        ? { who: 'ธนา', th: 'ดาว! จับมือพี่ไว้!' }
+        : crashT >= C.grab + 1 && crashT < C.impact - 0.2
+          ? { who: 'ดาว', th: 'พี่... ดาวขอโทษนะ' }
+          : crashT >= C.impact - 0.2 && crashT < C.impact + 1.2
+            ? { who: 'ธนา', th: 'ดาว!' }
+            : null;
   return (
     <div className="fixed inset-0 z-[90] cursor-none" onPointerDown={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
       <div className="absolute inset-0 m0-cut-blur" style={{ opacity: dark ? 0 : 1 }} />
@@ -181,7 +186,7 @@ function CrashCutscene({ crashT, dark }: { crashT: number; dark: boolean }) {
       <div className="absolute left-0 right-0 top-0 bg-black m0-letterbox" />
       <div className="absolute left-0 right-0 bottom-0 bg-black m0-letterbox" />
       {line && !dark && (
-        <div key={line.who} className="absolute left-0 right-0 bottom-[14vh] text-center px-6 intro-caption" style={{ fontFamily: 'var(--font-ui)' }}>
+        <div key={line.th} className="absolute left-0 right-0 bottom-[14vh] text-center px-6 intro-caption" style={{ fontFamily: 'var(--font-ui)' }}>
           <span className="text-[12px] tracking-[0.16em] mr-2" style={{ color: 'var(--signal-amber)' }}>
             {line.who}
           </span>

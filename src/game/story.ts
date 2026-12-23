@@ -234,8 +234,9 @@ export function prepScene(op: { archetype: Archetype; missionsDone: readonly str
   if (!c) return null;
   const seen = new Set(seenList(c));
   if (op.archetype === 'hive') {
-    const pre = sceneById('hive_pre');
-    if (pre && !seen.has(pre.id)) return pre;
+    // all five intel files read: Thana knows what the beacon is for, so the scene before the assault is a different one
+    const pre = sceneById((c.intelFound ?? 0) >= 5 ? 'hive_pre_truth' : 'hive_pre');
+    if (pre && !seen.has('hive_pre') && !seen.has('hive_pre_truth')) return pre;
     const recon = sceneById('hive_recon');
     if (recon && !seen.has(recon.id) && op.missionsDone.includes('recon')) return recon;
     return null;

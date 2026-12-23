@@ -156,6 +156,16 @@ for (let k = 1; k <= 5; k++) {
 }
 assert(S.pendingScenes().length === 0, 'expected 0 pending scenes after draining rank 1..6 and intel 1..5');
 
+// 6. Before the Hive: one pre-assault scene, the one that fits what the player has read
+C.abandonCampaign();
+const hive = C.newCampaign(5);
+const hiveOp = { archetype: 'hive' as const, missionsDone: [] };
+assert(S.prepScene(hiveOp)?.id === 'hive_pre', 'without all intel the Hive should open with hive_pre');
+hive.intelFound = 5;
+assert(S.prepScene(hiveOp)?.id === 'hive_pre_truth', 'with all intel the Hive should open with hive_pre_truth');
+S.markSeen('hive_pre_truth');
+assert(S.prepScene(hiveOp) === null, 'the Hive must not play both pre-assault scenes');
+
 if (errors.length) {
   console.error(`check-story FAILED (${errors.length} error(s)):`);
   for (const e of errors) console.error(' -', e);

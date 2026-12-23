@@ -60,7 +60,7 @@ export const MISSION0_INTERSECTION_ALONG = 50;
 
 export const MISSION0_STAGE_OBJECTIVE: Record<Mission0Stage, string> = {
   hospital_start: 'สลับกล้อง Thermal (1/2) แล้วพาดาวออกจากลานจอดรถโรงพยาบาล',
-  riverside_wave1: 'คุ้มกันดาวเดินตามถนนเลียบแม่น้ำกางมุ่งหน้าสู่สี่แยก',
+  riverside_wave1: 'คุ้มกันดาวเดินตามถนนเลียบแม่น้ำมุ่งหน้าสู่สี่แยก',
   intersection_prep: 'พบจ่าศักดิ์ที่สี่แยกรถตำรวจ — วางแนวกระสอบทราย FOB ก่อนรับมือฝูง',
   wave2_defense: 'ตั้งรับที่สี่แยกรถตำรวจ',
   wave3_miniboss: 'ต้านฝูงผู้ติดเชื้อมหาศาลไว้ — ฮ. กู้ภัยกำลังลงจอดที่สี่แยก!',
@@ -71,7 +71,7 @@ export const MISSION0_STAGE_OBJECTIVE: Record<Mission0Stage, string> = {
 /** HUD header for each stage: where the escape is (Mission 0 is one continuous run, no wave / day counter) */
 export const MISSION0_STAGE_PLACE: Record<Mission0Stage, string> = {
   hospital_start: 'ลานจอดรถโรงพยาบาล',
-  riverside_wave1: 'ถนนเลียบแม่น้ำกาง',
+  riverside_wave1: 'ถนนเลียบแม่น้ำ',
   intersection_prep: 'สี่แยกรถตำรวจ',
   wave2_defense: 'สี่แยกรถตำรวจ',
   wave3_miniboss: 'สี่แยกรถตำรวจ',

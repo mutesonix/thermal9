@@ -29,6 +29,9 @@ Antigravity can start S3–S7 with placeholder lines; S2 drops the real text int
 - After Mission 0 Thana is the commander: he talks over the radio and is never a squad member who can be deployed, promoted or killed (Tawan, 2026-12-22).
 - 23 miscarried fetuses from project "ต้นน้ำ" (Headwater). Nest bosses = siblings tagged ต้นน้ำ-01..23; Nam = ต้นน้ำ-17.
 - All real-world names are fictional: river "แม่น้ำกาง", agency "ศบฟ.", unnamed PM. Credits carry a fiction disclaimer.
+- Mission 0 is in Bangkok, on an unnamed riverside road. แม่น้ำกาง is Dao's home river in Chiang Rai only.
+- Running threads (2026-12-23): Dao's "ขอโทษนะ" in the crash is answered in the ending; form ศบฟ.-7 (rank 1, 5, partial-truth epilogue, post-credit); "burned already" (day 3, intel 3); the cot in room 402 (residential, smile epilogue); infected stop and turn towards Dao (Mission 0, day 14, 18, 20).
+- `hive_pre_truth` replaces `hive_pre` when all five intel files are found.
 - Music: intro/ending = Neon Elegy (`elegy`), boss = existing boss tracks (`SoundEngine.playMusic`).
 
 ## Briefs for Antigravity
