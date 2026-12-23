@@ -91,7 +91,7 @@ export function Mission0Hud({
         <div className="text-[10px] font-mono tracking-[0.16em]" style={{ color: 'var(--signal-amber)' }}>
           MISSION 0 · {MISSION0_STAGE_PLACE[m0.stage] || 'คืนแรก'}
         </div>
-        <div className="text-[13px] sm:text-[14px] font-medium mt-0.5" style={{ color: 'var(--text-main)' }}>
+        <div key={m0.objectiveTh} className="tac-wipe text-[13px] sm:text-[14px] font-medium mt-0.5" style={{ color: 'var(--text-main)' }}>
           {m0.objectiveTh}
         </div>
 
@@ -100,7 +100,7 @@ export function Mission0Hud({
             <button type="button" className="tp-chip px-3 py-1.5" onClick={() => engine.setOptic(snap.optic === 'whot' ? 'bhot' : 'whot')}>
               {m0.thermalToggled ? `กล้อง ${snap.optic.toUpperCase()} ✓` : 'ลองสลับกล้อง WHOT / BHOT'}
             </button>
-            <button type="button" className="aaa-btn-amber px-3.5 py-1.5 text-[11px] tracking-[0.12em]" onClick={() => engine.advanceMission0FromHospital()}>
+            <button type="button" data-feel="go" className="aaa-btn-amber tac-go px-3.5 py-1.5 text-[11px] tracking-[0.12em]" onClick={() => engine.advanceMission0FromHospital()}>
               พาดาวหนี ▶
             </button>
           </div>
@@ -108,7 +108,7 @@ export function Mission0Hud({
 
         {m0.stage === 'intersection_prep' && !m0.pendingBeat && (
           <div className="flex flex-wrap gap-2 mt-2">
-            <button type="button" className="aaa-btn-amber px-3.5 py-1.5 text-[11px] tracking-[0.12em]" onClick={() => engine.placeMission0Sandbags()}>
+            <button type="button" data-feel="go" className="aaa-btn-amber tac-go px-3.5 py-1.5 text-[11px] tracking-[0.12em]" onClick={() => engine.placeMission0Sandbags()}>
               วางกระสอบทราย ▶
             </button>
           </div>
@@ -132,7 +132,7 @@ export function Mission0Hud({
 
       {/* the only controls: point targets (Thana shoots them) and a grenade */}
       {!m0.pendingBeat && m0.stage !== 'hospital_start' && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[65] flex items-center gap-2 pointer-events-auto" style={{ fontFamily: 'var(--font-ui)' }}>
+        <div className="tac-up fixed bottom-5 left-1/2 -translate-x-1/2 z-[65] flex items-center gap-2 pointer-events-auto" style={{ fontFamily: 'var(--font-ui)' }}>
           <div className="px-3 py-2 border text-[12px]" style={{ background: 'rgba(6,8,10,0.72)', borderColor: 'var(--border-hair)', color: 'var(--text-muted)' }}>
             <span style={{ color: 'var(--text-main)' }}>คลิกซ้ายค้าง</span> ชี้เป้าให้ธนายิง
           </div>
@@ -147,7 +147,7 @@ export function Mission0Hud({
               color: armed ? 'var(--signal-amber)' : 'var(--text-main)',
             }}
           >
-            {armed ? 'คลิกจุดที่จะขว้าง' : 'ขว้างระเบิด'} <span className="font-mono opacity-70">G ×{frags}</span>
+            <span key={String(armed)} className={armed ? 'tac-drop inline-block' : undefined}>{armed ? 'คลิกจุดที่จะขว้าง' : 'ขว้างระเบิด'}</span> <span className="font-mono opacity-70">G ×{frags}</span>
           </button>
         </div>
       )}

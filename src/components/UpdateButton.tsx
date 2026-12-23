@@ -106,7 +106,7 @@ export function DesktopUpdateWidget() {
 
   return (
     <div
-      className="fixed bottom-3 left-3 z-[95] w-[min(320px,calc(100vw-24px))] border p-3 shadow-2xl"
+      className="tac-left fixed bottom-3 left-3 z-[95] w-[min(320px,calc(100vw-24px))] border p-3 shadow-2xl"
       style={{
         fontFamily: 'var(--font-ui)',
         background: 'rgba(8, 9, 9, 0.94)',

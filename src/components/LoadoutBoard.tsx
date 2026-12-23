@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CATEGORY_CLASS, CLASSES, CLASS_STYLE, ECONOMY, MK_TIERS, SOLDIER_PERKS, WEAPON_BY_ID, categoryColor, classSkillsFor } from '../config/balance';
+import { CLASS_STYLE, ECONOMY, MK_TIERS, SOLDIER_PERKS, WEAPON_BY_ID, categoryColor, classSkillsFor } from '../config/balance';
 import { computeEffectiveWeaponStats, getRankDef, getXpProgress } from '../game/combat';
 import type { GameEngine } from '../game/engine';
 import { WEAPON_TIERS } from '../game/meta';
@@ -7,6 +7,9 @@ import type { UISnapshot, WeaponInstance } from '../game/types';
 import { OperatorPortraitSvg, WeaponCardSvg } from '../art/tacticalSvg';
 import { Icon, type IconName } from '../art/uiIcons';
 import { ClassIcon } from '../art/classIcon';
+import { CAT_TH, CLASS_TH, FIT } from './armory/gunStats';
+import { soldierName } from './hud/soldierName';
+import { TacAlt } from './Tac';
 
 /**
  * Squad loadout board (round 16 revamp).
@@ -21,7 +24,6 @@ import { ClassIcon } from '../art/classIcon';
  */
 type Drag = { from: 'storage'; uid: string } | { from: 'op'; uid: string; opId: number };
 
-const CAT_TH: Record<string, string> = { HANDGUN: 'ปืนพก', SMG: 'ปืนกลมือ', AR: 'ไรเฟิล', SHOTGUN: 'ลูกซอง', SNIPER: 'ซุ่มยิง', LMG: 'ปืนกล', LAUNCHER: 'เครื่องยิงระเบิด' };
 const LONG_PRESS_MS = 220;
 const MOUSE_SLOP = 5;
 
@@ -31,13 +33,15 @@ export function LoadoutBoard({
   selectedUid,
   onSelect,
   onGunsmith,
+  onShop,
 }: {
   snap: UISnapshot;
   engine: GameEngine;
   selectedUid: string | null;
   onSelect: (uid: string) => void;
-  /** open the full-screen Gunsmith for this weapon (falls back to selecting it) */
-  onGunsmith?: (uid: string) => void;
+  /** open the full-screen Gunsmith for this weapon */
+  onGunsmith: (uid: string) => void;
+  onShop?: () => void;
 }) {
   const [drag, setDragState] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -45,6 +49,8 @@ export function LoadoutBoard({
   const overRef = useRef<string | null>(null);
   const [ghost, setGhost] = useState<{ x: number; y: number; baseId: string } | null>(null);
   const [scrap, setScrap] = useState<string | null>(null);
+  /** the soldier whose skill list is open */
+  const [skillsOf, setSkillsOf] = useState<number | null>(null);
   const scrapBarRef = useRef<HTMLDivElement>(null);
   const handlers = useRef<Record<string, (d: Drag) => void>>({});
   const suppressClick = useRef(false);
@@ -151,214 +157,186 @@ export function LoadoutBoard({
 
   return (
     <div className="flex flex-col gap-4 select-none">
-      <div className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-        ลากปืนไปวางบนการ์ดทหาร = ติดตั้ง · ลากระหว่างทหาร = สลับ · ลากลงคลัง = ถอด · ลากลงถัง DISMANTLE หรือกด ⌫ = แยกชิ้นส่วน
-        <span style={{ color: 'var(--text-dim)' }}> · iPad / iPhone: แตะค้างที่ปืนครู่หนึ่งแล้วลาก</span>
-      </div>
-
       {/* ── soldiers: the person leads, the gun is one of their slots ───── */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3 gap-2">
         {snap.operators.map((op, i) => {
           const rank = getRankDef(op.level);
-          const cls = CLASSES[op.unitClass];
           const accent = CLASS_STYLE[op.unitClass].accent;
           const def = op.weapon ? WEAPON_BY_ID[op.weapon.baseId] : null;
           const st = op.weapon ? computeEffectiveWeaponStats(op.weapon, op, snap.doctrines, false) : null;
           const zid = `op:${op.id}`;
-          const gunColor = def ? categoryColor(def.category) : accent;
           const xp = getXpProgress(op.level, op.xp);
           const hp = Math.max(0, Math.round(op.hp ?? 100));
-          const hpColor = op.wounded || hp < 35 ? 'var(--accent-crimson)' : hp < 70 ? 'var(--signal-amber)' : 'var(--signal-ok)';
+          const hpColor = op.wounded || hp < 35 ? 'var(--signal-danger)' : hp < 70 ? 'var(--signal-amber)' : 'var(--signal-ok)';
+          const skills = classSkillsFor(op.unitClass);
+          const known = skills.filter((s) => op.level >= s.level).length + op.perks.length;
+          const open = skillsOf === op.id;
           return (
             <div
               key={op.id}
               {...zone(zid, (d) => (d.from === 'storage' ? engine.equipWeapon(op.id, d.uid) : d.opId !== op.id && engine.swapWeapons(d.opId, op.id)))}
-              className="tp-item tp-reveal p-0 flex flex-col transition-[outline,background] overflow-hidden"
-              data-on={!!op.weapon && selectedUid === op.weapon.uid}
-              style={{ ['--i' as string]: i, boxShadow: `inset 3px 0 0 ${accent}`, ...hot(zid) }}
+              className="tp-item tp-reveal flex flex-col transition-[outline,background]"
+              style={{ ['--i' as string]: i, ...hot(zid) }}
             >
-              {/* dossier: portrait + identity */}
               <div className="flex gap-3 p-3 pb-2.5">
-                <div className="relative shrink-0">
-                  <OperatorPortraitSvg seed={op.portraitSeed} level={op.level} unitClass={op.unitClass} optic={snap.optic} className="w-[84px] h-[104px]" />
-                  <span
-                    className="absolute left-0 bottom-0 flex items-center justify-center w-7 h-7"
-                    style={{ background: 'rgba(5,5,5,0.85)', borderTop: `1px solid ${accent}`, borderRight: `1px solid ${accent}` }}
-                    title={cls.name}
-                  >
-                    <ClassIcon cls={op.unitClass} size={18} />
-                  </span>
-                  {op.wounded && (
-                    <span className="absolute right-0 top-0 px-1 text-[9px] tracking-[0.12em]" style={{ background: 'var(--accent-crimson)', color: '#000' }}>
-                      WIA
+                <OperatorPortraitSvg seed={op.portraitSeed} level={op.level} unitClass={op.unitClass} optic={snap.optic} className="w-[74px] h-[90px]" />
+                <div className="min-w-0 flex-1 flex flex-col gap-1.5">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[16px] truncate" style={{ fontWeight: 500 }}>
+                      {soldierName(op.callsign).name}
                     </span>
-                  )}
-                </div>
-                <div className="min-w-0 flex-1 flex flex-col gap-1">
-                  <div className="flex items-baseline gap-2 min-w-0">
-                    <span className="tp-num text-[13px]" style={{ color: 'var(--signal-amber)' }}>{rank.code}</span>
-                    <span className="text-[15px] truncate" style={{ fontWeight: 500 }}>{op.callsign}</span>
+                    <span className="text-[12px] shrink-0" style={{ color: 'var(--signal-amber)' }}>
+                      {rank.code}
+                    </span>
+                    {op.wounded && (
+                      <span className="ml-auto shrink-0 text-[12px]" style={{ color: 'var(--signal-danger)' }}>
+                        บาดเจ็บ
+                      </span>
+                    )}
                   </div>
-                  <div className="tp-label flex flex-wrap items-center gap-x-2.5 gap-y-0.5" style={{ color: accent }}>
-                    <span>{cls.name}</span>
-                    <span className="inline-flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
-                      <Icon name="kills" size={11} /> {op.kills}
+                  <div className="text-[12.5px] flex items-center gap-1.5">
+                    <ClassIcon cls={op.unitClass} size={16} /> {CLASS_TH[op.unitClass]}
+                    <span className="ml-auto inline-flex items-center gap-1" style={{ color: 'var(--text-muted)' }} title="ฆ่าแล้ว">
+                      <Icon name="kills" size={13} /> {op.kills}
                     </span>
                   </div>
-                  <Bar icon="hp" label={`HP ${hp}`} pct={hp} color={hpColor} />
-                  <Bar icon="xp" label={xp.pct >= 100 ? `LV ${op.level} · MAX` : `LV ${op.level} · ${xp.currentInTier}/${xp.tierSpan} XP`} pct={xp.pct} color="var(--signal-amber)" />
-                  <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                    {op.perks.map((pid) => {
-                      const perk = SOLDIER_PERKS.find((p) => p.id === pid);
-                      return (
-                        <span key={pid} title={perk ? `${perk.thaiName} · ${perk.desc}` : pid} className="inline-flex items-center gap-1 text-[9.5px] tracking-[0.1em] px-1.5 py-0.5 border" style={{ borderColor: 'var(--signal-amber)', color: 'var(--signal-amber)' }}>
-                          <Icon name="perk" size={10} /> {perk?.name ?? pid}
-                        </span>
-                      );
-                    })}
-                    {classSkillsFor(op.unitClass).map((sk) => {
-                      const on = op.level >= sk.level;
-                      return (
-                        <span
-                          key={sk.id}
-                          title={sk.th}
-                          className="text-[9.5px] tracking-[0.1em] px-1.5 py-0.5 border"
-                          style={{ borderColor: on ? accent : 'var(--border-hair)', color: on ? accent : 'var(--text-dim)' }}
-                        >
-                          {sk.name}
-                          {!on && ` · LV${sk.level}`}
-                        </span>
-                      );
-                    })}
-                  </div>
+                  <Bar icon="hp" label={`${hp} HP`} pct={hp} color={hpColor} />
+                  <Bar icon="xp" label={`LV ${op.level}`} pct={xp.pct} color="var(--signal-amber)" title={xp.pct >= 100 ? 'พร้อมเลื่อนยศ' : `${xp.currentInTier}/${xp.tierSpan} XP`} />
                 </div>
               </div>
 
-              {/* carried gear: primary weapon slot */}
-              <div className="px-3 pb-3">
-                <div className="tp-label flex items-center gap-1.5 mb-1">
-                  <Icon name="gun" size={12} /> PRIMARY · อาวุธหลัก
-                </div>
+              {/* carried gun */}
+              <div className="px-3">
                 {op.weapon && def && st ? (
                   <div
+                    key={op.weapon.uid}
                     {...dragSource({ from: 'op', uid: op.weapon.uid, opId: op.id }, op.weapon.baseId)}
                     onClick={click(() => onSelect(op.weapon!.uid))}
-                    className="relative cursor-grab active:cursor-grabbing border flex items-center gap-2.5 px-2 py-1.5"
-                    style={{ touchAction: 'pan-y', WebkitTouchCallout: 'none', borderColor: 'var(--border-hair)', background: 'rgba(255,255,255,0.025)', borderLeft: `2px solid ${gunColor}` }}
-                    title="ลากเพื่อสลับ / ถอด / แยกชิ้นส่วน · คลิกเพื่อเปิดช่างปืน"
+                    className="tac-left relative cursor-grab active:cursor-grabbing border flex items-center gap-3 px-2.5 py-2"
+                    style={{
+                      touchAction: 'pan-y',
+                      WebkitTouchCallout: 'none',
+                      borderColor: selectedUid === op.weapon.uid ? 'var(--signal-amber)' : 'var(--border-hair)',
+                      background: selectedUid === op.weapon.uid ? 'var(--signal-amber-bg)' : 'rgba(255,255,255,0.025)',
+                    }}
+                    title="ลากไปให้คนอื่น ลากลงคลัง หรือแตะเพื่อดูรายละเอียด"
                   >
-                    <WeaponCardSvg weaponId={op.weapon.baseId} optic={snap.optic} attachments={op.weapon.attachments} className="w-[132px] h-11 shrink-0 pointer-events-none" />
+                    <WeaponCardSvg weaponId={op.weapon.baseId} optic={snap.optic} attachments={op.weapon.attachments} className="w-[128px] h-[46px] shrink-0 pointer-events-none" />
                     <div className="min-w-0 flex-1">
-                      <div className="text-[12.5px] truncate" style={{ fontWeight: 500 }}>
-                        {def.name} <span style={{ color: 'var(--text-muted)' }}>Mk.{MK_TIERS[op.weapon.mk].roman}</span>
-                        {op.weapon.tier && <span style={{ color: 'var(--text-muted)' }}> · {WEAPON_TIERS[op.weapon.tier].code}</span>}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-2.5 text-[10.5px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                        <span className="inline-flex items-center gap-1"><Icon name="hit" size={10} />{st.baseHitPct}%</span>
-                        <span className="inline-flex items-center gap-1"><Icon name="pen" size={10} />{st.pen}</span>
-                        <span className="inline-flex items-center gap-1"><Icon name="range" size={10} />{st.range}m</span>
-                        <span className="inline-flex items-center gap-1"><Icon name="mod" size={10} />{op.weapon.attachments.length}/{st.attachmentSlots}</span>
-                      </div>
-                      <div
-                        className="tp-label mt-0.5"
-                        style={{ color: st.proficiency === 'PENALTY' ? 'var(--accent-crimson)' : st.proficiency === 'OPTIMAL' ? accent : undefined }}
-                      >
-                        {CAT_TH[def.category] ?? def.category} · {st.proficiency === 'PENALTY' ? 'ผิดสาย −HIT' : st.proficiency === 'OPTIMAL' ? 'ตรงสาย' : 'ใช้ได้'}
+                      <div className="text-[13px] truncate">{def.name}</div>
+                      <div className="text-[12px] mt-0.5 flex flex-wrap gap-x-2.5" style={{ color: 'var(--text-muted)' }}>
+                        <span>Mk.{MK_TIERS[op.weapon.mk].roman}</span>
+                        <span className="inline-flex items-center gap-1" title="ของแต่ง">
+                          <Icon name="mod" size={12} />
+                          {op.weapon.attachments.length}/{st.attachmentSlots}
+                        </span>
+                        <span style={{ color: FIT[st.proficiency].color }}>{FIT[st.proficiency].th.split(' ')[0]}</span>
+                        {op.weapon.tier && <span>{WEAPON_TIERS[op.weapon.tier].code}</span>}
                       </div>
                     </div>
                   </div>
                 ) : (
-                  <div className="text-[11px] py-4 text-center border border-dashed flex items-center justify-center gap-2" style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)' }}>
-                    <Icon name="gun" size={14} /> UNARMED · ลากปืนมาวางตรงนี้
+                  <div className="text-[13px] py-5 border border-dashed flex items-center justify-center gap-2" style={{ borderColor: 'var(--signal-danger)', color: 'var(--signal-danger)' }}>
+                    <Icon name="gun" size={18} /> ไม่มีปืน ลากปืนมาวางตรงนี้
                   </div>
                 )}
-
-                <div className="flex flex-wrap gap-1 justify-end mt-2">
-                  {armed && (
-                    <button className="tp-chip !py-1 inline-flex items-center gap-1" onClick={() => engine.equipWeapon(op.id, armed.uid)}>
-                      <Icon name="gun" size={11} /> EQUIP ← {WEAPON_BY_ID[armed.baseId]?.name.split(' ')[0]}
-                    </button>
-                  )}
-                  {op.weapon && (
-                    <>
-                      <button onClick={() => (onGunsmith ?? onSelect)(op.weapon!.uid)} className="tp-chip !py-1 inline-flex items-center gap-1">
-                        <Icon name="mod" size={11} /> Gunsmith
-                      </button>
-                      <button onClick={() => engine.unequipWeapon(op.id)} className="tp-chip !py-1 inline-flex items-center gap-1">
-                        <Icon name="unequip" size={11} /> Unequip
-                      </button>
-                      <button
-                        onClick={() => setScrap(op.weapon!.uid)}
-                        className="tp-chip !py-1 inline-flex items-center gap-1"
-                        style={{ color: 'var(--accent-crimson)', borderColor: 'var(--accent-crimson)' }}
-                      >
-                        <Icon name="dismantle" size={11} /> Dismantle
-                      </button>
-                    </>
-                  )}
-                </div>
               </div>
+
+              <div className="flex items-stretch gap-1.5 px-3 py-2.5">
+                {armed && (
+                  <TacAlt icon="gun" color="var(--signal-amber)" className="flex-1" onClick={() => engine.equipWeapon(op.id, armed.uid)}>
+                    ถือ {WEAPON_BY_ID[armed.baseId]?.name.split(' ')[0]}
+                  </TacAlt>
+                )}
+                {op.weapon && (
+                  <>
+                    <TacAlt icon="mods" onClick={() => onGunsmith(op.weapon!.uid)}>
+                      แต่งปืน
+                    </TacAlt>
+                    <TacAlt icon="unequip" onClick={() => engine.unequipWeapon(op.id)}>
+                      ถอด
+                    </TacAlt>
+                  </>
+                )}
+                <button type="button" onClick={() => setSkillsOf(open ? null : op.id)} aria-expanded={open} className="ml-auto text-[12.5px] px-1.5 inline-flex items-center gap-1.5 hover:underline" style={{ color: open ? accent : 'var(--text-muted)' }}>
+                  <Icon name="perk" size={14} /> ทักษะ {known}/{skills.length + op.perks.length}
+                </button>
+              </div>
+              {open && (
+                <ul className="px-3 pb-3 flex flex-col gap-1.5 text-[12px] leading-snug tp-fade">
+                  {op.perks.map((pid) => {
+                    const perk = SOLDIER_PERKS.find((p) => p.id === pid);
+                    return (
+                      <li key={pid} className="flex gap-2">
+                        <Icon name="perk" size={14} color="var(--signal-amber)" className="mt-0.5 w-[34px]" />
+                        <span>
+                          {perk?.thaiName} · <span style={{ color: 'var(--text-muted)' }}>{perk?.desc}</span>
+                        </span>
+                      </li>
+                    );
+                  })}
+                  {skills.map((sk) => {
+                    const on = op.level >= sk.level;
+                    return (
+                      <li key={sk.id} className="flex gap-2" style={{ color: on ? undefined : 'var(--text-dim)' }}>
+                        <span className="shrink-0 w-[34px]" style={{ color: on ? accent : undefined }}>
+                          LV {sk.level}
+                        </span>
+                        <span>{sk.th}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
           );
         })}
       </div>
-      {/* ── storage rack + dismantle bin ─────────────────────────── */}
-      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_170px] gap-2">
-        <div
-          {...zone('storage', (d) => d.from === 'op' && engine.unequipWeapon(d.opId))}
-          className="p-2.5 border transition-[outline,background]"
-          style={{ borderColor: 'var(--border-hair)', ...hot('storage') }}
-        >
-          <div className="flex items-baseline justify-between mb-2">
-            <span className="tp-label inline-flex items-center gap-1.5"><Icon name="storage" size={12} /> STORAGE · ปืนที่ไม่มีคนถือ</span>
-            <span className="tp-num text-[16px]">{String(snap.inventoryWeapons.length).padStart(2, '0')}</span>
+
+      {/* ── gun rack + scrap bin ─────────────────────────── */}
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_150px] gap-2">
+        <div {...zone('storage', (d) => d.from === 'op' && engine.unequipWeapon(d.opId))} className="p-3 border transition-[outline,background]" style={{ borderColor: 'var(--border-hair)', ...hot('storage') }}>
+          <div className="flex items-center gap-2 mb-2.5 text-[14px]">
+            <Icon name="storage" size={17} /> ปืนในคลัง
+            <span style={{ color: 'var(--text-muted)' }}>{snap.inventoryWeapons.length}</span>
           </div>
           {snap.inventoryWeapons.length === 0 && (
-            <div className="text-[11px] py-3" style={{ color: 'var(--text-dim)' }}>
-              ว่าง · ซื้อปืนที่หน้า Requisition หรือลากปืนของทหารมาเก็บ
+            <div className="text-[13px] py-3 flex flex-wrap items-center gap-3" style={{ color: 'var(--text-muted)' }}>
+              ยังไม่มีปืนสำรอง
+              {onShop && (
+                <TacAlt icon="shop" onClick={onShop}>
+                  ไปซื้อปืน
+                </TacAlt>
+              )}
             </div>
           )}
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2">
             {snap.inventoryWeapons.map((w) => {
               const def = WEAPON_BY_ID[w.baseId];
               const on = selectedUid === w.uid;
-              const color = def ? categoryColor(def.category) : 'var(--border-hair)';
               return (
                 <div
                   key={w.uid}
                   {...dragSource({ from: 'storage', uid: w.uid }, w.baseId)}
                   onClick={click(() => onSelect(w.uid))}
-                  className="relative cursor-grab active:cursor-grabbing px-2 pt-1.5 pb-2 border"
+                  className="tac-lock relative cursor-grab active:cursor-grabbing px-2.5 pt-2 pb-2 border hover:bg-white/[0.04]"
                   style={{
                     touchAction: 'pan-y',
                     WebkitTouchCallout: 'none',
-                    borderColor: on ? 'var(--text-main)' : 'var(--border-hair)',
-                    borderTop: `2px solid ${color}`,
-                    background: on ? 'rgba(255,255,255,0.06)' : undefined,
+                    borderColor: on ? 'var(--signal-amber)' : 'var(--border-hair)',
+                    background: on ? 'var(--signal-amber-bg)' : undefined,
                   }}
                 >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="tp-label truncate" style={{ color }}>
-                      {def ? CLASSES[CATEGORY_CLASS[def.category]].shortTag : ''} · {CAT_TH[def?.category ?? ''] ?? def?.category}
-                      {w.tier ? ` · ${WEAPON_TIERS[w.tier].code}` : ''}
+                  <div className="flex items-center gap-1.5 text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+                    {def && <Icon name={`cat-${def.category}`} size={15} color={categoryColor(def.category)} />}
+                    <span className="truncate">{def ? CAT_TH[def.category] : ''}</span>
+                    <span className="ml-auto shrink-0">
+                      Mk.{MK_TIERS[w.mk].roman}
+                      {w.tier ? ` ${WEAPON_TIERS[w.tier].code}` : ''}
                     </span>
-                    <button
-                      title="แยกชิ้นส่วน"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setScrap(w.uid);
-                      }}
-                      className="shrink-0 px-1.5 leading-none text-[13px]"
-                      style={{ color: 'var(--accent-crimson)' }}
-                    >
-                      ⌫
-                    </button>
                   </div>
-                  <WeaponCardSvg weaponId={w.baseId} optic={snap.optic} attachments={w.attachments} className="w-full h-14 my-0.5 pointer-events-none" />
-                  <div className="text-[11.5px] truncate">
-                    {def?.name} <span style={{ color: 'var(--text-muted)' }}>Mk.{MK_TIERS[w.mk].roman}</span>
-                  </div>
+                  <WeaponCardSvg weaponId={w.baseId} optic={snap.optic} attachments={w.attachments} className="w-full h-[54px] my-1 pointer-events-none" />
+                  <div className="text-[12.5px] truncate">{def?.name}</div>
                 </div>
               );
             })}
@@ -366,38 +344,33 @@ export function LoadoutBoard({
         </div>
         <div
           {...zone('scrap', (d) => setScrap(d.uid))}
-          className="p-2.5 border border-dashed flex flex-col items-center justify-center text-center gap-1 min-h-[86px] transition-[outline,background]"
-          style={{ borderColor: 'var(--accent-crimson)', color: 'var(--accent-crimson)', ...hot('scrap') }}
+          className="p-3 border border-dashed flex md:flex-col items-center justify-center text-center gap-2 min-h-[72px] text-[12.5px] transition-[outline,background]"
+          style={{ borderColor: 'var(--signal-danger)', color: 'var(--signal-danger)', ...hot('scrap') }}
         >
-          <Icon name="dismantle" size={24} />
-          <span className="text-[11px] tracking-[0.12em]">DISMANTLE</span>
-          <span className="text-[10px]" style={{ color: 'var(--text-dim)' }}>
-            ลากปืนมาเพื่อแยกชิ้นส่วน
-          </span>
+          <Icon name="dismantle" size={26} strokeWidth={1.3} />
+          ลากปืนมาทิ้งที่นี่ เพื่อแยกชิ้นส่วน
         </div>
       </div>
 
       {scrapW && scrapDef && (
-        <div ref={scrapBarRef} className="flex flex-wrap items-center gap-3 p-2.5 border tp-fade" style={{ borderColor: 'var(--accent-crimson)' }}>
+        <div ref={scrapBarRef} className="flex flex-wrap items-center gap-3 p-3 border tac-drop" style={{ borderColor: 'var(--signal-danger)', background: 'var(--signal-danger-bg)' }}>
           <WeaponCardSvg weaponId={scrapW.baseId} optic={snap.optic} className="w-28 h-10 shrink-0" />
-          <span className="text-[12px] flex-1 min-w-[200px]">
-            แยกชิ้นส่วน {scrapDef.name} Mk.{MK_TIERS[scrapW.mk].roman}? ได้ +{ECONOMY.dismantleWeaponSalvage(scrapDef.cost, scrapW.mk)} Salvage · +1 Part
-            {scrapW.attachments.length > 0 && ' · ของแต่งบนปืนกลับเข้าคลัง'}
-            {scrapW.tier && ' · ⚠ ปืน Vault'}
+          <span className="text-[13px] leading-snug flex-1 min-w-[200px]">
+            แยกชิ้นส่วน {scrapDef.name} Mk.{MK_TIERS[scrapW.mk].roman} ได้ {ECONOMY.dismantleWeaponSalvage(scrapDef.cost, scrapW.mk)} Salvage + 1 Part
+            {scrapW.attachments.length > 0 && ' ของแต่งกลับเข้าคลัง'}
+            {scrapW.tier && <span style={{ color: 'var(--signal-danger)' }}> ปืนนี้เป็นของถาวรใน Vault</span>}
           </span>
-          <button
-            className="tp-chip"
-            style={{ color: 'var(--accent-crimson)', borderColor: 'var(--accent-crimson)' }}
+          <TacAlt
+            icon="dismantle"
+            color="var(--signal-danger)"
             onClick={() => {
               engine.scrapWeapon(scrapW.uid);
               setScrap(null);
             }}
           >
-            CONFIRM
-          </button>
-          <button className="tp-chip" onClick={() => setScrap(null)}>
-            CANCEL
-          </button>
+            แยกชิ้นส่วน
+          </TacAlt>
+          <TacAlt onClick={() => setScrap(null)}>เก็บไว้</TacAlt>
         </div>
       )}
 
@@ -414,14 +387,14 @@ export function LoadoutBoard({
   );
 }
 
-function Bar({ icon, label, pct, color }: { icon: IconName; label: string; pct: number; color: string }) {
+function Bar({ icon, label, pct, color, title }: { icon: IconName; label: string; pct: number; color: string; title?: string }) {
   return (
-    <div className="flex items-center gap-1.5">
-      <Icon name={icon} size={11} color={color} />
-      <div className="flex-1 h-[5px]" style={{ background: 'rgba(255,255,255,0.08)' }}>
-        <div className="h-full" style={{ width: `${Math.max(0, Math.min(100, pct))}%`, background: color }} />
+    <div className="flex items-center gap-2" title={title}>
+      <Icon name={icon} size={13} color={color} />
+      <div className="flex-1 h-[5px]" style={{ background: 'rgba(255,255,255,0.1)' }}>
+        <div className="tac-grow tac-slide h-full" style={{ width: `${Math.max(0, Math.min(100, pct))}%`, background: color }} />
       </div>
-      <span className="text-[9.5px] tabular-nums tracking-[0.06em] w-[118px] text-right truncate" style={{ color: 'var(--text-muted)' }}>
+      <span className="text-[12px] tabular-nums w-[48px] text-right" style={{ color: 'var(--text-muted)' }}>
         {label}
       </span>
     </div>

@@ -7,8 +7,9 @@
  *    scrounge (reloads take far longer) until the next resupply or a bought ammo crate.
  *  - ENGINEER (retrained Machine Gunner) builds a turret over 2-5 cleared waves.
  *  - DEMO / Bomb Planter (retrained Breacher) plants mines on the field; nerfed to pistol and SMG only.
+ *  - Medkits are bought from day 1; MEDIC (retrained Rifleman) comes late and treats the team without them.
  */
-import type { WeaponCategory } from './balance';
+import type { SoldierClassId, WeaponCategory } from './balance';
 
 export type FobUpgradeId = 'barracks' | 'bunker' | 'locker';
 
@@ -78,6 +79,35 @@ export const MAG_COST: Record<WeaponCategory, number> = {
   LAUNCHER: 0.5,
 };
 
+// ------------------------------------------------------------------------------------------------- first aid
+/** Bought medkits: patch a soldier up during a side op, or put a wounded one back on the line at the FOB */
+export const MEDKIT = {
+  COST: 60,
+  CAP: 6,
+  /** how many a team carries into one side op */
+  PER_OP: 3,
+  HEAL: 50,
+  /** seconds of treatment; whoever is doing it can't shoot meanwhile
+   *  (2.5 s made squads die more often than no medkit at all: `bun run check:medic odds`) */
+  TIME: 1.2,
+};
+
+/** MEDIC's own aid bag: refilled for every side op, costs no medkits */
+export const MEDIC = {
+  CHARGES: 4,
+  HEAL: 45,
+  TIME: 1.2,
+  /** goes to a teammate under this HP, no further away than this many metres */
+  BELOW_HP: 80,
+  RANGE: 14,
+  /** treatment starts within this many metres; gives up if the patient can't be reached in time (s) */
+  REACH: 1.7,
+  GIVE_UP: 5,
+  /** pause between two patients (s) */
+  REST: 1,
+  STABILIZE_HP: 20,
+};
+
 // ---------------------------------------------------------------------------------------- specialist classes
 export const SPECIALIST_RULES = {
   /** main wave the retraining opens (after the wave-10 boss) */
@@ -87,7 +117,13 @@ export const SPECIALIST_RULES = {
   RETRAIN_COST: 300,
   MAX_TURRETS: 4,
   MINES_PER_DEMO: 3,
+  /** the medic opens a little earlier: day 9, SGT (campaign: from the boss day of tier-3 districts) */
+  MEDIC_UNLOCK_WAVE: 9,
+  MEDIC_MIN_LEVEL: 4,
 };
+export const SPECIALIST_ORDER: SoldierClassId[] = ['MEDIC', 'ENGINEER', 'DEMO'];
+export const specialistUnlock = (cls: SoldierClassId) => (cls === 'MEDIC' ? SPECIALIST_RULES.MEDIC_UNLOCK_WAVE : SPECIALIST_RULES.UNLOCK_WAVE);
+export const specialistMinLevel = (cls: SoldierClassId) => (cls === 'MEDIC' ? SPECIALIST_RULES.MEDIC_MIN_LEVEL : SPECIALIST_RULES.MIN_LEVEL);
 
 export type TurretId = 'SENTRY' | 'CANNON' | 'ROCKET';
 

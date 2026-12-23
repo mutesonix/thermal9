@@ -19,6 +19,9 @@ import type { ThermalEvent } from '../game/types';
 import type { Alley } from '../game/nav';
 import { buildEnvironment3D, type EnvironmentHandles } from './environment';
 import { buildMapFortifications, MAP_HIGHWAY_FOB } from './procedural/maps';
+import { fobFortKit, loadFobAssets } from './fob/fobAssets';
+import { FobField, SHOW_TIME, type FobEvent } from './fob/fobField';
+import { fobState, type FobState } from '../game/fobState';
 import { buildSceneDressing, type DressingHandles } from './procedural/dressing';
 import {
   GlbAircraft,
@@ -670,7 +673,7 @@ export class DroneRenderer {
     this.modelMats = createSharedModelMaterials(this.reg);
     this.envHandles = buildEnvironment3D(this.scene, this.reg);
     // Procedural fortification kit + seeded map layout (HESCO, jersey, tyres, sandbags)
-    buildMapFortifications(this.scene, this.reg, MAP_HIGHWAY_FOB);
+    buildMapFortifications(this.scene, this.reg, MAP_HIGHWAY_FOB, fobFortKit());
     this.dressing = buildSceneDressing(this.scene, this.reg);
     this.envHandles.fobWall.forEach((m) => (m.visible = false));
     this.envHandles.jerseyBarriers.visible = false;
@@ -949,6 +952,13 @@ export class DroneRenderer {
     ]);
     const { city, forest } = ground;
     if (this.disposed) return;
+    const fobAssets = await loadFobAssets().catch((err) => (console.warn('[GLB] FOB structures skipped', err), null));
+    if (this.disposed) return;
+    if (fobAssets) {
+      this.fobField = new FobField(this.reg, fobAssets);
+      this.scene.add(this.fobField.group);
+      this.syncFobUpgrades(0);
+    }
     const kit = await loadStreetKit().catch(() => null);
     if (this.disposed) return;
     this.glbVehicles.populate(this.scene, kit, this.alleys);
@@ -1096,7 +1106,7 @@ export class DroneRenderer {
         this.rain!.visible = false;
         this.spawnCoolingDecal(0, -20, 1, 0.7, 0.2, 30, this.craterTex, 0, 0x14130f);
         this.spawnCoolingCorpse(0, -20, 1, 0, 1, false);
-        const swatches = materialSwatches([...collectMaterials(this), new THREE.SpriteMaterial({ map: this.wispTex[0], transparent: true, depthWrite: false })]);
+        const swatches = materialSwatches([...collectMaterials(this), ...(this.fobField?.materials ?? []), new THREE.SpriteMaterial({ map: this.wispTex[0], transparent: true, depthWrite: false })]);
         dropSwatches = swatches.dispose;
         bench.add(swatches.group);
         scene.add(bench);
@@ -1605,6 +1615,7 @@ export class DroneRenderer {
     this.processThermalEvents();
     this.syncOperators(realDt);
     this.syncFieldObjects();
+    this.syncFobUpgrades(realDt);
     this.syncArena(realDt);
     this.syncEnemies();
     this.syncProjectilesAndAcid();
@@ -2760,7 +2771,8 @@ export class DroneRenderer {
           x: op.x,
           z: op.z,
           yaw: rig.currentYaw,
-          reloading: isReloading,
+          // hands busy with a dressing read like the reload at drone height
+          reloading: isReloading || (!!op.treating && op.treating.left < op.treating.total),
           fired: op.muzzleFlash > 0,
           hp: op.hp,
           handgun: cat === 'HANDGUN',
@@ -2934,6 +2946,56 @@ export class DroneRenderer {
     }
   }
 
+  // ---- bought upgrades stand on the FOB (what goes up where: fob/fobStructures.ts) --------------------------
+  private fobField: FobField | null = null;
+  /** structures built since the armory was opened, waiting to be shown */
+  private fobShow: FobEvent[] = [];
+  /** the player is looking over the base (B), or the drone is showing a new structure for `t` more seconds */
+  private baseLook: { x: number; z: number; pitch: number; zoom: number; t: number } | null = null;
+
+  private readonly fobDust = (x: number, y: number, z: number) => {
+    this.spawnSmokePuff(x, y, z, (Math.random() - 0.5) * 1.6, 0.5 + Math.random() * 0.5, (Math.random() - 0.5) * 1.6, 0.7, 3.2, 1.9, this.currentOptic === 'nvg' ? 0x4a4a40 : 0x9a9a98, 0.34);
+  };
+
+  private baseEase = 0;
+  private fobStateNow: FobState | null = null;
+  private fobStateAge = 0;
+  private fobRun = -1;
+
+  private syncFobUpgrades(dt: number) {
+    const f = this.fobField;
+    if (!f) return;
+    const e = this.engine;
+    f.group.visible = !e.sideOp; // side ops are fought 2 km away
+    if (e.sideOp) return;
+    // bought behind the armory window: hold the build until the player can see it
+    const newRun = this.fobRun !== e.runSerial;
+    if (e.pausedByModal && f.built && !newRun) return;
+    this.fobStateAge -= dt;
+    if (!this.fobStateNow || newRun || this.fobStateAge <= 0) {
+      this.fobStateAge = 0.2;
+      this.fobStateNow = fobState(e, !!e.campaign);
+    }
+    if (newRun) {
+      // another run's base: it simply stands there, only what is bought during the run gets shown
+      this.fobRun = e.runSerial;
+      this.fobShow.length = 0;
+      this.baseLook = null;
+      f.clear();
+    }
+    f.update(this.fobStateNow, dt, this.elapsed, this.fobDust);
+    this.fobShow.push(...f.takeEvents());
+    if (e.phase === 'COMBAT') this.fobShow.length = 0;
+    if (this.fobShow.length && (!this.baseLook || this.baseLook.t <= 0)) {
+      const s = this.fobShow.shift()!;
+      this.baseLook = { x: s.x, z: s.z - 1, pitch: 40, zoom: 0.42 + Math.min(0.3, s.h * 0.03), t: SHOW_TIME };
+    }
+  }
+
+  /** Look over the FOB yard / back to the kill zone. Off by itself when a wave starts. */
+  public toggleBaseView(on: boolean) {
+    this.baseLook = on ? { x: 0, z: 11, pitch: 46, zoom: 0.95, t: Infinity } : null;
+  }
   // ---- round 17: side ops are fought on their own procedural map, far off the FOB map ----------------
   private arenaView: {
     seed: number;
@@ -3456,6 +3518,22 @@ export class DroneRenderer {
       this.goalPitchDeg = DEFAULT_PITCH_DEG;
     }
     this.goalZoomMult = THREE.MathUtils.clamp(this.goalZoomMult, ZOOM_MIN, ZOOM_MAX);
+    // the drone swings back over the yard: a new structure going up, or the player's base view
+    let zoomGoal = this.goalZoomMult;
+    let ease = so ? 3 : 9;
+    if (this.baseLook && (so || this.engine.phase === 'COMBAT' || this.baseLook.t <= 0)) this.baseLook = null;
+    if (this.baseLook) {
+      if (!this.engine.pausedByModal) this.baseLook.t -= dt;
+      this.goalTargetX = this.baseLook.x;
+      this.goalTargetZ = this.baseLook.z;
+      this.goalPitchDeg = this.baseLook.pitch;
+      zoomGoal = this.baseLook.zoom;
+      ease = 3.2;
+      this.baseEase = 1.2;
+    } else if (!so && this.baseEase > 0) {
+      this.baseEase -= dt; // glide home as gently as it came
+      ease = 3.2;
+    }
 
     // Smooth exponential damping for stabilized drone gimbal (a map change cuts straight over)
     const cut = this.cameraSnap;
@@ -3465,11 +3543,11 @@ export class DroneRenderer {
       this.targetZ = this.goalTargetZ;
       this.pitchDeg = this.goalPitchDeg;
     }
-    this.targetX = THREE.MathUtils.damp(this.targetX, this.goalTargetX, so ? 3 : 9, dt);
-    this.targetZ = THREE.MathUtils.damp(this.targetZ, this.goalTargetZ, so ? 3 : 9, dt);
+    this.targetX = THREE.MathUtils.damp(this.targetX, this.goalTargetX, ease, dt);
+    this.targetZ = THREE.MathUtils.damp(this.targetZ, this.goalTargetZ, ease, dt);
     this.yawRad = THREE.MathUtils.damp(this.yawRad, this.goalYawRad, 9, dt);
     this.pitchDeg = THREE.MathUtils.damp(this.pitchDeg, this.goalPitchDeg, 4, dt);
-    this.zoomMult = THREE.MathUtils.damp(this.zoomMult, this.goalZoomMult, 9, dt);
+    this.zoomMult = THREE.MathUtils.damp(this.zoomMult, zoomGoal, ease, dt);
 
     const isM0Cam = so?.arena.kind === 'mission0';
     const baseFov = isM0Cam ? 22.0 : this.currentFovMode === 'NFOV' ? 18.0 : 34.0;

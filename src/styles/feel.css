@@ -1,0 +1,246 @@
+/* ============================================================================
+   UI FEEL (2026-12-23): button presses (src/uiFeel.ts) and tacpad motion (components/motion.tsx)
+   Thermal language: a press leaves a heat print that cools off, frames power on like a scope.
+   ========================================================================== */
+.feel-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  pointer-events: none;
+  contain: strict;
+}
+.feel-box {
+  --heat: 212, 162, 76;
+  position: absolute;
+}
+body.optic-nvg .feel-box { --heat: 185, 240, 168; }
+.feel-box[data-kind='go'] { --heat: 255, 250, 236; }
+.feel-box[data-kind='back'] { --heat: 233, 233, 231; }
+.feel-box[data-kind='deny'] { --heat: 212, 84, 78; }
+.feel-box i { position: absolute; display: block; pointer-events: none; }
+.feel-box .feel-clip { inset: 0; overflow: hidden; }
+.feel-heat {
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.6) 0%, rgba(var(--heat), 0.5) 16%, rgba(var(--heat), 0.2) 42%, rgba(var(--heat), 0) 70%);
+}
+.feel-box[data-kind='deny'] .feel-heat {
+  background: radial-gradient(circle, rgba(var(--heat), 0.5) 0%, rgba(var(--heat), 0.22) 40%, rgba(var(--heat), 0) 70%);
+}
+.feel-corners {
+  --c: rgb(var(--heat));
+  background:
+    linear-gradient(var(--c), var(--c)) 0 0 / 9px 1.5px, linear-gradient(var(--c), var(--c)) 0 0 / 1.5px 9px,
+    linear-gradient(var(--c), var(--c)) 100% 0 / 9px 1.5px, linear-gradient(var(--c), var(--c)) 100% 0 / 1.5px 9px,
+    linear-gradient(var(--c), var(--c)) 0 100% / 9px 1.5px, linear-gradient(var(--c), var(--c)) 0 100% / 1.5px 9px,
+    linear-gradient(var(--c), var(--c)) 100% 100% / 9px 1.5px, linear-gradient(var(--c), var(--c)) 100% 100% / 1.5px 9px;
+  background-repeat: no-repeat;
+}
+.feel-ring { border: 1px solid var(--signal-amber); }
+.feel-spark { width: 3px; height: 3px; background: var(--signal-amber); box-shadow: 0 0 6px var(--signal-amber); }
+
+/* hover on a mouse: the edge warms up before the press */
+@media (hover: hover) {
+  .aaa-btn:hover:not(:disabled) { border-color: var(--signal-amber-border); }
+  nav > button:not(:disabled) svg { transition: scale 0.18s cubic-bezier(0.3, 1.9, 0.5, 1); }
+  nav > button:hover:not(:disabled) svg { scale: 1.1; }
+}
+
+/* picked item of a rail / tab row; slides from the one before */
+.tac-mark {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--signal-amber-bg);
+  pointer-events: none;
+}
+.tac-mark-left { box-shadow: inset 3px 0 0 var(--signal-amber); }
+.tac-mark-bottom { box-shadow: inset 0 -2px 0 var(--signal-amber); }
+
+/* a tacpad frame powers on: a line in the middle opens to the full screen */
+.tac-boot {
+  animation: tac-boot 0.36s cubic-bezier(0.2, 0.8, 0.15, 1) backwards;
+}
+.tac-boot::before,
+.tac-boot::after {
+  animation: tac-corner 0.3s cubic-bezier(0.3, 1.7, 0.5, 1) 0.24s backwards;
+}
+@keyframes tac-boot {
+  0% { clip-path: inset(49.6% 0 49.6% 0); filter: brightness(2.6); }
+  40% { filter: brightness(1.5); }
+  100% { clip-path: inset(0 0 0 0); filter: brightness(1); }
+}
+@keyframes tac-corner {
+  from { opacity: 0; scale: 3; }
+}
+
+/* page heading: wiped in from the left behind an amber edge */
+.tac-wipe {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  animation: tac-wipe 0.36s cubic-bezier(0.2, 0.75, 0.2, 1) backwards;
+}
+.tac-wipe::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 3px;
+  background: var(--signal-amber);
+  opacity: 0;
+  animation: tac-edge 0.46s ease-out;
+}
+@keyframes tac-wipe { from { clip-path: inset(0 100% 0 0); translate: -8px 0; } to { clip-path: inset(0 0 0 0); } }
+@keyframes tac-edge { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+
+/* the amber button: a glint now and then says "press me" */
+.tac-go:not(:disabled) {
+  background-image: linear-gradient(105deg, transparent 42%, rgba(255, 255, 255, 0.55) 50%, transparent 58%);
+  background-size: 260% 100%;
+  background-repeat: no-repeat;
+  background-position: 130% 0;
+  animation: tac-glint 5s ease-in-out 1s infinite;
+}
+@keyframes tac-glint {
+  0% { background-position: 130% 0; }
+  16%, 100% { background-position: -30% 0; }
+}
+
+.tac-slide { transition: width 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), left 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.tac-pip { transform-origin: left; animation: tac-pip 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+@keyframes tac-pip { 0% { transform: scale(0, 1); background: var(--signal-amber); } 60% { transform: scale(1, 2.4); background: var(--signal-amber); } }
+.tac-delta {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 5;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  text-shadow: 0 0 4px #000, 0 0 2px #000;
+  pointer-events: none;
+}
+
+/* ---- entrances shared by the campaign map, the battle HUD, dialogue and results ----
+   They move with `transform`: Tailwind centres things with `translate`, and presses use `scale`. */
+
+/* an alert snaps open from its middle line, hot, then settles */
+.tac-drop { animation: tac-drop 0.38s cubic-bezier(0.2, 0.9, 0.2, 1) backwards; animation-delay: calc(var(--i, 0) * 70ms); }
+@keyframes tac-drop {
+  0% { clip-path: inset(0 50% 0 50%); filter: brightness(2.8); transform: translate(0, -10px); }
+  55% { clip-path: inset(0 -20px 0 -20px); filter: brightness(1.7); transform: translate(0, 1px); }
+  100% { clip-path: inset(-20px); filter: brightness(1); transform: translate(0, 0); }
+}
+.tac-leave { animation: tac-leave 0.22s ease-in forwards; pointer-events: none; }
+@keyframes tac-leave { to { clip-path: inset(0 50% 0 50%); filter: brightness(2); opacity: 0; } }
+
+/* cinema bars close in on a dialogue scene */
+.tac-bar-top { animation: tac-bar-top 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.tac-bar-bottom { animation: tac-bar-bottom 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+@keyframes tac-bar-top { from { transform: translateY(-100%); } }
+@keyframes tac-bar-bottom { from { transform: translateY(100%); } }
+
+/* a panel comes up from the bottom edge, or in from a side */
+.tac-up { animation: tac-up 0.36s cubic-bezier(0.2, 0.9, 0.2, 1) backwards; animation-delay: calc(var(--i, 0) * 50ms); }
+.tac-left { animation: tac-left 0.42s cubic-bezier(0.2, 0.9, 0.2, 1) backwards; animation-delay: calc(var(--i, 0) * 55ms); }
+.tac-right { animation: tac-right 0.42s cubic-bezier(0.2, 0.9, 0.2, 1) backwards; animation-delay: calc(var(--i, 0) * 55ms); }
+@keyframes tac-up { from { opacity: 0; transform: translate(0, 26px); filter: brightness(1.9); } }
+@keyframes tac-left { from { opacity: 0; transform: translate(-30px, 0); filter: brightness(1.9); } }
+@keyframes tac-right { from { opacity: 0; transform: translate(30px, 0); filter: brightness(1.9); } }
+
+/* a verdict is stamped on the page */
+.tac-stamp { animation: tac-stamp 0.44s cubic-bezier(0.2, 0.9, 0.25, 1) 0.12s backwards; transform-origin: 30% 50%; }
+@keyframes tac-stamp {
+  0% { opacity: 0; scale: 2.1; filter: blur(5px) brightness(2); }
+  50% { opacity: 1; scale: 0.96; filter: blur(0) brightness(2.2); }
+  100% { scale: 1; filter: blur(0) brightness(1); }
+}
+
+/* bars fill from empty when their screen opens */
+.tac-grow { transform-origin: left; animation: tac-grow 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s backwards; animation-delay: calc(0.1s + var(--i, 0) * 60ms); }
+@keyframes tac-grow { from { transform: scaleX(0); } }
+
+/* a target box closes in on what was picked */
+.tac-lock { transform-box: fill-box; transform-origin: center; animation: tac-lock 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.3) backwards; }
+@keyframes tac-lock { from { opacity: 0; scale: 1.5; } }
+
+/* an alarm: a warm band passes over the piece */
+.tac-alarm { position: relative; overflow: hidden; }
+.tac-alarm::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, currentColor 34%, transparent) 50%, transparent 70%);
+  transform: translate(-100%, 0);
+  animation: tac-alarm 2.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes tac-alarm { 0% { transform: translate(-100%, 0); } 55%, 100% { transform: translate(100%, 0); } }
+
+/* the day starts / a boss arrives: a strip across the picture that never takes a tap */
+.tac-banner {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 34%;
+  z-index: 26;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 14px 20px 16px;
+  text-align: center;
+  pointer-events: none;
+  color: var(--text-main);
+  background: linear-gradient(90deg, transparent, rgba(3, 3, 3, 0.82) 24%, rgba(3, 3, 3, 0.82) 76%, transparent);
+  animation: tac-banner 1.9s linear both;
+}
+/* phone held sideways: clear of the radio line */
+@media (max-height: 560px) { .tac-banner { top: 17%; padding: 10px 16px; background: linear-gradient(90deg, transparent, rgba(3, 3, 3, 0.95) 22%, rgba(3, 3, 3, 0.95) 78%, transparent); } }
+.tac-banner::before,
+.tac-banner::after {
+  content: '';
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, currentColor 30%, currentColor 70%, transparent);
+  animation: tac-banner-line 1.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.tac-banner::before { top: 0; }
+.tac-banner::after { bottom: 0; }
+.tac-banner b { font-weight: 500; font-size: clamp(30px, 6vw, 56px); line-height: 1.35; animation: tac-banner-text 1.9s cubic-bezier(0.1, 0.9, 0.2, 1) both; }
+.tac-banner span { font-size: 14px; animation: tac-banner-text 1.9s cubic-bezier(0.1, 0.9, 0.2, 1) 0.06s both; }
+@keyframes tac-banner {
+  0% { clip-path: inset(49% 0); }
+  10%, 86% { clip-path: inset(0); }
+  100% { clip-path: inset(49% 0); }
+}
+@keyframes tac-banner-line { 0% { transform: scaleX(0); } 25%, 100% { transform: scaleX(1); } }
+@keyframes tac-banner-text {
+  0% { opacity: 0; letter-spacing: 0.4em; filter: brightness(2.4); }
+  22% { opacity: 1; letter-spacing: 0.04em; filter: brightness(1); }
+  86% { opacity: 1; letter-spacing: 0.02em; }
+  100% { opacity: 0; letter-spacing: 0.02em; }
+}
+
+/* health that was just lost stays lit for a moment behind the bar */
+.hud-bar > b { position: absolute; inset: 0 auto 0 0; background: var(--signal-danger); transition: width 0.55s cubic-bezier(0.3, 0, 0.2, 1) 0.28s; }
+/* an armed skill breathes until it is used */
+.hud-tile[data-on='true'] svg { animation: tac-breathe 1.1s ease-in-out infinite; }
+@keyframes tac-breathe { 50% { scale: 1.18; filter: brightness(1.5) drop-shadow(0 0 5px currentColor); } }
+
+/* the FOB is being hit: the edges of the picture heat up */
+.tac-hurt { position: absolute; inset: 0; z-index: 19; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 52%, color-mix(in srgb, var(--signal-danger) 55%, transparent) 110%); }
+
+@media (prefers-reduced-motion: reduce) {
+  .tac-bar-top, .tac-bar-bottom, .tac-drop, .tac-leave, .tac-up, .tac-left, .tac-right, .tac-stamp, .tac-grow, .tac-lock, .hud-tile[data-on='true'] svg { animation: none; }
+  .hud-bar > b { transition: none; }
+  .tac-alarm::after { display: none; }
+  /* still shown, without the movement */
+  .tac-banner, .tac-banner::before, .tac-banner::after, .tac-banner b, .tac-banner span { animation-name: none; }
+  .tac-boot, .tac-boot::before, .tac-boot::after, .tac-wipe, .tac-wipe::after, .tac-go:not(:disabled), .tac-pip { animation: none; }
+  .tac-slide { transition: none; }
+}

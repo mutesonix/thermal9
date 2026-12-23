@@ -67,6 +67,7 @@ export function DevPanel({ engine, snap, onClose }: { engine: GameEngine; snap: 
         <button className={btn} onClick={() => engine.devGive('parts')}>+10 PARTS</button>
         <button className={btn} onClick={() => engine.devGive('medals')}>+10 ★ MEDALS</button>
         <button className={btn} onClick={() => engine.devGive('ammo')}>FILL AMMO</button>
+        <button className={btn} onClick={() => engine.devGive('medkits')}>FILL MEDKITS</button>
         <button className={btn} onClick={() => engine.devGive('grenades')}>+5 EACH GRENADE</button>
       </Section>
 

@@ -93,10 +93,15 @@ export function MountedGunPhoto({
 }) {
   const { ref, size } = useContainSize(3);
   const mount = GUN_MOUNTS[weaponId];
+  // a suppressor reaches past the photo: shrink the gun so the whole thing stays in its box (the bench has its own room)
+  const muzzle = children ? undefined : attachments.find((id) => ATTACHMENT_BY_ID[id]?.slot === 'muzzle' && ATTACHMENT_PHOTOS.has(id));
+  const at = mount?.slots.muzzle;
+  const over = muzzle && at ? Math.max(0, at.x + (ATTACHMENT_ART[muzzle].mm - MUZZLE_OVERLAP_MM) / mount.mmPerPx / 900 - 1) : 0;
+  const k = 1 / (1 + over);
   return (
     <div ref={ref} className={`relative ${className}`}>
       {size && (
-        <div className="absolute left-1/2 top-1/2" style={{ width: size.w, height: size.h, transform: 'translate(-50%, -50%)' }}>
+        <div className="absolute left-1/2 top-1/2" style={{ width: size.w * k, height: size.h * k, marginLeft: (-size.w * k * over) / 2, transform: 'translate(-50%, -50%)' }}>
           <img src={`/assets/weapons/${weaponId}.webp`} alt="" draggable={false} onError={onError} className={`absolute inset-0 w-full h-full block ${imgClassName}`} />
           {mount &&
             attachments.map((id) => {

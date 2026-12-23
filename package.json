@@ -12,6 +12,7 @@
     "check:maps": "tsx scripts/check-citygen.ts",
     "check:nav": "tsx scripts/check-zombie-nav.ts",
     "check:sideops": "tsx scripts/check-sideops.ts",
+    "check:medic": "tsx scripts/check-medic.ts",
     "m0:export": "tsx scripts/export-mission0-layout.ts",
     "m0:check": "tsx scripts/check-mission0-layout.ts"
   },

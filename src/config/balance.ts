@@ -5,7 +5,7 @@ import { metaRepairDiscountPct } from '../game/meta';
 // ============================================================================
 
 export type WeaponCategory = 'HANDGUN' | 'SMG' | 'AR' | 'SHOTGUN' | 'SNIPER' | 'LMG' | 'LAUNCHER';
-export type SoldierClassId = 'RECRUIT' | 'RIFLEMAN' | 'MARKSMAN' | 'GUNNER' | 'BREACHER' | 'ENGINEER' | 'DEMO';
+export type SoldierClassId = 'RECRUIT' | 'RIFLEMAN' | 'MARKSMAN' | 'GUNNER' | 'BREACHER' | 'ENGINEER' | 'DEMO' | 'MEDIC';
 export type EnemyTypeId = 'SHAM' | 'RUN' | 'RIOT' | 'SPIT' | 'BOMB' | 'ARMR' | 'BROOD' | 'SPAWN' | 'RRUN' | 'JUG' | 'TYR';
 export type WeaponRarity = 'standard' | 'milspec' | 'custom' | 'tier1' | 'proto';
 export type OpticMode = 'whot' | 'bhot' | 'nvg' | 'cctv';
@@ -181,10 +181,25 @@ export const CLASSES: Record<SoldierClassId, SoldierClassDef> = {
     runnerSlowPct: 0,
     desc: 'วางกับระเบิดบนสนาม 3 ระดับ · ใช้ได้แค่ Pistol & SMG',
   },
+  MEDIC: {
+    id: 'MEDIC',
+    shortTag: 'MED',
+    name: 'Combat Medic',
+    thaiName: 'หน่วยแพทย์สนาม (จาก Rifleman)',
+    proficient: ['AR', 'SMG', 'HANDGUN'],
+    rpmBonusPct: 4,
+    accPp: 4,
+    rangeBonusPct: 0,
+    critPct: 0,
+    penBonus: 0,
+    reloadModPct: -10,
+    runnerSlowPct: 0,
+    desc: 'วิ่งไปทำแผลให้เพื่อนเองในภารกิจ ไม่เปลือง medkit · ถนัด AR, SMG & Pistol แต่ยิงเบากว่า Rifleman',
+  },
 };
 
 /** Specialist → the class it is retrained from */
-export const SPECIALIST_FROM: Partial<Record<SoldierClassId, SoldierClassId>> = { ENGINEER: 'GUNNER', DEMO: 'BREACHER' };
+export const SPECIALIST_FROM: Partial<Record<SoldierClassId, SoldierClassId>> = { ENGINEER: 'GUNNER', DEMO: 'BREACHER', MEDIC: 'RIFLEMAN' };
 /** Bomb planters are nerfed: these are the only guns they can carry */
 export const DEMO_ALLOWED: readonly WeaponCategory[] = ['HANDGUN', 'SMG'];
 
@@ -197,6 +212,7 @@ export const CLASS_STYLE: Record<SoldierClassId, { accent: string; glyph: string
   BREACHER: { accent: '#e0605a', glyph: 'breach' },
   ENGINEER: { accent: '#5fd0b4', glyph: 'turret' },
   DEMO: { accent: '#c58cf0', glyph: 'mine' },
+  MEDIC: { accent: '#8fe08a', glyph: 'cross' },
 };
 
 /** Which class a weapon family belongs to (guns are colour-coded by this in the armory) */
@@ -243,7 +259,11 @@ export type ClassSkillId =
   | 'rapid_build'
   | 'shaped_charge'
   | 'chain_reaction'
-  | 'extra_charges';
+  | 'extra_charges'
+  | 'field_medic'
+  | 'aid_station'
+  | 'decon'
+  | 'stabilize';
 
 export interface ClassSkillDef {
   id: ClassSkillId;
@@ -288,6 +308,10 @@ export const CLASS_SKILLS: readonly ClassSkillDef[] = [
   { id: 'shaped_charge', cls: 'DEMO', name: 'SHAPED CHARGE', th: 'กับระเบิดแรงขึ้น 30%', level: 5 },
   { id: 'chain_reaction', cls: 'DEMO', name: 'CHAIN REACTION', th: 'ตัวที่รอดจากแรงระเบิดมึนหยุดนิ่ง 1.5 วิ', level: 6 },
   { id: 'extra_charges', cls: 'DEMO', name: 'EXTRA CHARGES', th: 'วางกับระเบิดได้เพิ่มอีก 2 ลูก', level: 7 },
+  { id: 'field_medic', cls: 'MEDIC', name: 'FIELD MEDIC', th: 'ในภารกิจ วิ่งไปทำแผลให้เพื่อนที่เลือดต่ำเอง +45 HP ได้ 4 ครั้งต่อภารกิจ', level: 4 },
+  { id: 'aid_station', cls: 'MEDIC', name: 'AID STATION', th: 'จบภารกิจ รักษาคนบาดเจ็บฟรี 1 นาย ไม่ต้องพัก (medic เฝ้าฐานก็ได้)', level: 5 },
+  { id: 'decon', cls: 'MEDIC', name: 'DECON', th: 'พิษกรดบนตัวทหารทั้งหมู่หายเร็วขึ้น 2 เท่า', level: 6 },
+  { id: 'stabilize', cls: 'MEDIC', name: 'STABILIZE', th: 'เพื่อนคนแรกที่กำลังจะตายในภารกิจรอดที่ 20 HP (ครั้งเดียวต่อภารกิจ)', level: 7 },
 ];
 
 export function classSkillsFor(cls: SoldierClassId): ClassSkillDef[] {
