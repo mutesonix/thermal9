@@ -1,7 +1,7 @@
 # PC build workflow rebuilt: publishes, numbers itself, tests the installer
 - Date: 2026-12-23
 - Agent: claude
-- Branch / PR: claude/project-thread-vuytk1
+- Branch / PR: claude/project-thread-vuytk1 · #77
 - สรุป (Thai, 1–2 lines for Tawan): ทำ workflow build PC ใหม่ เดิม build ผ่านแต่ค้างเป็น Draft ทุกตัว ปุ่ม Update ในเกมเลยหาไม่เจอ ตอนนี้ตั้งเลขเวอร์ชันเอง ทดสอบติดตั้งและเปิดเกม แล้ว publish ให้เลย
 
 ## What changed
