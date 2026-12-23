@@ -19,7 +19,7 @@ const PARK = (n: number) => `thermal9.slot.${n}`;
 const NAME_KEY = 'thermal9.slot.name';
 
 /** keys that belong to a play-through (everything else, e.g. intro seen / account stamp, is per device) */
-const SCOPED = ['thermal9.save.v1.', 'thermal9.campaign.v1', 'thermal9.campaignCompleted', 'thermal9.meta.v1', 'thermal9.blacksite.day', 'thermal9.coach.v1', NAME_KEY, 'thermal9.slot.lastPlayed'];
+const SCOPED = ['thermal9.save.v1.', 'thermal9.campaign.v1', 'thermal9.campaignCompleted', 'thermal9.meta.v1', 'thermal9.blacksite.day', 'thermal9.coach.v1', 'thermal9.guide.v1', NAME_KEY, 'thermal9.slot.lastPlayed'];
 const isScoped = (k: string) => SCOPED.some((p) => k === p || k.startsWith(p));
 
 interface Parked {

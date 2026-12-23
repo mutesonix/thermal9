@@ -9,6 +9,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-it81m8 | claude | #51 | Infected no longer get stuck on cars (main map + Mission 0) | merged |
 | claude/project-thread-it81m8 (2) | claude | — | Escort / Hunt: infected walk round parked cars | open |
 | campaign-reclaim | claude | #2 | OPERATION RECLAIM campaign (reclaim districts, missions, ranks) | open |
+| claude/project-thread-smgold | claude | #73 | Every FOB / command upgrade stands on the battlefield; upgrade screens are a hologram of the base | open |
 | claude/project-thread-nefgx7 | claude | #49 | Fullscreen / windowed + window size settings (PC app and browser) | open |
 | claude/fob-base-build | claude | #15 | FOB base building in the campaign (dig, rooms, power, adjacency) | merged |
 | claude/project-thread-8xp7y0 | claude | #24 | FOB skyline art prompts (layers that grow with base rooms) | merged via claude/project-thread-a4eace |
@@ -25,6 +26,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/gunsmith-mounts | claude | #12 | Full-screen Gunsmith + procedural attachment mount points | merged |
 | claude/citymap-alive | claude | #13 | Campaign map ambient life: convoys, drone, heat, fire/smoke, flood, LOD | merged |
 | claude/side-ops-forced | claude | #16 | Campaign district missions compulsory (after W1 + before boss), Endless side ops optional | open |
+| claude/project-thread-6uzwh3 | claude | #70 | Spec-ops / district mission board redrawn as pictures: live 3D map of the real mission, pictograms, team photo cards | open |
 | claude/project-thread-ovmr3y | claude | #18 | Soldier split upper/lower body animation (aim independent of walk) | open |
 | claude/project-thread-m7nzvn | claude | #19 | Squad inspector gunsmith uses the real gun photo + fitted attachment art | open |
 | claude/project-thread-8wht5s | claude | #20 | Soundtrack in game (main theme 9th Hope, base, campaign map, boss tracks) | merged |
@@ -62,8 +64,13 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-xugokf | claude | #63 | Mission 0's cars, litter, wires, fog and smoke on every side-op map and the FOB map (on top of #60 and #61) | merged |
 | claude/project-thread-xugokf (2) | claude | #65 | Darker roofs without a visible repeat, and a second layer of detail on every map | open |
 | claude/project-thread-22q5f6 | claude | #56 | Browser build held to 60 fps (PC app uncapped) | open |
+| claude/project-thread-o19xd4 | claude | #67 | Generated Thai names for soldiers (old saves converted) | open |
 | claude/project-thread-vrtai4 | claude | — | Thana is the commander only: out of the campaign squad (old saves converted), Sak stays | open |
 | gemini/story-s7-ending | gemini | #34 | S7: Podium choice ending, intel-branched epilogue, credits & post-credit | merged via claude/project-thread-a4eace |
 | claude/project-thread-hpv7a4 | claude | #62 | Side ops: infected never appear on camera or cut through scenery, difficulty climbs by day | open |
 | claude/project-thread-owaqn7 | claude | #64 | Filmic depth of field with a FILMIC / OFF setting (on top of #63) | open |
-| claude/project-thread-o19xd4 | claude | — | Generated Thai names for soldiers (old saves converted) | open |
+| claude/project-thread-j4n9pl | claude | #69 | Battle HUD in the tacpad look: soldier health, name, buffs on cards, in the dossier and under each soldier | open |
+| claude/project-thread-hqo543 | claude | #72 | Medkits from day 1 and a late-game Combat Medic class (on top of #69 and #70) | open |
+| claude/project-thread-0t2div | claude | #74 | Every remaining submenu in the tacpad look: armory, gunsmith, reports, promotion, pause menu, settings, how to play, infected index, comms (contains #69, #70, #72, #73) | open |
+| claude/project-thread-0p0qhk | claude | #75 | UI animation on every screen and button feel: press, heat print, metal clicks, day / boss banner, HUD damage and skill cues, campaign map, spec ops, dialogue, results (on top of #74) | open |
+| claude/project-thread-qaxrkm | claude | #76 | Button guide: highlights the real buttons step by step (contains #74, #75) | open |

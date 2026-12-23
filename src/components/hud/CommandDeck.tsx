@@ -1,7 +1,9 @@
 import { ECONOMY, SUPPORTS } from '../../config/balance';
-import { MINES } from '../../config/fob';
+import { MEDKIT, MINES } from '../../config/fob';
 import { GRENADES, type GameEngine } from '../../game/engine';
 import type { UISnapshot } from '../../game/types';
+import { Icon, type IconName } from '../../art/uiIcons';
+import { Roll, useReact } from '../motion';
 import { cancelArmedSupport } from './hudHelpers';
 
 interface CommandDeckProps {
@@ -12,18 +14,17 @@ interface CommandDeckProps {
 }
 
 const GRENADE_KEYS = [
-  ['frag', 'G', 'FRAG'],
-  ['flash', 'H', 'FLASH'],
-  ['stun', 'J', 'STUN'],
-  ['flare', 'K', 'FLARE'],
-  ['molotov', 'L', 'MOLOTOV'],
+  ['frag', 'G', 'FRAG', 'grenade'],
+  ['flash', 'H', 'FLASH', 'flash'],
+  ['stun', 'J', 'STUN', 'grenade'],
+  ['flare', 'K', 'FLARE', 'flare'],
+  ['molotov', 'L', 'MOLOTOV', 'molotov'],
 ] as const;
 
 /**
- * Phase-Aware Bottom Tactical Command Deck:
- *  Left  : Fire Support (Q/E/N) + Squad Orders (R/F) with visual cooldown curtains + Smart Ordnance Rack
- *  Right : Armory (TAB) + Contextual PREP actions (Repair only if damaged, Side Ops if >= W2, Start Day CTA)
- *          or clean COMBAT status readout.
+ * Bottom strip of the battle tacpad:
+ *  left  : fire support (Q/E/N), squad orders (R/F), grenades and mines, each with its cooldown curtain
+ *  right : armory (TAB), repair, side op and the button that starts the day (or what is left to kill)
  */
 export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: CommandDeckProps) {
   const repairCost = ECONOMY.repairCost(snap.wave);
@@ -53,19 +54,12 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
   const uavCdPct = Math.min(100, (snap.cooldowns.uav / SUPPORTS.UAV.cooldown) * 100);
 
   return (
-    <footer
-      className="aaa-layer aaa-dock-bottom pointer-events-none absolute bottom-2 left-2 right-2 z-30 flex items-end justify-between gap-2"
-      style={{
-        paddingBottom: 'env(safe-area-inset-bottom)',
-        paddingLeft: 'env(safe-area-inset-left)',
-        paddingRight: 'env(safe-area-inset-right)',
-      }}
-    >
-      {/* ── Left/Center: Combat Support & Smart Ordnance Rail ───────────── */}
-      <div className="pointer-events-auto aaa-dock p-1 flex items-stretch gap-1 font-mono-tech text-[10.5px] aaa-scroll-x min-w-0">
+    <footer className="aaa-layer hud-panel hud-strip hud-strip-bottom z-30">
+      <div className="flex items-stretch flex-1 min-w-0 aaa-scroll-x" onWheel={(e) => (e.currentTarget.scrollLeft += e.deltaY + e.deltaX)}>
         {/* Fire Support */}
         <SupportTile
           hotkey="Q"
+          icon="mortar"
           label="MORTAR"
           armed={snap.armedSupport === 'mortar'}
           cdPct={mortarCdPct}
@@ -80,6 +74,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
 
         <SupportTile
           hotkey="E"
+          icon="jet"
           label="A-10"
           armed={snap.armedSupport === 'a10'}
           cdPct={a10CdPct}
@@ -104,6 +99,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
 
         <SupportTile
           hotkey="N"
+          icon="flame"
           label="NAPALM"
           armed={snap.armedSupport === 'napalm'}
           cdPct={napalmCdPct}
@@ -124,11 +120,12 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           }
         />
 
-        <div className="w-px my-0.5 shrink-0" style={{ background: 'var(--border-hair)' }} />
+        <div className="w-[5px] shrink-0 border-r" style={{ borderColor: 'var(--border-hair)' }} />
 
         {/* Squad Orders */}
         <SupportTile
           hotkey="R"
+          icon="rapid"
           label="RAPID"
           armed={snap.fireDisciplineTimer > 0}
           cdPct={rapidCdPct}
@@ -146,6 +143,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
 
         <SupportTile
           hotkey="F"
+          icon="drone"
           label="UAV MARK"
           armed={snap.uavTimer > 0}
           cdPct={uavCdPct}
@@ -161,15 +159,30 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           }
         />
 
-        <div className="w-px my-0.5 shrink-0" style={{ background: 'var(--border-hair)' }} />
+        <div className="w-[5px] shrink-0 border-r" style={{ borderColor: 'var(--border-hair)' }} />
+
+        {/* First aid: the worst-hurt soldier on a side op, a wounded one at the FOB */}
+        {(!!snap.sideOp || (snap.phase === 'PREP' && (snap.medkits > 0 || snap.operators.some((o) => o.wounded)))) && !snap.mission0 && (
+          <SupportTile
+            hotkey="X"
+            icon="medkit"
+            label="MEDKIT"
+            armed={false}
+            disabled={!engine.medkitPatient()}
+            onClick={() => engine.useMedkit()}
+            sub={`×${snap.medkits}`}
+            title={snap.sideOp ? `ทำแผลคนที่เลือดน้อยสุด +${MEDKIT.HEAL} HP` : 'รักษาทหารที่บาดเจ็บให้กลับมารบได้ทันที'}
+          />
+        )}
 
         {/* Smart Ordnance Rack: only show owned grenades / unlocked mines */}
         {hasOrdnance ? (
           <>
-            {ownedGrenades.map(([t, key, label]) => (
+            {ownedGrenades.map(([t, key, label, icon]) => (
               <SupportTile
                 key={t}
                 hotkey={key}
+                icon={icon}
                 label={label}
                 armed={snap.armedSupport === t}
                 disabled={false}
@@ -183,6 +196,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
                 <SupportTile
                   key={`mine${tier}`}
                   hotkey={`M${tier}`}
+                  icon="mine"
                   label={`MINE T${tier}`}
                   armed={snap.armedSupport === `mine${tier}`}
                   disabled={snap.mines.length >= snap.mineCap || snap.scrap < MINES[tier].cost}
@@ -193,16 +207,12 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
               ))}
           </>
         ) : (
-          <button
-            onClick={onOpenArmory}
-            className="aaa-btn px-2.5 py-1 text-left shrink-0 flex flex-col justify-center"
-            title="ซื้อระเบิดมือใน Armory → FOB"
-          >
-            <span className="text-[9.5px] font-semibold" style={{ color: 'var(--text-muted)' }}>
-              ORDNANCE
+          <button onClick={onOpenArmory} className="hud-tile" title="ซื้อระเบิดมือใน Armory → FOB">
+            <span className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+              ไม่มีระเบิดมือ
             </span>
-            <span className="text-[9.5px]" style={{ color: 'var(--text-dim)' }}>
-              0 · BUY [TAB]
+            <span className="text-[10.5px]" style={{ color: 'var(--signal-amber)' }}>
+              ซื้อที่ ARMORY
             </span>
           </button>
         )}
@@ -210,78 +220,73 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
         {snap.armedSupport && (
           <button
             onClick={() => cancelArmedSupport(engine, snap.armedSupport)}
-            className="aaa-btn-danger px-2 py-1 shrink-0 flex items-center gap-1 text-[10px] font-semibold"
+            className="hud-key tac-left"
+            data-feel="back"
+            style={{ color: 'var(--signal-danger)', background: 'var(--signal-danger-bg)' }}
             title="ยกเลิกการเล็ง (Esc)"
           >
             <span className="aaa-keycap">ESC</span>
-            <span>CANCEL</span>
+            <span>ยกเลิก</span>
           </button>
         )}
       </div>
 
       {/* ── Right: Armory & Phase-Aware Primary Actions ─────────────────── */}
-      <div className="pointer-events-auto aaa-dock p-1 flex items-center gap-1.5 font-mono-tech shrink-0">
-        <button
-          onClick={onOpenArmory}
-          className="aaa-btn px-2.5 py-1.5 text-[11px] font-semibold tracking-[0.06em] flex items-center gap-2 whitespace-nowrap"
-          title="Armory & Gunsmith (TAB)"
-        >
-          <span className="aaa-keycap">TAB</span>
-          <span>ARMORY</span>
-          <span
-            className="px-1 text-[10px] font-semibold"
-            style={{
-              background: unarmedCount > 0 ? 'var(--signal-danger)' : 'var(--signal-amber-bg)',
-              color: unarmedCount > 0 ? '#fff' : 'var(--signal-amber)',
-            }}
-          >
-            {unarmedCount > 0 ? `! ${unarmedCount}` : snap.inventoryWeapons.length + snap.inventoryAttachments.length}
+      <div className="flex items-stretch shrink-0 border-l" style={{ borderColor: 'var(--border-hair)' }}>
+        <button data-guide="deck-armory" onClick={onOpenArmory} className="hud-tile !min-w-0" title="คลังแสงและแต่งปืน (TAB)">
+          <span className="flex items-center gap-2 text-[12px]">
+            <Icon name="cat-AR" size={18} />
+            ARMORY
+            <span className="aaa-keycap hide-compact">TAB</span>
+          </span>
+          <span className="text-[10.5px]" style={{ color: unarmedCount > 0 ? 'var(--signal-danger)' : 'var(--text-muted)' }}>
+            {unarmedCount > 0 ? `ไม่มีปืน ${unarmedCount} นาย` : `ของในคลัง ${snap.inventoryWeapons.length + snap.inventoryAttachments.length}`}
           </span>
         </button>
 
         {snap.phase === 'PREP' && damaged && (
           <button
+            data-guide="deck-repair"
+            data-feel="buy"
             onClick={() => engine.repairFob()}
             disabled={!canRepair}
-            className="aaa-btn px-2.5 py-1 text-left whitespace-nowrap hidden sm:block"
+            className="hud-tile !min-w-0 hidden sm:flex"
             title={`ซ่อม FOB +${ECONOMY.REPAIR_HP} HP`}
           >
-            <span className="font-semibold block text-[10.5px]">
-              REPAIR ({snap.repairsThisWave}/{ECONOMY.MAX_REPAIRS_PER_WAVE})
+            <span className="flex items-center gap-2 text-[12px]">
+              <Icon name="fob" size={16} />
+              ซ่อม FOB <Roll value={snap.repairsThisWave} />/{ECONOMY.MAX_REPAIRS_PER_WAVE}
             </span>
-            <span className="text-[9.5px]" style={{ color: canRepair ? 'var(--signal-amber)' : 'var(--text-muted)' }}>
-              {repairCost} SALV
+            <span className="text-[10.5px]" style={{ color: canRepair ? 'var(--signal-amber)' : 'var(--text-muted)' }}>
+              {repairCost} SALVAGE
             </span>
           </button>
         )}
 
-        {snap.phase === 'PREP' && (snap.wave >= 2 || !!snap.campaign) && (() => {
+        {/* a due district mission takes over the main button instead (below) */}
+        {snap.phase === 'PREP' && (snap.wave >= 2 || !!snap.campaign) && !snap.campaign?.missionDue && (() => {
           // campaign: district missions are compulsory (open only when due); endless: optional, one per break
           const camp = snap.campaign;
-          const due = !!camp?.missionDue;
-          const off = camp ? !due : snap.sideOpUsedThisBreak;
+          const off = camp ? true : snap.sideOpUsedThisBreak;
           const sub = camp
-            ? due
-              ? 'บังคับ · ออกเลย'
-              : camp.nextMissionWave !== null
+            ? camp.nextMissionWave !== null
               ? `ถัดไปก่อนวันที่ ${camp.nextMissionWave - camp.firstWave + 1}`
               : 'ครบแล้ว'
             : snap.sideOpUsedThisBreak
-            ? 'USED'
-            : 'LOOT RUN · ไม่บังคับ';
+            ? 'ใช้แล้ววันนี้'
+            : 'หาของ · ไม่บังคับ';
           return (
             <button
               onClick={onOpenSideOps}
               disabled={off}
-              className={`px-2.5 py-1 text-left whitespace-nowrap aaa-btn ${due ? 'aaa-pulse-amber' : ''}`}
-              style={{
-                borderColor: off ? 'var(--border-hair)' : 'rgba(224, 83, 61, 0.7)',
-                background: off ? undefined : due ? 'rgba(224, 83, 61, 0.3)' : 'rgba(224, 83, 61, 0.16)',
-                color: off ? 'var(--text-dim)' : '#ff9a82',
-              }}
+              className="hud-tile !min-w-0"
+              style={off ? undefined : { background: 'rgba(224, 83, 61, 0.14)', color: '#ff9a82' }}
             >
-              <span className="font-semibold block text-[10.5px] tracking-[0.06em]">◆ {camp ? 'DISTRICT OPS' : 'SIDE OPS'}</span>
-              <span className="text-[9.5px] block opacity-80">{sub}</span>
+              <span className="flex items-center gap-2 text-[12px]">
+                <Icon name="task" size={18} />
+                {camp ? 'DISTRICT OPS' : 'SIDE OPS'}
+              </span>
+              <span className="text-[10.5px]">{sub}</span>
             </button>
           );
         })()}
@@ -289,38 +294,32 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
         {snap.phase === 'PREP' ? (
           snap.campaign?.missionDue ? (
             <button
+              data-guide="deck-ops"
               onClick={onOpenSideOps}
-              className="px-4 py-2 text-[11.5px] sm:text-[12.5px] tracking-[0.1em] whitespace-nowrap font-semibold aaa-btn-danger"
+              className="px-5 flex items-center gap-3 text-left whitespace-nowrap aaa-btn-danger tac-up tac-alarm"
               title="แคมเปญ: ต้องออกภารกิจของเขตก่อน จึงจะเริ่มวันถัดไปได้"
             >
-              MISSION FIRST ▶
+              <Icon name="task" size={24} strokeWidth={1.4} />
+              <span>
+                <span className="block text-[13px] tracking-[0.06em]">DISTRICT OPS ▶</span>
+                <span className="block text-[11px]">ต้องทำภารกิจก่อน</span>
+              </span>
             </button>
           ) : (
-          <button
-            onClick={() => engine.startNextWave()}
-            className={`px-4 py-2 text-[11.5px] sm:text-[12.5px] tracking-[0.1em] whitespace-nowrap font-semibold ${
-              isMajorBossNext || isMiniBossNext ? 'aaa-btn-danger' : 'aaa-btn-amber aaa-pulse-amber'
-            }`}
-          >
-            {isMajorBossNext
-              ? `BOSS DAY ${engine.dayLabel(snap.wave)} ▶`
-              : isMiniBossNext
-              ? `MINI-BOSS ${engine.dayLabel(snap.wave)} ▶`
-              : `START DAY ${engine.dayLabel(snap.wave)} ▶`}
-          </button>
+            <button
+              data-guide="deck-start"
+              data-feel="go"
+              onClick={() => engine.startNextWave()}
+              className={`px-5 text-[13px] tracking-[0.06em] whitespace-nowrap ${isMajorBossNext || isMiniBossNext ? 'aaa-btn-danger tac-up tac-alarm' : 'aaa-btn-amber tac-go'}`}
+            >
+              {isMajorBossNext
+                ? `BOSS DAY ${engine.dayLabel(snap.wave)} ▶`
+                : isMiniBossNext
+                ? `MINI-BOSS ${engine.dayLabel(snap.wave)} ▶`
+                : `START DAY ${engine.dayLabel(snap.wave)} ▶`}
+            </button>
           )
-        ) : (
-          <div
-            className="px-3 py-1.5 border text-[11px] font-semibold tracking-[0.08em] whitespace-nowrap"
-            style={{
-              borderColor: 'var(--signal-danger)',
-              background: 'var(--signal-danger-bg)',
-              color: 'var(--signal-danger)',
-            }}
-          >
-            {snap.sideOp ? `SIDE OP · ${snap.sideOp.hostiles}` : `HOSTILES · ${snap.hostilesRemaining}`}
-          </div>
-        )}
+        ) : null}
       </div>
     </footer>
   );
@@ -328,6 +327,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
 
 function SupportTile({
   hotkey,
+  icon,
   label,
   sub,
   armed,
@@ -338,6 +338,7 @@ function SupportTile({
   title,
 }: {
   hotkey: string;
+  icon: IconName;
   label: string;
   sub: string;
   armed: boolean;
@@ -347,28 +348,22 @@ function SupportTile({
   onClick: () => void;
   title?: string;
 }) {
+  // off cooldown: the tile flares once, so it is seen without watching the timer
+  const tile = useReact<HTMLButtonElement, boolean>(cdPct > 0, (was, now) => was && !now && 'ready');
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      className={`relative overflow-hidden px-2 py-1 text-left shrink-0 min-w-[66px] flex flex-col justify-between ${
-        armed ? 'aaa-btn-armed' : 'aaa-btn'
-      }`}
-    >
+    <button ref={tile} data-guide={`tile-${icon}`} onClick={onClick} disabled={disabled} title={title} className="hud-tile" data-on={armed}>
       {cdPct > 0 && <div className="aaa-cd-fill" style={{ height: `${cdPct}%` }} />}
       {activePct > 0 && <div className="aaa-active-bar" style={{ width: `${activePct}%` }} />}
-
-      <div className="relative z-10 flex items-center justify-between gap-1.5">
+      <span className="flex items-center justify-between gap-3">
+        <Icon name={icon} size={18} strokeWidth={1.5} />
         <span className="aaa-keycap">{hotkey}</span>
-        <span className="font-semibold text-[10px] tracking-[0.04em]">{label}</span>
-      </div>
-      <div
-        className="relative z-10 text-[9.5px] mt-0.5 truncate"
-        style={{ color: armed ? 'var(--signal-amber)' : 'var(--text-muted)' }}
-      >
-        {sub}
-      </div>
+      </span>
+      <span className="flex items-baseline justify-between gap-2 whitespace-nowrap">
+        <span className="text-[11.5px]">{label}</span>
+        <span className="text-[10.5px] tabular-nums" style={{ color: armed ? 'var(--signal-amber)' : 'var(--text-muted)' }}>
+          {sub}
+        </span>
+      </span>
     </button>
   );
 }

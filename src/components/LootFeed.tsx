@@ -13,14 +13,14 @@ export function LootFeed({ feed }: { feed: UISnapshot['lootFeed'] }) {
   const live = (feed ?? []).filter((l) => now - l.at < 7000);
   if (!live.length) return null;
   return (
-    <div className="absolute right-3 bottom-[84px] z-20 pointer-events-none flex flex-col items-end gap-1">
+    <div className="absolute right-3 bottom-[128px] z-20 pointer-events-none flex flex-col items-end gap-1">
       {live.map((l) => {
         const tier = ATTACHMENT_TIERS[l.tier];
         const def = ATTACHMENT_BY_ID[l.attachmentId];
         return (
           <div
             key={l.id}
-            className="px-2.5 py-1 text-[10.5px] tracking-[0.08em] tp-reveal"
+            className="px-2.5 py-1 text-[11.5px] tracking-[0.08em] tac-right"
             style={{ background: 'rgba(5,5,5,0.78)', borderRight: `2px solid ${tier.color}`, opacity: now - l.at > 5500 ? 0.4 : 1, transition: 'opacity .6s' }}
           >
             <span style={{ color: tier.color }}>{tier.label}</span>

@@ -8,17 +8,20 @@ import { IS_TOUCH } from './game/device';
 import { LoadingScreen, INITIAL_LOAD, type LoadState } from './components/LoadingScreen';
 import { startServiceWorker } from './pwa';
 import { LootFeed } from './components/LootFeed';
-import { SideOpHud, SideOpResultModal, SideOpsModal } from './components/SideOps';
+import { SideOpHud } from './components/SideOps';
+import { SideOpBoard } from './components/SideOpBoard';
+import { warmOpMap } from './components/OpMap';
 import { TutorialModal } from './components/Tutorial';
 import { ZombieIndex } from './components/ZombieIndex';
 import { EnemyIntelSvg } from './art/tacticalSvg';
+import { Icon } from './art/uiIcons';
 import { ArmoryModal } from './components/ArmoryModal';
 import { FlirHud } from './components/FlirHud';
 import { MainMenu } from './components/MainMenu';
 import { FrontEnd, type FrontView } from './components/FrontEnd';
 import { CampaignScreen } from './components/CampaignScreen';
 import { IntroSequence, introSeen } from './components/IntroSequence';
-import { CampaignCoach } from './components/CampaignCoach';
+import { Guide } from './components/Guide';
 import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
 import { StoryPortrait, StorySceneOverlay } from './components/StoryScene';
@@ -27,10 +30,14 @@ import { ChapterCard, Mission0Hud } from './components/Mission0Hud';
 import { getCampaign, newCampaign, nextCampaignSeed } from './game/campaign';
 import { slotCampaign } from './game/slots';
 import { warmCityMaps } from './components/CityMap3D';
+import { campaignFobState } from './game/fobState';
+import { fobHoloView } from './render/fob/fobHolo';
 import { UNCHARTED_SEED } from './components/FrontMenu';
 import { OPENED_BY_SWITCH } from './game/slots';
 import { SPEAKER_META, markSeen, prepScene, sceneById, type StoryScene } from './game/story';
-import { AirdropModal, BriefingModal, DebugOverlay, DebriefModal, GameOverModal, PromotionModal } from './components/Modals';
+import { DebugOverlay } from './components/DebugOverlay';
+import { PromotionModal } from './components/Promotion';
+import { AirdropModal, BriefingModal, DebriefModal, GameOverModal, SideOpResultModal } from './components/Reports';
 import { ModelLab } from './lab/ModelLab';
 import { CityLab } from './lab/CityLab';
 import { currentUser } from './account';
@@ -39,6 +46,8 @@ import { TopTelemetryBar } from './components/hud/TopTelemetryBar';
 import { SquadDock } from './components/hud/SquadDock';
 import { UnitInspectorDrawer } from './components/hud/UnitInspectorDrawer';
 import { CommandDeck } from './components/hud/CommandDeck';
+import { BattleBanner } from './components/hud/BattleBanner';
+import { HudBar } from './components/hud/bits';
 import { cancelArmedSupport } from './components/hud/hudHelpers';
 import { loadMission0Layout } from './game/mission0Layout';
 import { mission0LayoutProblems } from './game/mission0';
@@ -67,6 +76,8 @@ function GameApp() {
 
   const [snap, setSnap] = useState<UISnapshot>(() => engine.getSnapshot());
   const [showArmory, setShowArmory] = useState(false);
+  /** looking over the FOB yard instead of the kill zone (B, prep phase only) */
+  const [baseView, setBaseView] = useState(false);
   const [showBriefing, setShowBriefing] = useState(false);
   const [showSideOps, setShowSideOps] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
@@ -211,6 +222,8 @@ function GameApp() {
         // city maps: this player's campaigns first, then the city a new campaign would get, then the empty-slot backdrop
         .then(() => document.fonts?.ready)
         .then(() => warmCityMaps([getCampaign()?.seed, nextCampaignSeed(), ...[1, 2, 3].map((n) => slotCampaign(n)?.seed), UNCHARTED_SEED].filter((v): v is number => v !== undefined), (done, total) => alive && setLoad((l) => ({ ...l, maps: { done, total } }))))
+        .then(() => warmOpMap())
+        .then(() => fobHoloView()?.warm(campaignFobState()))
         .catch((e) => console.warn('[warmup] failed', e))
         .then(() => alive && setWorldReady(true));
       const fonts = document.fonts?.ready ?? Promise.resolve();
@@ -313,6 +326,8 @@ function GameApp() {
 
   // Sync modal pause flag to engine
   // Between-day conversations + Hive pre/recon scenes: shown in the campaign prep break before deploying
+  // the button guide holds the fight still while it points at a fire-support button
+  const [guidePause, setGuidePause] = useState(false);
   const [storyTick, setStoryTick] = useState(0);
   const prepStory: StoryScene | null =
     snap.campaign && snap.phase === 'PREP' && !snap.sideOp && !snap.mission0 && !menuMode && !previewStory && !snap.pendingDebrief && !snap.pendingAirdrop && !snap.pendingPromotionModal && !showArmory && !showSideOps && !showBriefing
@@ -321,8 +336,16 @@ function GameApp() {
   void storyTick;
 
   useEffect(() => {
-    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null || previewStory !== null || prepStory !== null || showEnding);
-  }, [engine, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode, previewStory, prepStory, showEnding]);
+    engine.setPausedByModal(showArmory || showBriefing || showSideOps || showTutorial || showIntel || menuMode !== null || previewStory !== null || prepStory !== null || showEnding || guidePause);
+  }, [engine, guidePause, showArmory, showBriefing, showSideOps, showTutorial, showIntel, menuMode, previewStory, prepStory, showEnding]);
+
+  const canViewBase = snap.phase === 'PREP' && !snap.sideOp && !snap.mission0;
+  useEffect(() => {
+    if (!canViewBase) setBaseView(false);
+  }, [canViewBase]);
+  useEffect(() => {
+    rendererRef.current?.toggleBaseView(baseView && canViewBase);
+  }, [baseView, canViewBase]);
 
   // Global tactical hotkeys
   useEffect(() => {
@@ -345,11 +368,14 @@ function GameApp() {
       else if (e.key === 'k' || e.key === 'K') engine.armGrenade('flare');
       else if (e.key === 'l' || e.key === 'L') engine.armGrenade('molotov');
       else if (e.key === 'n' || e.key === 'N') engine.armSupport('napalm');
+      else if ((e.key === 'x' || e.key === 'X') && !engine.pausedByModal) engine.useMedkit();
       else if (e.key === ' ') {
         e.preventDefault();
         engine.toggleGameSpeed();
       } else if (e.key === 'i' || e.key === 'I') {
         if (!compactRef.current) setInspectorOpen((prev) => !prev);
+      } else if (e.key === 'b' || e.key === 'B') {
+        if (engine.phase === 'PREP' && !engine.sideOp) setBaseView((prev) => !prev);
       } else if (e.key === 'Tab') {
         e.preventDefault();
         setShowArmory((prev) => !prev);
@@ -400,10 +426,10 @@ function GameApp() {
         {/* Compact (phone / iPad portrait): edge tabs open the roster & unit drawers */}
         {compact && !snap.mission0 && (
           <>
-            <button className="c2-edge-tab" data-side="left" onClick={() => setDrawer((d) => (d === 'squad' ? null : 'squad'))}>
+            <button className="c2-edge-tab" data-guide="edge-squad" data-side="left" onClick={() => setDrawer((d) => (d === 'squad' ? null : 'squad'))}>
               SQUAD {snap.operators.length}
             </button>
-            <button className="c2-edge-tab" data-side="right" onClick={() => setDrawer((d) => (d === 'unit' ? null : 'unit'))}>
+            <button className="c2-edge-tab" data-guide="edge-unit" data-side="right" onClick={() => setDrawer((d) => (d === 'unit' ? null : 'unit'))}>
               UNIT
             </button>
           </>
@@ -412,19 +438,15 @@ function GameApp() {
         {/* Gunship / ISR FLIR symbology (atmospheric layer + high-priority armed cue) */}
         {snap.mission0?.stage !== 'done' && <FlirHud snap={snap} rendererRef={rendererRef} />}
 
-        {/* Active Boss HP Banner with Enemy Intel SVG (positioned clear of TopTelemetryBar) */}
+        {/* Active Boss HP Banner with Enemy Intel SVG (clear of the top strip) */}
+        {/* one column under the top strip, so a boss inside a side op never covers the mission panel */}
+        <div className="absolute left-1/2 -translate-x-1/2 z-20 w-[min(520px,92vw)] flex flex-col gap-1.5" style={{ top: (compact ? 54 : 68) + (snap.armedSupport ? 56 : 0) }}>
         {snap.activeBoss && (
-          <div
-            className="aaa-dock-strong absolute left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-lg px-3 py-1.5 flex flex-col gap-1.5"
-            style={{
-              top: snap.armedSupport ? 116 : 60,
-              borderColor: 'var(--signal-danger)',
-            }}
-          >
+          <div key={snap.activeBoss.name} className="hud-panel tac-drop px-3 py-2 flex flex-col gap-1.5" style={{ borderColor: 'var(--signal-danger)' }}>
             <div className="flex items-center gap-2.5">
               <EnemyIntelSvg type={snap.activeBoss.type} optic={snap.optic} className="w-10 h-10" />
               <div className="flex-1 min-w-0">
-                <div className="flex justify-between items-center text-[11px] font-mono-tech mb-1 gap-2">
+                <div className="flex justify-between items-center text-[12.5px] mb-1.5 gap-2">
                   <span className="font-semibold tracking-wider truncate flex items-center gap-1.5" style={{ color: 'var(--signal-danger)' }}>
                     {snap.activeBoss.storyTag && (
                       <span
@@ -435,28 +457,20 @@ function GameApp() {
                       </span>
                     )}
                     <span className="truncate">
-                      HVT · {snap.activeBoss.name} (ARMOR {snap.activeBoss.armor})
+                      {snap.activeBoss.name} · เกราะ {snap.activeBoss.armor}
                     </span>
                   </span>
                   <span className="font-semibold shrink-0">
                     {Math.max(0, Math.ceil(snap.activeBoss.hp)).toLocaleString()} / {snap.activeBoss.maxHp.toLocaleString()}
                   </span>
                 </div>
-                <div className="w-full h-1.5 bg-black border" style={{ borderColor: 'var(--border-hair)' }}>
-                  <div
-                    className="h-full transition-all duration-100"
-                    style={{
-                      width: `${Math.max(0, (snap.activeBoss.hp / snap.activeBoss.maxHp) * 100)}%`,
-                      backgroundColor: 'var(--signal-danger)',
-                    }}
-                  />
-                </div>
+                <HudBar pct={(snap.activeBoss.hp / snap.activeBoss.maxHp) * 100} color="var(--signal-danger)" height={6} ghost="var(--text-main)" />
               </div>
             </div>
 
             {snap.hiveBoss && (
-              <div className="pt-1 border-t flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono-tech" style={{ borderColor: 'var(--border-hair)' }}>
-                <span style={{ color: snap.hiveBoss.weakPointOpen ? 'var(--signal-amber)' : 'var(--text-main)' }}>
+              <div className="pt-1 border-t flex flex-wrap items-center justify-between gap-2 text-[11.5px]" style={{ borderColor: 'var(--border-hair)' }}>
+                <span key={snap.hiveBoss.phaseLabelTh} className="tac-drop" style={{ color: snap.hiveBoss.weakPointOpen ? 'var(--signal-amber)' : 'var(--text-main)' }}>
                   {snap.hiveBoss.phaseLabelTh}
                 </span>
                 <div className="flex items-center gap-2">
@@ -487,6 +501,8 @@ function GameApp() {
             )}
           </div>
         )}
+        {!snap.mission0 && <SideOpHud snap={snap} engine={engine} compact={compact} />}
+        </div>
 
         {/* Non-blocking Hive boss phase radio callout (S6) */}
         {snap.hiveBoss?.activeSceneId && !menuMode && !snap.mission0 && (() => {
@@ -495,8 +511,8 @@ function GameApp() {
           if (!hs || !line) return null;
           const meta = SPEAKER_META[line.speaker];
           return (
-            <div className="absolute bottom-[148px] left-1/2 -translate-x-1/2 z-20 pointer-events-none w-[min(92vw,520px)]">
-              <div className="border p-2.5 flex items-center gap-3 shadow-xl" style={{ background: 'rgba(6,8,10,0.92)', borderColor: meta.accent }}>
+            <div className="absolute bottom-[190px] left-1/2 -translate-x-1/2 z-20 pointer-events-none w-[min(92vw,520px)]">
+              <div key={hs.id} className="tac-up border p-2.5 flex items-center gap-3 shadow-xl" style={{ background: 'rgba(6,8,10,0.92)', borderColor: meta.accent }}>
                 <StoryPortrait speaker={line.speaker} mood={line.mood} size={52} />
                 <div className="min-w-0 flex-1">
                   <div className="text-[11px] font-mono-tech" style={{ color: meta.accent }}>
@@ -511,21 +527,36 @@ function GameApp() {
           );
         })()}
 
+        {/* prep phase: swing the drone back over the base */}
+        {canViewBase && !menuMode && (
+          <button
+            type="button"
+            onClick={() => setBaseView((v) => !v)}
+            data-feel="tab"
+            className="tp-chip tac-drop absolute left-1/2 -translate-x-1/2 top-[64px] z-20 inline-flex items-center gap-1.5"
+            style={{ background: 'rgba(3,3,3,0.72)', color: baseView ? 'var(--signal-amber)' : undefined, borderColor: baseView ? 'var(--signal-amber)' : undefined }}
+            aria-pressed={baseView}
+          >
+            <Icon name={baseView ? 'back' : 'fob'} size={12} /> {baseView ? 'กลับแนวยิง' : 'ดูฐาน'} · B
+          </button>
+        )}
+
         {/* TOC Radio Toast */}
         <div
-          className={`absolute bottom-[114px] left-1/2 -translate-x-1/2 z-20 pointer-events-none transition-opacity duration-200 max-w-[92%] ${
+          className={`absolute bottom-[150px] left-1/2 -translate-x-1/2 z-[27] pointer-events-none transition-opacity duration-200 max-w-[92%] ${
             radioVisible && snap.mission0?.stage !== 'done' ? 'opacity-100' : 'opacity-0'
           }`}
         >
           <div
-            className="px-3 py-1 text-xs font-mono-tech whitespace-nowrap overflow-hidden text-ellipsis"
-            style={{ background: 'rgba(5,5,5,0.78)', borderLeft: '2px solid var(--signal-amber)', color: 'var(--text-main)' }}
+            key={snap.radioMessage}
+            className={`${radioVisible ? 'tac-drop' : 'tac-leave'} px-3 py-1.5 text-[12.5px] whitespace-nowrap overflow-hidden text-ellipsis`}
+            style={{ background: 'var(--hud-bg)', borderLeft: '2px solid var(--signal-amber)', color: 'var(--text-main)' }}
           >
             TOC // {snap.radioMessage}
           </div>
         </div>
+        {!snap.mission0 && <BattleBanner snap={snap} engine={engine} quiet={!!menuMode} />}
         {!snap.mission0 && <LootFeed feed={snap.lootFeed} />}
-        {!snap.mission0 && <SideOpHud snap={snap} engine={engine} />}
       </main>
 
       {/* FLOATING C2 HUD DOCKS (hidden in Mission 0: it has its own minimal HUD) */}
@@ -543,7 +574,6 @@ function GameApp() {
           onOpenIntel={() => setShowIntel(true)}
           onOpenTutorial={() => setShowTutorial(true)}
           onOpenMenu={() => setMenuMode('pause')}
-          compact={compact}
         />
 
         <SquadDock
@@ -591,8 +621,22 @@ function GameApp() {
       )}
 
       {/* MODALS & OVERLAYS */}
-      {showArmory && <ArmoryModal snap={snap} engine={engine} onClose={() => setShowArmory(false)} />}
-      {showSideOps && <SideOpsModal snap={snap} engine={engine} onClose={() => setShowSideOps(false)} />}
+      {showArmory && (
+        <ArmoryModal
+          snap={snap}
+          engine={engine}
+          onClose={() => setShowArmory(false)}
+          onViewBase={
+            snap.phase === 'PREP' && !snap.sideOp
+              ? () => {
+                  setShowArmory(false);
+                  setBaseView(true);
+                }
+              : undefined
+          }
+        />
+      )}
+      {showSideOps && <SideOpBoard snap={snap} engine={engine} onClose={() => setShowSideOps(false)} />}
       <SideOpResultModal snap={snap} engine={engine} />
       {showTutorial && <TutorialModal onClose={() => setShowTutorial(false)} />}
       {showIntel && <ZombieIndex optic={snap.optic} onClose={() => setShowIntel(false)} />}
@@ -631,7 +675,8 @@ function GameApp() {
       <SelectionTracker
         engine={engine}
         rendererRef={rendererRef}
-        hidden={!!menuMode || showArmory || showBriefing || !!snap.mission0 || (compact && drawer !== 'squad')}
+        hidden={!!menuMode || showArmory || showBriefing || !!snap.mission0}
+        leader={!compact || drawer === 'squad'}
       />
       <TargetDesignator engine={engine} rendererRef={rendererRef} hidden={!!menuMode || showArmory || showBriefing} />
       {!booted && <LoadingScreen state={load} onSkip={() => {
@@ -639,7 +684,18 @@ function GameApp() {
         setBooted(true);
       }} />}
       {booted && intro && <IntroSequence key={intro} titleOnly={intro === 'title'} onStage={setIntroStage} onDone={() => setIntro(null)} />}
-      {booted && !menuMode && snap.campaign && <CampaignCoach snap={snap} engine={engine} paused={showArmory || showSideOps || showBriefing} />}
+      {booted && (
+        <Guide
+          snap={snap}
+          engine={engine}
+          rendererRef={rendererRef}
+          screen={menuMode === 'title' ? (frontView === 'base-campaign' ? 'fob' : null) : menuMode === 'campaign' ? 'map' : menuMode === null && snap.campaign && !snap.mission0 ? 'field' : null}
+          blocked={!!intro || chapterCard || !!previewStory || !!prepStory || showEnding || showBriefing || showTutorial || showIntel}
+          compact={compact}
+          onStep={() => setDrawer(null)}
+          onPause={setGuidePause}
+        />
+      )}
       {booted && menuMode === 'campaign' && (
         <CampaignScreen
           snap={snap}

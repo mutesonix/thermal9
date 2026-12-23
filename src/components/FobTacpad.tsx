@@ -2,7 +2,9 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useBkkClock } from './useBkkClock';
 import { BaseBuilder } from './BaseBuilder';
 import { CityMap3D } from './CityMap3D';
+import { FobHolo } from './FobHolo';
 import { FobSkyline } from './FobSkyline';
+import { GlideMark, Roll } from './motion';
 import { GameEngine } from '../game/engine';
 import { getMeta } from '../game/meta';
 import {
@@ -21,11 +23,16 @@ import {
   type CampaignState,
   type City,
 } from '../game/campaign';
-import { activeJobs, baseEffects } from '../game/fobBase';
+import { ROOM_ORDER, activeJobs, baseEffects, type RoomId } from '../game/fobBase';
+import { campaignFobState, type StructId } from '../game/fobState';
 import { SPEAKER_META, pendingScenes, sceneDelivery, type StoryScene } from '../game/story';
 import { Icon, type IconName } from '../art/uiIcons';
 import { ClassIcon } from '../art/classIcon';
-import { CLASSES, WEAPON_BY_ID, type OpticMode, type SoldierClassId } from '../config/balance';
+import { OperatorPortraitSvg, WeaponCardSvg } from '../art/tacticalSvg';
+import { getRankDef } from '../game/combat';
+import { CLASS_TH } from './armory/gunStats';
+import { soldierName } from './hud/soldierName';
+import { CLASS_STYLE, WEAPON_BY_ID, type OpticMode, type SoldierClassId } from '../config/balance';
 
 /**
  * FOB TACPAD — the FOB hub drawn as the rugged tactical tablet Thana carries (Tawan, 2026-12-18).
@@ -48,7 +55,7 @@ const FRIEND = '#7fb6d9';
 const HOSTILE = 'var(--accent-crimson)';
 const AMBER = 'var(--signal-amber)';
 
-type Operator = { id: number; callsign: string; unitClass: SoldierClassId; level: number; kills?: number; weapon?: { baseId: string; mk?: number } | null };
+type Operator = { id: number; callsign: string; unitClass: SoldierClassId; level: number; portraitSeed?: number; kills?: number; weapon?: { baseId: string; mk?: number; attachments?: string[] } | null };
 
 function defaultZone(city: City | null, camp: CampaignState | null): number | null {
   if (!city || !camp) return null;
@@ -118,7 +125,7 @@ export function FobTacpad({
   return (
     <div className="relative flex-1 min-h-0 flex flex-col overflow-y-auto lg:overflow-hidden aaa-scroll px-3 sm:px-6 pt-3 sm:pt-4 pb-3">
       {/* the device: a hairline bezel with drafting corners */}
-      <div className="tp-frame relative shrink-0 lg:shrink lg:flex-1 lg:min-h-0 flex flex-col border" style={{ borderColor: 'var(--border-strong)', background: 'rgba(6,7,7,0.86)' }}>
+      <div className="tp-frame tac-boot relative shrink-0 lg:shrink lg:flex-1 lg:min-h-0 flex flex-col border" style={{ borderColor: 'var(--border-strong)', background: 'rgba(6,7,7,0.86)' }}>
         <StatusBar mode={mode} camp={camp} unread={pending.length} onMail={() => openOverlay('comms')} onSettings={() => openOverlay('settings')} onBack={onBack} />
 
         <div className="lg:flex-1 lg:min-h-0 flex flex-col lg:flex-row">
@@ -128,16 +135,16 @@ export function FobTacpad({
               <button
                 key={a.id}
                 type="button"
+                data-guide={`app-${a.id}`}
                 onClick={a.act}
-                className="relative shrink-0 flex flex-col items-center justify-center gap-1 w-[68px] lg:w-[78px] h-[60px] lg:h-[70px] tp-reveal hover:bg-white/[0.05]"
+                className="relative isolate shrink-0 flex flex-col items-center justify-center gap-1 w-[68px] lg:w-[78px] h-[60px] lg:h-[70px] tp-reveal hover:bg-white/[0.05]"
                 style={{
                   ['--i' as string]: i,
                   color: a.on ? AMBER : 'var(--text-muted)',
-                  background: a.on ? 'var(--signal-amber-bg)' : undefined,
-                  boxShadow: a.on ? `inset 2px 0 0 ${AMBER}` : undefined,
                 }}
                 aria-current={a.on ? 'page' : undefined}
               >
+                {a.on && <GlideMark />}
                 <Icon name={a.icon} size={20} strokeWidth={1.4} />
                 <span className="text-[9px] tracking-[0.14em] uppercase">{a.label}</span>
                 {a.badge && (
@@ -179,11 +186,7 @@ export function FobTacpad({
                 onStartMission0={onStartMission0}
               />
             ) : tab === 'base' ? (
-              <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll p-3 sm:p-4">
-                <PaneHead icon="fob" title="FOB Anchor · ผังฐาน" note="ห้องที่สร้างใต้ดินจะขึ้นเป็นสิ่งก่อสร้างบนผิวดิน" />
-                <FobSkyline base={campaignBase()} rank={camp ? rankIndex(camp.xp) : 0} rankCount={COMMANDER_RANKS.length} />
-                {camp ? <BaseBuilder onChange={refresh} /> : <Empty>เริ่มแคมเปญก่อนจึงจะขุดและสร้างห้องได้</Empty>}
-              </div>
+              <BasePane camp={camp} onChange={refresh} />
             ) : (
               <SquadPane roster={roster} sakRecruited={!!camp?.sakRecruited} />
             )}
@@ -250,7 +253,7 @@ function StatusBar({
   const rank = camp ? COMMANDER_RANKS[rankIndex(camp.xp)] : null;
   return (
     <header className="shrink-0 flex items-center gap-3 px-3 sm:px-4 h-[46px] border-b" style={{ borderColor: 'var(--border-hair)' }}>
-      <button type="button" onClick={onBack} className="flex items-center gap-1.5 tp-chip !px-2" title="กลับเมนู (ESC)">
+      <button type="button" data-feel="back" onClick={onBack} className="flex items-center gap-1.5 tp-chip !px-2" title="กลับเมนู (ESC)">
         <Icon name="back" size={12} /> HUB
       </button>
       <img src="/brand/thermal9-mark.svg" alt="" className="h-5 w-auto opacity-80 hidden sm:block" onError={(e) => ((e.target as HTMLImageElement).style.display = 'none')} />
@@ -404,6 +407,7 @@ function MapPane({
             )}
             <button
               type="button"
+              data-guide="open-map"
               disabled={!worldReady}
               className={`${needM0 ? 'tp-chip !py-2.5 !px-4' : 'aaa-btn-amber px-5 py-2.5 text-[12px] tracking-[0.12em]'} disabled:opacity-40`}
               onClick={() => onOpen(sel)}
@@ -428,6 +432,36 @@ function Legend({ col, label }: { col: string; label: string }) {
       {label}
       <i className="inline-block w-2.5 h-2.5" style={{ background: col }} />
     </span>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ base
+const ROOM_IDS = ROOM_ORDER.map((r): StructId => `room:${r}`);
+
+/** The base above ground (hologram of the battlefield's own models, or Tawan's skyline art) over the dig below it */
+function BasePane({ camp, onChange }: { camp: CampaignState | null; onChange: () => void }) {
+  const [view, setView] = useState<'holo' | 'art'>('holo');
+  const [room, setRoom] = useState<RoomId | null>(null);
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll p-3 sm:p-4">
+      <div className="flex items-start justify-between gap-3">
+        <PaneHead icon="fob" title="FOB Anchor · ผังฐาน" note="ห้องที่สร้างใต้ดินจะขึ้นเป็นสิ่งก่อสร้างในสนามรบด้วย" />
+        <div className="flex gap-1 shrink-0">
+          <button type="button" className="tp-chip" data-on={view === 'holo'} onClick={() => setView('holo')}>
+            โฮโลแกรม
+          </button>
+          <button type="button" className="tp-chip" data-on={view === 'art'} onClick={() => setView('art')}>
+            ภาพฐาน
+          </button>
+        </div>
+      </div>
+      {view === 'holo' ? (
+        <FobHolo state={campaignFobState()} focus={room && `room:${room}`} ids={ROOM_IDS} onPick={(id) => setRoom(id.slice(5) as RoomId)} className="h-[260px] sm:h-[340px] xl:h-[400px]" />
+      ) : (
+        <FobSkyline base={campaignBase()} rank={camp ? rankIndex(camp.xp) : 0} rankCount={COMMANDER_RANKS.length} />
+      )}
+      {camp ? <div data-guide="dig"><BaseBuilder onChange={onChange} room={room} onRoom={setRoom} /></div> : <Empty>เริ่มแคมเปญก่อนจึงจะขุดและสร้างห้องได้</Empty>}
+    </div>
   );
 }
 
@@ -488,7 +522,7 @@ function SectorPane({
 function SquadPane({ roster, sakRecruited }: { roster: Operator[]; sakRecruited: boolean }) {
   return (
     <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll p-3 sm:p-4">
-      <PaneHead icon="squad" title={`Squad · ${roster.length} นาย`} note="จัดปืนและแต่งปืนได้ที่ FOB ในสนาม ช่วงพักก่อนแต่ละวัน" />
+      <PaneHead icon="squad" title={`ทีม ${roster.length} นาย`} note="จัดปืนและแต่งปืนได้ที่ FOB ในสนาม ช่วงพักก่อนแต่ละวัน" />
       {roster.length === 0 ? (
         <Empty>{sakRecruited ? 'ทีมจะขึ้นที่นี่หลังออกรบครั้งแรก' : 'ยังไม่มีทีม · ทีมเริ่มต้นจะพร้อมเมื่อออกรบครั้งแรก'}</Empty>
       ) : (
@@ -496,24 +530,34 @@ function SquadPane({ roster, sakRecruited }: { roster: Operator[]; sakRecruited:
           {roster.map((o, i) => {
             const gun = o.weapon ? WEAPON_BY_ID[o.weapon.baseId] : null;
             return (
-              <div key={o.id ?? i} className="p-3 border tp-reveal" style={{ ['--i' as string]: i, borderColor: 'var(--border-hair)', background: 'rgba(8,8,8,0.95)' }}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-[13px]" style={{ fontWeight: 500 }}>
-                    <ClassIcon cls={o.unitClass} size={14} /> {o.callsign}
-                  </span>
-                  <span className="font-mono text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                    LV {pad(o.level)}
-                  </span>
-                </div>
-                <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
-                  {CLASSES[o.unitClass]?.name ?? o.unitClass}
-                  {gun ? ` · ${gun.name}` : ''}
-                </div>
-                {o.kills !== undefined && (
-                  <div className="font-mono text-[10px] mt-1" style={{ color: 'var(--text-dim)' }}>
-                    KILLS {o.kills}
+              <div key={o.id ?? i} className="p-3 border tp-reveal flex gap-3" style={{ ['--i' as string]: i, borderColor: 'var(--border-hair)', background: 'rgba(8,8,8,0.95)' }}>
+                <OperatorPortraitSvg seed={o.portraitSeed ?? o.id} level={o.level} unitClass={o.unitClass} optic="whot" className="w-[66px] h-[92px] shrink-0" />
+                <div className="min-w-0 flex-1 flex flex-col">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[15px] truncate" style={{ fontWeight: 500 }}>
+                      {soldierName(o.callsign).name}
+                    </span>
+                    <span className="ml-auto shrink-0 text-[12.5px]" style={{ color: 'var(--signal-amber)' }}>
+                      {getRankDef(o.level).code}
+                    </span>
                   </div>
-                )}
+                  <div className="flex items-center gap-1.5 text-[12px] mt-0.5" style={{ color: CLASS_STYLE[o.unitClass].accent }}>
+                    <ClassIcon cls={o.unitClass} size={15} /> {CLASS_TH[o.unitClass]}
+                    <span className="ml-auto inline-flex items-center gap-1" style={{ color: 'var(--text-muted)' }} title="กำจัดได้">
+                      <Icon name="kills" size={13} /> {o.kills ?? 0}
+                    </span>
+                  </div>
+                  {gun && o.weapon ? (
+                    <div className="mt-auto pt-1.5 flex items-center gap-2 text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                      <WeaponCardSvg weaponId={gun.id} optic="whot" attachments={o.weapon.attachments} className="w-[104px] h-[34px] shrink-0" />
+                      <span className="leading-tight">{gun.name}</span>
+                    </div>
+                  ) : (
+                    <div className="mt-auto pt-1.5 text-[12px]" style={{ color: 'var(--signal-danger)' }}>
+                      ยังไม่มีปืน
+                    </div>
+                  )}
+                </div>
               </div>
             );
           })}
@@ -597,7 +641,7 @@ function Tasking({
 
   const tone = { amber: AMBER, red: HOSTILE, blue: FRIEND, dim: 'var(--text-dim)' } as const;
   return (
-    <section className="p-3 sm:p-4 border-b" style={{ borderColor: 'var(--border-hair)' }}>
+    <section data-guide="tasking" className="p-3 sm:p-4 border-b" style={{ borderColor: 'var(--border-hair)' }}>
       <ColHead icon="task" title="Tasking · ภารกิจ" right={`${tasks.length}`} />
       <div className="flex flex-col gap-1.5">
         {tasks.map((t, i) => (
@@ -626,7 +670,7 @@ function Tasking({
               <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                 {t.extra}
                 {t.act ? (
-                  <button type="button" disabled={!worldReady} className="aaa-btn-amber px-2.5 py-1 text-[10.5px] tracking-[0.1em] disabled:opacity-40" onClick={t.act}>
+                  <button type="button" data-guide={`task-${t.key}`} disabled={!worldReady} className="aaa-btn-amber px-2.5 py-1 text-[10.5px] tracking-[0.1em] disabled:opacity-40" onClick={t.act}>
                     {t.actLabel}
                   </button>
                 ) : (
@@ -764,7 +808,7 @@ function Readouts({ mode, camp, city, medals, bestWave }: { mode: 'campaign' | '
       {cells.map((c) => (
         <div key={c.label} className="px-3 sm:px-4 py-2 border-r min-w-[84px]" style={{ borderColor: 'var(--border-hair)' }}>
           <div className="tp-num text-[20px] leading-none" style={c.accent ? { color: c.accent } : undefined}>
-            {c.v}
+            <Roll value={c.v} delta />
           </div>
           <div className="tp-label mt-1">{c.label}</div>
         </div>
