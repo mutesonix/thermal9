@@ -22,3 +22,6 @@ screenshot_*.png
 # Tauri desktop build artifacts & signing private keys (never commit!)
 src-tauri/target/
 *.key
+
+# per-run config written by scripts/pc-release-prepare.ts in CI
+src-tauri/tauri.ci.conf.json
