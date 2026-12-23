@@ -70,4 +70,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-owaqn7 | claude | #64 | Filmic depth of field with a FILMIC / OFF setting (on top of #63) | open |
 | claude/project-thread-j4n9pl | claude | #69 | Battle HUD in the tacpad look: soldier health, name, buffs on cards, in the dossier and under each soldier | open |
 | claude/project-thread-hqo543 | claude | #72 | Medkits from day 1 and a late-game Combat Medic class (on top of #69 and #70) | open |
-| claude/project-thread-0t2div | claude | PRNUM | Every remaining submenu in the tacpad look: armory, gunsmith, reports, promotion, pause menu, settings, how to play, infected index, comms (contains #69, #70, #72, #73) | open |
+| claude/project-thread-0t2div | claude | #74 | Every remaining submenu in the tacpad look: armory, gunsmith, reports, promotion, pause menu, settings, how to play, infected index, comms (contains #69, #70, #72, #73) | open |
