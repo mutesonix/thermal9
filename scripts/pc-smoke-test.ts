@@ -55,7 +55,8 @@ try {
 
   let text = '';
   let found = false;
-  for (let i = 0; i < 60 && !found; i++) {
+  const deadline = Date.now() + 120_000; // loading without a graphics card is slow
+  while (!found && Date.now() < deadline) {
     const r = await call('Runtime.evaluate', { expression: 'document.body.innerText', returnByValue: true });
     text = String(r.result.value ?? '');
     const lower = text.toLowerCase();
