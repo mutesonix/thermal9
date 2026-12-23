@@ -2,7 +2,7 @@
 
 - Date: 2026-12-23
 - Agent: claude
-- Branch / PR: claude/project-thread-qaxrkm · #PRNUM
+- Branch / PR: claude/project-thread-qaxrkm · #76
 - สรุป: สอนเล่นโดยหรี่จอแล้วไฮไลต์ปุ่มจริงที่ต้องกดทีละขั้น ตั้งแต่ FOB, แผนที่เมือง, คลังแสง, สนามรบ ไปจนถึงช่วงพักวันที่ 2 เปิดเองในเขตแรก และเปิดซ้ำได้จากหน้า วิธีเล่น
 
 ## What changed
