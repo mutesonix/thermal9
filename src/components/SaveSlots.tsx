@@ -32,9 +32,9 @@ export function SaveSlots({ onPicked }: { onPicked?: (n: number) => void }) {
       {slots.map((s) => (
         <div
           key={s.n}
-          className="tp-item p-3.5 flex flex-col gap-2.5"
+          className="tp-item tp-reveal p-3.5 flex flex-col gap-2.5"
           data-on={s.active}
-          style={{ boxShadow: s.active ? 'inset 3px 0 0 var(--signal-amber)' : undefined }}
+          style={{ ['--i' as string]: s.n, boxShadow: s.active ? 'inset 3px 0 0 var(--signal-amber)' : undefined }}
         >
           <div className="flex items-start gap-4">
             <div className="tp-display text-[40px] leading-none w-12" style={{ color: s.active ? 'var(--signal-amber)' : 'var(--text-dim)' }}>

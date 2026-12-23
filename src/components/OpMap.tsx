@@ -65,7 +65,7 @@ export function OpMap({ id, seed, pins, team, onFail }: { id: SideOpId; seed: nu
             className="absolute left-0 top-0 will-change-transform pointer-events-none"
             style={{ visibility: 'hidden' }}
           >
-            <div className="absolute -translate-x-1/2 -translate-y-full flex flex-col items-center">
+            <div className="tac-drop absolute -translate-x-1/2 -translate-y-full flex flex-col items-center" style={{ ['--i' as string]: 6 }}>
               <div className="flex items-center gap-1.5 pl-1 pr-2 py-0.5 border whitespace-nowrap text-[12px]" style={{ borderColor: col, color: '#f2f2ef', background: 'rgba(5,6,6,0.9)' }}>
                 <span style={{ color: col }}>
                   <OpIcon name={p.icon} size={18} />

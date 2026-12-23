@@ -30,10 +30,12 @@ export function HudCell({ label, value, color, title, guide, className = '' }: {
   );
 }
 
-export function HudBar({ pct, color = 'var(--text-main)', height = 5, style }: { pct: number; color?: string; height?: number; style?: CSSProperties }) {
+export function HudBar({ pct, color = 'var(--text-main)', height = 5, style, ghost }: { /** what was just lost stays lit for a moment (health): red, or this colour */ ghost?: boolean | string; pct: number; color?: string; height?: number; style?: CSSProperties }) {
+  const width = `${Math.max(0, Math.min(100, pct))}%`;
   return (
     <div className="hud-bar" style={{ height, ...style }}>
-      <i style={{ width: `${Math.max(0, Math.min(100, pct))}%`, background: color }} />
+      {ghost && <b style={{ width, background: typeof ghost === 'string' ? ghost : undefined }} />}
+      <i style={{ width, background: color }} />
     </div>
   );
 }
@@ -42,7 +44,7 @@ export function HudBar({ pct, color = 'var(--text-main)', height = 5, style }: {
 export function EffectChip({ fx }: { fx: StatusEffect }) {
   const c = TONE_COLOR[fx.tone];
   return (
-    <span className="hud-chip" style={{ color: c }} title={`${fx.label} · ${fx.detail}`}>
+    <span className="hud-chip tac-lock" style={{ color: c }} title={`${fx.label} · ${fx.detail}`}>
       <Icon name={fx.icon} size={11} strokeWidth={2} />
       <span>{fx.label}</span>
       {(fx.left !== undefined || fx.value) && <b>{fx.left !== undefined ? `${Math.ceil(fx.left)}s` : fx.value}</b>}
@@ -55,7 +57,7 @@ export function EffectChip({ fx }: { fx: StatusEffect }) {
 export function EffectRow({ fx }: { fx: StatusEffect }) {
   const c = TONE_COLOR[fx.tone];
   return (
-    <div className="hud-effect" style={{ boxShadow: `inset 2px 0 0 ${c}` }}>
+    <div className="hud-effect tac-right" style={{ boxShadow: `inset 2px 0 0 ${c}` }}>
       <Icon name={fx.icon} size={16} color={c} />
       <div className="min-w-0 flex-1">
         <div className="flex justify-between gap-2">

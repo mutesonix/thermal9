@@ -4,6 +4,7 @@ import { getCampaign, getCity, rankIndex } from '../game/campaign';
 import { SPEAKER_META, allScenes, isSeen, markSeen, type StoryScene } from '../game/story';
 import { StoryPortrait } from './StoryScene';
 import { AMBER, HAIR, TacAlt, TacBar, TacEmpty, TacFrame, TacHead, TacRail, TacRes, useEsc } from './Tac';
+import { GlideMark } from './motion';
 
 type CommsTab = 'inbox' | 'intel' | 'archive';
 
@@ -99,20 +100,21 @@ export function CommsInbox({
               <TacEmpty icon={tab === 'inbox' ? 'mail' : 'film'}>{tab === 'inbox' ? 'ยังไม่มีข้อความ เลื่อนยศหรือยึดเขตเพื่อรับรายงาน' : 'ยังไม่มีฉากที่ดูแล้ว'}</TacEmpty>
             </div>
           ) : (
-            listForTab.map((scene) => {
+            listForTab.map((scene, i) => {
               const unlocked = isItemUnlocked(scene);
               const unread = unlocked && !isSeen(scene.id, camp);
               const who = scene.lines[0]?.speaker ?? 'narrator';
               const active = selected?.id === scene.id;
               return (
                 <button
-                  key={scene.id}
+                  key={`${tab}-${scene.id}`}
                   type="button"
                   onClick={() => selectItem(scene)}
                   aria-pressed={active}
-                  className="w-full text-left px-3 py-2.5 border-b flex items-center gap-3 hover:bg-white/[0.04]"
-                  style={{ ...HAIR, background: active ? 'var(--signal-amber-bg)' : undefined, boxShadow: active ? `inset 3px 0 0 ${AMBER}` : undefined }}
+                  className="relative isolate tp-reveal w-full text-left px-3 py-2.5 border-b flex items-center gap-3 hover:bg-white/[0.04]"
+                  style={{ ...HAIR, ['--i' as string]: Math.min(i, 12) }}
                 >
+                  {active && <GlideMark />}
                   {unlocked ? (
                     <StoryPortrait speaker={who} mood={scene.lines[0]?.mood} size={46} />
                   ) : (
@@ -128,7 +130,7 @@ export function CommsInbox({
                       {unlocked ? SPEAKER_META[who].name : 'ยังเปิดไม่ได้'}
                     </span>
                   </span>
-                  {unread && <i className="shrink-0 w-2.5 h-2.5" style={{ background: AMBER }} title="ยังไม่ได้อ่าน" />}
+                  {unread && <i className="aaa-pulse-amber shrink-0 w-2.5 h-2.5" style={{ background: AMBER }} title="ยังไม่ได้อ่าน" />}
                 </button>
               );
             })
@@ -156,7 +158,7 @@ export function CommsInbox({
                   // the same speaker going on: keep the text under the first portrait
                   const again = idx > 0 && selected.lines[idx - 1].speaker === l.speaker;
                   return (
-                    <div key={idx} className={`flex gap-4 ${again ? 'pt-2' : idx ? 'pt-4 mt-4 border-t' : ''}`} style={HAIR}>
+                    <div key={idx} className={`tp-reveal flex gap-4 ${again ? 'pt-2' : idx ? 'pt-4 mt-4 border-t' : ''}`} style={{ ...HAIR, ['--i' as string]: Math.min(idx * 2, 16) }}>
                       <span className="shrink-0 w-[58px]">{!again && <StoryPortrait speaker={l.speaker} mood={l.mood} size={58} />}</span>
                       <div className="min-w-0 flex-1">
                         {!again && (

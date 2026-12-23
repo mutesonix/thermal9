@@ -179,7 +179,7 @@ export function FlirHud({ snap, rendererRef }: { snap: UISnapshot; rendererRef: 
       {/* NUC calibration badge */}
       {snap.nucActive && (
         <div
-          className="absolute top-[100px] right-3 z-20 px-2 py-0.5 border font-mono-tech text-[10px] font-semibold"
+          className="tac-drop absolute top-[100px] right-3 z-20 px-2 py-0.5 border font-mono-tech text-[10px] font-semibold"
           style={{ borderColor: 'var(--signal-amber)', background: 'var(--dock-bg-strong)', color: 'var(--signal-amber)' }}
         >
           NUC CALIBRATING
@@ -189,7 +189,8 @@ export function FlirHud({ snap, rendererRef }: { snap: UISnapshot; rendererRef: 
       {/* High-priority Armed Fire-Support Cue (100% opacity Tactical Amber) */}
       {armedInfo && (
         <div
-          className="hud-panel absolute top-[68px] left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 border font-mono-tech text-center shadow-lg"
+          key={armedInfo.title}
+          className="hud-panel tac-drop absolute top-[68px] left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 border font-mono-tech text-center shadow-lg"
           style={{
             borderColor: 'var(--signal-amber)',
             background: 'var(--dock-bg-strong)',

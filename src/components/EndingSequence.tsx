@@ -98,20 +98,20 @@ export function EndingSequence({
         onClick={advanceCredits}
       >
         <div className="sensor-overlay absolute inset-0 pointer-events-none" />
-        <div className="relative z-10 max-w-xl w-full border p-6 sm:p-8 text-center space-y-5" style={{ borderColor: 'var(--signal-amber)', background: 'rgba(6,8,10,0.94)' }}>
-          <div className="font-mono text-[11px] tracking-[0.22em]" style={{ color: 'var(--signal-amber)' }}>
+        <div className="tac-boot relative z-10 max-w-xl w-full border p-6 sm:p-8 text-center space-y-5" style={{ borderColor: 'var(--signal-amber)', background: 'rgba(6,8,10,0.94)' }}>
+          <div className="tac-up font-mono text-[11px] tracking-[0.22em]" style={{ color: 'var(--signal-amber)', ['--i' as string]: 4 }}>
             {ENDING_LABEL_TH[outcome]}
           </div>
 
           <div>
             <img src="/brand/thermal9-logo-white.svg" alt={CREDITS.title} className="h-12 w-auto mx-auto opacity-95" onError={(e) => ((e.target as HTMLImageElement).style.display = 'none')} />
-            <div className="tp-display text-[38px] leading-none mt-2">{CREDITS.title}</div>
+            <div className="tp-display tac-stamp text-[38px] leading-none mt-2">{CREDITS.title}</div>
             <div className="text-[13px] mt-1" style={{ color: 'var(--text-muted)' }}>
               {CREDITS.createdBy} · {CREDITS.studio}
             </div>
           </div>
 
-          <div className="py-3 border-y space-y-1.5 text-[11.5px]" style={{ borderColor: 'var(--border-hair)', color: 'var(--text-muted)' }}>
+          <div className="tac-up py-3 border-y space-y-1.5 text-[11.5px]" style={{ ['--i' as string]: 8, borderColor: 'var(--border-hair)', color: 'var(--text-muted)' }}>
             {CREDITS.claims.map((c, i) => (
               <p key={i}>{c}</p>
             ))}
@@ -120,12 +120,12 @@ export function EndingSequence({
             </p>
           </div>
 
-          <div className="inline-block px-3 py-1 border font-mono text-[10.5px] tracking-[0.18em]" style={{ borderColor: 'var(--signal-amber)', color: 'var(--signal-amber)' }}>
+          <div className="tac-alarm inline-block px-3 py-1 border font-mono text-[10.5px] tracking-[0.18em]" style={{ borderColor: 'var(--signal-amber)', color: 'var(--signal-amber)' }}>
             ENDLESS MODE UNLOCKED · {copyrightLine()}
           </div>
 
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3" onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="aaa-btn-amber px-5 py-2 text-[12px] tracking-[0.14em]" onClick={advanceCredits}>
+            <button type="button" data-feel="go" className="aaa-btn-amber tac-go px-5 py-2 text-[12px] tracking-[0.14em]" onClick={advanceCredits}>
               ชมฉากหลังเครดิต ▶
             </button>
             <button type="button" className="tp-chip" onClick={onDone}>

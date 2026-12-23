@@ -46,6 +46,8 @@ import { TopTelemetryBar } from './components/hud/TopTelemetryBar';
 import { SquadDock } from './components/hud/SquadDock';
 import { UnitInspectorDrawer } from './components/hud/UnitInspectorDrawer';
 import { CommandDeck } from './components/hud/CommandDeck';
+import { BattleBanner } from './components/hud/BattleBanner';
+import { HudBar } from './components/hud/bits';
 import { cancelArmedSupport } from './components/hud/hudHelpers';
 import { loadMission0Layout } from './game/mission0Layout';
 import { mission0LayoutProblems } from './game/mission0';
@@ -440,7 +442,7 @@ function GameApp() {
         {/* one column under the top strip, so a boss inside a side op never covers the mission panel */}
         <div className="absolute left-1/2 -translate-x-1/2 z-20 w-[min(520px,92vw)] flex flex-col gap-1.5" style={{ top: (compact ? 54 : 68) + (snap.armedSupport ? 56 : 0) }}>
         {snap.activeBoss && (
-          <div className="hud-panel px-3 py-2 flex flex-col gap-1.5" style={{ borderColor: 'var(--signal-danger)' }}>
+          <div key={snap.activeBoss.name} className="hud-panel tac-drop px-3 py-2 flex flex-col gap-1.5" style={{ borderColor: 'var(--signal-danger)' }}>
             <div className="flex items-center gap-2.5">
               <EnemyIntelSvg type={snap.activeBoss.type} optic={snap.optic} className="w-10 h-10" />
               <div className="flex-1 min-w-0">
@@ -462,21 +464,13 @@ function GameApp() {
                     {Math.max(0, Math.ceil(snap.activeBoss.hp)).toLocaleString()} / {snap.activeBoss.maxHp.toLocaleString()}
                   </span>
                 </div>
-                <div className="w-full h-1.5 bg-black border" style={{ borderColor: 'var(--border-hair)' }}>
-                  <div
-                    className="h-full transition-all duration-100"
-                    style={{
-                      width: `${Math.max(0, (snap.activeBoss.hp / snap.activeBoss.maxHp) * 100)}%`,
-                      backgroundColor: 'var(--signal-danger)',
-                    }}
-                  />
-                </div>
+                <HudBar pct={(snap.activeBoss.hp / snap.activeBoss.maxHp) * 100} color="var(--signal-danger)" height={6} ghost="var(--text-main)" />
               </div>
             </div>
 
             {snap.hiveBoss && (
               <div className="pt-1 border-t flex flex-wrap items-center justify-between gap-2 text-[11.5px]" style={{ borderColor: 'var(--border-hair)' }}>
-                <span style={{ color: snap.hiveBoss.weakPointOpen ? 'var(--signal-amber)' : 'var(--text-main)' }}>
+                <span key={snap.hiveBoss.phaseLabelTh} className="tac-drop" style={{ color: snap.hiveBoss.weakPointOpen ? 'var(--signal-amber)' : 'var(--text-main)' }}>
                   {snap.hiveBoss.phaseLabelTh}
                 </span>
                 <div className="flex items-center gap-2">
@@ -518,7 +512,7 @@ function GameApp() {
           const meta = SPEAKER_META[line.speaker];
           return (
             <div className="absolute bottom-[190px] left-1/2 -translate-x-1/2 z-20 pointer-events-none w-[min(92vw,520px)]">
-              <div className="border p-2.5 flex items-center gap-3 shadow-xl" style={{ background: 'rgba(6,8,10,0.92)', borderColor: meta.accent }}>
+              <div key={hs.id} className="tac-up border p-2.5 flex items-center gap-3 shadow-xl" style={{ background: 'rgba(6,8,10,0.92)', borderColor: meta.accent }}>
                 <StoryPortrait speaker={line.speaker} mood={line.mood} size={52} />
                 <div className="min-w-0 flex-1">
                   <div className="text-[11px] font-mono-tech" style={{ color: meta.accent }}>
@@ -538,7 +532,8 @@ function GameApp() {
           <button
             type="button"
             onClick={() => setBaseView((v) => !v)}
-            className="tp-chip absolute left-1/2 -translate-x-1/2 top-[64px] z-20 inline-flex items-center gap-1.5"
+            data-feel="tab"
+            className="tp-chip tac-drop absolute left-1/2 -translate-x-1/2 top-[64px] z-20 inline-flex items-center gap-1.5"
             style={{ background: 'rgba(3,3,3,0.72)', color: baseView ? 'var(--signal-amber)' : undefined, borderColor: baseView ? 'var(--signal-amber)' : undefined }}
             aria-pressed={baseView}
           >
@@ -553,12 +548,14 @@ function GameApp() {
           }`}
         >
           <div
-            className="px-3 py-1.5 text-[12.5px] whitespace-nowrap overflow-hidden text-ellipsis"
+            key={snap.radioMessage}
+            className={`${radioVisible ? 'tac-drop' : 'tac-leave'} px-3 py-1.5 text-[12.5px] whitespace-nowrap overflow-hidden text-ellipsis`}
             style={{ background: 'var(--hud-bg)', borderLeft: '2px solid var(--signal-amber)', color: 'var(--text-main)' }}
           >
             TOC // {snap.radioMessage}
           </div>
         </div>
+        {!snap.mission0 && <BattleBanner snap={snap} engine={engine} quiet={!!menuMode} />}
         {!snap.mission0 && <LootFeed feed={snap.lootFeed} />}
       </main>
 

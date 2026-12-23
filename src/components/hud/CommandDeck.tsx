@@ -3,6 +3,7 @@ import { MEDKIT, MINES } from '../../config/fob';
 import { GRENADES, type GameEngine } from '../../game/engine';
 import type { UISnapshot } from '../../game/types';
 import { Icon, type IconName } from '../../art/uiIcons';
+import { Roll, useReact } from '../motion';
 import { cancelArmedSupport } from './hudHelpers';
 
 interface CommandDeckProps {
@@ -219,7 +220,8 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
         {snap.armedSupport && (
           <button
             onClick={() => cancelArmedSupport(engine, snap.armedSupport)}
-            className="hud-key"
+            className="hud-key tac-left"
+            data-feel="back"
             style={{ color: 'var(--signal-danger)', background: 'var(--signal-danger-bg)' }}
             title="ยกเลิกการเล็ง (Esc)"
           >
@@ -245,6 +247,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
         {snap.phase === 'PREP' && damaged && (
           <button
             data-guide="deck-repair"
+            data-feel="buy"
             onClick={() => engine.repairFob()}
             disabled={!canRepair}
             className="hud-tile !min-w-0 hidden sm:flex"
@@ -252,7 +255,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           >
             <span className="flex items-center gap-2 text-[12px]">
               <Icon name="fob" size={16} />
-              ซ่อม FOB {snap.repairsThisWave}/{ECONOMY.MAX_REPAIRS_PER_WAVE}
+              ซ่อม FOB <Roll value={snap.repairsThisWave} />/{ECONOMY.MAX_REPAIRS_PER_WAVE}
             </span>
             <span className="text-[10.5px]" style={{ color: canRepair ? 'var(--signal-amber)' : 'var(--text-muted)' }}>
               {repairCost} SALVAGE
@@ -293,7 +296,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
             <button
               data-guide="deck-ops"
               onClick={onOpenSideOps}
-              className="px-5 flex items-center gap-3 text-left whitespace-nowrap aaa-btn-danger"
+              className="px-5 flex items-center gap-3 text-left whitespace-nowrap aaa-btn-danger tac-up tac-alarm"
               title="แคมเปญ: ต้องออกภารกิจของเขตก่อน จึงจะเริ่มวันถัดไปได้"
             >
               <Icon name="task" size={24} strokeWidth={1.4} />
@@ -305,8 +308,9 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           ) : (
             <button
               data-guide="deck-start"
+              data-feel="go"
               onClick={() => engine.startNextWave()}
-              className={`px-5 text-[13px] tracking-[0.06em] whitespace-nowrap ${isMajorBossNext || isMiniBossNext ? 'aaa-btn-danger' : 'aaa-btn-amber'}`}
+              className={`px-5 text-[13px] tracking-[0.06em] whitespace-nowrap ${isMajorBossNext || isMiniBossNext ? 'aaa-btn-danger tac-up tac-alarm' : 'aaa-btn-amber tac-go'}`}
             >
               {isMajorBossNext
                 ? `BOSS DAY ${engine.dayLabel(snap.wave)} ▶`
@@ -344,8 +348,10 @@ function SupportTile({
   onClick: () => void;
   title?: string;
 }) {
+  // off cooldown: the tile flares once, so it is seen without watching the timer
+  const tile = useReact<HTMLButtonElement, boolean>(cdPct > 0, (was, now) => was && !now && 'ready');
   return (
-    <button onClick={onClick} disabled={disabled} title={title} className="hud-tile" data-on={armed} data-guide={`tile-${icon}`}>
+    <button ref={tile} data-guide={`tile-${icon}`} onClick={onClick} disabled={disabled} title={title} className="hud-tile" data-on={armed}>
       {cdPct > 0 && <div className="aaa-cd-fill" style={{ height: `${cdPct}%` }} />}
       {activePct > 0 && <div className="aaa-active-bar" style={{ width: `${activePct}%` }} />}
       <span className="flex items-center justify-between gap-3">

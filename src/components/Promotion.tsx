@@ -55,9 +55,9 @@ function Promotion({ snap, engine }: { snap: UISnapshot; engine: GameEngine }) {
       <TacBar back="ไว้ทีหลัง" onBack={() => engine.dismissPromotionModal()} title="Promotion" sub="เลื่อนยศทหาร" />
       <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll px-3 sm:px-5 py-4 short:py-2">
         <div className="flex items-center gap-4 mb-4 short:mb-2">
-          <OperatorPortraitSvg seed={op.portraitSeed} level={op.level} unitClass={op.unitClass} optic={snap.optic} className="w-[64px] h-[76px] short:w-[38px] short:h-[45px] shrink-0" />
+          <OperatorPortraitSvg seed={op.portraitSeed} level={op.level} unitClass={op.unitClass} optic={snap.optic} className="tac-lock w-[64px] h-[76px] short:w-[38px] short:h-[45px] shrink-0" />
           <div className="min-w-0">
-            <div className="tp-display text-[26px] short:text-[19px] !leading-[1.2]">
+            <div className="tp-display tac-stamp text-[26px] short:text-[19px] !leading-[1.2]">
               {name} <span style={{ color: AMBER }}>ขึ้นเป็น {rank.code}</span>
             </div>
             <div className="text-[13px] mt-0.5" style={{ color: 'var(--text-muted)' }}>

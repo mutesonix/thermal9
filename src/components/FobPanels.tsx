@@ -75,7 +75,7 @@ function Supply({
         </div>
       </div>
       <div className="h-[4px]" style={{ background: 'rgba(255,255,255,0.1)' }}>
-        <div className="h-full" style={{ width: `${Math.max(0, Math.min(1, pips)) * 100}%`, background: low ? RED : 'var(--text-main)' }} />
+        <div className="tac-grow tac-slide h-full" style={{ width: `${Math.max(0, Math.min(1, pips)) * 100}%`, background: low ? RED : 'var(--text-main)' }} />
       </div>
       {children}
       <TacBuy quiet get={get} price={price} unit="salvage" why={why} disabled={!!why} onClick={onBuy} className="mt-auto w-full" />

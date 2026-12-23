@@ -80,7 +80,8 @@ export function UnitInspectorDrawer({ snap, engine, operator, open, compact, onO
           </button>
         </HudHead>
 
-        <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll">
+        {/* keyed: another soldier slides in */}
+        <div key={operator.id} className="tac-right flex-1 min-h-0 overflow-y-auto aaa-scroll">
           {/* who */}
           <div className="hud-section">
             <div className="flex gap-3">
@@ -106,7 +107,7 @@ export function UnitInspectorDrawer({ snap, engine, operator, open, compact, onO
                 {operator.wounded && !snap.sideOp ? 'บาดเจ็บ' : `${hp.text} / 100`}
               </span>
             </div>
-            <HudBar pct={hp.pct} color={hp.color} height={8} style={{ marginTop: 3 }} />
+            <HudBar pct={hp.pct} color={hp.color} height={8} style={{ marginTop: 3 }} ghost />
 
             <div className="flex items-baseline justify-between mt-2 text-[11.5px]">
               <span style={{ color: doing.color }}>{doing.text}</span>

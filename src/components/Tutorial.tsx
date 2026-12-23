@@ -214,8 +214,8 @@ export function TutorialModal({ onClose }: { onClose: () => void }) {
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row short:flex-row">
         <TacRail wide label="หัวข้อ" value={c.id} onPick={(id) => setI(CHAPTERS.findIndex((x) => x.id === id))} items={CHAPTERS.map(({ id, icon, th, en }) => ({ id, icon, th, en }))} />
         <main key={c.id} className="flex-1 min-w-0 min-h-0 overflow-y-auto aaa-scroll p-4 sm:p-7 short:p-3 flex flex-col">
-          <div className="tp-display text-[32px] short:text-[22px] !leading-[1.2]">{c.th}</div>
-          <p className="text-[15px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
+          <div className="tp-display tac-wipe text-[32px] short:text-[22px] !leading-[1.2]">{c.th}</div>
+          <p className="tac-left text-[15px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
             {c.lead}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-5 short:mt-3 max-w-[900px]">
