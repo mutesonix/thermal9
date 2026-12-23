@@ -7,6 +7,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-030f7i | claude | #80 | Mission 0 characters no longer left standing at the FOB wall | open |
 | claude/project-thread-qh70m2 | claude | #83 | Test stage shown to players is now Alpha Test (was Beta) | open |
 | claude/project-thread-aajvoy | claude | #78 | Real Blender models for the engineer turrets | open |
+| claude/project-thread-df5imp | claude | — | Story script more intense, 8 new between-day scenes, second pre-Hive scene | open |
 | procedural-city | claude | #1 | Procedural downtown maps for Escort and Hunt side ops | open |
 | claude/project-thread-8bricg | claude | #41 | Wave counter shown as days (one wave = one day), text only | open |
 | claude/project-thread-it81m8 | claude | #51 | Infected no longer get stuck on cars (main map + Mission 0) | merged |
