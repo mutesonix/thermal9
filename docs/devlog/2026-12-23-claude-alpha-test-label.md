@@ -1,7 +1,7 @@
 # Test stage is Alpha Test
 - Date: 2026-12-23
 - Agent: claude
-- Branch / PR: claude/project-thread-qh70m2 · PRNUM
+- Branch / PR: claude/project-thread-qh70m2 · #83
 - สรุป: เปลี่ยนคำว่า Beta ที่ผู้เล่นเห็นเป็น Alpha Test ทั้งหมด
 
 ## What changed
