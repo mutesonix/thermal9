@@ -59,34 +59,34 @@ export function SaveSlots({ onPicked }: { onPicked?: (n: number) => void }) {
                     className="flex-1 bg-transparent border px-2 py-1 text-[13px]"
                     style={{ borderColor: 'var(--border-strong)' }}
                   />
-                  <button className="tp-chip">OK</button>
+                  <button className="tp-chip !text-[12px] !tracking-normal">OK</button>
                 </form>
               ) : (
                 <div className="flex items-center gap-2 text-[14px] tracking-[0.04em]" style={{ fontWeight: 500 }}>
                   {s.name}
                   {s.active && (
-                    <span className="text-[9.5px] tracking-[0.14em] px-1.5 py-0.5" style={{ background: 'var(--signal-amber)', color: '#000' }}>
-                      ACTIVE
+                    <span className="text-[11px] px-1.5 py-0.5" style={{ background: 'var(--signal-amber)', color: '#000' }}>
+                      ใช้อยู่
                     </span>
                   )}
                 </div>
               )}
-              <div className="tp-label mt-0.5">เล่นล่าสุด · {s.active && !s.lastPlayed ? 'ตอนนี้' : ago(s.lastPlayed)}</div>
+              <div className="text-[12px] mt-0.5">เล่นล่าสุด · {s.active && !s.lastPlayed ? 'ตอนนี้' : ago(s.lastPlayed)}</div>
             </div>
             <div className="flex items-end gap-5 text-right">
-              <Num label="Districts" v={s.campaign ? `${s.campaign.held}/${s.campaign.total}` : '—'} />
-              <Num label="Rank" v={s.campaign?.rank || '—'} />
-              <Num label="Medals" v={pad(s.medals)} />
-              <Num label="Endless" v={s.endlessUnlocked ? (s.endless ? `D${pad(s.endless.wave)}` : 'OPEN') : <Icon name="lock" size={16} color="var(--text-dim)" />} />
+              <Num label="เขต" v={s.campaign ? `${s.campaign.held}/${s.campaign.total}` : '—'} />
+              <Num label="ยศ" v={s.campaign?.rank || '—'} />
+              <Num label="เหรียญ" v={pad(s.medals)} />
+              <Num label="ไม่สิ้นสุด" v={s.endlessUnlocked ? (s.endless ? `วัน ${pad(s.endless.wave)}` : 'เปิด') : <Icon name="lock" size={16} color="var(--text-dim)" />} />
             </div>
           </div>
 
           {s.empty ? (
-            <div className="text-[11.5px]" style={{ color: 'var(--text-dim)' }}>
+            <div className="text-[12.5px]" style={{ color: 'var(--text-dim)' }}>
               ช่องว่าง · เริ่มแคมเปญใหม่ได้เลย
             </div>
           ) : (
-            <div className="text-[11.5px] flex flex-wrap gap-x-4 gap-y-1" style={{ color: 'var(--text-muted)' }}>
+            <div className="text-[12.5px] flex flex-wrap gap-x-4 gap-y-1" style={{ color: 'var(--text-muted)' }}>
               {s.campaign && (
                 <span className="inline-flex items-center gap-1.5">
                   <Icon name="fob" size={12} /> แคมเปญ ตา {pad(s.campaign.turn)}
@@ -100,7 +100,7 @@ export function SaveSlots({ onPicked }: { onPicked?: (n: number) => void }) {
               )}
               {s.bestWave > 0 && (
                 <span className="inline-flex items-center gap-1.5">
-                  <Icon name="wave" size={12} /> Endless สูงสุดวันที่ {pad(s.bestWave)}
+                  <Icon name="wave" size={12} /> ไม่สิ้นสุด ถึงวันที่ {pad(s.bestWave)}
                 </span>
               )}
             </div>
@@ -108,8 +108,8 @@ export function SaveSlots({ onPicked }: { onPicked?: (n: number) => void }) {
 
           {del === s.n ? (
             <div className="flex flex-wrap items-center gap-2 p-2 border" style={{ borderColor: 'var(--accent-crimson)' }}>
-              <span className="text-[11.5px] flex-1 min-w-[200px]" style={{ color: 'var(--accent-crimson)' }}>
-                ลบทั้งหมดใน slot นี้ (แคมเปญ ทีม อัปเกรด Vault) กู้คืนไม่ได้ · พิมพ์ DELETE เพื่อยืนยัน
+              <span className="text-[12.5px] flex-1 min-w-[200px]" style={{ color: 'var(--accent-crimson)' }}>
+                ลบทั้งหมดในช่องนี้ (แคมเปญ ทีม อัปเกรด คลังปืน) กู้คืนไม่ได้ · พิมพ์ DELETE เพื่อยืนยัน
               </span>
               <input
                 autoFocus
@@ -119,7 +119,7 @@ export function SaveSlots({ onPicked }: { onPicked?: (n: number) => void }) {
                 style={{ borderColor: 'var(--accent-crimson)' }}
               />
               <button
-                className="tp-chip"
+                className="tp-chip !text-[12px] !tracking-normal"
                 disabled={typed.trim().toUpperCase() !== 'DELETE'}
                 style={{ color: 'var(--accent-crimson)', borderColor: 'var(--accent-crimson)' }}
                 onClick={async () => {
@@ -131,7 +131,7 @@ export function SaveSlots({ onPicked }: { onPicked?: (n: number) => void }) {
               >
                 ลบถาวร
               </button>
-              <button className="tp-chip" onClick={() => (setDel(null), setTyped(''))}>
+              <button className="tp-chip !text-[12px] !tracking-normal" onClick={() => (setDel(null), setTyped(''))}>
                 ยกเลิก
               </button>
             </div>
@@ -139,30 +139,30 @@ export function SaveSlots({ onPicked }: { onPicked?: (n: number) => void }) {
             <div className="flex flex-wrap justify-end gap-1.5">
               {s.active ? (
                 <>
-                  <button className="tp-chip" onClick={() => (setName(s.name), setRenaming((v) => !v))}>
+                  <button className="tp-chip !text-[12px] !tracking-normal" onClick={() => (setName(s.name), setRenaming((v) => !v))}>
                     ตั้งชื่อ
                   </button>
                   {onPicked && (
-                    <button className="aaa-btn-amber px-3 py-1 text-[11px] tracking-[0.12em]" onClick={() => onPicked(s.n)}>
-                      เล่น slot นี้ ▶
+                    <button className="aaa-btn-amber px-3 py-1 text-[13px]" onClick={() => onPicked(s.n)}>
+                      เล่นช่องนี้
                     </button>
                   )}
                 </>
               ) : (
                 <button
-                  className="aaa-btn-amber px-3 py-1 text-[11px] tracking-[0.12em] disabled:opacity-50"
+                  className="aaa-btn-amber px-3 py-1 text-[13px] disabled:opacity-50"
                   disabled={busy !== null}
                   onClick={async () => {
                     setBusy(s.n);
                     await switchSlot(s.n); // reloads
                   }}
                 >
-                  {busy === s.n ? 'กำลังโหลด…' : s.empty ? 'ใช้ slot ว่างนี้ ▶' : 'สลับไป slot นี้ ▶'}
+                  {busy === s.n ? 'กำลังโหลด…' : s.empty ? 'ใช้ช่องว่างนี้' : 'สลับมาช่องนี้'}
                 </button>
               )}
               {!s.empty && (
                 <button
-                  className="tp-chip inline-flex items-center gap-1"
+                  className="tp-chip !text-[12px] !tracking-normal inline-flex items-center gap-1"
                   style={{ color: 'var(--accent-crimson)', borderColor: 'var(--accent-crimson)' }}
                   onClick={() => (setDel(s.n), setTyped(''))}
                 >
@@ -173,8 +173,8 @@ export function SaveSlots({ onPicked }: { onPicked?: (n: number) => void }) {
           )}
         </div>
       ))}
-      <div className="tp-label leading-relaxed">
-        1 slot = 1 เส้นทางการเล่น · มีทั้งเซฟอัตโนมัติ (จบวัน / เข้า-ออกภารกิจ) และกดเซฟเองได้ในเมนูหยุดเกม · ซิงก์ทั้ง 3 slot เข้าบัญชี
+      <div className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
+        ทั้ง 3 ช่องเก็บเข้าบัญชีให้เอง
       </div>
     </div>
   );
@@ -184,7 +184,7 @@ function Num({ label, v }: { label: string; v: React.ReactNode }) {
   return (
     <div>
       <div className="tp-num text-[18px] leading-none">{v}</div>
-      <div className="tp-label !text-[8.5px] mt-1">{label}</div>
+      <div className="text-[11px] mt-1">{label}</div>
     </div>
   );
 }

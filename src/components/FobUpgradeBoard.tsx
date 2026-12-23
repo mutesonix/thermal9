@@ -20,8 +20,8 @@ export function FobUpgradeBoard({ snap, engine, onViewBase }: { snap: UISnapshot
   const poor = (cost: number | null) => (cost !== null && snap.scrap < cost ? 'Salvage ไม่พอ' : null);
   const adds = (id: StructId, lv: number) => lv < (FOB_STRUCTURE.get(id)?.max ?? 0);
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_372px] gap-3">
-      <FobHolo state={state} focus={sel} ids={IDS} onPick={setSel} className="h-[300px] lg:h-auto lg:min-h-[430px]">
+    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_372px] short:grid-cols-2 gap-3">
+      <FobHolo state={state} focus={sel} ids={IDS} onPick={setSel} className="h-[300px] short:h-[240px] lg:h-auto lg:min-h-[430px]">
         <div className="absolute left-3 top-2.5 pointer-events-none">
           <div className="tp-label">FOB Thermal · ผังฐาน</div>
           <div className="text-[11.5px] mt-1" style={{ color: 'var(--text-muted)' }}>

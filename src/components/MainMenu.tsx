@@ -1,11 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { DisplaySettings } from './DisplaySettings';
-import { VolumeSliders } from './VolumeSliders';
+import { SettingsList } from './Settings';
 import { GameEngine, type SaveSummary } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { getMeta } from '../game/meta';
 import { COMMANDER_RANKS, campaignCompleted, getCampaign, rankIndex } from '../game/campaign';
-import { IS_TOUCH } from '../game/device';
 import { CommandUpgrades } from './CommandUpgrades';
 import { AccountBar } from './AccountScreens';
 import { VERSION_LABEL } from '../version';
@@ -13,24 +11,22 @@ import { TutorialModal } from './Tutorial';
 import { ZombieIndex } from './ZombieIndex';
 import { SaveSlots } from './SaveSlots';
 import { activeSlot, slotSummary } from '../game/slots';
-import { Icon } from '../art/uiIcons';
+import type { IconName } from '../art/uiIcons';
+import { AMBER, HAIR, RED, TacAlt, TacBar, TacEmpty, TacFrame, TacGo, TacHead, TacRail, TacRes, TacTile, type RailItem } from './Tac';
 
 /**
- * Main menu / pause menu — same technical-poster frame as the armory:
- *   header   : T9 title block + big numerals (wave / intel / vault / best)
- *   left rail: numbered sections with a live count (hover = preview, click = act)
- *   stage    : the selected section's detail sheet and its primary action
- * The live FLIR feed keeps running behind the translucent frame.
+ * Pause menu (and the old title menu) on the tacpad: pictogram rail, one page, one amber button.
+ * Entries that are a plain action (resume, how to play, main menu…) act on the first press.
  */
 type Mode = 'title' | 'pause';
 type Sec = 'slots' | 'continue' | 'resume' | 'save' | 'campaign' | 'intro' | 'new' | 'load' | 'tutorial' | 'intel' | 'settings' | 'mainmenu';
 
 function fmtAgo(ts: number) {
   const s = Math.max(0, (Date.now() - ts) / 1000);
-  if (s < 60) return 'JUST NOW';
-  if (s < 3600) return `${Math.floor(s / 60)} MIN AGO`;
-  if (s < 86400) return `${Math.floor(s / 3600)} H AGO`;
-  return new Date(ts).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }).toUpperCase();
+  if (s < 60) return 'เมื่อสักครู่';
+  if (s < 3600) return `${Math.floor(s / 60)} นาทีที่แล้ว`;
+  if (s < 86400) return `${Math.floor(s / 3600)} ชม.ที่แล้ว`;
+  return new Date(ts).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
 }
 const pad = (n: number | string) => String(n).padStart(2, '0');
 
@@ -78,37 +74,34 @@ export function MainMenu({
   const endlessOpen = campaignCompleted() || import.meta.env.DEV;
   const slotNow = slotSummary(activeSlot());
 
-  const sections: { id: Sec; label: string; th: string; count: ReactNode; disabled?: boolean; act?: () => void }[] = [
-    ...(paused ? [] : [{ id: 'slots' as Sec, label: 'Save slots', th: slotNow.name, count: `S${slotNow.n}` }]),
+  type Item = RailItem<Sec> & { act?: () => void };
+  const item = (id: Sec, icon: IconName, th: string, en: string, more: Partial<Item> = {}): Item => ({ id, icon, th, en, ...more });
+  const sections: Item[] = [
+    ...(paused ? [] : [item('slots', 'storage', 'ช่องเซฟ', slotNow.name, { badge: slotNow.n })]),
     paused
-      ? { id: 'resume', label: 'Resume', th: 'กลับสู่ภารกิจ', count: engine.dayLabel(snap.wave), act: onResume }
-      : {
-          id: 'continue',
-          label: 'Continue operation',
-          th: 'เล่นต่อจากเซฟล่าสุด',
-          count: latest ? pad(latest.wave) : '—',
-          disabled: !latest,
-          act: () => latest && engine.loadGame(latest.slot) && onLoaded(),
-        },
-    ...(paused ? [{ id: 'save' as Sec, label: 'Save operation', th: 'บันทึกช่อง Manual', count: canSave ? 'OK' : '—', disabled: !canSave }] : []),
+      ? item('resume', 'play', 'เล่นต่อ', 'Resume', { act: onResume })
+      : item('continue', 'play', 'เล่นต่อ', 'Continue', { badge: latest ? pad(latest.wave) : undefined, disabled: !latest }),
+    ...(paused ? [item('save', 'save', 'บันทึกเกม', 'Save')] : []),
     // campaign ops are left from the pause menu only through the city map
-    ...(paused && snap.campaign
-      ? []
-      : [{ id: 'campaign' as Sec, label: 'Campaign · Reclaim', th: 'แคมเปญยึดเมืองคืน', count: camp ? `${campHeld}/9` : '+', act: onCampaign }]),
+    ...(paused && snap.campaign ? [] : [item('campaign', 'map', 'แคมเปญยึดเมือง', 'Campaign', { badge: camp ? `${campHeld}/9` : undefined, act: paused ? undefined : onCampaign })]),
     // Endless unlocks after the story campaign is won (dev builds keep it open for testing)
-    endlessOpen
-      ? { id: 'new', label: 'Endless operation', th: import.meta.env.DEV && !campaignCompleted() ? 'โหมดตั้งรับไม่สิ้นสุด · DEV UNLOCK' : 'โหมดตั้งรับไม่สิ้นสุด', count: '+' }
-      : { id: 'new', label: 'Endless operation', th: 'ปลดล็อกเมื่อจบแคมเปญ', count: <Icon name="lock" size={18} color="var(--text-dim)" />, disabled: true },
-    { id: 'load', label: 'Load', th: 'โหลดเซฟ', count: pad(slots.length), disabled: !slots.length },
-    { id: 'tutorial', label: 'How to play', th: 'วิธีเล่น · 10 บท', count: '?', act: () => setShowTutorial(true) },
-    ...(paused ? [] : [{ id: 'intro' as Sec, label: 'Intro', th: 'ดูอินโทรเกมอีกครั้ง', count: '▶', act: onIntro }]),
-    { id: 'intel', label: 'Infected index', th: 'ข้อมูลซอมบี้ · จุดอ่อน', count: '08', act: () => setShowIntel(true) },
-    { id: 'settings', label: 'Settings', th: 'เซ็นเซอร์ · ภาพ · เสียง', count: snap.playerOptic.toUpperCase() },
-    ...(paused ? [{ id: 'mainmenu' as Sec, label: 'Main menu', th: 'ออกสู่หน้าหลัก', count: '←', act: onMainMenu }] : []),
+    item('new', endlessOpen ? 'wave' : 'lock', 'โหมดไม่สิ้นสุด', endlessOpen ? 'New endless run' : 'จบแคมเปญก่อน', { disabled: !endlessOpen }),
+    item('load', 'load', 'โหลดเซฟ', 'Load', { badge: slots.length || undefined, disabled: !slots.length }),
+    item('tutorial', 'book', 'วิธีเล่น', 'How to play', { act: () => setShowTutorial(true) }),
+    ...(paused ? [] : [item('intro', 'film', 'ดูอินโทร', 'Intro', { act: onIntro })]),
+    item('intel', 'acid', 'ข้อมูลผู้ติดเชื้อ', 'Infected index', { act: () => setShowIntel(true) }),
+    item('settings', 'settings', 'ตั้งค่า', 'Settings'),
+    ...(paused ? [item('mainmenu', 'exit', 'ออกหน้าหลัก', 'Main menu')] : []),
   ];
   const firstOk = sections.find((s) => !s.disabled && s.id !== 'slots')?.id ?? 'new';
   const [sel, setSel] = useState<Sec>(firstOk);
   const cur = sections.find((s) => s.id === sel) ?? sections[0];
+  const pick = (id: Sec) => {
+    const act = sections.find((s) => s.id === id)?.act;
+    if (act) return act(); // opens or leaves at once, no page in between
+    setConfirmNew(false);
+    setSel(id);
+  };
 
   if (showUpgrades) return <CommandUpgrades optic={snap.optic} onBack={() => setShowUpgrades(false)} />;
   if (showTutorial) return <TutorialModal onClose={() => setShowTutorial(false)} />;
@@ -124,364 +117,179 @@ export function MainMenu({
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center lg:justify-start p-2 sm:p-4 lg:pl-10 select-none tp-fade" style={{ fontFamily: 'var(--font-ui)' }}>
-      <div
-        className="absolute inset-0"
-        style={{ background: 'linear-gradient(90deg, rgba(4,4,4,0.92) 0%, rgba(4,4,4,0.82) 45%, rgba(4,4,4,0.45) 100%)' }}
-      />
-      <div
-        className="relative w-full max-w-[1080px] h-[96dvh] lg:h-[min(760px,90vh)] flex flex-col overflow-hidden border"
-        style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.86)', paddingLeft: 'env(safe-area-inset-left)' }}
-      >
-        {/* ── Header ───────────────────────────────────────────────────────── */}
-        <div className="px-5 pt-4 pb-3 flex flex-wrap items-end justify-between gap-4 border-b" style={{ borderColor: 'var(--border-hair)' }}>
-          <div className="flex items-end gap-4">
-            <div className="tp-display text-[56px] menu-big">T9</div>
-            <div className="pb-1.5">
-              <div className="text-[10px] tracking-[0.3em]" style={{ color: 'var(--text-muted)' }}>
-                JSOC // ISR TASK FORCE · MQ-9 ISR-04
-              </div>
-              <div className="tp-head mt-1">Overwatch · thermal module</div>
-              <div className="tp-label mt-0.5">ป้องกันฐาน FOB จากฝูงผู้ติดเชื้อผ่านกล้องโดรน</div>
-            </div>
-          </div>
-          <div className="flex items-end gap-6">
-            <Stat label={paused ? 'Day' : 'Last day'} value={paused ? engine.dayLabel(snap.wave) : pad(latest?.wave ?? 0)} />
-            <Stat label="Medals" value={pad(meta.medals)} />
-            <Stat label="Vault" value={pad(meta.vault.length)} />
-            <Stat label="Best" value={pad(meta.bestWave)} />
-            {paused && (
-              <button onClick={onResume} className="tp-chip mb-1">
-                ESC · Resume
-              </button>
-            )}
-          </div>
+    <TacFrame size="lg" z={80} label={paused ? 'หยุดเกม' : 'เมนูหลัก'}>
+      <TacBar back={paused ? 'เล่นต่อ' : undefined} onBack={paused ? onResume : undefined} title={paused ? 'Paused' : 'Main menu'} sub={paused ? 'หยุดเกมอยู่' : slotNow.name}>
+        <div className="flex items-center gap-4">
+          <TacRes icon="doctrine" value={meta.medals} label="เหรียญ" amber />
+          <TacRes icon="wave" value={paused ? engine.dayLabel(snap.wave) : pad(latest?.wave ?? 0)} label="วันที่" />
         </div>
+      </TacBar>
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row short:flex-row lg:h-[min(620px,78dvh)] lg:flex-none">
+        <TacRail items={sections} value={sel} onPick={pick} label="เมนู" wide />
+        <main key={cur.id} className="flex-1 min-w-0 min-h-0 overflow-y-auto aaa-scroll px-4 sm:px-6 py-5 short:py-3 tp-fade">
+          {cur.id === 'resume' && (
+            <>
+              <TacHead title={`วันที่ ${engine.dayLabel(snap.wave)}`} note="เกมหยุดอยู่ กลับไปเล่นต่อได้เลย" />
+              <Facts squad={snap.operators.length} fob={snap.baseHp / Math.max(1, snap.baseMaxHp)} kills={snap.kills} />
+              <TacGo icon="play" onClick={onResume} className="mt-6 w-full sm:w-[280px]">
+                เล่นต่อ
+              </TacGo>
+            </>
+          )}
 
-        <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
-          {/* ── Left rail ─────────────────────────────────────────────────── */}
-          <nav
-            className="border-b lg:border-b-0 lg:border-r flex lg:flex-col overflow-x-auto lg:overflow-x-hidden lg:overflow-y-auto lg:py-3 h-[74px] min-h-[74px] lg:h-auto lg:min-h-0"
-            style={{ borderColor: 'var(--border-hair)' }}
-          >
-            {sections.map((s, i) => (
-              <button
-                key={s.id}
-                data-on={sel === s.id}
-                disabled={s.disabled}
-                // iOS: a hover handler that changes the page makes Safari swallow the tap as a hover, so on
-                // touch screens only the tap itself selects (Tawan: nothing could be tapped on iPad/iPhone)
-                onMouseEnter={IS_TOUCH ? undefined : () => !s.disabled && setSel(s.id)}
-                onFocus={IS_TOUCH ? undefined : () => !s.disabled && setSel(s.id)}
-                onClick={() => {
-                  setSel(s.id);
-                  if (s.id !== 'new') setConfirmNew(false);
-                  if (s.id === 'new') startNew();
-                  else s.act?.();
-                }}
-                className="tp-tab tp-reveal shrink-0 !w-auto min-w-[170px] lg:!w-full lg:min-w-0 disabled:opacity-30"
-                style={{ ['--i' as string]: i }}
-              >
-                <span className="flex flex-col">
-                  <span className="text-[10px] tracking-[0.2em]" style={{ color: 'var(--text-dim)' }}>
-                    {pad(i + 1)}
-                  </span>
-                  <span className="text-[14px] tracking-[0.04em]" style={{ fontWeight: 450 }}>
-                    {s.label}
-                  </span>
-                  <span className="text-[10px]" style={{ color: 'var(--text-dim)' }}>
-                    {s.th}
-                  </span>
-                </span>
-                <span className="tp-num text-[20px]">{s.count}</span>
-              </button>
+          {cur.id === 'continue' &&
+            (latest ? (
+              <>
+                <TacHead title={`วันที่ ${pad(latest.wave)}`} note={`${latest.slot === 'auto' ? 'เซฟอัตโนมัติ' : 'เซฟเอง'} · ${fmtAgo(latest.savedAt)}`} />
+                <Facts squad={latest.squad} fob={latest.baseHp / Math.max(1, latest.baseMaxHp)} kills={latest.kills} />
+                <TacGo icon="play" onClick={() => engine.loadGame(latest.slot) && onLoaded()} className="mt-6 w-full sm:w-[280px]">
+                  เล่นต่อ
+                </TacGo>
+              </>
+            ) : (
+              <TacEmpty icon="load">ยังไม่มีเซฟ</TacEmpty>
             ))}
-            <div className="hidden lg:block mt-auto px-4 pt-4 tp-label leading-relaxed">
-              ESC = MENU · TAB = ARMORY
-              <br />
-              1/2/3 SENSOR · Q MORTAR · E A-10
-            </div>
-          </nav>
 
-          {/* ── Stage ────────────────────────────────────────────────────── */}
-          <main className="lg:overflow-y-auto px-4 sm:px-6 py-4 flex flex-col">
-            <div className="flex items-end gap-3 mb-4">
-              <span className="tp-display text-[40px]">{pad(sections.indexOf(cur) + 1)}</span>
-              <div className="pb-1">
-                <div className="tp-head">{cur.label}</div>
-                <div className="tp-label">{cur.th}</div>
+          {cur.id === 'campaign' && (
+            <>
+              <TacHead title="แคมเปญยึดเมือง" note="ยึดเมืองคืนทีละเขต แล้วบุกรังใหญ่กลางเมือง" />
+              {camp && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mt-4">
+                  <TacTile icon="xp" big={COMMANDER_RANKS[rankIndex(camp.xp)].code} label="ยศ" />
+                  <TacTile icon="map" big={`${campHeld}/9`} label="เขตที่ยึดได้" />
+                  <TacTile icon="wave" big={camp.turn} label="ตาที่" />
+                </div>
+              )}
+              {camp?.active && (
+                <p className="text-[13px] mt-4" style={{ color: AMBER }}>
+                  มีภารกิจค้างที่ {camp.active.op.name}
+                </p>
+              )}
+              <TacGo icon="map" onClick={onCampaign} className="mt-6 w-full sm:w-[280px]">
+                {camp ? 'เปิดแผนที่เมือง' : 'เริ่มแคมเปญ'}
+              </TacGo>
+            </>
+          )}
+
+          {cur.id === 'save' && (
+            <>
+              <TacHead title="บันทึกเกม" note={canSave ? 'บันทึกทับเซฟเดิม แล้วส่งเข้าบัญชีให้เอง' : 'บันทึกได้ตอนช่วงพักระหว่างวัน'} />
+              {manual ? <SaveRow s={manual} /> : <TacEmpty icon="save">ยังไม่เคยบันทึกเอง</TacEmpty>}
+              <TacGo
+                icon="save"
+                disabled={!canSave}
+                onClick={() => {
+                  engine.saveGame('manual');
+                  refresh();
+                }}
+                className="mt-6 w-full sm:w-[280px]"
+              >
+                บันทึกตอนนี้
+              </TacGo>
+            </>
+          )}
+
+          {cur.id === 'new' && (
+            <>
+              <TacHead title="โหมดไม่สิ้นสุด" note="ป้องกันฐานให้ได้นานที่สุด เริ่มด้วยปืนพก" />
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mt-4">
+                <TacTile icon="squad" big={3 + (meta.levels?.extra_operator ? 1 : 0)} label="ทหารเริ่มต้น" />
+                <TacTile icon="salvage" big={220} label="Salvage" color={AMBER} />
+                <TacTile icon="wave" big={pad(meta.bestWave)} label="วันสูงสุดที่เคยถึง" />
               </div>
-            </div>
-            <div className="tp-rule mb-4" />
-
-            {(cur.id === 'continue' || cur.id === 'resume') && (
-              <Sheet>
-                {cur.id === 'resume' ? (
-                  <SpecGrid
-                    rows={[
-                      ['Day', engine.dayLabel(snap.wave)],
-                      ['Squad', pad(snap.operators.length)],
-                      ['FOB', `${Math.round((snap.baseHp / Math.max(1, snap.baseMaxHp)) * 100)}%`],
-                      ['Kills', String(snap.kills)],
-                    ]}
-                  />
-                ) : latest ? (
-                  <SlotSheet s={latest} />
-                ) : (
-                  <Empty>ยังไม่มีเซฟ · เริ่ม NEW OPERATION</Empty>
-                )}
-                <Primary onClick={cur.act} disabled={cur.disabled}>
-                  {cur.id === 'resume' ? 'RESUME OPERATION ▶' : 'CONTINUE ▶'}
-                </Primary>
-              </Sheet>
-            )}
-
-            {cur.id === 'campaign' && (
-              <Sheet>
-                {camp ? (
-                  <SpecGrid
-                    rows={[
-                      ['Rank', COMMANDER_RANKS[rankIndex(camp.xp)].code],
-                      ['Districts', `${campHeld}/9`],
-                      ['Turn', pad(camp.turn)],
-                      ['XP', String(camp.xp)],
-                    ]}
-                  />
-                ) : null}
-                <p className="text-[12px] leading-relaxed mt-3" style={{ color: 'var(--text-muted)' }}>
-                  ยึดเมืองที่สุ่มขึ้นใหม่ทุกแคมเปญคืนทีละเขต ตั้ง FOB ป้องกันการตีกลับ ทำภารกิจย่อยในแต่ละเขต เลื่อนยศเพื่อปลดล็อกปืน ของแต่ง และทหาร แล้วบุกรังใหญ่กลางเมือง
-                  {camp?.active ? ` · มีภารกิจค้างที่ ${camp.active.op.name}` : ''}
+              {confirmNew && (
+                <p className="text-[13.5px] mt-5" style={{ color: RED }}>
+                  ความคืบหน้าหลังเซฟล่าสุดจะหายไป กดอีกครั้งเพื่อยืนยัน
                 </p>
-                <Primary onClick={onCampaign}>{camp ? 'OPEN CITY MAP ▶' : 'START CAMPAIGN ▶'}</Primary>
-              </Sheet>
-            )}
+              )}
+              <TacGo icon="wave" onClick={startNew} className="mt-6 w-full sm:w-[280px]">
+                {confirmNew ? 'ยืนยัน เริ่มใหม่' : 'เริ่มเกมใหม่'}
+              </TacGo>
+            </>
+          )}
 
-            {cur.id === 'save' && (
-              <Sheet>
-                <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  {canSave ? 'บันทึกลงช่อง MANUAL (ทับของเดิม) · เซฟจะซิงก์เข้าบัญชีอัตโนมัติ' : 'บันทึกได้เฉพาะช่วงพักระหว่างวัน (PREP)'}
-                </p>
-                {manual && <SlotSheet s={manual} />}
-                <Primary
-                  disabled={!canSave}
-                  onClick={() => {
-                    engine.saveGame('manual');
-                    refresh();
-                  }}
-                >
-                  SAVE TO MANUAL SLOT
-                </Primary>
-              </Sheet>
-            )}
+          {cur.id === 'load' && (
+            <>
+              <TacHead title="โหลดเซฟ" />
+              {slots.length === 0 && <TacEmpty icon="load">ไม่มีเซฟ</TacEmpty>}
+              <div className="flex flex-col gap-2">
+                {slots.map((s) => (
+                  <SaveRow key={s.slot} s={s}>
+                    <TacAlt
+                      icon="dismantle"
+                      color={RED}
+                      onClick={() => {
+                        GameEngine.deleteSave(s.slot);
+                        refresh();
+                      }}
+                    >
+                      ลบ
+                    </TacAlt>
+                    <TacAlt icon="load" color={AMBER} onClick={() => engine.loadGame(s.slot) && onLoaded()}>
+                      โหลด
+                    </TacAlt>
+                  </SaveRow>
+                ))}
+              </div>
+            </>
+          )}
 
-            {cur.id === 'new' && (
-              <Sheet>
-                <SpecGrid
-                  rows={[
-                    ['Loadout', 'SIDEARMS'],
-                    ['Squad', pad(3 + (meta.levels?.extra_operator ? 1 : 0))],
-                    ['Salvage', String(220)],
-                    ['Corridor', '130 M'],
-                  ]}
-                />
-                <p className="text-[12px] leading-relaxed mt-3" style={{ color: 'var(--text-muted)' }}>
-                  ทีมออกปฏิบัติการด้วยปืนพกเท่านั้น · ซื้อไรเฟิลในคลังแสง หรือเก็บของแต่งจากซากผู้ติดเชื้อ
-                  <br />
-                  ของแต่งระดับสูงได้จากการ loot เท่านั้น (TACTICAL / SPEC-OPS / ELITE / PROTOTYPE)
-                </p>
-                {confirmNew && (
-                  <div className="text-[11px] tracking-[0.08em] mt-3" style={{ color: 'var(--accent-crimson)' }}>
-                    ความคืบหน้าหลังเซฟล่าสุดจะหายไป · กดอีกครั้งเพื่อยืนยัน
-                  </div>
-                )}
-                <Primary onClick={startNew}>{confirmNew ? 'CONFIRM · NEW OPERATION ▶' : 'START NEW OPERATION ▶'}</Primary>
-              </Sheet>
-            )}
+          {cur.id === 'slots' && (
+            <>
+              <TacHead title="ช่องเซฟ" note="1 ช่องคือ 1 เส้นทางการเล่น" />
+              <SaveSlots />
+            </>
+          )}
 
-            {cur.id === 'load' && (
-              <Sheet>
-                {slots.length === 0 && <Empty>ไม่มีเซฟ</Empty>}
-                <div className="tp-grid grid-cols-1">
-                  {slots.map((s) => (
-                    <div key={s.slot} className="tp-cell flex items-center gap-4">
-                      <div className="tp-display text-[34px] w-14">{pad(s.wave)}</div>
-                      <div className="flex-1 min-w-0">
-                        <div className="text-[13px] tracking-[0.06em]">{s.slot === 'auto' ? 'AUTOSAVE' : 'MANUAL SAVE'}</div>
-                        <div className="tp-label mt-0.5">
-                          {s.squad} OPS · {s.kills} KIA · FOB {Math.round((s.baseHp / Math.max(1, s.baseMaxHp)) * 100)}% · {fmtAgo(s.savedAt)}
-                        </div>
-                      </div>
-                      <button className="tp-chip" onClick={() => engine.loadGame(s.slot) && onLoaded()}>
-                        LOAD ▶
-                      </button>
-                      <button
-                        className="tp-chip"
-                        style={{ color: 'var(--text-muted)' }}
-                        onClick={() => {
-                          GameEngine.deleteSave(s.slot);
-                          refresh();
-                        }}
-                      >
-                        DELETE
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </Sheet>
-            )}
+          {cur.id === 'settings' && (
+            <>
+              <TacHead title="ตั้งค่า" />
+              <SettingsList snap={snap} engine={engine} />
+            </>
+          )}
 
-            {cur.id === 'slots' && (
-              <Sheet>
-                <SaveSlots />
-              </Sheet>
-            )}
-
-            {cur.id === 'tutorial' && (
-              <Sheet>
-                <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  คู่มือภาคสนาม 10 บท: เป้าหมาย · กล้อง · ทีม · คลังแสง · ของแต่ง · การสนับสนุน · ยศ · ศัตรู · ภารกิจเสริม · เซฟ
-                </p>
-                <Primary onClick={() => setShowTutorial(true)}>OPEN FIELD MANUAL ▶</Primary>
-              </Sheet>
-            )}
-
-            {cur.id === 'intel' && (
-              <Sheet>
-                <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  ซอมบี้ 8 ชนิด: ค่าพลัง พฤติกรรม และจุดอ่อนต่อปืนแต่ละประเภท กระสุน AP / หัวเปิด และระเบิด
-                </p>
-                <Primary onClick={() => setShowIntel(true)}>OPEN INFECTED INDEX ▶</Primary>
-              </Sheet>
-            )}
-
-            {cur.id === 'settings' && (
-              <Sheet>
-                <div className="tp-grid grid-cols-1">
-                  <Row label="Sensor" th="เซ็นเซอร์">
-                    {(['whot', 'bhot'] as const).map((m) => (
-                      <Chip key={m} on={snap.playerOptic === m} onClick={() => engine.setOptic(m)}>
-                        {m.toUpperCase()}
-                                              </Chip>
-                    ))}
-                  </Row>
-                  <Row label="Render" th="คุณภาพภาพ">
-                    {(['HIGH', 'LOW'] as const).map((q) => (
-                      <Chip key={q} on={snap.quality === q} onClick={() => snap.quality !== q && engine.toggleQuality()}>
-                        {q}
-                      </Chip>
-                    ))}
-                  </Row>
-                  <DisplaySettings variant="cell" />
-                  <Row label="Audio" th="เสียง">
-                    <Chip on={!snap.muted} onClick={() => snap.muted && engine.toggleMute()}>
-                      ON
-                    </Chip>
-                    <Chip on={snap.muted} onClick={() => !snap.muted && engine.toggleMute()}>
-                      OFF
-                    </Chip>
-                  </Row>
-                  <VolumeSliders variant="cell" />
-                </div>
-              </Sheet>
-            )}
-
-            {cur.id === 'mainmenu' && (
-              <Sheet>
-                <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                  ออกสู่หน้าหลัก · ความคืบหน้าหลังเซฟล่าสุดยังอยู่ในเกมนี้จนกว่าจะเริ่มใหม่
-                </p>
-                <Primary onClick={onMainMenu}>EXIT TO MAIN MENU</Primary>
-              </Sheet>
-            )}
-          </main>
-        </div>
-
-        {/* ── Footer ───────────────────────────────────────────────────────── */}
-        <div className="px-5 py-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-[10px] tracking-[0.16em]" style={{ borderColor: 'var(--border-hair)', color: 'var(--text-dim)' }}>
-          <AccountBar />
-          <span>AUTOSAVE AFTER EVERY CLEARED DAY · {VERSION_LABEL.toUpperCase()}</span>
-        </div>
+          {cur.id === 'mainmenu' && (
+            <>
+              <TacHead title="ออกหน้าหลัก" note="กลับมาเล่นต่อได้จากเซฟล่าสุด" />
+              {latest && <SaveRow s={latest} />}
+              <TacGo icon="exit" onClick={onMainMenu} className="mt-6 w-full sm:w-[280px]">
+                ออกหน้าหลัก
+              </TacGo>
+            </>
+          )}
+        </main>
       </div>
+      <footer className="short:hidden shrink-0 px-4 py-2 border-t flex flex-wrap items-center justify-between gap-2 text-[11.5px]" style={{ ...HAIR, color: 'var(--text-dim)' }}>
+        <AccountBar />
+        <span>เซฟให้เองทุกครั้งที่จบวัน · {VERSION_LABEL}</span>
+      </footer>
+    </TacFrame>
+  );
+}
+
+function Facts({ squad, fob, kills }: { squad: number; fob: number; kills: number }) {
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mt-4">
+      <TacTile icon="squad" big={squad} label="ทหารในทีม" />
+      <TacTile icon="fob" big={`${Math.round(fob * 100)}%`} label="สภาพฐาน" color={fob < 0.4 ? RED : undefined} />
+      <TacTile icon="kills" big={kills} label="กำจัดได้" />
     </div>
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function SaveRow({ s, children }: { s: SaveSummary; children?: ReactNode }) {
   return (
-    <div className="text-right">
-      <div className="tp-num text-[30px] leading-none">{value}</div>
-      <div className="tp-label mt-1">{label}</div>
+    <div className="border px-3 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-2" style={HAIR}>
+      <span className="tp-num text-[32px] leading-none w-12">{pad(s.wave)}</span>
+      <span className="flex-1 min-w-[160px] leading-tight">
+        <span className="block text-[14px]">
+          {s.slot === 'auto' ? 'เซฟอัตโนมัติ' : 'เซฟเอง'} · {fmtAgo(s.savedAt)}
+        </span>
+        <span className="block text-[12px] mt-1" style={{ color: 'var(--text-muted)' }}>
+          ทหาร {s.squad} นาย · กำจัด {s.kills} · ฐาน {Math.round((s.baseHp / Math.max(1, s.baseMaxHp)) * 100)}%
+        </span>
+      </span>
+      <span className="flex gap-1.5">{children}</span>
     </div>
-  );
-}
-function Sheet({ children }: { children: ReactNode }) {
-  return <div className="tp-reveal flex flex-col gap-2 max-w-[620px]">{children}</div>;
-}
-function Empty({ children }: { children: ReactNode }) {
-  return (
-    <div className="py-8 text-[12px] tracking-[0.1em]" style={{ color: 'var(--text-dim)' }}>
-      {children}
-    </div>
-  );
-}
-function Primary({ children, onClick, disabled }: { children: ReactNode; onClick?: () => void; disabled?: boolean }) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className="mt-4 self-start px-6 py-3 text-[12px] tracking-[0.22em] border transition-colors hover:bg-white hover:text-black disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-inherit"
-      style={{ borderColor: 'var(--border-strong)' }}
-    >
-      {children}
-    </button>
-  );
-}
-function SpecGrid({ rows }: { rows: [string, string][] }) {
-  return (
-    <div className="tp-grid grid-cols-2 sm:grid-cols-4">
-      {rows.map(([k, v]) => (
-        <div key={k} className="tp-cell">
-          <div className="tp-num leading-none truncate" style={{ fontSize: v.length > 5 ? 20 : 28 }}>
-            {v}
-          </div>
-          <div className="tp-label mt-1.5">{k}</div>
-        </div>
-      ))}
-    </div>
-  );
-}
-function SlotSheet({ s }: { s: SaveSummary }) {
-  return (
-    <>
-      <SpecGrid
-        rows={[
-          ['Day', pad(s.wave)],
-          ['Squad', pad(s.squad)],
-          ['FOB', `${Math.round((s.baseHp / Math.max(1, s.baseMaxHp)) * 100)}%`],
-          ['KIA', String(s.kills)],
-        ]}
-      />
-      <div className="tp-label mt-1">
-        {s.slot === 'auto' ? 'AUTOSAVE' : 'MANUAL SAVE'} · {fmtAgo(s.savedAt)}
-      </div>
-    </>
-  );
-}
-function Row({ label, th, children }: { label: string; th: string; children: ReactNode }) {
-  return (
-    <div className="tp-cell flex items-center gap-3 text-[12px] tracking-[0.12em]">
-      <div className="w-28">
-        <div>{label.toUpperCase()}</div>
-        <div className="tp-label">{th}</div>
-      </div>
-      <div className="flex gap-1">{children}</div>
-    </div>
-  );
-}
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button onClick={onClick} data-on={on} className="tp-chip">
-      {children}
-    </button>
   );
 }

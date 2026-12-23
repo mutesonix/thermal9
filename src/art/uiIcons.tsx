@@ -52,11 +52,42 @@ export type IconName =
   | 'molotov'
   | 'mine'
   | 'medkit'
+  | 'play'
+  | 'save'
+  | 'load'
+  | 'book'
+  | 'settings'
+  | 'sound'
+  | 'screen'
+  | 'exit'
+  | 'film'
+  | 'power'
   | `slot-${AttachmentSlot}`
   | 'slot-stock'
   | `cat-${WeaponCategory}`;
 
 const P: Record<string, React.ReactNode> = {
+  // menu
+  play: <path d="M7 4 L19 12 L7 20 Z" />,
+  save: (
+    <>
+      <path d="M4 4 H17 L20 7 V20 H4 Z" />
+      <path d="M8 4 V9 H15 V4 M7 20 V13 H17 V20" />
+    </>
+  ),
+  load: <path d="M3 19 V5 H9 L11 8 H21 V19 Z M12 11 V16 M9.5 13.5 L12 11 L14.5 13.5" />,
+  book: <path d="M12 6 Q8 4 3 5 V19 Q8 18 12 20 Q16 18 21 19 V5 Q16 4 12 6 Z M12 6 V20" />,
+  settings: (
+    <>
+      <path d="M3 6 H13 M17 6 H21 M3 12 H6 M10 12 H21 M3 18 H12 M16 18 H21" />
+      <path d="M13 4 H17 V8 H13 Z M6 10 H10 V14 H6 Z M12 16 H16 V20 H12 Z" />
+    </>
+  ),
+  sound: <path d="M3 9.5 H7 L12 5 V19 L7 14.5 H3 Z M15.5 9 Q17.5 12 15.5 15 M18 6.5 Q21.5 12 18 17.5" />,
+  screen: <path d="M3 5 H21 V16 H3 Z M9 20 H15 M12 16 V20" />,
+  exit: <path d="M14 4 H4 V20 H14 M9 12 H21 M17 8 L21 12 L17 16" />,
+  film: <path d="M3 5 H21 V19 H3 Z M7 5 V19 M17 5 V19 M3 9.7 H7 M3 14.3 H7 M17 9.7 H21 M17 14.3 H21" />,
+  power: <path d="M12 3 V12 M7 6 A8 8 0 1 0 17 6" />,
   // people
   squad: (
     <>

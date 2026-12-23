@@ -16,6 +16,7 @@ import { WeaponCardSvg } from '../art/tacticalSvg';
 import { Icon, type IconName } from '../art/uiIcons';
 import { FobHolo } from './FobHolo';
 import { FobUpgradeRow } from './FobUpgradeRow';
+import { RED, TacAlt, TacEmpty, TacHead } from './Tac';
 
 const BRANCHES: { id: Branch; th: string; icon: IconName }[] = [
   { id: 'FIREPOWER', th: 'อำนาจการยิง', icon: 'dmg' },
@@ -33,11 +34,13 @@ const idsOf = (b: Branch) => UPGRADES.filter((u) => u.branch === b).map((u): Str
  * and what the next level adds, the battlefield shows it once bought.
  */
 export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: () => void }) {
+  const meta = getMeta();
   const [, force] = useState(0);
   const [tab, setTab] = useState<'tree' | 'vault'>('tree');
   const [branch, setBranch] = useState<Branch>('FIREPOWER');
   const [sel, setSel] = useState<StructId>(idsOf('FIREPOWER')[0]);
-  const meta = getMeta();
+  /** vault gun waiting for the second press that throws it away */
+  const [drop, setDrop] = useState<(typeof meta.vault)[number]['uid'] | null>(null);
   const refresh = () => force((n) => n + 1);
 
   return (
@@ -135,45 +138,43 @@ export function CommandUpgrades({ optic, onBack }: { optic: OpticMode; onBack: (
             </div>
           </div>
         ) : (
-          <div className="flex-1 min-h-0 overflow-auto aaa-scroll p-5">
-            <div className="text-[12px] mb-3" style={{ color: 'var(--text-muted)' }}>
-              ปืนมีระดับได้จากการผ่านวันที่ 5 และ 10 เท่านั้น เก็บไว้ถาวรและแจกเข้าคลังทุกครั้งที่เริ่มปฏิบัติการ
-            </div>
-            {meta.vault.length === 0 && (
-              <div className="text-[12px]" style={{ color: 'var(--text-dim)' }}>
-                คลังยังว่าง ผ่านวันที่ 5 เพื่อเก็บปืนมีระดับกระบอกแรก
-              </div>
-            )}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="flex-1 min-h-0 overflow-auto aaa-scroll p-4 sm:p-5">
+            <TacHead title="คลังปืน" note="ปืนพิเศษ เก็บถาวร ทีมได้ทุกกระบอกตอนเริ่มปฏิบัติการใหม่" />
+            {meta.vault.length === 0 && <TacEmpty icon="gun">คลังยังว่าง ผ่านวันที่ 5 เพื่อรับกระบอกแรก</TacEmpty>}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
               {meta.vault.map((v) => {
                 const def = WEAPON_BY_ID[v.baseId];
                 const t = WEAPON_TIERS[v.tier];
                 return (
-                  <div key={v.uid} className="tp-item p-3 flex flex-col gap-1.5">
-                    <div className="flex justify-between items-center">
+                  <div key={v.uid} className="tp-item p-3 flex flex-col">
+                    <div className="flex justify-between items-center text-[12px]" style={{ color: 'var(--text-muted)' }}>
                       <span className="tier-chip" data-tier={v.tier}>
                         {t.code} {t.name}
                       </span>
-                      <span className="text-[9px]" style={{ color: 'var(--text-dim)' }}>
-                        DAY {String(v.foundWave).padStart(2, '0')}
-                      </span>
+                      ได้มาวันที่ {v.foundWave}
                     </div>
-                    <WeaponCardSvg weaponId={v.baseId} optic={optic} className="w-full h-16" />
-                    <div className="text-[12px]" style={{ fontWeight: 500 }}>
+                    <WeaponCardSvg weaponId={v.baseId} optic={optic} className="w-full h-[84px] my-2" />
+                    <div className="text-[15px]" style={{ fontWeight: 500 }}>
                       {def?.name}
                     </div>
-                    <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                      DMG +{t.dmgPct}% · HIT +{t.accPp} · PEN +{t.pen}
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12.5px] mt-1.5 mb-3" style={{ color: 'var(--signal-ok)' }}>
+                      <span>ดาเมจ +{t.dmgPct}%</span>
+                      <span>แม่น +{t.accPp}</span>
+                      <span>เจาะ +{t.pen}</span>
                     </div>
-                    <button
-                      className="c2-btn text-[9px] py-0.5 mt-1"
+                    <TacAlt
+                      icon="dismantle"
+                      color={drop === v.uid ? RED : undefined}
+                      className="mt-auto self-start"
                       onClick={() => {
+                        if (drop !== v.uid) return setDrop(v.uid);
+                        setDrop(null);
                         removeFromVault(v.uid);
                         refresh();
                       }}
                     >
-                      ทิ้ง
-                    </button>
+                      {drop === v.uid ? 'กดอีกครั้ง ทิ้งถาวร' : 'ทิ้ง'}
+                    </TacAlt>
                   </div>
                 );
               })}

@@ -1,6 +1,9 @@
 ﻿@import "tailwindcss";
 @import "./fonts.css";
 
+/* a phone held sideways: wide but hardly any height, so rails go to the side and headers shrink */
+@custom-variant short (@media (orientation: landscape) and (max-height: 520px));
+
 /* Light, airy instrument typography: Tailwind's bold/semibold map to Switzer medium weights */
 @theme {
   --font-weight-bold: 500;

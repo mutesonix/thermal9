@@ -5258,16 +5258,16 @@ export class GameEngine {
     const att = ATTACHMENT_BY_ID[attachmentBaseId];
     if (!wDef || !att) return { ok: false, reason: 'Invalid item' };
     if (!WEAPON_SLOTS[wDef.category].includes(att.slot)) {
-      return { ok: false, reason: `${wDef.name} ไม่มีจุดติดตั้ง ${SLOT_LABELS[att.slot].en}` };
+      return { ok: false, reason: 'ปืนนี้ไม่มีช่องนี้' };
     }
     if (weapon.attachments.includes(attachmentBaseId)) {
-      return { ok: false, reason: 'ติดตั้งชุดแต่งรุ่นนี้ไปแล้ว' };
+      return { ok: false, reason: 'ติดอยู่แล้ว' };
     }
     // Mounting into an occupied slot swaps the old part out, so it doesn't consume a new mount point
     const occupied = weapon.attachments.some((a) => ATTACHMENT_BY_ID[a]?.slot === att.slot);
     const maxSlots = MK_TIERS[weapon.mk].attachmentSlots;
     if (!occupied && weapon.attachments.length >= maxSlots) {
-      return { ok: false, reason: `ใช้จุดติดตั้งครบ (${maxSlots}/${maxSlots}) — Merge เป็น Mk สูงขึ้นเพื่อปลดล็อกเพิ่ม` };
+      return { ok: false, reason: `ช่องเต็ม ${maxSlots}/${maxSlots}` };
     }
     if (att.allowedCategories && !att.allowedCategories.includes(wDef.category)) {
       return { ok: false, reason: `ใช้ได้เฉพาะ ${att.allowedCategories.join('/')}` };

@@ -27,7 +27,7 @@ const STEPS: Step[] = [
   {
     id: 'armory',
     text: 'ทีมออกรบด้วยปืนพก ไปซื้อปืนที่ดีกว่าในคลังแสง',
-    hint: IS_TOUCH ? 'กด ARMORY ด้านล่าง แล้วซื้อปืนในหมวด Quartermaster' : 'กด Tab เพื่อเปิดคลังแสง ซื้อปืนในหมวด Quartermaster แล้วติดให้ทหาร',
+    hint: IS_TOUCH ? 'กด ARMORY ด้านล่าง แล้วซื้อปืนในหมวด ซื้อปืน' : 'กด Tab เพื่อเปิดคลังแสง ซื้อปืนในหมวด ซื้อปืน แล้วเลือกคนถือ',
     done: (s) => s.operators.some((o) => o.weapon && WEAPON_BY_ID[o.weapon.baseId]?.category !== 'HANDGUN'),
   },
   {

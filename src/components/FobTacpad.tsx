@@ -27,7 +27,11 @@ import { campaignFobState, type StructId } from '../game/fobState';
 import { SPEAKER_META, pendingScenes, sceneDelivery, type StoryScene } from '../game/story';
 import { Icon, type IconName } from '../art/uiIcons';
 import { ClassIcon } from '../art/classIcon';
-import { CLASSES, WEAPON_BY_ID, type OpticMode, type SoldierClassId } from '../config/balance';
+import { OperatorPortraitSvg, WeaponCardSvg } from '../art/tacticalSvg';
+import { getRankDef } from '../game/combat';
+import { CLASS_TH } from './armory/gunStats';
+import { soldierName } from './hud/soldierName';
+import { CLASS_STYLE, WEAPON_BY_ID, type OpticMode, type SoldierClassId } from '../config/balance';
 
 /**
  * FOB TACPAD — the FOB hub drawn as the rugged tactical tablet Thana carries (Tawan, 2026-12-18).
@@ -50,7 +54,7 @@ const FRIEND = '#7fb6d9';
 const HOSTILE = 'var(--accent-crimson)';
 const AMBER = 'var(--signal-amber)';
 
-type Operator = { id: number; callsign: string; unitClass: SoldierClassId; level: number; kills?: number; weapon?: { baseId: string; mk?: number } | null };
+type Operator = { id: number; callsign: string; unitClass: SoldierClassId; level: number; portraitSeed?: number; kills?: number; weapon?: { baseId: string; mk?: number; attachments?: string[] } | null };
 
 function defaultZone(city: City | null, camp: CampaignState | null): number | null {
   if (!city || !camp) return null;
@@ -516,7 +520,7 @@ function SectorPane({
 function SquadPane({ roster, sakRecruited }: { roster: Operator[]; sakRecruited: boolean }) {
   return (
     <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll p-3 sm:p-4">
-      <PaneHead icon="squad" title={`Squad · ${roster.length} นาย`} note="จัดปืนและแต่งปืนได้ที่ FOB ในสนาม ช่วงพักก่อนแต่ละวัน" />
+      <PaneHead icon="squad" title={`ทีม ${roster.length} นาย`} note="จัดปืนและแต่งปืนได้ที่ FOB ในสนาม ช่วงพักก่อนแต่ละวัน" />
       {roster.length === 0 ? (
         <Empty>{sakRecruited ? 'ทีมจะขึ้นที่นี่หลังออกรบครั้งแรก' : 'ยังไม่มีทีม · ทีมเริ่มต้นจะพร้อมเมื่อออกรบครั้งแรก'}</Empty>
       ) : (
@@ -524,24 +528,34 @@ function SquadPane({ roster, sakRecruited }: { roster: Operator[]; sakRecruited:
           {roster.map((o, i) => {
             const gun = o.weapon ? WEAPON_BY_ID[o.weapon.baseId] : null;
             return (
-              <div key={o.id ?? i} className="p-3 border tp-reveal" style={{ ['--i' as string]: i, borderColor: 'var(--border-hair)', background: 'rgba(8,8,8,0.95)' }}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-[13px]" style={{ fontWeight: 500 }}>
-                    <ClassIcon cls={o.unitClass} size={14} /> {o.callsign}
-                  </span>
-                  <span className="font-mono text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                    LV {pad(o.level)}
-                  </span>
-                </div>
-                <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
-                  {CLASSES[o.unitClass]?.name ?? o.unitClass}
-                  {gun ? ` · ${gun.name}` : ''}
-                </div>
-                {o.kills !== undefined && (
-                  <div className="font-mono text-[10px] mt-1" style={{ color: 'var(--text-dim)' }}>
-                    KILLS {o.kills}
+              <div key={o.id ?? i} className="p-3 border tp-reveal flex gap-3" style={{ ['--i' as string]: i, borderColor: 'var(--border-hair)', background: 'rgba(8,8,8,0.95)' }}>
+                <OperatorPortraitSvg seed={o.portraitSeed ?? o.id} level={o.level} unitClass={o.unitClass} optic="whot" className="w-[66px] h-[92px] shrink-0" />
+                <div className="min-w-0 flex-1 flex flex-col">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[15px] truncate" style={{ fontWeight: 500 }}>
+                      {soldierName(o.callsign).name}
+                    </span>
+                    <span className="ml-auto shrink-0 text-[12.5px]" style={{ color: 'var(--signal-amber)' }}>
+                      {getRankDef(o.level).code}
+                    </span>
                   </div>
-                )}
+                  <div className="flex items-center gap-1.5 text-[12px] mt-0.5" style={{ color: CLASS_STYLE[o.unitClass].accent }}>
+                    <ClassIcon cls={o.unitClass} size={15} /> {CLASS_TH[o.unitClass]}
+                    <span className="ml-auto inline-flex items-center gap-1" style={{ color: 'var(--text-muted)' }} title="กำจัดได้">
+                      <Icon name="kills" size={13} /> {o.kills ?? 0}
+                    </span>
+                  </div>
+                  {gun && o.weapon ? (
+                    <div className="mt-auto pt-1.5 flex items-center gap-2 text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                      <WeaponCardSvg weaponId={gun.id} optic="whot" attachments={o.weapon.attachments} className="w-[104px] h-[34px] shrink-0" />
+                      <span className="leading-tight">{gun.name}</span>
+                    </div>
+                  ) : (
+                    <div className="mt-auto pt-1.5 text-[12px]" style={{ color: 'var(--signal-danger)' }}>
+                      ยังไม่มีปืน
+                    </div>
+                  )}
+                </div>
               </div>
             );
           })}

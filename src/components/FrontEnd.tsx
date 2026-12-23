@@ -1,7 +1,6 @@
 import { FobTacpad } from './FobTacpad';
 import { FrontMenu } from './FrontMenu';
-import { DisplaySettings } from './DisplaySettings';
-import { VolumeSliders } from './VolumeSliders';
+import { SettingsPanel } from './Settings';
 import { useEffect, useState, type ReactNode } from 'react';
 import { GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
@@ -88,6 +87,7 @@ export function FrontEnd({
             setStoryTick((t) => t + 1);
           }}
           onPlayScene={(s) => setActiveStory(s)}
+          scenePlaying={!!activeStory}
         />
         {activeStory && <StorySceneOverlay scene={activeStory} onDone={() => finishStory(activeStory)} />}
       </>
@@ -133,61 +133,5 @@ export function FrontEnd({
       {overlay === 'settings' && <SettingsPanel snap={snap} engine={engine} onClose={() => setOverlay(null)} />}
       {activeStory && <StorySceneOverlay scene={activeStory} onDone={() => finishStory(activeStory)} />}
     </div>
-  );
-}
-
-// ---------------------------------------------------------------- settings
-function SettingsPanel({ snap, engine, onClose }: { snap: UISnapshot; engine: GameEngine; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-[90] bg-black/80 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="aaa-dock-strong border w-full max-w-md p-5" style={{ borderColor: 'var(--border-strong)' }} onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-4">
-          <div className="tp-head">Settings</div>
-          <button className="tp-chip" onClick={onClose}>
-            ESC · CLOSE
-          </button>
-        </div>
-        <SetRow label="Sensor · เซ็นเซอร์">
-          {(['whot', 'bhot'] as const).map((m) => (
-            <Chip key={m} on={snap.playerOptic === m} onClick={() => engine.setOptic(m)}>
-              {m.toUpperCase()}
-                          </Chip>
-          ))}
-        </SetRow>
-        <SetRow label="Render · คุณภาพภาพ">
-          {(['HIGH', 'LOW'] as const).map((q) => (
-            <Chip key={q} on={snap.quality === q} onClick={() => snap.quality !== q && engine.toggleQuality()}>
-              {q}
-            </Chip>
-          ))}
-        </SetRow>
-        <DisplaySettings variant="row" />
-        <SetRow label="Audio · เสียง">
-          <Chip on={!snap.muted} onClick={() => snap.muted && engine.toggleMute()}>
-            ON
-          </Chip>
-          <Chip on={snap.muted} onClick={() => !snap.muted && engine.toggleMute()}>
-            OFF
-          </Chip>
-        </SetRow>
-        <VolumeSliders variant="row" />
-      </div>
-    </div>
-  );
-}
-
-function SetRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="py-2.5 border-t flex items-center justify-between gap-3" style={{ borderColor: 'var(--border-hair)' }}>
-      <span className="tp-label">{label}</span>
-      <span className="flex gap-1">{children}</span>
-    </div>
-  );
-}
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button data-on={on} onClick={onClick} className="tp-chip">
-      {children}
-    </button>
   );
 }
