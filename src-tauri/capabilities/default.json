@@ -10,6 +10,8 @@
     "core:window:allow-center",
     "core:window:allow-maximize",
     "core:window:allow-unmaximize",
+    "opener:allow-open-url",
+    "opener:allow-default-urls",
     "updater:default",
     "process:allow-restart",
     "process:allow-exit"

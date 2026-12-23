@@ -19,7 +19,7 @@ import { useBkkClock } from './useBkkClock';
  * Both screens share one map: picking a slot flies the stage to that play-through's own city.
  * A slot with no campaign shows a dimmed, uncharted city (the real one is rolled when the campaign starts).
  */
-export type MenuOverlay = 'tutorial' | 'intel' | 'settings';
+export type MenuOverlay = 'tutorial' | 'intel' | 'settings' | 'feedback';
 
 const AMBER = 'var(--signal-amber)';
 const RED = 'var(--accent-crimson)';
@@ -77,7 +77,7 @@ export function FrontMenu({
   return (
     <div className="relative flex-1 min-h-0 flex flex-col overflow-y-auto lg:overflow-hidden aaa-scroll px-3 sm:px-6 pt-3 sm:pt-4 pb-3">
       <div className="tp-frame tac-boot relative shrink-0 lg:shrink lg:flex-1 lg:min-h-0 flex flex-col border" style={{ borderColor: 'var(--border-strong)', background: 'rgba(6,7,7,0.86)' }}>
-        <MenuBar view={view} name={slot.name} onSlots={() => setView('slots')} onSettings={() => openOverlay('settings')} />
+        <MenuBar view={view} name={slot.name} onSlots={() => setView('slots')} onSettings={() => openOverlay('settings')} onFeedback={() => openOverlay('feedback')} />
         <div className="lg:flex-1 lg:min-h-0 flex flex-col lg:flex-row">
           {view === 'slots' ? (
             <SlotsScreen keys={keys} slots={slots} picked={picked} setPicked={setPicked} refresh={() => setSlots(allSlots())} onPlay={() => setView('hub')} pane={pane} />
@@ -97,7 +97,7 @@ export function FrontMenu({
 }
 
 // ------------------------------------------------------------------------------------------------ status bar
-function MenuBar({ view, name, onSlots, onSettings }: { view: 'slots' | 'hub'; name: string; onSlots: () => void; onSettings: () => void }) {
+function MenuBar({ view, name, onSlots, onSettings, onFeedback }: { view: 'slots' | 'hub'; name: string; onSlots: () => void; onSettings: () => void; onFeedback: () => void }) {
   const clock = useBkkClock();
   return (
     <header className="shrink-0 flex items-center gap-3 px-3 sm:px-4 h-[52px] border-b" style={HAIR}>
@@ -115,6 +115,9 @@ function MenuBar({ view, name, onSlots, onSettings }: { view: 'slots' | 'hub'; n
         <span>BANGKOK · 13°44′N 100°31′E</span>
         <span style={{ color: 'var(--text-main)' }}>{clock}</span>
       </div>
+      <button type="button" onClick={onFeedback} className="shrink-0 flex items-center gap-1.5 tp-chip !px-2.5 min-h-[36px]" style={{ color: AMBER, borderColor: AMBER }} aria-label="Feedback" title="แจ้งบั๊กหรือส่งไอเดียถึงผู้พัฒนา">
+        <Icon name="mail" size={14} /> <span className="max-sm:hidden">FEEDBACK</span>
+      </button>
       <button type="button" onClick={onSettings} title="ตั้งค่า" aria-label="ตั้งค่า" className="w-9 h-9 flex items-center justify-center hover:bg-white/[0.06]" style={{ color: 'var(--text-muted)' }}>
         <Icon name="mod" size={18} strokeWidth={1.4} />
       </button>

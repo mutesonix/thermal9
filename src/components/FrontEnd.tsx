@@ -12,6 +12,7 @@ import { TutorialModal } from './Tutorial';
 import { ZombieIndex } from './ZombieIndex';
 import { AccountBar } from './AccountScreens';
 import { VERSION_LABEL } from '../version';
+import { FeedbackPanel } from './BetaNotes';
 
 /**
  * Front end — its own full screens, never drawn over the battlefield (Tawan, 2026-12-17):
@@ -53,7 +54,7 @@ export function FrontEnd({
   /** the podium scene opens the whole ending: choice, epilogue, credits, post-credit */
   onEnding: () => void;
 }) {
-  const [overlay, setOverlay] = useState<null | 'upgrades' | 'tutorial' | 'intel' | 'comms' | 'settings'>(null);
+  const [overlay, setOverlay] = useState<null | 'upgrades' | 'tutorial' | 'intel' | 'comms' | 'settings' | 'feedback'>(null);
   const [activeStory, setActiveStory] = useState<StoryScene | null>(null);
   const [storyTick, setStoryTick] = useState(0);
 
@@ -131,6 +132,7 @@ export function FrontEnd({
       </div>
 
       {overlay === 'settings' && <SettingsPanel snap={snap} engine={engine} onClose={() => setOverlay(null)} />}
+      {overlay === 'feedback' && <FeedbackPanel onClose={() => setOverlay(null)} />}
       {activeStory && <StorySceneOverlay scene={activeStory} onDone={() => finishStory(activeStory)} />}
     </div>
   );

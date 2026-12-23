@@ -21,6 +21,7 @@ import { MainMenu } from './components/MainMenu';
 import { FrontEnd, type FrontView } from './components/FrontEnd';
 import { CampaignScreen } from './components/CampaignScreen';
 import { IntroSequence, introSeen } from './components/IntroSequence';
+import { BetaWelcome, betaWelcomeWanted } from './components/BetaNotes';
 import { Guide } from './components/Guide';
 import { SelectionTracker } from './components/SelectionTracker';
 import { TargetDesignator } from './components/TargetDesignator';
@@ -158,6 +159,8 @@ function GameApp() {
     if (OPENED_BY_SWITCH) return null;
     return introSeen() ? 'title' : 'full';
   });
+  // beta greeting between the loading screen and the intro; launches that skip the intro skip it too
+  const [welcome, setWelcome] = useState(() => intro !== null && betaWelcomeWanted());
   const [load, setLoad] = useState<LoadState>(INITIAL_LOAD);
   useEffect(() => {
     const mq = window.matchMedia(compactQuery);
@@ -683,7 +686,8 @@ function GameApp() {
         rendererRef.current?.skipWarmUp();
         setBooted(true);
       }} />}
-      {booted && intro && <IntroSequence key={intro} titleOnly={intro === 'title'} onStage={setIntroStage} onDone={() => setIntro(null)} />}
+      {booted && welcome && <BetaWelcome onClose={() => setWelcome(false)} />}
+      {booted && !welcome && intro && <IntroSequence key={intro} titleOnly={intro === 'title'} onStage={setIntroStage} onDone={() => setIntro(null)} />}
       {booted && (
         <Guide
           snap={snap}
