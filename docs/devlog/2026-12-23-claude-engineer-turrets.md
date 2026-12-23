@@ -1,7 +1,7 @@
 # Real models for the engineer's turrets
 - Date: 2026-12-23
 - Agent: claude
-- Branch / PR: claude/project-thread-aajvoy
+- Branch / PR: claude/project-thread-aajvoy · #78
 - สรุป: ปั้นป้อมปืนของ Engineer ใหม่ทั้ง 3 แบบด้วย Blender แทนกล่องชั่วคราว ปืนสูงพ้นกำแพง มีแรงถีบ ไฟปากกระบอก และลำกล้องร้อนตอนยิง
 
 ## What changed
