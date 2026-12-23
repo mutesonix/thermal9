@@ -76,6 +76,8 @@ import { IS_PHONE, LITE_RENDER } from '../game/device';
 import { GlbSoldierKit, driveSoldier } from './glbSoldier';
 import { MaterialRegistry, NvgPostShader, SUN_OFFSET, THERMAL_FLASH, THERMAL_HAZE, ThermalPostShader, type DualMaterialPair } from './thermalShaders';
 import { frameDue } from '../frameCap';
+import { TurretField } from './turrets';
+import { TURRETS, TURRET_ORDER } from '../config/fob';
 
 /**
  * GTAO renders the whole scene into its own depth/normal buffer with an override material, so smoke
@@ -697,6 +699,7 @@ export class DroneRenderer {
       }
     );
     this.scene.add(this.debris.group);
+    this.turretField = new TurretField(this.scene, this.reg, (type) => TURRETS[type].muzzle);
     this.heavies = new HeavyInfected(this.reg, this.debris, {
       step: (kind, x, z) => {
         if (kind === 'ARMR') return;
@@ -987,6 +990,7 @@ export class DroneRenderer {
         return p;
       }),
       soft(this.heavies.load(), 'large infected'),
+      soft(this.turretField.load(), 'turrets'),
     ]);
     const { city, forest } = ground;
     if (this.disposed) return;
@@ -1141,7 +1145,11 @@ export class DroneRenderer {
         for (const m of this.heavies.swatches()) bench.add(m);
         // things the game only builds when they first appear
         for (const type of ['TYR', 'JUG'] as const) bench.add(createBossRigV2(type, this.modelMats, this.reg).root);
-        for (const type of ['MG', 'ROCKET']) bench.add(this.buildTurretRig(type).root);
+        for (const type of TURRET_ORDER) {
+          const rig = this.turretField.build(type);
+          rig.flash.visible = true;
+          bench.add(rig.root);
+        }
         if (!this.rain) this.buildRain();
         this.rain!.visible = false;
         this.spawnCoolingDecal(0, -20, 1, 0.7, 0.2, 30, this.craterTex, 0, 0x14130f);
@@ -2898,14 +2906,13 @@ export class DroneRenderer {
   }
 
   // ---- round 16: engineer turrets and planted mines -----------------------------------------------
-  private turretRigs = new Map<number, { root: THREE.Group; head: THREE.Group; barrelPair: DualMaterialPair }>();
+  private turretField: TurretField;
   private mineMeshes = new Map<number, THREE.Mesh>();
-  private fieldMats: { body: DualMaterialPair; mine: DualMaterialPair; mineGeo: THREE.CylinderGeometry } | null = null;
+  private fieldMats: { mine: DualMaterialPair; mineGeo: THREE.CylinderGeometry } | null = null;
 
   private fieldMaterials() {
     if (!this.fieldMats) {
       this.fieldMats = {
-        body: this.reg.createDualMaterial({ temp: 0.4, nvgColor: 0x4a524a, roughness: 0.6, metalness: 0.4 }),
         mine: this.reg.createDualMaterial({ temp: 0.52, nvgColor: 0x3d4438, roughness: 0.8 }),
         mineGeo: new THREE.CylinderGeometry(0.32, 0.36, 0.12, 12),
       };
@@ -2913,69 +2920,8 @@ export class DroneRenderer {
     return this.fieldMats;
   }
 
-  private buildTurretRig(type: string) {
-    const m = this.fieldMaterials();
-    const barrelPair = this.reg.createDualMaterial({ temp: 0.45, nvgColor: 0x2c312c, roughness: 0.5, metalness: 0.6 });
-    const root = new THREE.Group();
-    const mk = (geo: THREE.BufferGeometry, pair: DualMaterialPair, x: number, y: number, z: number, parent: THREE.Object3D) => {
-      const mesh = new THREE.Mesh(geo, pair.thermal);
-      mesh.position.set(x, y, z);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      this.reg.bind(mesh, pair);
-      parent.add(mesh);
-      return mesh;
-    };
-    // tripod / sandbagged pad
-    mk(new THREE.CylinderGeometry(0.75, 0.9, 0.35, 10), m.body, 0, 0.17, 0, root);
-    mk(new THREE.CylinderGeometry(0.12, 0.16, 0.8, 8), m.body, 0, 0.7, 0, root);
-    const head = new THREE.Group();
-    head.position.y = 1.15;
-    root.add(head);
-    if (type === 'ROCKET') {
-      mk(new THREE.BoxGeometry(1.1, 0.75, 1.3), m.body, 0, 0.15, 0.1, head);
-      for (let i = 0; i < 6; i++) {
-        mk(new THREE.CylinderGeometry(0.09, 0.09, 0.08, 8).rotateX(Math.PI / 2), barrelPair, -0.33 + (i % 3) * 0.33, -0.05 + Math.floor(i / 3) * 0.36, 0.77, head);
-      }
-    } else if (type === 'CANNON') {
-      mk(new THREE.BoxGeometry(0.85, 0.55, 1.0), m.body, 0, 0.05, 0, head);
-      mk(new THREE.CylinderGeometry(0.07, 0.09, 2.2, 8).rotateX(Math.PI / 2), barrelPair, 0, 0.05, 1.55, head);
-      mk(new THREE.CylinderGeometry(0.13, 0.13, 0.3, 8).rotateX(Math.PI / 2), barrelPair, 0, 0.05, 2.6, head);
-    } else {
-      mk(new THREE.BoxGeometry(0.45, 0.35, 0.95), m.body, 0, 0.05, 0, head);
-      mk(new THREE.BoxGeometry(0.55, 0.32, 0.4), m.body, 0.4, 0.0, -0.05, head); // ammo can
-      mk(new THREE.CylinderGeometry(0.04, 0.05, 1.3, 8).rotateX(Math.PI / 2), barrelPair, 0, 0.08, 1.1, head);
-    }
-    this.scene.add(root);
-    return { root, head, barrelPair };
-  }
-
   private syncFieldObjects() {
-    const turrets = this.engine.turrets;
-    const seen = new Set<number>();
-    for (const t of turrets) {
-      seen.add(t.id);
-      let rig = this.turretRigs.get(t.id);
-      if (!rig) {
-        rig = this.buildTurretRig(t.type);
-        this.turretRigs.set(t.id, rig);
-      }
-      rig.root.position.set(t.x, 0, t.z);
-      rig.head.rotation.y = t.yaw;
-      // the barrel glows while it works and cools off between bursts
-      rig.barrelPair.setTemperature(0.45 + 0.5 * Math.exp(-t.flash * 0.6));
-    }
-    for (const [id, rig] of this.turretRigs) {
-      if (seen.has(id)) continue;
-      rig.root.traverse((o) => {
-        if (o instanceof THREE.Mesh) {
-          this.reg.unbind(o);
-          o.geometry.dispose();
-        }
-      });
-      this.scene.remove(rig.root);
-      this.turretRigs.delete(id);
-    }
+    this.turretField.sync(this.engine.turrets);
 
     const mines = this.engine.mines;
     const seenM = new Set<number>();

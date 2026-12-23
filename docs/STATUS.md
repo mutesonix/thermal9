@@ -4,6 +4,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
+| claude/project-thread-aajvoy | claude | — | Real Blender models for the engineer turrets | open |
 | procedural-city | claude | #1 | Procedural downtown maps for Escort and Hunt side ops | open |
 | claude/project-thread-8bricg | claude | #41 | Wave counter shown as days (one wave = one day), text only | open |
 | claude/project-thread-it81m8 | claude | #51 | Infected no longer get stuck on cars (main map + Mission 0) | merged |

@@ -13,6 +13,7 @@
     "check:nav": "tsx scripts/check-zombie-nav.ts",
     "check:sideops": "tsx scripts/check-sideops.ts",
     "check:medic": "tsx scripts/check-medic.ts",
+    "check:turrets": "tsx scripts/check-turrets.ts",
     "m0:export": "tsx scripts/export-mission0-layout.ts",
     "m0:check": "tsx scripts/check-mission0-layout.ts"
   },

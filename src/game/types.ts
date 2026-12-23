@@ -92,6 +92,8 @@ export interface TurretEntity {
   targetId: number | null;
   /** seconds since the last shot (drives the muzzle flash on the model) */
   flash: number;
+  /** which side fired last (rocket pods take turns) */
+  barrel?: 1 | -1;
 }
 
 export interface MineEntity {
