@@ -60,7 +60,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-8wht5s | claude | — | Story: Thana plays it straight (no banter), calls Sak จ่า | open |
 | claude/project-thread-yboc8m | claude | #45 | Story character portraits with expressions in dialogue, comms inbox and Hive callouts | open |
 | claude/project-thread-xxqrvn | claude | #46 | Thai UI font changed from Bai Jamjuree to MiSans Thai (shipped locally) | open |
-| claude/project-thread-e4rd35 | claude | #52 | Loading screen: preload every asset, prebuild Mission 0, warm all shaders before the menu | open |
+| claude/project-thread-e4rd35 | claude | #52 | Loading screen: preload every asset, prebuild Mission 0, warm all shaders before the menu | merged |
 | claude/project-thread-cqv2hb | claude | — | Black shadow wedges on the ground in WHOT/BHOT (stale explosion-light shadow) | open |
 | claude/project-thread-xugokf | claude | #63 | Mission 0's cars, litter, wires, fog and smoke on every side-op map and the FOB map (on top of #60 and #61) | merged |
 | claude/project-thread-xugokf (2) | claude | #65 | Darker roofs without a visible repeat, and a second layer of detail on every map | open |
@@ -79,3 +79,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-0p0qhk | claude | #75 | UI animation on every screen and button feel: press, heat print, metal clicks, day / boss banner, HUD damage and skill cues, campaign map, spec ops, dialogue, results (on top of #74) | open |
 | claude/project-thread-qaxrkm | claude | #76 | Button guide: highlights the real buttons step by step (contains #74, #75) | open |
 | claude/project-thread-vuytk1 | claude | #77 | PC build workflow rebuilt: auto version, installs and starts the game, publishes so the in-game update works | open |
+| claude/project-thread-e4rd35 (radar) | claude | #79 | Loading screen: radar sweep ends on the outer ring | open |

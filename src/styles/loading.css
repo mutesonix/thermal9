@@ -35,7 +35,7 @@
   display: block;
   width: 100%;
   height: 100%;
-  border-radius: 50%;
+  clip-path: circle(50%); /* not border-radius: index.css squares every corner with !important */
   background: conic-gradient(from 0deg, transparent 0 78%, rgba(255, 255, 255, 0.2) 99.6%, rgba(255, 255, 255, 0.55) 100%);
   will-change: transform;
   animation: ld-spin 5s linear infinite;
