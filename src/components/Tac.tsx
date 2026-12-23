@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { GlideMark, Roll } from './motion';
+import { Count, GlideMark, Roll } from './motion';
 import { Icon, type IconName } from '../art/uiIcons';
 
 /**
@@ -218,7 +218,7 @@ export function TacTile({ icon, big, label, color }: { icon: IconName; big: Reac
       </span>
       <span className="min-w-0 leading-tight">
         <span className="block text-[18px] tabular-nums" style={color ? { color } : undefined}>
-          {big}
+          <Count value={big} />
         </span>
         <span className="block text-[12px]" style={{ color: 'var(--text-muted)' }}>
           {label}
@@ -241,7 +241,7 @@ export function TacStat({ icon, label, value, pct, from, better }: { icon?: Icon
         <span className="truncate">{label}</span>
       </span>
       <span className="relative block h-[5px]" style={{ background: 'rgba(255,255,255,0.1)' }}>
-        <span className="tac-slide absolute inset-y-0 left-0" style={{ width: `${Math.min(a, b)}%`, background: 'var(--text-main)' }} />
+        <span className="tac-slide tac-grow absolute inset-y-0 left-0" style={{ width: `${Math.min(a, b)}%`, background: 'var(--text-main)' }} />
         {col && <span className="tac-slide absolute inset-y-0" style={{ left: `${Math.min(a, b)}%`, width: `${Math.abs(b - a)}%`, background: col }} />}
       </span>
       <span className="text-right tabular-nums" style={col ? { color: col } : undefined}>

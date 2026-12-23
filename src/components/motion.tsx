@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 
 /** UI motion pieces shared by the tacpad kit and the battle HUD. Button presses are in src/uiFeel.ts. */
 export const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -103,4 +103,118 @@ function RollInt({ text, delta }: { text: string; delta: boolean }) {
       </span>
     </span>
   );
+}
+
+const ONE_NUMBER = /^(\D*)(\d+)(\D.*|)$/;
+
+/**
+ * A result figure ("+12", "87%", "3/9") that counts up from zero when its screen opens, and from the old
+ * value when it changes. Text without a number, and elements, are drawn as they are.
+ */
+export function Count({ value, delay = 120 }: { value: ReactNode; delay?: number }) {
+  const m = typeof value === 'number' || typeof value === 'string' ? ONE_NUMBER.exec(String(value)) : null;
+  return m ? <CountText pre={m[1]} num={m[2]} post={m[3]} delay={delay} /> : <>{value}</>;
+}
+
+function CountText({ pre, num, post, delay }: { pre: string; num: string; post: string; delay: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const shown = useRef(0);
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const to = Number(num);
+    const from = shown.current;
+    if (!el || from === to) return;
+    if (reducedMotion()) {
+      shown.current = to;
+      return;
+    }
+    const put = (n: number) => {
+      shown.current = n;
+      el.textContent = String(n).padStart(num.length > String(to).length ? num.length : 0, '0');
+    };
+    const t0 = performance.now() + (first.current ? delay : 0);
+    const ms = Math.min(900, 320 + Math.abs(to - from) * 12);
+    let raf = 0;
+    const step = (t: number) => {
+      const k = Math.min(1, Math.max(0, (t - t0) / ms));
+      put(Math.round(from + (to - from) * (1 - (1 - k) ** 3)));
+      if (k < 1) raf = requestAnimationFrame(step);
+      else {
+        first.current = false;
+        el.animate([{ scale: 1.16, filter: 'brightness(1.7)' }, { scale: 1, filter: 'brightness(1)' }], { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+      }
+    };
+    put(from);
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [num, delay]);
+  return (
+    <>
+      {pre}
+      <span ref={ref} className="inline-block">
+        {num}
+      </span>
+      {post}
+    </>
+  );
+}
+
+/** one-shot reactions of a HUD piece to something that happened to it */
+const FX = {
+  /** took damage */
+  hit: [
+    [
+      { boxShadow: 'inset 0 0 0 2px var(--signal-danger), inset 0 0 26px var(--signal-danger)', transform: 'translate(-4px, 0)' },
+      { transform: 'translate(3px, 0)', offset: 0.18 },
+      { transform: 'translate(-2px, 0)', offset: 0.36 },
+      { transform: 'translate(0, 0)', offset: 0.55 },
+      { boxShadow: 'inset 0 0 0 2px transparent, inset 0 0 26px transparent', transform: 'translate(0, 0)' },
+    ],
+    420,
+  ],
+  /** ready again */
+  ready: [
+    [
+      { boxShadow: 'inset 0 0 0 2px var(--signal-amber), inset 0 0 22px var(--signal-amber), 0 0 18px var(--signal-amber)', filter: 'brightness(1.9)', scale: 1.07 },
+      { boxShadow: 'inset 0 0 0 1px transparent, inset 0 0 22px transparent, 0 0 18px transparent', filter: 'brightness(1)', scale: 1 },
+    ],
+    520,
+  ],
+  /** gained something: level, health */
+  good: [
+    [
+      { boxShadow: 'inset 0 0 0 2px var(--signal-ok), inset 0 0 24px var(--signal-ok)', filter: 'brightness(1.6)' },
+      { boxShadow: 'inset 0 0 0 2px transparent, inset 0 0 24px transparent', filter: 'brightness(1)' },
+    ],
+    640,
+  ],
+  /** a part clicks onto something big */
+  snap: [[{ scale: 1.035, filter: 'brightness(1.9)' }, { scale: 0.995, filter: 'brightness(1.2)', offset: 0.5 }, { scale: 1, filter: 'brightness(1)' }], 340],
+  /** the figure changed */
+  pop: [[{ scale: 1.28, filter: 'brightness(1.8)' }, { scale: 1, filter: 'brightness(1)' }], 300],
+} satisfies Record<string, [Keyframe[], number]>;
+export type Fx = keyof typeof FX;
+
+/**
+ * Plays a reaction on the element when `value` changes. `pick` says which one, or null for none. At most one
+ * every 400 ms (steady damage must not strobe). `on` shares the element of an earlier call.
+ */
+export function useReact<E extends HTMLElement, T>(value: T, pick: (was: T, now: T) => Fx | null | false, on?: RefObject<E | null>): RefObject<E | null> {
+  const own = useRef<E>(null);
+  const ref = on ?? own;
+  const was = useRef(value);
+  const last = useRef(0);
+  useEffect(() => {
+    const before = was.current;
+    was.current = value;
+    if (Object.is(before, value) || !ref.current || reducedMotion()) return;
+    const fx = pick(before, value);
+    if (!fx || performance.now() - last.current < 400) return;
+    last.current = performance.now();
+    ref.current.animate(FX[fx][0], { duration: FX[fx][1], easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' });
+    // `pick` is a plain rule, only the value matters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  return ref;
 }

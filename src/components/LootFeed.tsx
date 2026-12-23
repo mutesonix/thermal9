@@ -20,7 +20,7 @@ export function LootFeed({ feed }: { feed: UISnapshot['lootFeed'] }) {
         return (
           <div
             key={l.id}
-            className="px-2.5 py-1 text-[11.5px] tracking-[0.08em] tp-reveal"
+            className="px-2.5 py-1 text-[11.5px] tracking-[0.08em] tac-right"
             style={{ background: 'rgba(5,5,5,0.78)', borderRight: `2px solid ${tier.color}`, opacity: now - l.at > 5500 ? 0.4 : 1, transition: 'opacity .6s' }}
           >
             <span style={{ color: tier.color }}>{tier.label}</span>

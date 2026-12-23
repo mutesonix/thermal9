@@ -18,6 +18,7 @@ export function opView(snap: UISnapshot, id: SideOpId): SideOpDef {
   const hz = c.hazard && secs ? ` · ${HAZARDS[c.hazard].th}: ต้องจบและออกให้ทันใน ${secs} วินาที ไม่ทันเสียของทั้งหมด` : '';
   return { ...def, code: M.code, name: M.name, th: M.th, brief: M.brief, objective: `${def.objective}${hz}`, reward: `${M.reward} + XP ยศ` };
 }
+import { useReact } from './motion';
 import type { UISnapshot } from '../game/types';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -26,11 +27,15 @@ const pad = (n: number) => String(n).padStart(2, '0');
 export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine: GameEngine; compact: boolean }) {
   const [confirm, setConfirm] = useState(false);
   const s = snap.sideOp;
+  // the last seconds beat
+  const secs = s?.timeLeft != null ? Math.ceil(s.timeLeft) : -1;
+  const clock = useReact<HTMLDivElement, number>(secs, (was, now) => now >= 0 && now < 15 && now < was && 'pop');
+  const vip = useReact<HTMLDivElement, number>(s?.convoyHp ?? 0, (was, now) => now < was && 'hit');
   if (!s) return null;
   const def = opView(snap, s.id);
   const counts = TIER_ORDER.map((t) => [t, s.haul.filter((h) => h.tier === t).length] as const).filter(([, n]) => n > 0);
   return (
-    <div className="hud-panel tp-fade">
+    <div className="hud-panel tac-drop">
       <div className="px-3 py-2 flex items-center gap-3 border-b" style={{ borderColor: 'var(--border-hair)' }}>
         <span className="tp-display text-[26px]">{def.code}</span>
         <div className="flex-1 min-w-0">
@@ -39,7 +44,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
         </div>
         {s.timeLeft !== null ? (
           <div className="text-right">
-            <div className="tp-num text-[26px] leading-none" style={{ color: s.timeLeft < 15 ? 'var(--accent-crimson)' : undefined }}>
+            <div ref={clock} className="tp-num text-[26px] leading-none origin-right" style={{ color: s.timeLeft < 15 ? 'var(--accent-crimson)' : undefined }}>
               {Math.floor(s.timeLeft / 60)}:{pad(Math.ceil(s.timeLeft) % 60)}
             </div>
             <div className="hud-label">เวลาถอนตัว</div>
@@ -52,7 +57,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
         )}
       </div>
       {s.hazard && s.hazardLeft != null && (
-        <div className="px-3 pt-2 flex items-center justify-between" style={{ color: s.hazardLeft < 30 ? 'var(--accent-crimson)' : 'var(--accent-amber)' }}>
+        <div className={`px-3 pt-2 flex items-center justify-between ${s.hazardLeft < 30 ? 'tac-alarm' : ''}`} style={{ color: s.hazardLeft < 30 ? 'var(--accent-crimson)' : 'var(--accent-amber)' }}>
           <span className="text-[11px] tracking-[0.12em]">{HAZARDS[s.hazard].th}</span>
           <span className="tp-num text-[18px]">
             {Math.floor(s.hazardLeft / 60)}:{pad(Math.ceil(s.hazardLeft) % 60)}
@@ -66,18 +71,18 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
             <span>{Math.round(s.progress * 100)}%</span>
           </div>
           <div className="h-[5px] mt-1" style={{ background: 'rgba(255,255,255,0.13)' }}>
-            <div className="h-full" style={{ width: `${s.progress * 100}%`, background: 'var(--text-dim, #9a9a9a)' }} />
+            <div className="tac-slide h-full" style={{ width: `${s.progress * 100}%`, background: 'var(--text-dim, #9a9a9a)' }} />
           </div>
         </div>
       )}
       {s.convoyHp !== null && (
-        <div className="px-3 pt-2">
+        <div ref={vip} className="px-3 pt-2">
           <div className="flex justify-between hud-label">
             <span>พลเรือน</span>
             <span>{Math.round((s.convoyHp / s.convoyMaxHp) * 100)}%</span>
           </div>
           <div className="h-[5px] mt-1" style={{ background: 'rgba(255,255,255,0.13)' }}>
-            <div className="h-full" style={{ width: `${(s.convoyHp / s.convoyMaxHp) * 100}%`, background: s.convoyHp < s.convoyMaxHp * 0.35 ? 'var(--accent-crimson)' : 'var(--text-main)' }} />
+            <div className="tac-slide h-full" style={{ width: `${(s.convoyHp / s.convoyMaxHp) * 100}%`, background: s.convoyHp < s.convoyMaxHp * 0.35 ? 'var(--accent-crimson)' : 'var(--text-main)' }} />
           </div>
         </div>
       )}
@@ -88,12 +93,12 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
           <div key={t.id} className="min-w-0">
             <div className="text-[11.5px] truncate">{soldierName(t.callsign).short}</div>
             <div className="h-[5px] mt-1" style={{ background: 'rgba(255,255,255,0.13)' }}>
-              <div className="h-full" style={{ width: `${t.hp}%`, background: t.hp < SIDE_OP_RULES.WOUND_PCT ? 'var(--accent-crimson)' : 'var(--signal-ok)' }} />
+              <div className="tac-slide h-full" style={{ width: `${t.hp}%`, background: t.hp < SIDE_OP_RULES.WOUND_PCT ? 'var(--accent-crimson)' : 'var(--signal-ok)' }} />
             </div>
           </div>
         ))}
         {s.kia.map((k) => (
-          <div key={k} className="min-w-0 text-[11.5px] truncate" style={{ color: 'var(--accent-crimson)' }}>
+          <div key={k} className="tac-drop min-w-0 text-[11.5px] truncate" style={{ color: 'var(--accent-crimson)' }}>
             ✕ {soldierName(k).short} KIA
           </div>
         ))}
@@ -103,7 +108,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
         <span className="hud-label">ของที่เก็บได้</span>
         {counts.length === 0 && <span className="text-[11px]" style={{ color: 'var(--text-dim)' }}>—</span>}
         {counts.map(([t, n]) => (
-          <span key={t} className="text-[11px] tracking-[0.08em]" style={{ color: ATTACHMENT_TIERS[t].color }}>
+          <span key={`${t}-${n}`} className="tac-lock inline-block text-[11px] tracking-[0.08em]" style={{ color: ATTACHMENT_TIERS[t].color }}>
             {ATTACHMENT_TIERS[t].label} ×{n}
           </span>
         ))}

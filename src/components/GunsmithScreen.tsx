@@ -22,6 +22,7 @@ import { PartArt } from './armory/PartArt';
 import { MkPips } from './armory/WeaponPane';
 import { soldierName } from './hud/soldierName';
 import { HAIR, TacAlt, TacBar, TacBuy, TacFrame, TacRes, useEsc } from './Tac';
+import { GlideMark, useReact } from './motion';
 
 /**
  * GUNSMITH — full-screen mod bench on the tacpad (reference: big centred gun, labelled mount callouts, stats with
@@ -95,6 +96,9 @@ export function GunsmithScreen({
   const mountedIn = (s: AttachmentSlot) => weapon.attachments.find((a) => ATTACHMENT_BY_ID[a]?.slot === s) ?? null;
   const mounted = mountedIn(slot);
   const locked = !!engine.sideOp;
+
+  // a part goes on or comes off: the gun clicks
+  const gun = useReact<HTMLDivElement, string>(weapon.attachments.join(), () => 'snap');
 
   // ── callout layout ──────────────────────────────────────────────────────
   const mount = GUN_MOUNTS[weapon.baseId];
@@ -173,6 +177,7 @@ export function GunsmithScreen({
           <div className="relative w-full max-w-[1280px]" style={{ aspectRatio: `${VB_W} / ${VB_H}`, maxHeight: '100%' }}>
             {/* gun */}
             <div
+              ref={gun}
               className="absolute"
               style={{ left: `${(PH.x / VB_W) * 100}%`, top: `${(PH.y / VB_H) * 100}%`, width: `${(PH.w / VB_W) * 100}%`, height: `${(PH.h / VB_H) * 100}%` }}
             >
@@ -207,7 +212,7 @@ export function GunsmithScreen({
                     />
                     <circle cx={c.ax} cy={c.ay} r={on ? 7 : 5} fill="none" stroke={col} strokeWidth={1.5} />
                     <circle cx={c.ax} cy={c.ay} r={2.2} fill={col} />
-                    {on && <circle cx={c.ax} cy={c.ay} r={12} fill="none" stroke={col} strokeWidth={1} opacity={0.5} className="tp-pulse" />}
+                    {on && <circle cx={c.ax} cy={c.ay} r={12} fill="none" stroke={col} strokeWidth={1} opacity={0.5} className="tac-lock" />}
                   </g>
                 );
               })}
@@ -236,7 +241,7 @@ export function GunsmithScreen({
                     <Icon name={`slot-${c.s}`} size={13} />
                     <span className="truncate">{SLOT_LABELS[c.s].th}</span>
                   </div>
-                  <div className="text-[12px] truncate mt-0.5" style={{ color: m ? ATTACHMENT_TIERS[ATTACHMENT_BY_ID[m].tier].color : 'var(--text-dim)' }}>
+                  <div key={m ?? 'none'} className="tac-wipe text-[12px] truncate mt-0.5" style={{ color: m ? ATTACHMENT_TIERS[ATTACHMENT_BY_ID[m].tier].color : 'var(--text-dim)' }}>
                     {m ? ATTACHMENT_BY_ID[m].name : 'ว่าง'}
                   </div>
                 </button>
@@ -248,7 +253,7 @@ export function GunsmithScreen({
 
       {/* ── the parts for the picked slot ─────────────────────────────── */}
       <footer className="shrink-0 border-t short:border-t-0 short:border-l short:w-[290px] short:flex short:flex-col short:min-h-0" style={HAIR}>
-        <div className="flex overflow-x-auto aaa-scroll border-b" style={HAIR} role="group" aria-label="ตำแหน่งบนปืน">
+        <div className="shrink-0 flex overflow-x-auto aaa-scroll border-b" style={HAIR} role="group" aria-label="ตำแหน่งบนปืน">
           {slots.map((s) => {
             const on = s === slot;
             const m = mountedIn(s);
@@ -258,9 +263,10 @@ export function GunsmithScreen({
                 type="button"
                 aria-pressed={on}
                 onClick={() => setActive(s)}
-                className="shrink-0 min-h-[44px] px-3.5 border-r inline-flex items-center gap-2 text-[13px] hover:bg-white/[0.05]"
-                style={{ ...HAIR, color: on ? 'var(--signal-amber)' : m ? 'var(--text-main)' : 'var(--text-muted)', background: on ? 'var(--signal-amber-bg)' : undefined, boxShadow: on ? 'inset 0 -2px 0 var(--signal-amber)' : undefined }}
+                className="relative isolate shrink-0 min-h-[44px] px-3.5 border-r inline-flex items-center gap-2 text-[13px] hover:bg-white/[0.05]"
+                style={{ ...HAIR, color: on ? 'var(--signal-amber)' : m ? 'var(--text-main)' : 'var(--text-muted)' }}
               >
+                {on && <GlideMark bar="bottom" />}
                 <Icon name={`slot-${s}`} size={18} strokeWidth={1.4} />
                 {SLOT_LABELS[s].th}
                 {m && <i className="w-1.5 h-1.5" style={{ background: 'var(--signal-ok)' }} title="ติดแล้ว" />}
@@ -318,7 +324,7 @@ function PartCard({ id, state, children, ...rest }: { id: string; state: 'mounte
     <div
       {...rest}
       tabIndex={0}
-      className="w-[244px] short:w-full shrink-0 border flex flex-col px-3 py-2 outline-none focus-visible:ring-1"
+      className="tp-reveal w-[244px] short:w-full shrink-0 border flex flex-col px-3 py-2 outline-none focus-visible:ring-1"
       style={{ borderColor: on ? 'var(--signal-ok)' : 'var(--border-hair)', background: on ? 'var(--signal-ok-bg)' : undefined, boxShadow: `inset 0 2px 0 ${tier.color}` }}
     >
       <div className="flex items-center gap-3">

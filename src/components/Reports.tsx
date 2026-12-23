@@ -15,21 +15,22 @@ import { CLASS_TH } from './armory/gunStats';
 import { PartArt } from './armory/PartArt';
 import { soldierName } from './hud/soldierName';
 import { opView } from './SideOps';
+import { Count } from './motion';
 import { AMBER, HAIR, OK, RED, TacAlt, TacBar, TacBlock, TacFrame, TacGo, TacTile } from './Tac';
 
 /** big coloured verdict with its pictogram: the one line to read */
 function Verdict({ glyph, color, title, note }: { glyph: ReactNode; color: string; title: string; note?: ReactNode }) {
   return (
     <div className="shrink-0 flex items-center gap-4 px-4 sm:px-5 py-4 short:py-1.5 border-b" style={HAIR}>
-      <span className="shrink-0 w-[68px] h-[68px] short:w-[42px] short:h-[42px] short:[&_svg]:w-7 flex items-center justify-center border" style={{ borderColor: color, color }}>
+      <span className="tac-lock shrink-0 w-[68px] h-[68px] short:w-[42px] short:h-[42px] short:[&_svg]:w-7 flex items-center justify-center border" style={{ borderColor: color, color }}>
         {glyph}
       </span>
       <div className="min-w-0">
-        <div className="tp-display text-[32px] short:text-[22px] !leading-[1.15]" style={{ color }}>
+        <div className="tp-display tac-stamp text-[32px] short:text-[22px] !leading-[1.15]" style={{ color }}>
           {title}
         </div>
         {note && (
-          <div className="text-[13.5px] mt-1" style={{ color: 'var(--text-muted)' }}>
+          <div className="tac-up text-[13.5px] mt-1" style={{ ['--i' as string]: 5, color: 'var(--text-muted)' }}>
             {note}
           </div>
         )}
@@ -72,7 +73,7 @@ export function DebriefModal({ snap, engine }: { snap: UISnapshot; engine: GameE
             const up = r.levelAfter > r.levelBefore;
             const cls = snap.operators.find((o) => o.id === r.operatorId)?.unitClass ?? r.unitClass;
             return (
-              <div key={r.operatorId} className="border tp-reveal p-3 flex gap-3" style={{ ['--i' as string]: i, borderColor: up ? AMBER : 'var(--border-hair)', background: up ? 'var(--signal-amber-bg)' : undefined }}>
+              <div key={r.operatorId} className={`border tp-reveal ${up ? 'tac-alarm' : ''} p-3 flex gap-3`} style={{ ['--i' as string]: i, borderColor: up ? AMBER : 'var(--border-hair)', background: up ? 'var(--signal-amber-bg)' : undefined }}>
                 <OperatorPortraitSvg seed={r.portraitSeed} level={r.levelAfter} unitClass={cls} optic={snap.optic} className="w-[66px] h-[84px] shrink-0" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2">
@@ -92,9 +93,9 @@ export function DebriefModal({ snap, engine }: { snap: UISnapshot; engine: GameE
                   <div className="flex items-center gap-2 mt-2 text-[13px]">
                     <Icon name="kills" size={15} color="var(--text-muted)" />
                     <span className="flex-1 h-[5px]" style={{ background: 'rgba(255,255,255,0.1)' }}>
-                      <span className="block h-full" style={{ width: `${(r.kills / top) * 100}%`, background: 'var(--text-main)' }} />
+                      <span className="tac-grow block h-full" style={{ ['--i' as string]: i + 3, width: `${(r.kills / top) * 100}%`, background: 'var(--text-main)' }} />
                     </span>
-                    <span className="w-8 text-right tabular-nums">{r.kills}</span>
+                    <span className="w-8 text-right tabular-nums"><Count value={r.kills} delay={180 + i * 60} /></span>
                   </div>
                   <div className="flex items-center gap-1.5 mt-1.5 text-[12.5px]" style={{ color: up ? AMBER : 'var(--text-muted)' }}>
                     <Icon name="xp" size={15} />
@@ -108,7 +109,7 @@ export function DebriefModal({ snap, engine }: { snap: UISnapshot; engine: GameE
         {(d.tierDrop || d.grenades.length > 0) && (
           <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3">
             {d.tierDrop && (
-              <div className="flex items-center gap-4 px-3 py-2 border" style={{ borderColor: AMBER }}>
+              <div className="tac-drop tac-alarm flex items-center gap-4 px-3 py-2 border" style={{ ['--i' as string]: 8, borderColor: AMBER }}>
                 <WeaponCardSvg weaponId={d.tierDrop.baseId} optic={snap.optic} className="w-32 h-12" />
                 <span className="text-[13px] leading-snug">
                   {WEAPON_BY_ID[d.tierDrop.baseId]?.name}
@@ -141,7 +142,7 @@ export function AirdropModal({ snap, engine }: { snap: UISnapshot; engine: GameE
     <TacFrame size="lg" z={50} label="กล่องรางวัล">
       <TacBar title="Airdrop" sub={drop.isMajorBoss ? 'รางวัลล้มบอสใหญ่' : 'รางวัลล้มมินิบอส'} />
       <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll px-3 sm:px-5 py-4 short:py-2">
-        <div className="tp-display text-[28px] short:text-[20px] !leading-[1.2]">เลือกรางวัล 1 ชิ้น</div>
+        <div className="tp-display tac-wipe text-[28px] short:text-[20px] !leading-[1.2]">เลือกรางวัล 1 ชิ้น</div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-4 short:mt-2">
           {drop.choices.map((c, i) => {
             const on = sel === c.id;
@@ -216,7 +217,7 @@ export function BriefingModal({ onClose }: { onClose: (autoStart: boolean) => vo
     <TacFrame size="lg" z={50} label="บรีฟภารกิจ">
       <TacBar title="Briefing" sub="ก่อนเริ่มวันแรก" />
       <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll px-3 sm:px-5 py-5 short:py-2">
-        <div className="tp-display text-[30px] short:text-[20px] !leading-[1.2] mb-4 short:mb-2">อยู่ให้รอด อย่าให้ฐานแตก</div>
+        <div className="tp-display tac-wipe text-[30px] short:text-[20px] !leading-[1.2] mb-4 short:mb-2">อยู่ให้รอด อย่าให้ฐานแตก</div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           {BRIEF.map((b, i) => (
             <div key={b.title} className="border tp-reveal p-4 short:p-2.5 flex sm:flex-col gap-4 sm:gap-3 short:gap-1" style={{ ['--i' as string]: i, ...HAIR }}>
@@ -283,7 +284,7 @@ export function GameOverModal({ snap, engine, onUpgrades, onCampaign, onEnding }
             {rep.lines.map((l, i) => {
               const n = newsLine(l);
               return (
-                <li key={i} className="flex gap-3 text-[13.5px] leading-snug">
+                <li key={i} className="tac-left flex gap-3 text-[13.5px] leading-snug" style={{ ['--i' as string]: i + 6 }}>
                   <Icon name={n.icon} size={18} color={n.color} />
                   <span>{n.text}</span>
                 </li>
@@ -364,8 +365,8 @@ export function SideOpResultModal({ snap, engine }: { snap: UISnapshot; engine: 
             <ul className="flex flex-col gap-2">
               {people
                 .filter((p) => p.names.length > 0)
-                .map((p) => (
-                  <li key={p.text} className="flex gap-3 text-[13px] leading-snug">
+                .map((p, i) => (
+                  <li key={p.text} className="tac-left flex gap-3 text-[13px] leading-snug" style={{ ['--i' as string]: i + 6 }}>
                     <Icon name={p.icon} size={18} color={p.color} />
                     <span>
                       {p.names.map((n) => soldierName(n).name).join(', ')} <span style={{ color: p.color }}>{p.text}</span>
@@ -379,7 +380,7 @@ export function SideOpResultModal({ snap, engine }: { snap: UISnapshot; engine: 
           <TacBlock title="ของที่ได้">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {r.vaultWeapon && (
-                <div className="col-span-2 border p-2.5 flex flex-col" style={{ borderColor: AMBER }}>
+                <div className="tac-drop tac-alarm col-span-2 border p-2.5 flex flex-col" style={{ borderColor: AMBER }}>
                   <WeaponCardSvg weaponId={r.vaultWeapon.baseId} optic={snap.optic} className="w-full h-[52px]" />
                   <span className="text-[13px] mt-1.5">{WEAPON_BY_ID[r.vaultWeapon.baseId]?.name}</span>
                   <span className="text-[12px]" style={{ color: AMBER }}>
@@ -391,7 +392,7 @@ export function SideOpResultModal({ snap, engine }: { snap: UISnapshot; engine: 
                 const a = ATTACHMENT_BY_ID[g.attachmentId];
                 const t = ATTACHMENT_TIERS[g.tier];
                 return (
-                  <div key={i} className="border p-2.5" style={{ ...HAIR, boxShadow: `inset 0 2px 0 ${t.color}` }}>
+                  <div key={i} className="tp-reveal border p-2.5" style={{ ['--i' as string]: i + 6, ...HAIR, boxShadow: `inset 0 2px 0 ${t.color}` }}>
                     {a && <PartArt def={a} className="h-[52px]" />}
                     <div className="text-[12.5px] leading-tight mt-1.5">{a?.name ?? g.attachmentId}</div>
                     <div className="text-[11.5px] mt-0.5" style={{ color: t.color }}>

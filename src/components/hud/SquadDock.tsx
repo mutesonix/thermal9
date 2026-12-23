@@ -6,6 +6,7 @@ import type { OperatorEntity, UISnapshot } from '../../game/types';
 import { ClassIcon } from '../../art/classIcon';
 import { Icon } from '../../art/uiIcons';
 import { OperatorPortraitSvg } from '../../art/tacticalSvg';
+import { useReact } from '../motion';
 import { EffectChip, HudBar, HudHead } from './bits';
 import { soldierName } from './soldierName';
 import { soldierEffects, soldierHealth, squadEffects } from './soldierStatus';
@@ -109,11 +110,15 @@ function SoldierCard({
   const ammoPct = !st ? 0 : reloading ? (1 - op.reloading / Math.max(0.1, op.reloadDuration)) * 100 : (op.ammo / Math.max(1, st.mag)) * 100;
   const ammoColor = reloading ? 'var(--signal-amber)' : ammoPct <= 25 ? 'var(--signal-danger)' : 'var(--text-main)';
 
+  const card = useReact<HTMLDivElement, number>(hp.pct, (was, now) => (now < was - 0.5 ? 'hit' : now > was + 4 && 'good'));
+  useReact(op.level, (was, now) => now > was && 'good', card);
+
   return (
     <div
+      ref={card}
       data-op-card={op.id}
       data-on={selected}
-      className="hud-card"
+      className="hud-card tac-left"
       role="button"
       tabIndex={0}
       onClick={onSelect}
@@ -140,7 +145,7 @@ function SoldierCard({
 
         <div className="flex items-center gap-1.5 mt-0.5" aria-label={`พลังชีวิต ${hp.text}`}>
           <Icon name="hp" size={11} color={hp.color} strokeWidth={2.2} />
-          <HudBar pct={hp.pct} color={hp.color} height={6} />
+          <HudBar pct={hp.pct} color={hp.color} height={6} ghost />
           <span className="w-[24px] text-right text-[11.5px] leading-none tabular-nums" style={{ color: hp.critical ? hp.color : 'var(--text-main)' }}>
             {hp.text}
           </span>

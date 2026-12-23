@@ -655,7 +655,7 @@ function Pin({
               {hive ? <circle r={3.5} fill={HOSTILE} /> : <path d="M-6 -6L6 6M6 -6L-6 6" stroke={col} strokeWidth="1" />}
             </>
           )}
-          {on && <path d="M-22 -14v-6h6M22 -14v-6h-6M-22 14v6h6M22 14v6h-6" fill="none" stroke="#fff" strokeWidth="1.5" />}
+          {on && <path className="tac-lock" d="M-22 -14v-6h6M22 -14v-6h-6M-22 14v6h6M22 14v6h-6" fill="none" stroke="#fff" strokeWidth="1.5" />}
         </svg>
       </button>
     </div>

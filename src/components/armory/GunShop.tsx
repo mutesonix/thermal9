@@ -156,7 +156,7 @@ export function ShopGunPane({ snap, engine, id, buyFor, onBuy }: { snap: UISnaps
   const was = held ? computeEffectiveWeaponStats(held, buyFor, snap.doctrines, false) : null;
   const fit = FIT[now.proficiency];
   return (
-    <div className="tp-fade" key={id}>
+    <div className="tac-right" key={id}>
       <TacBlock>
         <div className="text-[18px] leading-tight">{w.name}</div>
         <div className="text-[12px] mt-0.5" style={{ color: 'var(--text-muted)' }}>

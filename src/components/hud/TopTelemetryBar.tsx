@@ -3,6 +3,7 @@ import type { GameEngine } from '../../game/engine';
 import type { UISnapshot } from '../../game/types';
 import type { DroneRenderer } from '../../render/DroneRenderer';
 import { Icon } from '../../art/uiIcons';
+import { Roll, useReact } from '../motion';
 import { HudBar, HudCell } from './bits';
 
 interface TopTelemetryBarProps {
@@ -66,6 +67,9 @@ export function TopTelemetryBar({
   const isCombat = snap.phase === 'COMBAT';
   const lowAmmo = snap.ammoStock < 6;
 
+  const day = useReact<HTMLDivElement, number>(snap.wave, () => 'pop');
+  const fob = useReact<HTMLDivElement, number>(snap.baseHp, (was, now) => (now < was ? 'hit' : now > was + 5 && 'good'));
+
   const camp = snap.campaign;
   const contacts = snap.sideOp ? snap.sideOp.hostiles : snap.hostilesRemaining;
 
@@ -74,18 +78,18 @@ export function TopTelemetryBar({
       {/* everything up to the camera scrolls sideways on a phone */}
       <div className="flex items-stretch flex-1 min-w-0 aaa-scroll-x">
         <div className="hud-cell max-w-[210px]">
-          <div className="hud-num">{camp ? `DAY ${camp.waveIndex}/${camp.waveCount}` : `DAY ${String(snap.wave).padStart(2, '0')}`}</div>
+          <div ref={day} className="hud-num origin-left">{camp ? `DAY ${camp.waveIndex}/${camp.waveCount}` : `DAY ${String(snap.wave).padStart(2, '0')}`}</div>
           <div className="hud-label truncate">{camp ? `${camp.name} · ${camp.kind === 'defend' ? 'ป้องกันเขต' : 'ยึดเขต'}` : 'ตั้งรับไม่สิ้นสุด'}</div>
         </div>
 
         {isCombat ? (
-          <HudCell label={snap.sideOp ? 'ผู้ติดเชื้อในภารกิจ' : 'ผู้ติดเชื้อเหลือ'} value={contacts} color="var(--signal-danger)" />
+          <HudCell key="combat" className="tac-drop" label={snap.sideOp ? 'ผู้ติดเชื้อในภารกิจ' : 'ผู้ติดเชื้อเหลือ'} value={contacts} color="var(--signal-danger)" />
         ) : (
-          <HudCell label="เตรียมแนวรับ" value="PREP" color="var(--signal-amber)" />
+          <HudCell key="prep" className="tac-drop" label="เตรียมแนวรับ" value="PREP" color="var(--signal-amber)" />
         )}
 
         {snap.night !== 'CLEAR' && (
-          <div className="hud-cell">
+          <div key={snap.night} className="hud-cell tac-drop">
             {snap.night === 'BLACKOUT' ? (
               <div className="hud-num" style={{ color: snap.thermalBattery < 25 ? 'var(--signal-danger)' : 'var(--signal-amber)' }}>
                 {Math.max(0, Math.round(snap.thermalBattery))}%
@@ -97,15 +101,15 @@ export function TopTelemetryBar({
           </div>
         )}
 
-        <div className="hud-cell flex-1 !shrink min-w-[130px] max-w-[300px]">
+        <div ref={fob} className="hud-cell flex-1 !shrink min-w-[130px] max-w-[300px]">
           <div className="flex items-baseline justify-between gap-2">
             <span className="hud-label">FOB</span>
             <span className="tabular-nums text-[13px]" style={{ color: hpColor }}>
-              {Math.max(0, Math.ceil(snap.baseHp))}
+              <Roll value={Math.max(0, Math.ceil(snap.baseHp))} />
               <span style={{ color: 'var(--text-muted)' }}>/{snap.baseMaxHp}</span>
             </span>
           </div>
-          <HudBar pct={hpPct} color={hpColor} height={6} />
+          <HudBar pct={hpPct} color={hpColor} height={6} ghost />
         </div>
 
         <HudCell label="SALVAGE" value={snap.scrap} color="var(--signal-amber)" title="ใช้ซื้อของ เรียกยิงสนับสนุน และเลื่อนยศ" />
@@ -145,7 +149,7 @@ export function TopTelemetryBar({
 
         {/* Floating System & Camera Popover */}
         {utilOpen && (
-          <div className="hud-panel absolute right-[-1px] top-full w-[250px] p-2.5 z-50 flex flex-col gap-2 text-[11px] font-mono-tech shadow-2xl">
+          <div className="hud-panel tac-drop absolute right-[-1px] top-full w-[250px] p-2.5 z-50 flex flex-col gap-2 text-[11px] font-mono-tech shadow-2xl">
             <div className="flex items-center justify-between border-b pb-1.5" style={{ borderColor: 'var(--border-hair)' }}>
               <span className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
                 ระบบและกล้อง

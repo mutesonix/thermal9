@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CityMap3D } from './CityMap3D';
 import { CommandUpgrades } from './CommandUpgrades';
+import { Roll } from './motion';
 import { getMeta } from '../game/meta';
 import type { GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
@@ -101,11 +102,11 @@ export function CampaignScreen({
       <Shell>
         <div className="absolute inset-0 flex items-center justify-center p-6">
           <div className="max-w-[520px]">
-            <div className="tp-display text-[56px] leading-none">Reclaim</div>
-            <p className="text-[15px] leading-relaxed mt-4" style={{ color: 'var(--text-muted)' }}>
+            <div className="tp-display tac-wipe text-[56px] leading-none">Reclaim</div>
+            <p className="tac-up text-[15px] leading-relaxed mt-4" style={{ color: 'var(--text-muted)' }}>
               เมือง 9 เขตถูกฝูงผู้ติดเชื้อยึด ยึดคืนทีละเขตจากฐานส่งกำลัง ป้องกันเขตที่ถูกตีกลับ แล้วบุกรังใหญ่กลางเมือง
             </p>
-            <div className="flex gap-3 items-center">
+            <div className="tac-up flex gap-3 items-center" style={{ ['--i' as string]: 2 }}>
               <BigButton
                 onClick={() => {
                   newCampaign();
@@ -115,7 +116,7 @@ export function CampaignScreen({
               >
                 เริ่มแคมเปญ
               </BigButton>
-              <button onClick={onBack} className="mt-6 px-4 py-4 text-[14px]" style={{ color: 'var(--text-muted)' }}>
+              <button data-feel="back" onClick={onBack} className="mt-6 px-4 py-4 text-[14px]" style={{ color: 'var(--text-muted)' }}>
                 กลับเมนู
               </button>
             </div>
@@ -135,7 +136,7 @@ export function CampaignScreen({
       {flat ? <TacMap city={city} camp={camp} sel={sel} onSelect={setSel} /> : <CityMap3D city={city} camp={camp} sel={sel} optic={snap.optic} onSelect={setSel} onFail={() => setFlat(true)} />}
 
       {/* top-left: who you are */}
-      <div className="absolute left-4 top-4 sm:left-6 sm:top-5 pointer-events-none" style={{ paddingLeft: 'env(safe-area-inset-left)' }}>
+      <div className="tac-left absolute left-4 top-4 sm:left-6 sm:top-5 pointer-events-none" style={{ paddingLeft: 'env(safe-area-inset-left)' }}>
         <div className="flex items-baseline gap-3">
           <span className="tp-display text-[34px] leading-none">{rank.code}</span>
           <span className="text-[14px]" style={{ color: 'var(--text-muted)' }}>
@@ -143,7 +144,7 @@ export function CampaignScreen({
           </span>
         </div>
         <div className="mt-2 h-[2px] w-[180px]" style={{ background: 'var(--border-strong)' }}>
-          <div className="h-full" style={{ width: `${next ? Math.min(100, ((camp.xp - rank.xp) / (next.xp - rank.xp)) * 100) : 100}%`, background: 'var(--text-main)' }} />
+          <div className="tac-grow tac-slide h-full" style={{ width: `${next ? Math.min(100, ((camp.xp - rank.xp) / (next.xp - rank.xp)) * 100) : 100}%`, background: 'var(--text-main)' }} />
         </div>
         {next && (
           <div className="mt-1.5 text-[12px]" style={{ color: 'var(--text-dim)' }}>
@@ -157,7 +158,8 @@ export function CampaignScreen({
         {!camp.mission0Done && (
           <div className="flex flex-wrap items-center justify-center gap-2">
             <button
-              className="px-4 py-2 border text-[13px] font-medium"
+              data-feel="go"
+              className="tac-drop tac-alarm px-4 py-2 border text-[13px] font-medium"
               style={{ borderColor: 'var(--signal-amber)', color: 'var(--signal-amber)', background: 'rgba(5,5,5,0.88)' }}
               onClick={onStartMission0}
             >
@@ -179,61 +181,62 @@ export function CampaignScreen({
         )}
         {camp.active && (
           <button
-            className="px-5 py-2.5 border text-[14px] hover:bg-white hover:text-black"
-            style={{ borderColor: 'var(--text-main)', background: 'rgba(5,5,5,0.8)' }}
+            data-feel="go"
+            className="tac-drop tac-alarm px-5 py-2.5 border text-[14px] bg-[rgba(5,5,5,0.8)] hover:bg-white hover:text-black"
+            style={{ borderColor: 'var(--text-main)' }}
             onClick={() => engine.resumeCampaignOp() && onLaunched()}
           >
             เล่นต่อ: {camp.active.op.name}
           </button>
         )}
-        {contested.map((z) => (
+        {contested.map((z, i) => (
           <button
             key={z.id}
-            className="px-4 py-1.5 text-[13px] border"
-            style={{ borderColor: HOSTILE, color: HOSTILE, background: 'rgba(5,5,5,0.8)' }}
+            className="tac-drop tac-alarm px-4 py-1.5 text-[13px] border"
+            style={{ ['--i' as string]: i + 1, borderColor: HOSTILE, color: HOSTILE, background: 'rgba(5,5,5,0.8)' }}
             onClick={() => setSel(z.id)}
           >
             {z.name} ถูกตีกลับ เหลือ {camp.zones[z.id].deadline} ตา
           </button>
         ))}
-        {camp.won && <div className="tp-display text-[40px] text-center">เมืองถูกยึดคืนแล้ว</div>}
+        {camp.won && <div className="tp-display tac-stamp text-[40px] text-center">เมืองถูกยึดคืนแล้ว</div>}
       </div>
 
       {/* top-right: turn + exit */}
-      <div className="absolute right-4 top-4 sm:right-6 sm:top-5 flex items-center gap-5" style={{ paddingRight: 'env(safe-area-inset-right)' }}>
+      <div className="tac-right absolute right-4 top-4 sm:right-6 sm:top-5 flex items-center gap-5" style={{ paddingRight: 'env(safe-area-inset-right)' }}>
         <div className="text-right">
-          <div className="tp-num text-[26px] leading-none">{pad(camp.turn)}</div>
+          <div className="tp-num text-[26px] leading-none"><Roll value={pad(camp.turn)} delta /></div>
           <div className="text-[12px] mt-1" style={{ color: 'var(--text-dim)' }}>
             ตา
           </div>
         </div>
         <button
           onClick={() => setShowUpgrades(true)}
-          className="px-3 py-2 border text-[13px] hover:bg-white hover:text-black"
-          style={{ borderColor: 'var(--signal-amber)', color: 'var(--signal-amber)', background: 'rgba(5,5,5,0.7)' }}
+          className="px-3 py-2 border text-[13px] text-(--signal-amber) bg-[rgba(5,5,5,0.7)] hover:bg-white hover:text-black"
+          style={{ borderColor: 'var(--signal-amber)' }}
           title="อัปเกรดถาวร · เหรียญบัญชาการ"
         >
           ★ {String(getMeta().medals).padStart(2, '0')} · Command upgrades
         </button>
-        <button onClick={onBack} className="px-3 py-2 border text-[13px] hover:bg-white hover:text-black" style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.7)' }}>
+        <button data-feel="back" onClick={onBack} className="px-3 py-2 border text-[13px] bg-[rgba(5,5,5,0.7)] hover:bg-white hover:text-black" style={{ borderColor: 'var(--border-strong)' }}>
           เมนู
         </button>
       </div>
 
       {/* bottom-left: log drawer toggle */}
       <button
-        className="absolute left-4 bottom-4 sm:left-6 sm:bottom-5 px-3 py-2 border text-[13px] hover:bg-white hover:text-black"
-        style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.7)' }}
+        className="tac-left absolute left-4 bottom-4 sm:left-6 sm:bottom-5 px-3 py-2 border text-[13px] bg-[rgba(5,5,5,0.7)] hover:bg-white hover:text-black"
+        style={{ borderColor: 'var(--border-strong)' }}
         onClick={() => setShowLog((v) => !v)}
         aria-expanded={showLog}
       >
         บันทึกการรบ
       </button>
       {showLog && (
-        <div className="absolute left-4 bottom-16 sm:left-6 w-[min(380px,88vw)] border p-4" style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.94)' }}>
+        <div className="tac-up absolute left-4 bottom-16 sm:left-6 w-[min(380px,88vw)] border p-4" style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.94)' }}>
           <ul className="flex flex-col gap-1.5 max-h-[40vh] overflow-y-auto">
             {camp.log.slice(0, 20).map((l, i) => (
-              <li key={i} className="text-[13px] leading-snug" style={{ color: i === 0 ? 'var(--text-main)' : 'var(--text-muted)' }}>
+              <li key={i} className="tp-reveal text-[13px] leading-snug" style={{ ['--i' as string]: Math.min(i, 10), color: i === 0 ? 'var(--text-main)' : 'var(--text-muted)' }}>
                 {l}
               </li>
             ))}
@@ -421,6 +424,7 @@ function Marker({ z, camp, on, onClick }: { z: Zone; camp: CampaignState; on: bo
       )}
       {on && (
         <path
+          className="tac-lock"
           d={`M${cx - 58} ${cy - 40}v-14h14M${cx + 58} ${cy - 40}v-14h-14M${cx - 58} ${cy + 40}v14h14M${cx + 58} ${cy + 40}v14h-14`}
           fill="none"
           stroke="var(--text-main)"
@@ -449,15 +453,15 @@ function DistrictCard({ zone, camp, onLaunch, onClose }: { zone: Zone; camp: Cam
   const missions = !ours ? zone.missions : [];
   return (
     <div
-      className="absolute left-1/2 -translate-x-1/2 bottom-4 sm:bottom-6 w-[min(560px,94vw)] border coach-in"
+      className="absolute left-1/2 -translate-x-1/2 bottom-4 sm:bottom-6 w-[min(560px,94vw)] border tac-up"
       style={{ borderColor: 'var(--border-strong)', background: 'rgba(5,5,5,0.92)', marginBottom: 'env(safe-area-inset-bottom)' }}
     >
       <div className="px-5 pt-4 pb-4 flex gap-5 items-end">
-        <div className="flex-1 min-w-0">
+        <div key={zone.id} className="tac-left flex-1 min-w-0">
           <div className="text-[13px]" style={{ color: 'var(--text-dim)' }}>
             {ARCHETYPES[zone.archetype].th}
           </div>
-          <div className="text-[24px] leading-tight mt-0.5" style={{ fontWeight: 500 }}>
+          <div className="tac-wipe text-[24px] leading-tight mt-0.5" style={{ fontWeight: 500 }}>
             {zone.name}
           </div>
           <div className="text-[14px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
@@ -465,10 +469,10 @@ function DistrictCard({ zone, camp, onLaunch, onClose }: { zone: Zone; camp: Cam
           </div>
           {missions.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
-              {missions.map((m) => {
+              {missions.map((m, i) => {
                 const done = s.missionsDone.includes(m);
                 return (
-                  <span key={m} className="px-2 py-1 border text-[12px]" style={{ borderColor: 'var(--border-strong)', opacity: done ? 0.4 : 1 }} title={MISSIONS[m].reward}>
+                  <span key={m} className="tac-up px-2 py-1 border text-[12px]" style={{ ['--i' as string]: i + 2, borderColor: 'var(--border-strong)', opacity: done ? 0.4 : 1 }} title={MISSIONS[m].reward}>
                     {MISSIONS[m].th}
                     {done ? ' ✓' : ''}
                   </span>
@@ -485,8 +489,9 @@ function DistrictCard({ zone, camp, onLaunch, onClose }: { zone: Zone; camp: Cam
         </div>
         {!block && !ours && (
           <button
+            data-feel="go"
             onClick={onLaunch}
-            className="shrink-0 px-6 py-3.5 text-[15px] border transition-colors hover:bg-white hover:text-black focus-visible:outline focus-visible:outline-2"
+            className="tac-alarm shrink-0 px-6 py-3.5 text-[15px] border transition-colors hover:bg-white hover:text-black focus-visible:outline focus-visible:outline-2"
             style={{ borderColor: defend ? HOSTILE : 'var(--text-main)', color: defend ? HOSTILE : undefined }}
             autoFocus
           >
@@ -494,7 +499,7 @@ function DistrictCard({ zone, camp, onLaunch, onClose }: { zone: Zone; camp: Cam
           </button>
         )}
       </div>
-      <button className="absolute right-2 top-2 w-8 h-8 text-[18px]" style={{ color: 'var(--text-dim)' }} onClick={onClose} aria-label="ปิด">
+      <button data-feel="back" className="absolute right-2 top-2 w-8 h-8 text-[18px]" style={{ color: 'var(--text-dim)' }} onClick={onClose} aria-label="ปิด">
         ×
       </button>
     </div>
@@ -511,7 +516,7 @@ function Shell({ children }: { children: ReactNode }) {
 
 function BigButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="mt-6 px-8 py-4 text-[16px] border hover:bg-white hover:text-black focus-visible:outline focus-visible:outline-2" style={{ borderColor: 'var(--text-main)' }} autoFocus>
+    <button data-feel="go" onClick={onClick} className="tac-alarm mt-6 px-8 py-4 text-[16px] border hover:bg-white hover:text-black focus-visible:outline focus-visible:outline-2" style={{ borderColor: 'var(--text-main)' }} autoFocus>
       {children}
     </button>
   );

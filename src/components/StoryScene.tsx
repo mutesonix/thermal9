@@ -234,10 +234,10 @@ export function StorySceneOverlay({
                 onError={() => setBgFailed(true)}
               />
             ) : (
-              <img src={scene.bg} alt="" className="w-full h-full object-cover opacity-85" onError={() => setBgFailed(true)} />
+              <img src={scene.bg} alt="" className="intro-kenburns w-full h-full object-cover opacity-85" onError={() => setBgFailed(true)} />
             ))}
           {/* Letterbox bars */}
-          <div className="absolute top-0 inset-x-0 h-[7vh] bg-black/95 border-b border-white/10 flex items-center justify-between px-4 sm:px-8">
+          <div className="tac-bar-top absolute top-0 inset-x-0 h-[7vh] bg-black/95 border-b border-white/10 flex items-center justify-between px-4 sm:px-8">
             <span className="font-mono text-[10px] tracking-[0.22em]" style={{ color: 'var(--signal-amber)' }}>
               THERMAL-9 // {scene.subject ?? scene.id.toUpperCase()}
             </span>
@@ -252,7 +252,7 @@ export function StorySceneOverlay({
               ESC · SKIP
             </button>
           </div>
-          <div className="absolute bottom-0 inset-x-0 h-[7vh] bg-black/95 border-t border-white/10" />
+          <div className="tac-bar-bottom absolute bottom-0 inset-x-0 h-[7vh] bg-black/95 border-t border-white/10" />
         </div>
       )}
 
@@ -263,10 +263,12 @@ export function StorySceneOverlay({
         onClick={(e) => e.stopPropagation()}
       >
         <div
-          className="border p-3.5 sm:p-5 shadow-2xl"
+          key={scene.id}
+          className="tac-drop border p-3.5 sm:p-5 shadow-2xl"
           style={{
             background: 'rgba(6, 8, 10, 0.96)',
             borderColor: speakerMeta.accent,
+            transition: 'border-color 0.25s',
             boxShadow: `0 0 0 1px rgba(255,255,255,0.08), inset 0 0 28px rgba(0,0,0,0.9)`,
           }}
         >
@@ -304,9 +306,12 @@ export function StorySceneOverlay({
               if (!hasChoices) advance();
             }}
           >
-            <StoryPortrait speaker={line?.speaker ?? 'narrator'} mood={line?.mood} size="clamp(84px, 9vw, 116px)" />
+            {/* keyed: whoever takes over the talking slides in */}
+            <div key={line?.speaker} className="tac-left shrink-0">
+              <StoryPortrait speaker={line?.speaker ?? 'narrator'} mood={line?.mood} size="clamp(84px, 9vw, 116px)" />
+            </div>
             <div className="flex-1 min-w-0 w-full">
-              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <div key={line?.speaker} className="tac-wipe flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
                 <span className="text-[16px] sm:text-[18px] font-semibold" style={{ color: speakerMeta.accent }}>
                   {speakerMeta.name}
                 </span>
@@ -329,7 +334,9 @@ export function StorySceneOverlay({
                   key={ch.id}
                   type="button"
                   onClick={() => onDone(ch.id)}
-                  className={idx === 0 ? 'tp-chip px-4 py-2 text-[13px]' : 'aaa-btn-amber px-4 py-2 text-[13px]'}
+                  data-feel="go"
+                  style={{ ['--i' as string]: idx * 2 }}
+                  className={idx === 0 ? 'tac-up tp-chip px-4 py-2 text-[13px]' : 'tac-up aaa-btn-amber px-4 py-2 text-[13px]'}
                 >
                   {ch.th}
                 </button>
@@ -340,7 +347,7 @@ export function StorySceneOverlay({
               <span>{isComplete ? 'SPACE / CLICK · NEXT' : 'SPACE / CLICK · REVEAL'}</span>
               <button
                 type="button"
-                className="px-2.5 py-1 border hover:bg-white/10"
+                className={`px-2.5 py-1 border hover:bg-white/10 ${isComplete ? 'tac-alarm' : ''}`}
                 style={{ borderColor: 'var(--border-hair)', color: 'var(--signal-amber)' }}
                 onClick={advance}
               >

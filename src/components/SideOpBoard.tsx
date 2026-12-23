@@ -10,7 +10,7 @@ import { MEDKIT } from '../config/fob';
 import type { GameEngine } from '../game/engine';
 import { SIDE_OP_ORDER, SIDE_OP_RULES, buildSideOpQueue, sideOpSalvage, type SideOpId } from '../game/sideops';
 import type { UISnapshot } from '../game/types';
-import { GlideMark } from './motion';
+import { Count, GlideMark, Roll } from './motion';
 import { OpMap, type OpPin } from './OpMap';
 import { allMissions, opView } from './SideOps';
 import { PORTRAIT } from './ZombieIndex';
@@ -273,8 +273,8 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                     <OpMap id={sel} seed={engine.sideOpSeed(sel)} pins={vis.pins} team={team.length} onFail={() => setMapFailed(true)} />
                   )}
                   <div className="absolute left-4 top-3 pointer-events-none max-w-[60%]">
-                    <div className="tp-display text-[30px] sm:text-[40px] !leading-[1.1]">{def.name}</div>
-                    <div className="text-[14px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    <div key={sel} className="tp-display tac-wipe text-[30px] sm:text-[40px] !leading-[1.1]">{def.name}</div>
+                    <div key={`${sel}-th`} className="tac-left text-[14px] mt-0.5" style={{ color: 'var(--text-muted)', ['--i' as string]: 2 }}>
                       {def.th}
                     </div>
                   </div>
@@ -298,7 +298,7 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                 {/* what you do, in order */}
                 <ol className="shrink-0 grid grid-cols-3 border-t" style={{ borderColor: 'var(--border-hair)' }}>
                   {vis.steps.map((s, i) => (
-                    <li key={s.label} className="relative flex items-center gap-2.5 px-3 sm:px-5 h-[62px] border-r last:border-r-0" style={{ borderColor: 'var(--border-hair)' }}>
+                    <li key={`${sel}-${i}`} className="tac-up relative flex items-center gap-2.5 px-3 sm:px-5 h-[62px] border-r last:border-r-0" style={{ ['--i' as string]: i * 2, borderColor: 'var(--border-hair)' }}>
                       <span className="tp-num text-[26px]" style={{ color: 'var(--text-dim)' }}>
                         {i + 1}
                       </span>
@@ -318,7 +318,7 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
               <aside className="shrink-0 lg:w-[300px] border-t lg:border-t-0 lg:border-l lg:overflow-y-auto aaa-scroll flex flex-col" style={{ borderColor: 'var(--border-hair)' }}>
                 {hazardSecs && c?.hazard && (
                   <Block>
-                    <div className="flex items-center gap-3" style={{ color: '#e0906c' }}>
+                    <div className="tac-alarm flex items-center gap-3" style={{ color: '#e0906c' }}>
                       <OpIcon name={c.hazard} size={40} />
                       <div className="flex-1">
                         <div className="text-[14px]">{HAZARDS[c.hazard].th}</div>
@@ -334,10 +334,10 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                 )}
                 <Block title="ศัตรูที่จะเจอ" right={clearAll ? `~${threat.count} ตัว` : 'มาเรื่อยๆ'}>
                   <div className="grid grid-cols-6 lg:grid-cols-4 gap-1.5">
-                    {threat.types.map((t) => {
+                    {threat.types.map((t, i) => {
                       const boss = !!ENEMIES[t].isMiniBoss;
                       return (
-                        <figure key={t} className="m-0 min-w-0" title={ENEMIES[t].name}>
+                        <figure key={`${sel}-${t}`} className="tp-reveal m-0 min-w-0" style={{ ['--i' as string]: i }} title={ENEMIES[t].name}>
                           <img
                             src={`/assets/infected/${PORTRAIT[t]}.webp`}
                             alt={ENEMIES[t].name}
@@ -354,10 +354,11 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                   </div>
                 </Block>
                 <Block title="ถ้าสำเร็จ" color="var(--signal-ok)">
-                  <Tiles tiles={win} color="var(--signal-ok)" />
+                  <Tiles key={sel} tiles={win} color="var(--signal-ok)" />
                 </Block>
                 <Block title={c ? 'ถ้าแพ้หรือถอนตัว' : 'ความเสี่ยง'} color={RED}>
                   <Tiles
+                    key={sel}
                     tiles={[
                       ...(c && vis.lose ? [vis.lose] : []),
                       { icon: 'skull', big: 'ถาวร', label: 'ทหารตาย + ปืนหาย' },
@@ -375,7 +376,7 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                 <span className="text-[13px]">เลือกทีม</span>
                 <span className="flex gap-1.5" aria-label={`${team.length}/${def.maxTeam}`}>
                   {Array.from({ length: def.maxTeam }, (_, i) => (
-                    <span key={i} style={{ color: i < team.length ? AMBER : 'var(--text-dim)' }}>
+                    <span key={`${i}-${i < team.length}`} className={i < team.length ? 'tac-lock' : undefined} style={{ color: i < team.length ? AMBER : 'var(--text-dim)' }}>
                       <Icon name="soldier" size={26} strokeWidth={1.4} />
                     </span>
                   ))}
@@ -403,7 +404,7 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                       <span className={`relative shrink-0 ${can ? '' : 'opacity-40'}`}>
                         <OperatorPortraitSvg seed={op.portraitSeed} level={op.level} unitClass={op.unitClass} optic={snap.optic} className="w-[72px] h-[90px]" />
                         {on && (
-                          <span className="absolute left-0 top-0 w-[20px] h-[20px] text-center leading-[20px] text-[12px]" style={{ background: AMBER, color: '#090909' }}>
+                          <span key={slot} className="tac-lock absolute left-0 top-0 w-[20px] h-[20px] text-center leading-[20px] text-[12px]" style={{ background: AMBER, color: '#090909' }}>
                             {slot + 1}
                           </span>
                         )}
@@ -435,9 +436,10 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
               <div className="shrink-0 p-2.5 lg:w-[300px] flex flex-col justify-center">
                 <button
                   type="button"
+                  data-feel="go"
                   disabled={!!block || team.length === 0}
                   onClick={() => engine.startSideOp(sel, team) && onClose()}
-                  className="aaa-btn-amber w-full h-[64px] px-4 flex items-center justify-center gap-3 disabled:opacity-35"
+                  className="aaa-btn-amber tac-go w-full h-[64px] px-4 flex items-center justify-center gap-3 disabled:opacity-35"
                 >
                   <OpGlyph id={mission ?? sel} size={38} strokeWidth={2} />
                   <span className="text-[17px] tracking-[0.06em]">ออกปฏิบัติการ</span>
@@ -445,10 +447,11 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                 <div className="flex items-center gap-2 mt-2 text-[12px]">
                   <Icon name="medkit" size={16} color="var(--signal-ok)" />
                   <span className="flex-1" title={`ในภารกิจกด X เพื่อทำแผล +${MEDKIT.HEAL} HP`}>
-                    พก medkit {Math.min(MEDKIT.PER_OP, snap.medkits)}/{MEDKIT.PER_OP}
+                    พก medkit <Roll value={Math.min(MEDKIT.PER_OP, snap.medkits)} />/{MEDKIT.PER_OP}
                   </span>
                   <button
                     type="button"
+                    data-feel="buy"
                     onClick={() => engine.buyMedkit()}
                     disabled={snap.scrap < MEDKIT.COST || snap.medkits >= MEDKIT.CAP}
                     className="tp-chip !px-2 disabled:opacity-35"
@@ -517,13 +520,13 @@ function Block({ title, right, color, children }: { title?: string; right?: stri
 function Tiles({ tiles, color }: { tiles: Tile[]; color: string }) {
   return (
     <div className="flex flex-col gap-1.5">
-      {tiles.map((t) => (
-        <div key={t.label} className="flex items-center gap-3">
+      {tiles.map((t, i) => (
+        <div key={t.label} className="tac-left flex items-center gap-3" style={{ ['--i' as string]: i + 1 }}>
           <span className="shrink-0 w-[38px] h-[38px] flex items-center justify-center border" style={{ color, borderColor: 'var(--border-strong)' }}>
             <OpIcon name={t.icon} size={24} />
           </span>
           <span className="min-w-0 leading-tight">
-            <span className="block text-[18px]">{t.big}</span>
+            <span className="block text-[18px]"><Count value={t.big} /></span>
             <span className="block text-[12px]" style={{ color: 'var(--text-muted)' }}>
               {t.label}
             </span>

@@ -160,8 +160,9 @@ export function BaseBuilder({ onChange, room: shown, onRoom }: { onChange?: () =
                 const r = c.room ?? (job && job.kind !== 'dig' ? job.kind : null);
                 if (r) onRoom?.(r);
               }}
-              className="relative text-left p-3 min-h-[112px] flex flex-col justify-between gap-2 hover:bg-white/[0.05]"
+              className="tp-reveal relative text-left p-3 min-h-[112px] flex flex-col justify-between gap-2 hover:bg-white/[0.05]"
               style={{
+                ['--i' as string]: i,
                 background: rock
                   ? `repeating-linear-gradient(135deg, rgba(${reach ? '15,16,16' : '6,7,7'},0.96) 0 7px, rgba(${reach ? '27,29,29' : '12,13,13'},0.96) 7px 8px)`
                   : room
@@ -195,7 +196,7 @@ export function BaseBuilder({ onChange, room: shown, onRoom }: { onChange?: () =
               {job && (
                 <div className="absolute left-0 right-0 bottom-0 h-[2px]" style={{ background: 'rgba(255,255,255,0.08)' }}>
                   <div
-                    className="h-full"
+                    className="tac-grow tac-slide h-full"
                     style={{
                       background: 'var(--signal-amber)',
                       width: `${(1 - job.turns / (job.kind === 'dig' ? BASE_RULES.DIG_TURNS : ROOMS[job.kind].turns)) * 100 + 8}%`,
@@ -210,7 +211,7 @@ export function BaseBuilder({ onChange, room: shown, onRoom }: { onChange?: () =
 
       {/* actions for the selected cell */}
       {sel !== null && cell && (
-        <div className="border border-t-0 p-3" style={{ borderColor: 'rgba(255,255,255,0.12)', background: 'rgba(8,8,8,0.95)' }}>
+        <div key={sel} className="tac-up border border-t-0 p-3" style={{ borderColor: 'rgba(255,255,255,0.12)', background: 'rgba(8,8,8,0.95)' }}>
           {!cell.dug && !cell.job && (
             <ActionRow
               icon="dismantle"
@@ -338,6 +339,7 @@ function ActionRow({
         </span>
       ) : null}
       <button
+        data-feel={danger ? 'back' : 'buy'}
         className={`${danger ? 'tp-chip' : 'aaa-btn-amber'} px-3 py-1 text-[11px] shrink-0`}
         disabled={!!block}
         onClick={onGo}

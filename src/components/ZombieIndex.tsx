@@ -102,7 +102,7 @@ export function ZombieIndex({ optic, onClose }: { optic: OpticMode; onClose: () 
         <main key={sel} className="flex-1 min-w-0 min-h-0 overflow-y-auto aaa-scroll p-4 sm:p-6 short:p-3 tp-fade">
           <div className="grid grid-cols-1 md:grid-cols-[minmax(200px,340px)_minmax(0,1fr)] short:grid-cols-[190px_minmax(0,1fr)] short:gap-x-4 gap-x-7 gap-y-5 max-w-[1080px]">
             <div>
-              <div className="border overflow-hidden" style={{ borderColor: isBig(sel) ? RED : 'var(--border-hair)' }}>
+              <div className="tac-boot border overflow-hidden" style={{ borderColor: isBig(sel) ? RED : 'var(--border-hair)' }}>
                 {face(sel, 'block w-full h-[190px] md:h-auto md:aspect-square')}
               </div>
               <div className="grid grid-cols-2 gap-4 mt-4">
@@ -114,12 +114,12 @@ export function ZombieIndex({ optic, onClose }: { optic: OpticMode; onClose: () 
             </div>
 
             <div>
-              <div className="tp-display text-[32px] short:text-[24px] !leading-[1.15]">{d.name}</div>
+              <div className="tp-display tac-wipe text-[32px] short:text-[24px] !leading-[1.15]">{d.name}</div>
               <div className="text-[13.5px] mt-1" style={{ color: 'var(--text-muted)' }}>
                 {isBig(sel) && <span style={{ color: RED }}>{d.isBoss ? 'บอสใหญ่ · ' : 'มินิบอส · '}</span>}
                 {d.thaiName} · พบตั้งแต่วันที่ {d.unlockWave}
               </div>
-              <div className="mt-4 border-l-2 pl-3 text-[14.5px] leading-relaxed" style={{ borderColor: AMBER }}>
+              <div className="tac-left mt-4 border-l-2 pl-3 text-[14.5px] leading-relaxed" style={{ borderColor: AMBER }}>
                 {TIP[sel]}
               </div>
               {[true, false].map((good) => {
@@ -132,8 +132,8 @@ export function ZombieIndex({ optic, onClose }: { optic: OpticMode; onClose: () 
                       {good ? 'แพ้ ใช้อันนี้' : 'ทน อย่าใช้อันนี้'}
                     </div>
                     <div className="grid grid-cols-2 xl:grid-cols-3 gap-2">
-                      {list.map(([k, m]) => (
-                        <div key={k} className="border px-3 py-2.5 flex items-center gap-3" style={HAIR}>
+                      {list.map(([k, m], i) => (
+                        <div key={k} className="tp-reveal border px-3 py-2.5 flex items-center gap-3" style={{ ...HAIR, ['--i' as string]: i + 3 }}>
                           <Icon name={WEAK_ICON[k]} size={28} strokeWidth={1.2} color={color} />
                           <span className="min-w-0 leading-tight">
                             <span className="block text-[13.5px]">{WEAK_TH[k]}</span>

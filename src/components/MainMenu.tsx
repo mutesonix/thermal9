@@ -198,7 +198,7 @@ export function MainMenu({
                 <TacTile icon="wave" big={pad(meta.bestWave)} label="วันสูงสุดที่เคยถึง" />
               </div>
               {confirmNew && (
-                <p className="text-[13.5px] mt-5" style={{ color: RED }}>
+                <p className="tac-drop text-[13.5px] mt-5" style={{ color: RED }}>
                   ความคืบหน้าหลังเซฟล่าสุดจะหายไป กดอีกครั้งเพื่อยืนยัน
                 </p>
               )}
@@ -279,7 +279,7 @@ function Facts({ squad, fob, kills }: { squad: number; fob: number; kills: numbe
 
 function SaveRow({ s, children }: { s: SaveSummary; children?: ReactNode }) {
   return (
-    <div className="border px-3 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-2" style={HAIR}>
+    <div className="tac-left border px-3 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-2" style={HAIR}>
       <span className="tp-num text-[32px] leading-none w-12">{pad(s.wave)}</span>
       <span className="flex-1 min-w-[160px] leading-tight">
         <span className="block text-[14px]">

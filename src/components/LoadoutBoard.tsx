@@ -209,9 +209,10 @@ export function LoadoutBoard({
               <div className="px-3">
                 {op.weapon && def && st ? (
                   <div
+                    key={op.weapon.uid}
                     {...dragSource({ from: 'op', uid: op.weapon.uid, opId: op.id }, op.weapon.baseId)}
                     onClick={click(() => onSelect(op.weapon!.uid))}
-                    className="relative cursor-grab active:cursor-grabbing border flex items-center gap-3 px-2.5 py-2"
+                    className="tac-left relative cursor-grab active:cursor-grabbing border flex items-center gap-3 px-2.5 py-2"
                     style={{
                       touchAction: 'pan-y',
                       WebkitTouchCallout: 'none',
@@ -318,7 +319,7 @@ export function LoadoutBoard({
                   key={w.uid}
                   {...dragSource({ from: 'storage', uid: w.uid }, w.baseId)}
                   onClick={click(() => onSelect(w.uid))}
-                  className="relative cursor-grab active:cursor-grabbing px-2.5 pt-2 pb-2 border hover:bg-white/[0.04]"
+                  className="tac-lock relative cursor-grab active:cursor-grabbing px-2.5 pt-2 pb-2 border hover:bg-white/[0.04]"
                   style={{
                     touchAction: 'pan-y',
                     WebkitTouchCallout: 'none',
@@ -352,7 +353,7 @@ export function LoadoutBoard({
       </div>
 
       {scrapW && scrapDef && (
-        <div ref={scrapBarRef} className="flex flex-wrap items-center gap-3 p-3 border tp-fade" style={{ borderColor: 'var(--signal-danger)', background: 'var(--signal-danger-bg)' }}>
+        <div ref={scrapBarRef} className="flex flex-wrap items-center gap-3 p-3 border tac-drop" style={{ borderColor: 'var(--signal-danger)', background: 'var(--signal-danger-bg)' }}>
           <WeaponCardSvg weaponId={scrapW.baseId} optic={snap.optic} className="w-28 h-10 shrink-0" />
           <span className="text-[13px] leading-snug flex-1 min-w-[200px]">
             แยกชิ้นส่วน {scrapDef.name} Mk.{MK_TIERS[scrapW.mk].roman} ได้ {ECONOMY.dismantleWeaponSalvage(scrapDef.cost, scrapW.mk)} Salvage + 1 Part
@@ -391,7 +392,7 @@ function Bar({ icon, label, pct, color, title }: { icon: IconName; label: string
     <div className="flex items-center gap-2" title={title}>
       <Icon name={icon} size={13} color={color} />
       <div className="flex-1 h-[5px]" style={{ background: 'rgba(255,255,255,0.1)' }}>
-        <div className="h-full" style={{ width: `${Math.max(0, Math.min(100, pct))}%`, background: color }} />
+        <div className="tac-grow tac-slide h-full" style={{ width: `${Math.max(0, Math.min(100, pct))}%`, background: color }} />
       </div>
       <span className="text-[12px] tabular-nums w-[48px] text-right" style={{ color: 'var(--text-muted)' }}>
         {label}

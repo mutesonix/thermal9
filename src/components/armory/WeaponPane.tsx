@@ -20,7 +20,7 @@ export function WeaponPane({ snap, engine, weapon, onGunsmith, onCleared }: { sn
   const cap = MK_TIERS[weapon.mk].attachmentSlots;
 
   return (
-    <div className="tp-fade">
+    <div className="tac-right">
       <TacBlock>
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -55,7 +55,7 @@ export function WeaponPane({ snap, engine, weapon, onGunsmith, onCleared }: { sn
             const a = weapon.attachments.map((x) => ATTACHMENT_BY_ID[x]).find((x) => x?.slot === s);
             const c = a ? ATTACHMENT_TIERS[a.tier].color : undefined;
             return (
-              <span key={s} className="aspect-square flex items-center justify-center border" style={{ borderColor: c ?? 'var(--border-hair)', color: c ?? 'var(--text-dim)' }} title={a ? `${SLOT_LABELS[s].th}: ${a.name}` : `${SLOT_LABELS[s].th}: ว่าง`}>
+              <span key={`${s}-${a?.id}`} className="tac-lock aspect-square flex items-center justify-center border" style={{ borderColor: c ?? 'var(--border-hair)', color: c ?? 'var(--text-dim)' }} title={a ? `${SLOT_LABELS[s].th}: ${a.name}` : `${SLOT_LABELS[s].th}: ว่าง`}>
                 <Icon name={`slot-${s}`} size={19} strokeWidth={1.3} />
               </span>
             );
@@ -114,7 +114,7 @@ export function WeaponPane({ snap, engine, weapon, onGunsmith, onCleared }: { sn
 export function MkPips({ mk }: { mk: 1 | 2 | 3 }) {
   return (
     <span className="shrink-0 text-right" title={`Mk.${MK_TIERS[mk].roman} · ติดของแต่งได้ ${MK_TIERS[mk].attachmentSlots} ชิ้น`}>
-      <span className="tp-num text-[22px]" style={{ color: 'var(--signal-amber)' }}>
+      <span key={mk} className="tp-num tac-lock inline-block text-[22px]" style={{ color: 'var(--signal-amber)' }}>
         Mk.{MK_TIERS[mk].roman}
       </span>
       <span className="flex justify-end gap-[3px] mt-1.5" aria-hidden>

@@ -106,7 +106,7 @@ export function PartPane({ snap, engine, def, uid, onMounted }: { snap: UISnapsh
     ...snap.inventoryWeapons.map((w) => ({ weapon: w, who: 'ในคลัง', cls: null })),
   ];
   return (
-    <div className="tp-fade" key={uid ?? def.id}>
+    <div className="tac-right" key={uid ?? def.id}>
       <TacBlock>
         <div className="flex items-center justify-between text-[12px]">
           <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
