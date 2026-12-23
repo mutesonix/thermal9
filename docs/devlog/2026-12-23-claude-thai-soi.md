@@ -2,7 +2,7 @@
 
 - Date: 2026-12-23
 - Agent: claude
-- Branch / PR: claude/project-thread-78fvkt · (on top of #86)
+- Branch / PR: claude/project-thread-78fvkt · #87 (on top of #86)
 - สรุป: เขตซอยแคบไม่มีตู้คอนเทนเนอร์แล้ว สองข้างเป็นบ้านไม้ ตึกแถว เพิงสังกะสี รถเข็น มอเตอร์ไซค์ และสายไฟพันกัน โมเดลปั้นใหม่ด้วย Blender ความกว้างซอยและความยากเท่าเดิม
 
 ## What changed
