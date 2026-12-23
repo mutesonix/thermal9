@@ -12,7 +12,7 @@ export type StorySpeaker = 'thana' | 'dao' | 'pakorn' | 'pim' | 'sak' | 'nam' | 
 export type StoryDelivery = 'cutscene' | 'radio' | 'mail';
 
 export const SPEAKER_META: Record<StorySpeaker, { code: string; name: string; role: string; accent: string }> = {
-  thana: { code: 'THM-01', name: 'ธนา (THERMAL)', role: 'อดีตพันเอก · ผู้สั่งการภาคพื้น', accent: '#E8A33D' },
+  thana: { code: 'THM-01', name: 'ธนา', role: 'อดีตพันเอก · ผู้สั่งการภาคพื้น', accent: '#E8A33D' },
   dao: { code: 'CIV-DAO', name: 'ดาว', role: 'ภรรยาของธนา', accent: '#E5E7EB' },
   pakorn: { code: 'SB-DIR', name: 'ผอ.ปกรณ์', role: 'ผู้อำนวยการ ศบฟ.', accent: '#F59E0B' },
   pim: { code: 'SOURCE', name: 'ดร.พิม (SOURCE)', role: 'ผู้ปล่อยข้อมูลลับ', accent: '#60A5FA' },
