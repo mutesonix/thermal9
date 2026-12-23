@@ -1,7 +1,7 @@
 # Mission 0's people no longer stay standing at the FOB wall
 - Date: 2026-12-23
 - Agent: claude
-- Branch / PR: claude/project-thread-030f7i · #PRNUM
+- Branch / PR: claude/project-thread-030f7i · #80
 - สรุป: คนไม่มีชื่อที่ยืนหลังกำแพงคือ ธนา จ่าศักดิ์ และตำรวจจาก Mission 0 ที่ภาพค้างอยู่ ตอนนี้หายไปแล้ว
 
 ## What changed
