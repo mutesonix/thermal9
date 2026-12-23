@@ -82,6 +82,7 @@ import {
   WEAPON_TIERS,
 } from './meta';
 import {
+  findTwin,
   computeArmorFactor,
   computeEffectiveWeaponStats,
   computeHitChancePct,
@@ -111,6 +112,7 @@ import { buildArena, clampToWalk, navPath, pointAlong, segmentClear, type ArenaL
 import {
   CAMPAIGN_RULES,
   MISSIONS,
+  MISSION_FAIL,
   HAZARDS,
   beginOp,
   campaignSquadBonus,
@@ -148,6 +150,8 @@ import {
   MISSION0_STAGE_OBJECTIVE,
   MISSION0_WAVES,
   MISSION0_CRASH,
+  MISSION0_AIM_RANGE,
+  type Mission0Drill,
   mission0BurningSpots,
   mission0SandbagBlocks,
   pushOutOfMission0Obstacles,
@@ -294,6 +298,9 @@ export const PLAYER_OPTICS: readonly OpticMode[] = ['whot', 'bhot'];
 /** how far from the centre line infected walk on the main avenue (bodies and the way-to-the-wire field agree on it) */
 const LANE_HALF_W = WAVE_CONFIG.CORRIDOR_HALF_W - 1.5;
 
+/** a building's footprint as a line-of-sight blocker (half sizes, turned by cos/sin) */
+type SightWall = { x: number; z: number; hw: number; hd: number; cos: number; sin: number };
+
 export class GameEngine {
   public optic: OpticMode = 'whot';
   /** the thermal palette the player chose; restored when a forced sensor night ends */
@@ -374,7 +381,8 @@ export class GameEngine {
 
   public pendingAirdrop: { isMajorBoss: boolean; choices: AirdropChoice[] } | null = null;
   public pendingPromotionModal: PromotionModalState | null = null;
-  private promotionQueue: PromotionModalState[] = [];
+  /** soldiers (ids) whose class / perk pick opens by itself next; what they pick is worked out from the soldier (nextPick) */
+  private promotionQueue: number[] = [];
   /** shown when a wave is cleared; level-ups found during combat wait behind it */
   public pendingDebrief: WaveDebrief | null = null;
   private waveClearing = false;
@@ -429,6 +437,9 @@ export class GameEngine {
     pendingBeat: string | null;
     waveNum: number;
     copOpId: number | null;
+    /** the lesson on screen (the fight waits for the player), and the ones already done */
+    drill: Mission0Drill | null;
+    drilled: Mission0Drill[];
     /** seconds into the extraction cutscene (Hive tentacles take Dao, the Huey goes down); null before it */
     crashT: number | null;
   } | null = null;
@@ -865,6 +876,8 @@ export class GameEngine {
   // ---- what the drone sees on a side op. The renderer posts its real camera every frame; before the first
   // post (and headless) the default framing over the team is assumed.
   private droneView: { m: ArrayLike<number>; x: number; y: number; z: number } | null = null;
+  /** side ops: what a soldier can neither see nor shoot through (turned footprints; see `sightBlocked`) */
+  private sightWalls: SightWall[] = [];
   private tallBlocks: { x0: number; x1: number; z0: number; z1: number; h: number }[] = [];
 
   /** view-projection matrix (column-major) and position of the camera */
@@ -923,6 +936,48 @@ export class GameEngine {
       if (t0 < t1) return false;
     }
     return true;
+  }
+
+  /** where along (x0,z0)-(x1,z1) a side op's buildings, walls, containers or sheds first cut the line (0..1), or null */
+  private wallHit(x0: number, z0: number, x1: number, z1: number): number | null {
+    let first: number | null = null;
+    for (const b of this.sightWalls) {
+      const ax = x0 - b.x;
+      const az = z0 - b.z;
+      const px = ax * b.cos - az * b.sin;
+      const pz = ax * b.sin + az * b.cos;
+      if (Math.abs(px) < b.hw && Math.abs(pz) < b.hd) continue; // standing in it (soldiers do not collide with props)
+      const ex = x1 - x0;
+      const ez = z1 - z0;
+      const dx = ex * b.cos - ez * b.sin;
+      const dz = ex * b.sin + ez * b.cos;
+      let t0 = 0;
+      let t1 = 1;
+      if (Math.abs(dx) < 1e-9) {
+        if (Math.abs(px) >= b.hw) continue;
+      } else {
+        const u = (-b.hw - px) / dx;
+        const v = (b.hw - px) / dx;
+        t0 = Math.max(t0, Math.min(u, v));
+        t1 = Math.min(t1, Math.max(u, v));
+      }
+      if (Math.abs(dz) < 1e-9) {
+        if (Math.abs(pz) >= b.hd) continue;
+      } else {
+        const u = (-b.hd - pz) / dz;
+        const v = (b.hd - pz) / dz;
+        t0 = Math.max(t0, Math.min(u, v));
+        t1 = Math.min(t1, Math.max(u, v));
+      }
+      if (t0 < t1 && (first === null || t0 < first)) first = t0;
+    }
+    return first;
+  }
+
+  /** side ops: a building stands between these two (whoever is at arm's length can always be shot) */
+  private sightBlocked(x0: number, z0: number, x1: number, z1: number) {
+    if (!this.sideOp || this.mission0 || Math.hypot(x1 - x0, z1 - z0) < 4) return false;
+    return this.wallHit(x0, z0, x1, z1) !== null;
   }
 
   private navGridFor(e: EnemyEntity) {
@@ -1301,7 +1356,8 @@ export class GameEngine {
     // falling back to the closest one; he plays the throw animation
     const byDist = [...this.operators].sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
     const free = byDist.filter((o) => o.reloading <= 0 && Math.hypot(o.x - x, o.z - z) <= g.maxRange);
-    const thrower = free.length ? free[Math.floor(Math.random() * free.length)] : byDist[0];
+    const thrower = this.mission0 ? this.operators[0] : free.length ? free[Math.floor(Math.random() * free.length)] : byDist[0];
+    if (type === 'frag') this.mission0DrillDone('grenade');
     if (thrower) {
       if (type !== 'flare') thrower.throwing = 1.6; // the flare is a pistol shot, not a throw
       thrower.yaw = Math.atan2(x - thrower.x, z - thrower.z);
@@ -2089,7 +2145,9 @@ export class GameEngine {
       }
     }
 
-    if (dist > reach + spitStand || (e.route && e.route.length)) {
+    // a spitter stands off only where it can see its target; behind a building it keeps coming
+    const stand = spitStand && !this.sightBlocked(e.x, e.z, tx, tz) ? spitStand : 0;
+    if (dist > reach + stand || (e.route && e.route.length)) {
       let spd = e.baseSpeed;
       if (e.chargeTimer > 0) spd *= ENEMIES.JUG.chargeSpeedMult ?? 2.0;
       if (e.suppressionTimer > 0 && isRunnerType(e.type)) spd *= 1 - CLASSES.GUNNER.runnerSlowPct / 100;
@@ -2225,7 +2283,7 @@ export class GameEngine {
   }
 
   private stepSimulation(dt: number) {
-    if (this.mission0?.pendingBeat) return;
+    if (this.mission0?.pendingBeat || this.mission0DrillHolds()) return;
     if (this.hiveBoss?.activeSceneId) {
       this.hiveBoss.sceneTimer = Math.max(0, this.hiveBoss.sceneTimer - dt);
       if (this.hiveBoss.sceneTimer <= 0) this.hiveBoss.activeSceneId = null;
@@ -2518,7 +2576,9 @@ export class GameEngine {
         let bestLaserDist: number = SUPPORTS.IR_DESIGNATOR.radius;
         for (const e of this.enemies) {
           const dOp = Math.hypot(e.x - op.x, e.z - op.z);
-          if (dOp > (this.inFlare(e) ? rangeCap : maxFireDist)) continue;
+          // Mission 0: what the player points at is Thana's, and he takes it from further out than the rest
+          if (this.mission0 ? op.m0Post || dOp > MISSION0_AIM_RANGE : dOp > (this.inFlare(e) ? rangeCap : maxFireDist)) continue;
+          if (this.sightBlocked(op.x, op.z, e.x, e.z)) continue;
           const dLaser = Math.hypot(e.x - this.laserWorldX, e.z - this.laserWorldZ);
           if (dLaser <= bestLaserDist) {
             bestLaserDist = dLaser;
@@ -2529,17 +2589,23 @@ export class GameEngine {
       }
 
       const priority = hasClassSkill(op, 'priority_target');
+      // Hive boss, phase 2: hitting the core hurts Dao, so nobody shoots it unless the player points at it
+      const core = this.shieldedCoreId();
       if (!target) {
         let bestScore = -Infinity;
         for (const e of this.enemies) {
           const dOp = Math.hypot(e.x - op.x, e.z - op.z);
           if (dOp > (this.inFlare(e) ? rangeCap : maxFireDist)) continue;
+          if (e.id === core) continue;
+          // Mission 0: the police leave the player's mark to Thana
+          if (op.m0Post && this.laserActive && dOp > 6 && Math.hypot(e.x - this.laserWorldX, e.z - this.laserWorldZ) <= SUPPORTS.IR_DESIGNATOR.radius) continue;
           let score = 0;
           if (op.targetMode === 'CLOSEST') score = -dOp;
           else if (op.targetMode === 'STRONGEST') score = e.maxHp * 2 - dOp;
           else score = e.baseSpeed * 20 - dOp;
           if (priority && (e.type === 'BOMB' || e.type === 'SPIT' || e.type === 'ARMR')) score += 1000;
-          if (score > bestScore) {
+          if (core !== null && e.hiveTendril) score += 5000;
+          if (score > bestScore && !this.sightBlocked(op.x, op.z, e.x, e.z)) {
             bestScore = score;
             target = e;
           }
@@ -2772,6 +2838,13 @@ export class GameEngine {
       b.z += b.vz * dt;
       b.traveled += b.speed * dt;
 
+      // side ops: a round stops at the wall it meets
+      const wall = this.sideOp && !this.mission0 ? this.wallHit(prevX, prevZ, b.x, b.z) : null;
+      if (wall !== null) {
+        b.x = prevX + (b.x - prevX) * wall;
+        b.z = prevZ + (b.z - prevZ) * wall;
+      }
+
       let hit = false;
       if (!b.isIntentionalMiss) {
         for (let j = this.enemies.length - 1; j >= 0; j--) {
@@ -2846,7 +2919,12 @@ export class GameEngine {
         }
       }
 
-      if (hit || b.traveled >= b.missDist || b.traveled >= b.maxRange || (!this.sideOp && b.z < -WAVE_CONFIG.CORRIDOR_LENGTH - 5)) {
+      if (wall !== null && !hit && !b.splash) {
+        this.thermalEvents.push({ type: 'miss_spark', x: b.x, y: b.y, z: b.z, dirX: -b.dirX, dirZ: -b.dirZ, heavy: b.isHeavyCaliber });
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+      if (hit || wall !== null || b.traveled >= b.missDist || b.traveled >= b.maxRange || (!this.sideOp && b.z < -WAVE_CONFIG.CORRIDOR_LENGTH - 5)) {
         if (!hit && b.splash) {
           // a missed grenade still lands and bursts in the crowd
           this.detonateRound(b, b.x, b.z);
@@ -2864,6 +2942,12 @@ export class GameEngine {
         this.projectiles.splice(i, 1);
       }
     }
+  }
+
+  /** the Hive boss while its tendrils shield it (shots at it drain Dao), else null */
+  private shieldedCoreId(): number | null {
+    const hb = this.hiveBoss;
+    return hb?.phase === 'weeping' && this.enemies.some((e) => e.hiveTendril && e.hp > 0) ? hb.bossId : null;
   }
 
   public focusHiveTendrils() {
@@ -2972,6 +3056,7 @@ export class GameEngine {
       const idx = this.enemies.indexOf(e);
       if (idx === -1) return;
       this.enemies.splice(idx, 1);
+      if (this.mission0?.drill === 'aim' && owner && this.laserActive) this.mission0DrillDone('aim');
       if (hb && e.hiveTendril && hb.phase === 'weeping') {
         const left = this.enemies.filter((x) => x.hiveTendril && x.hp > 0).length;
         if (left === 0) {
@@ -3220,7 +3305,7 @@ export class GameEngine {
 
       // Spitter ranged acid attack at <= 28m
       const spitDist = this.sideOp ? this.nearestTeamDist(e.x, e.z) : Math.abs(e.z - lineZ);
-      if (e.type === 'SPIT' && spitDist <= (def.spitRange ?? 28) && !(this.sideOp && e.route && e.route.length)) {
+      if (e.type === 'SPIT' && spitDist <= (def.spitRange ?? 28) && !(this.sideOp && ((e.route && e.route.length) || this.operators.every((o) => this.sightBlocked(e.x, e.z, o.x, o.z))))) {
         e.spitCd -= dt;
         if (e.spitCd <= 0) {
           e.spitCd = def.spitInterval ?? 3.0;
@@ -3228,7 +3313,7 @@ export class GameEngine {
           let targetOp: OperatorEntity | null = null;
           let maxDmg = -1;
           for (const op of this.operators) {
-            if (!op.weapon) continue;
+            if (!op.weapon || this.sightBlocked(e.x, e.z, op.x, op.z)) continue;
             const st = computeEffectiveWeaponStats(op.weapon, op, this.doctrines, false);
             if (st.suppressed) continue; // SOCOM RC2 Suppressor synergy!
             if (op.damageDealt > maxDmg) {
@@ -3788,6 +3873,7 @@ export class GameEngine {
   private updateTurrets(dt: number) {
     if (this.sideOp || this.turrets.length === 0) return;
     const overclock = this.operators.some((o) => hasClassSkill(o, 'overclock')) ? 1.25 : 1;
+    const core = this.shieldedCoreId();
     for (const t of this.turrets) {
       const def = TURRETS[t.type];
       t.flash += dt;
@@ -3795,7 +3881,7 @@ export class GameEngine {
       let target: EnemyEntity | null = null;
       let best = Infinity;
       for (const e of this.enemies) {
-        if (e.rear) continue;
+        if (e.rear || e.id === core) continue;
         const d = Math.hypot(e.x - t.x, e.z - t.z);
         if (d > def.range) continue;
         // heavy turrets prefer the big ones, the sentry takes whatever is closest
@@ -4111,6 +4197,9 @@ export class GameEngine {
     this.tallBlocks = arena.blocks
       .filter((b) => b.h > 2.4 && (b.kind === 'bldg' || b.kind === 'wall' || b.kind === 'container' || b.kind === 'shed'))
       .map((b) => ({ x0: b.x - b.w / 2, x1: b.x + b.w / 2, z0: b.z - b.d / 2, z1: b.z + b.d / 2, h: b.h }));
+    this.sightWalls = arena.blocks
+      .filter((b) => b.h > 2.4 && (b.y ?? 0) < 1 && (b.kind === 'bldg' || b.kind === 'wall' || b.kind === 'container' || b.kind === 'shed'))
+      .map((b) => ({ x: b.x, z: b.z, hw: b.w / 2 - 0.1, hd: b.d / 2 - 0.1, cos: Math.cos(b.rot ?? 0), sin: Math.sin(b.rot ?? 0) }));
     const start = arena.route[0];
     this.fires = [];
     this.flares = [];
@@ -4269,6 +4358,8 @@ export class GameEngine {
       pendingBeat: 'hospital_start',
       waveNum: 0,
       copOpId: cop.id,
+      drill: null,
+      drilled: [],
       crashT: null,
     };
     this.phase = 'COMBAT';
@@ -4460,6 +4551,50 @@ export class GameEngine {
     }
   }
 
+  /**
+   * Mission 0 lessons: the fight stands still until the player has pointed Thana at a target (while he is on his
+   * own, so it is plainly his shot) and thrown a grenade into the crowd at the roadblock. True = hold this step.
+   */
+  private mission0DrillHolds(): boolean {
+    const m = this.mission0;
+    const thana = this.operators[0];
+    if (!m || !thana) return false;
+    const near = this.enemies.map((e) => Math.hypot(e.x - thana.x, e.z - thana.z)).sort((a, b) => a - b);
+    if (!m.drill) {
+      const seen = () => this.enemies.some((e) => this.onCamera(e.x, e.z));
+      if (m.stage === 'riverside_wave1' && this.m0Standby.length && !m.drilled.includes('aim') && near[0] < MISSION0_AIM_RANGE - 6 && seen()) m.drill = 'aim';
+      else if ((m.stage === 'wave2_defense' || m.stage === 'wave3_miniboss') && m.copKia && !m.drilled.includes('grenade') && near[3] < 19 && seen()) {
+        m.drill = 'grenade';
+        this.grenades.frag = Math.max(1, this.grenades.frag);
+      }
+      if (!m.drill) return false;
+      this.notifyUI(true);
+    }
+    if (!near.length) {
+      this.mission0DrillDone(m.drill);
+      return false;
+    }
+    if (m.drill === 'grenade') return true; // ends in throwGrenade
+    // time runs only while a target is being pointed at; ends when Thana drops one
+    return !(this.laserActive && this.enemies.some((e) => Math.hypot(e.x - this.laserWorldX, e.z - this.laserWorldZ) <= SUPPORTS.IR_DESIGNATOR.radius));
+  }
+
+  /** the infected the lesson may point at: the nearest few that Thana can reach */
+  public mission0DrillTargets(): { x: number; z: number }[] {
+    const thana = this.operators[0];
+    if (!this.mission0?.drill || !thana) return [];
+    const d = (e: EnemyEntity) => Math.hypot(e.x - thana.x, e.z - thana.z);
+    return this.enemies.filter((e) => d(e) < MISSION0_AIM_RANGE).sort((x, y) => d(x) - d(y)).slice(0, 8);
+  }
+
+  private mission0DrillDone(d: Mission0Drill) {
+    const m = this.mission0;
+    if (!m) return;
+    if (!m.drilled.includes(d)) m.drilled.push(d);
+    if (m.drill === d) m.drill = null;
+    this.notifyUI(true);
+  }
+
   private mission0Snapshot(): Mission0View | null {
     const m = this.mission0;
     if (!m) return null;
@@ -4473,6 +4608,7 @@ export class GameEngine {
       extractTotal: MISSION0_EXTRACT_SECONDS,
       pendingBeat: m.pendingBeat,
       waveNum: m.waveNum,
+      drill: m.drill,
       crashT: m.crashT,
     };
   }
@@ -4551,22 +4687,34 @@ export class GameEngine {
 
     // campaign district mission: its own reward + commander XP
     let campaignNote = '';
+    const rewards: string[] = [];
     const hazardOut = outcome === 'failed' && s.hazardLeft !== null && s.hazardLeft <= 0 && this.campaign?.hazard;
     if (this.campaign && s.mission && outcome === 'success') {
       const op = this.campaign;
       op.missions = op.missions.filter((m) => m !== s.mission);
       op.missionsDone.push(s.mission);
-      if (s.mission === 'rescue') campaignNote = this.addCampaignRecruit();
+      if (s.mission === 'rescue') {
+        const before = new Set([...this.operators, ...this.reserveOps].map((o) => o.id));
+        campaignNote = this.addCampaignRecruit();
+        const recruit = this.operators.find((o) => !before.has(o.id));
+        rewards.push(recruit ? `ทหารใหม่เข้าหน่วย: ${shortName(recruit.callsign)}` : 'ทีมเต็มแล้ว ได้ +200 Salvage แทน');
+      }
       else if (s.mission === 'intel') {
         // this.wave is the next wave to deploy: always leave at least that one
-        op.finalWave = Math.max(this.wave, op.finalWave - 1);
+        const cut = op.finalWave > this.wave;
+        if (cut) op.finalWave--;
+        // played right before the boss there is no day left to skip: the way in thins out the boss day instead
+        else op.bossCountMult = (op.bossCountMult ?? 1) * CAMPAIGN_RULES.LATE_INTEL_BOSS_MULT;
         op.weakPoint = true;
+        rewards.push(cut ? 'เขตนี้ใช้วันน้อยลง 1 วัน' : `วันบอสศัตรูน้อยลง ${Math.round((1 - CAMPAIGN_RULES.LATE_INTEL_BOSS_MULT) * 100)}%`, `เห็นจุดอ่อนบอส ดาเมจใส่บอส +${Math.round((CAMPAIGN_RULES.WEAK_POINT_MULT - 1) * 100)}%`);
         campaignNote = `NEST LOCATED: ${op.finalWave - this.wave + 1} DAY(S) LEFT · BOSS WEAK POINT +25% DMG`;
       } else if (s.mission === 'demo') {
         op.countMult *= 0.8;
+        rewards.push('ศัตรูทุกวันที่เหลือในเขตนี้ลดลง 20%');
         campaignNote = 'AMMO DUMP DESTROYED: -20% CONTACTS';
       }
       const promo = recordMission(op.zoneId, s.mission);
+      rewards.push(`+${MISSIONS[s.mission].risk * CAMPAIGN_RULES.XP_MISSION_PER_RISK} XP ยศผู้บัญชาการ`);
       if (promo.length) campaignNote += ` · ${promo[0]}`;
     } else if (this.campaign && s.mission) {
       // compulsory mission lost (withdrawn, wiped or failed): no reward, a penalty on the boss wave, deploy unlocks
@@ -4579,6 +4727,7 @@ export class GameEngine {
       } else if (s.mission === 'intel') campaignNote = 'MISSION FAILED: NEST WEAK POINT UNKNOWN';
       else if (s.mission === 'rescue') campaignNote = 'MISSION FAILED: NO RECRUIT';
       else campaignNote = 'MISSION FAILED';
+      rewards.push(MISSION_FAIL[s.mission]);
       recordMissionFailed(op.zoneId, s.mission);
     }
 
@@ -4615,7 +4764,7 @@ export class GameEngine {
     }
     if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
 
-    this.lastSideOpResult = { id: s.id, outcome, gained, salvage, vaultWeapon, kia: [...s.kia], wounded, treated };
+    this.lastSideOpResult = { id: s.id, outcome, gained, salvage, vaultWeapon, kia: [...s.kia], wounded, treated, rewards };
     this.sideOp = null;
     this.hpWaveBonus = 0;
     this.enemies = [];
@@ -4826,6 +4975,7 @@ export class GameEngine {
     this.doctrines = [...data.doctrines];
     this.operators = data.operators.map((o) => ({ ...o }));
     fixSquadNames(this); // endless saves are not converted anywhere else
+    for (const op of this.operators) op.pendingPromotion = !!this.nextPick(op);
     this.selectedOperatorId = data.selectedOperatorId;
     this.inventoryWeapons = data.inventoryWeapons;
     this.inventoryAttachments = data.inventoryAttachments;
@@ -5015,25 +5165,51 @@ export class GameEngine {
     this.showRadio(`${op.callsign.split(' ')[0]} PROMOTED TO ${rank.code}!`);
 
     if (op.level === 2 && op.unitClass === 'RECRUIT') {
-      this.enqueuePromotion({ operatorId: op.id, mode: 'CLASS' });
+      this.enqueuePromotion(op.id);
     } else if (RANK_RULES.PERK_UNLOCK_LEVELS.includes(op.level) && op.perks.length < CAPS.MAX_PERKS) {
-      const available = SOLDIER_PERKS.filter((p) => !op.perks.includes(p.id)).map((p) => p.id);
-      const choices = [...available].sort(() => Math.random() - 0.5).slice(0, 3);
-      if (choices.length > 0) {
-        this.enqueuePromotion({ operatorId: op.id, mode: 'PERK', perkChoices: choices });
-      }
+      this.enqueuePromotion(op.id);
     }
+  }
+
+  /**
+   * The class or perk this soldier may still pick, or null. It is read off their level, so a pick put off with
+   * "ไว้ทีหลัง" (or lost by an older version) is never gone.
+   */
+  private nextPick(op: OperatorEntity): PromotionModalState | null {
+    if (op.level >= 2 && op.unitClass === 'RECRUIT') return { operatorId: op.id, mode: 'CLASS' };
+    const earned = Math.min(CAPS.MAX_PERKS, RANK_RULES.PERK_UNLOCK_LEVELS.filter((l) => op.level >= l).length);
+    if (op.perks.length >= earned) return null;
+    // the same three until one is taken, so closing and reopening does not reroll them
+    if (!op.perkOffer?.length)
+      op.perkOffer = SOLDIER_PERKS.filter((p) => !op.perks.includes(p.id))
+        .map((p) => p.id)
+        .sort(() => Math.random() - 0.5)
+        .slice(0, 3);
+    return op.perkOffer.length ? { operatorId: op.id, mode: 'PERK', perkChoices: [...op.perkOffer] } : null;
+  }
+
+  /** open a pick that was put off (the button on the soldier's card) */
+  public openPromotion(opId: number) {
+    const op = this.operators.find((o) => o.id === opId);
+    if (!op || !this.canOpenPromotion()) return;
+    this.pendingPromotionModal = this.nextPick(op);
+    op.pendingPromotion = !!this.pendingPromotionModal;
+    this.notifyUI(true);
+  }
+
+  private canOpenPromotion() {
+    return this.phase === 'PREP' && !this.waveClearing && !this.sideOp && !this.pendingDebrief && !this.pendingPromotionModal && !this.pendingAirdrop;
   }
 
   /**
    * Level-ups never interrupt a fight: during combat (or a side op) they wait in the queue with a ▲ on the
    * soldier, and open after the post-wave debrief. In PREP (field promotion) they open straight away.
    */
-  private enqueuePromotion(promo: PromotionModalState) {
-    const op = this.operators.find((o) => o.id === promo.operatorId);
+  private enqueuePromotion(opId: number) {
+    const op = this.operators.find((o) => o.id === opId);
     if (op) op.pendingPromotion = true;
-    this.promotionQueue.push(promo);
-    if (this.phase === 'PREP' && !this.waveClearing && !this.sideOp && !this.pendingDebrief && !this.pendingPromotionModal && !this.pendingAirdrop) this.advancePromotionQueue();
+    if (!this.promotionQueue.includes(opId)) this.promotionQueue.push(opId);
+    if (this.canOpenPromotion()) this.advancePromotionQueue();
     this.notifyUI(true);
   }
 
@@ -5054,6 +5230,7 @@ export class GameEngine {
     const op = this.operators.find((o) => o.id === opId);
     if (!op) return;
     op.unitClass = cls;
+    if (this.nextPick(op) && !this.promotionQueue.includes(opId)) this.promotionQueue.unshift(opId); // perks earned meanwhile
     SoundEngine.playClick(980);
     this.showRadio(`${op.callsign.split(' ')[0]} SPECIALIZED AS ${CLASSES[cls].name.toUpperCase()}`);
     this.advancePromotionQueue();
@@ -5064,24 +5241,31 @@ export class GameEngine {
     if (!op) return;
     if (!op.perks.includes(perkId) && op.perks.length < CAPS.MAX_PERKS) {
       op.perks.push(perkId);
+      op.perkOffer = undefined;
     }
+    if (this.nextPick(op) && !this.promotionQueue.includes(opId)) this.promotionQueue.unshift(opId);
     const perk = SOLDIER_PERKS.find((p) => p.id === perkId);
     SoundEngine.playClick(980);
     this.showRadio(`${op.callsign.split(' ')[0]} UNLOCKED PERK: ${perk?.name ?? perkId}`);
     this.advancePromotionQueue();
   }
 
+  /** "ไว้ทีหลัง": the pick stays owed; the soldier's card keeps a button for it */
   public dismissPromotionModal() {
     this.advancePromotionQueue();
   }
 
   private advancePromotionQueue() {
-    const done = this.pendingPromotionModal;
-    if (done && !this.promotionQueue.some((p) => p.operatorId === done.operatorId)) {
-      const op = this.operators.find((o) => o.id === done.operatorId);
-      if (op) op.pendingPromotion = false;
+    const done = this.operators.find((o) => o.id === this.pendingPromotionModal?.operatorId);
+    if (done) done.pendingPromotion = !!this.nextPick(done);
+    this.pendingPromotionModal = null;
+    while (!this.pendingPromotionModal && this.promotionQueue.length) {
+      const id = this.promotionQueue.shift()!;
+      const op = this.operators.find((o) => o.id === id);
+      if (!op) continue; // fell before getting to choose
+      this.pendingPromotionModal = this.nextPick(op);
+      op.pendingPromotion = !!this.pendingPromotionModal;
     }
-    this.pendingPromotionModal = this.promotionQueue.shift() ?? null;
     this.notifyUI(true);
   }
 
@@ -5254,18 +5438,22 @@ export class GameEngine {
   }
 
   public mergeWeapon(weaponUid: string) {
-    const target = this.inventoryWeapons.find((w) => w.uid === weaponUid);
+    // the gun kept may be in a soldier's hands; the one used up always comes out of storage
+    const target = this.inventoryWeapons.find((w) => w.uid === weaponUid) ?? this.operators.find((o) => o.weapon?.uid === weaponUid)?.weapon;
     if (!target || target.mk >= CAPS.MAX_MK) return;
-    const dupIdx = this.inventoryWeapons.findIndex(
-      (other) => other.uid !== target.uid && other.baseId === target.baseId && other.mk === target.mk
-    );
-    if (dupIdx === -1) return;
-    const [dup] = this.inventoryWeapons.splice(dupIdx, 1);
+    const dup = findTwin(target, this.inventoryWeapons);
+    if (!dup) return;
+    this.inventoryWeapons.splice(this.inventoryWeapons.indexOf(dup), 1);
     // Return duplicate's mounted attachments to storage
     for (const aid of dup.attachments) {
       this.inventoryAttachments.push(this.createAttachment(aid));
     }
     target.mk = (target.mk + 1) as 1 | 2 | 3;
+    // a recovered (T1-T3) gun is not thrown away for a plain one
+    if ((dup.tier ?? 0) > (target.tier ?? 0)) {
+      target.tier = dup.tier;
+      target.vaultUid = dup.vaultUid;
+    }
     SoundEngine.playClick(1060);
     this.showRadio(`MERGED ${WEAPON_BY_ID[target.baseId]?.name} → Mk.${MK_TIERS[target.mk].roman}`);
     this.notifyUI(true);

@@ -1,5 +1,5 @@
 import { ATTACHMENT_BY_ID, ATTACHMENT_TIERS, CAPS, ECONOMY, MK_TIERS, SLOT_LABELS, WEAPON_BY_ID, WEAPON_SLOTS } from '../../config/balance';
-import { computeEffectiveWeaponStats } from '../../game/combat';
+import { computeEffectiveWeaponStats, findTwin } from '../../game/combat';
 import type { GameEngine } from '../../game/engine';
 import { WEAPON_TIERS } from '../../game/meta';
 import type { UISnapshot, WeaponInstance } from '../../game/types';
@@ -15,7 +15,7 @@ export function WeaponPane({ snap, engine, weapon, onGunsmith, onCleared }: { sn
   const def = WEAPON_BY_ID[weapon.baseId];
   const owner = snap.operators.find((o) => o.weapon?.uid === weapon.uid) ?? null;
   const st = computeEffectiveWeaponStats(weapon, owner, snap.doctrines, false);
-  const twin = owner ? null : snap.inventoryWeapons.find((o) => o.uid !== weapon.uid && o.baseId === weapon.baseId && o.mk === weapon.mk);
+  const twin = findTwin(weapon, snap.inventoryWeapons);
   const max = weapon.mk >= CAPS.MAX_MK;
   const cap = MK_TIERS[weapon.mk].attachmentSlots;
 
@@ -85,7 +85,7 @@ export function WeaponPane({ snap, engine, weapon, onGunsmith, onCleared }: { sn
           </div>
         </TacBlock>
       )}
-      {!owner && (
+      {(!owner || twin) && (
         <TacBlock title={max ? 'ระดับสูงสุดแล้ว' : 'รวมปืนซ้ำ 2 กระบอก ได้ระดับสูงขึ้น'}>
           <div className="flex flex-col gap-1.5">
             {!max && (

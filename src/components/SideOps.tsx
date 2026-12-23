@@ -33,6 +33,10 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
   const vip = useReact<HTMLDivElement, number>(s?.convoyHp ?? 0, (was, now) => now < was && 'hit');
   if (!s) return null;
   const def = opView(snap, s.id);
+  // alley ops are won by lasting the clock, so the bar fills with time (it used to show metres walked)
+  const total = SIDE_OPS[s.id].duration;
+  const held = s.timeLeft !== null && total ? 1 - s.timeLeft / total : null;
+  const bar = held ?? s.progress;
   const counts = TIER_ORDER.map((t) => [t, s.haul.filter((h) => h.tier === t).length] as const).filter(([, n]) => n > 0);
   return (
     <div className="hud-panel tac-drop">
@@ -47,7 +51,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
             <div ref={clock} className="tp-num text-[26px] leading-none origin-right" style={{ color: s.timeLeft < 15 ? 'var(--accent-crimson)' : undefined }}>
               {Math.floor(s.timeLeft / 60)}:{pad(Math.ceil(s.timeLeft) % 60)}
             </div>
-            <div className="hud-label">เวลาถอนตัว</div>
+            <div className="hud-label">รอดให้ครบ</div>
           </div>
         ) : (
           <div className="text-right">
@@ -64,14 +68,14 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
           </span>
         </div>
       )}
-      {s.progress !== null && (
+      {bar !== null && (
         <div className="px-3 pt-2">
           <div className="flex justify-between hud-label">
-            <span>{s.id === 'convoy' ? 'ระยะถึงจุดรับ' : 'เคลียร์ซอยแล้ว'}</span>
-            <span>{Math.round(s.progress * 100)}%</span>
+            <span>{held !== null ? 'เต็มหลอด = สำเร็จ' : 'ระยะถึงจุดรับ'}</span>
+            <span>{Math.round(bar * 100)}%</span>
           </div>
           <div className="h-[5px] mt-1" style={{ background: 'rgba(255,255,255,0.13)' }}>
-            <div className="tac-slide h-full" style={{ width: `${s.progress * 100}%`, background: 'var(--text-dim, #9a9a9a)' }} />
+            <div className="tac-slide h-full" style={{ width: `${bar * 100}%`, background: 'var(--text-dim, #9a9a9a)' }} />
           </div>
         </div>
       )}

@@ -82,6 +82,9 @@ export function SquadDock({ snap, engine, compact, drawerOpen, onSelectOperator,
   );
 }
 
+/** what a soldier who ranked up still has to pick */
+export const pickLabel = (op: OperatorEntity) => (op.unitClass === 'RECRUIT' ? 'เลือกสายทหาร' : 'เลือกความสามารถ');
+
 function SoldierCard({
   op,
   snap,
@@ -134,7 +137,7 @@ function SoldierCard({
           </span>
           <span className="shrink-0 flex items-center gap-1.5 text-[11px]" title={`${rank.title} · ${CLASSES[op.unitClass].thaiName}`}>
             {(op.pendingPromotion || canPromo) && (
-              <span className={op.pendingPromotion ? 'tp-pulse' : undefined} style={{ color: 'var(--signal-amber)' }} title={op.pendingPromotion ? 'เลื่อนขั้นแล้ว · เลือกคลาส/perk หลังจบวัน' : 'พร้อมเลื่อนยศ'}>
+              <span className={op.pendingPromotion ? 'tp-pulse' : undefined} style={{ color: 'var(--signal-amber)' }} title={op.pendingPromotion ? 'เลื่อนขั้นแล้ว ยังไม่ได้เลือกสายหรือความสามารถ' : 'พร้อมเลื่อนยศ'}>
                 ▲
               </span>
             )}
@@ -172,6 +175,19 @@ function SoldierCard({
             className="mt-1 w-full px-1.5 py-0.5 text-[11px] text-left aaa-btn-danger"
           >
             ไม่มีอาวุธ · จ่ายปืน ▶
+          </button>
+        )}
+
+        {op.pendingPromotion && snap.phase === 'PREP' && !snap.sideOp && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              engine.openPromotion(op.id);
+            }}
+            className="mt-1.5 w-full px-1.5 py-0.5 text-[11.5px] flex items-center gap-1.5 aaa-btn-amber"
+          >
+            <Icon name="perk" size={12} />
+            {pickLabel(op)}
           </button>
         )}
 

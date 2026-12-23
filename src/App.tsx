@@ -771,6 +771,7 @@ function GameApp() {
         <Mission0Hud
           snap={snap}
           engine={engine}
+          rendererRef={rendererRef}
           hold={chapterCard}
           onMission0Complete={() => {
             setFrontView('base-campaign');

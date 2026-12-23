@@ -354,12 +354,24 @@ export function SideOpResultModal({ snap, engine }: { snap: UISnapshot; engine: 
       <Verdict glyph={<OpGlyph id={r.id} size={48} />} color={o.color} title={o.title} note={o.note} />
       <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll">
         <TacBlock>
-          <div className="grid grid-cols-3 gap-3 py-1">
+          <div className={`grid ${r.salvage > 0 ? 'grid-cols-3' : 'grid-cols-2'} gap-3 py-1`}>
             <TacTile icon="mods" big={r.gained.length} label="ของแต่ง" />
-            <TacTile icon="salvage" big={`+${r.salvage}`} label="Salvage" color={AMBER} />
+            {r.salvage > 0 && <TacTile icon="salvage" big={`+${r.salvage}`} label="Salvage" color={AMBER} />}
             <TacTile icon="soldier" big={r.kia.length} label="เสียทหาร" color={r.kia.length ? RED : undefined} />
           </div>
         </TacBlock>
+        {r.rewards.length > 0 && (
+          <TacBlock title={r.outcome === 'success' ? 'รางวัลภารกิจ' : 'ผลที่ตามมา'}>
+            <ul className="flex flex-col gap-2">
+              {r.rewards.map((t, i) => (
+                <li key={t} className="tac-left flex gap-3 text-[14px] leading-snug" style={{ ['--i' as string]: i + 4 }}>
+                  <Icon name={r.outcome === 'success' ? 'task' : 'close'} size={18} color={r.outcome === 'success' ? OK : RED} />
+                  <span>{t}</span>
+                </li>
+              ))}
+            </ul>
+          </TacBlock>
+        )}
         {people.some((p) => p.names.length > 0) && (
           <TacBlock title="ทีม">
             <ul className="flex flex-col gap-2">
