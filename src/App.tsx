@@ -147,7 +147,8 @@ function GameApp() {
   const compactRef = useRef(compact);
   compactRef.current = compact;
   const [drawer, setDrawer] = useState<'squad' | 'unit' | null>(null);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  // opens when a soldier is picked, so the break starts with a clear view
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const prevPhaseRef = useRef(snap.phase);
   const [dismissRotate, setDismissRotate] = useState(false);
   const [booted, setBooted] = useState(false);

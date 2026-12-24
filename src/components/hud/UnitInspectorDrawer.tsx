@@ -119,20 +119,16 @@ export function UnitInspectorDrawer({ snap, engine, operator, open, compact, onO
           </div>
 
           {/* effects */}
-          <div className="hud-section">
-            <SectionTitle right={effects.length ? String(effects.length) : undefined}>สถานะและบัฟ</SectionTitle>
-            {effects.length ? (
+          {effects.length > 0 && (
+            <div className="hud-section">
+              <SectionTitle right={String(effects.length)}>สถานะและบัฟ</SectionTitle>
               <div className="flex flex-col gap-1">
                 {effects.map((fx) => (
                   <EffectRow key={fx.id} fx={fx} />
                 ))}
               </div>
-            ) : (
-              <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
-                ปกติ ไม่มีบัฟหรือดีบัฟ
-              </div>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* weapon */}
           <div className="hud-section">

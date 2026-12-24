@@ -83,6 +83,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-0t2div | claude | #74 | Every remaining submenu in the tacpad look: armory, gunsmith, reports, promotion, pause menu, settings, how to play, infected index, comms (contains #69, #70, #72, #73) | open |
 | claude/project-thread-0p0qhk | claude | #75 | UI animation on every screen and button feel: press, heat print, metal clicks, day / boss banner, HUD damage and skill cues, campaign map, spec ops, dialogue, results (on top of #74) | open |
 | claude/project-thread-qaxrkm | claude | #76 | Button guide: highlights the real buttons step by step (contains #74, #75) | open |
+| claude/project-thread-rdakp4 | claude | #90 | Command list on the left, less busy FOB, armory and battle screens (on top of #84 and #86) | open |
 | claude/project-thread-vuytk1 | claude | #77 | PC build workflow rebuilt: auto version, installs and starts the game, publishes so the in-game update works | open |
 | claude/project-thread-e4rd35 (radar) | claude | #79 | Loading screen: radar sweep ends on the outer ring | open |
 | claude/project-thread-bdi5he | claude | — | Dialogue: Thana's name shows without "(THERMAL)" | open |

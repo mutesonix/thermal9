@@ -130,10 +130,6 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose,
                     setGunUid(uid);
                     showPane();
                   }}
-                  onGunsmith={(uid) => {
-                    setGunUid(uid);
-                    setGunsmithUid(uid);
-                  }}
                   onShop={() => go('guns')}
                 />
                 {snap.doctrines.length > 0 && (
@@ -202,7 +198,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose,
 
             {page === 'fob' && (
               <>
-                <TacHead title="ฐานและเสบียง" note="แตะส่วนของฐานในภาพเพื่ออัปเกรด ของที่ใช้หมดซื้อเพิ่มได้ด้านล่าง" />
+                <TacHead title="ฐานและเสบียง" />
                 <FobUpgradeBoard snap={snap} engine={engine} onViewBase={onViewBase} />
                 <div data-guide="supply">
                   <SupplyBoard snap={snap} engine={engine} />

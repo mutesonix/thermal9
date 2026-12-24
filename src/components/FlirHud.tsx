@@ -5,30 +5,11 @@ import { getArmedLabel } from './hud/hudHelpers';
 
 /**
  * Gunship / ISR FLIR symbology over the 3D viewport:
- *  - Decorative framing (crosshair, brackets, heading tape, depression scale, ACFT/TGT blocks)
+ *  - Decorative framing (crosshair, brackets, heading tape, one recorder line)
  *    sits at atmospheric opacity (.aaa-flir-ambient / .aaa-flir-reticle) so 3D targets stay clear.
  *  - Tactical alerts (Armed fire-support designation cue) stay crisp 100% opacity in Tactical Amber.
  */
 
-const AO_LAT = 13 + 44.218 / 60;
-const AO_LON = 100 + 31.604 / 60;
-const SCALE = 23;
-
-function fmtLat(deg: number) {
-  const d = Math.floor(Math.abs(deg));
-  const m = (Math.abs(deg) - d) * 60;
-  return `${deg >= 0 ? 'N' : 'S'} ${String(d).padStart(2, '0')}° ${m.toFixed(3).padStart(6, '0')}'`;
-}
-function fmtLon(deg: number) {
-  const d = Math.floor(Math.abs(deg));
-  const m = (Math.abs(deg) - d) * 60;
-  return `${deg >= 0 ? 'E' : 'W'} ${String(d).padStart(3, '0')}° ${m.toFixed(3).padStart(6, '0')}'`;
-}
-function toLatLon(x: number, z: number) {
-  const lat = AO_LAT + (-z * SCALE) / 1852 / 60;
-  const lon = AO_LON + (x * SCALE) / (1852 * Math.cos((AO_LAT * Math.PI) / 180)) / 60;
-  return { lat, lon };
-}
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 interface Telemetry {
@@ -69,14 +50,6 @@ export function FlirHud({ snap, rendererRef }: { snap: UISnapshot; rendererRef: 
   }, [rendererRef]);
 
   const hdg = Math.round(t.headingDeg) % 360;
-  const look = toLatLon(t.lookX, t.lookZ);
-  const acftOffset = Math.cos((t.pitchDeg * Math.PI) / 180) * 80;
-  const acft = toLatLon(t.lookX, t.lookZ + acftOffset);
-  const altFt = t.altM * SCALE * 3.28084;
-  const slantNm = (t.slantM * SCALE) / 1852;
-  const gndNm = (acftOffset * SCALE) / 1852;
-  const tgtElevFt = 128;
-
   const date = `${String(now.getDate()).padStart(2, '0')}${MONTHS[now.getMonth()]}${String(now.getFullYear()).slice(2)}`;
   const time = now.toTimeString().slice(0, 8);
   const tz = -now.getTimezoneOffset() / 60;
@@ -97,23 +70,6 @@ export function FlirHud({ snap, rendererRef }: { snap: UISnapshot; rendererRef: 
           {label}
         </text>
       );
-    }
-  }
-
-  // Depression scale
-  const DEP = 34;
-  const depTicks: ReactElement[] = [];
-  for (let k = -2; k <= 1; k++) {
-    const y = -k * DEP;
-    depTicks.push(<line key={`d${k}`} x1={0} y1={y} x2={10} y2={y} />);
-    depTicks.push(
-      <text key={`dl${k}`} x={-6} y={y + 4} textAnchor="end" fontSize={11} fill="currentColor" stroke="none">
-        {k >= 0 ? `0${k}` : `-0${-k}`}
-      </text>
-    );
-    for (let m = 1; m < 5; m++) {
-      const ym = y - (m * DEP) / 5;
-      if (k < 1) depTicks.push(<line key={`dm${k}${m}`} x1={4} y1={ym} x2={8} y2={ym} />);
     }
   }
 
@@ -146,14 +102,6 @@ export function FlirHud({ snap, rendererRef }: { snap: UISnapshot; rendererRef: 
           </text>
         </svg>
 
-        {/* Depression scale (clear of left SquadDock) */}
-        <svg x="24%" y="50%" overflow="visible" className="hidden lg:block">
-          {depTicks}
-          <text x={14} y={4} fontSize={11} fill="currentColor" stroke="none">
-            {'<'}
-            {Math.round(t.pitchDeg)}
-          </text>
-        </svg>
       </svg>
 
       {/* Heading tape (above CommandDeck & control hint) */}
@@ -172,6 +120,7 @@ export function FlirHud({ snap, rendererRef }: { snap: UISnapshot; rendererRef: 
       {/* Top-left ambient timestamp + optical sensor readout (clear of TopTelemetryBar & SquadDock) */}
       <div className={`${blk} left-3 lg:left-[286px] top-[70px]`}>
         {`${date} · ${time} UTC${tz >= 0 ? '+' : ''}${tz.toFixed(0)}\n`}
+        <span className="rec-dot" />
         <span className="tag">{sensor}</span>
         {`  ${snap.fovMode} ${Math.round(t.fov)}° · ${snap.phase === 'COMBAT' ? 'TRK' : 'STBY'}`}
       </div>
@@ -204,27 +153,12 @@ export function FlirHud({ snap, rendererRef }: { snap: UISnapshot; rendererRef: 
         </div>
       )}
 
-      {/* Bottom-left: aircraft block + recording (clear of SquadDock & CommandDeck) */}
-      <div className={`${blk} hidden lg:block left-[286px] bottom-[98px]`}>
-        {`ACFT ${fmtLat(acft.lat)} ${fmtLon(acft.lon)}\nALT  ${Math.round(altFt).toLocaleString('en-US')} FT`}
-      </div>
-      <div className={`${blk} hidden lg:block left-[286px] bottom-[80px]`}>
-        <span className="rec-dot" />
-        RECORDING
-      </div>
-
-      {/* Bottom-right: target block */}
-      <div className={`${blk} hidden md:block text-right right-4 bottom-[80px]`}>
-        {`TGT  ${fmtLat(look.lat)}\n     ${fmtLon(look.lon)}\nRNG ${gndNm.toFixed(1)} NM · ELV ${tgtElevFt} FT · SLR ${slantNm.toFixed(1)} NM`}
-      </div>
-
-      {/* Control hint (subtle, centred above CommandDeck) */}
-      <div
-        className="aaa-flir-ambient absolute left-1/2 -translate-x-1/2 text-[9px] tracking-[0.12em] whitespace-nowrap hidden xl:block"
-        style={{ bottom: 74 }}
-      >
-        LMB HOLD IR MARK · RMB PAN · SHIFT+RMB / [ ] ORBIT · WHEEL ZOOM · C RESET
-      </div>
+      {/* Control hint: only while nothing is happening */}
+      {snap.phase === 'PREP' && (
+        <div className="absolute left-1/2 -translate-x-1/2 text-[11px] whitespace-nowrap hidden xl:block" style={{ bottom: 74, color: 'var(--text-main)', opacity: 0.75, textShadow: '0 0 3px #000, 0 0 3px #000' }}>
+          คลิกขวาลากเพื่อเลื่อน · ล้อเมาส์ซูม · [ ] หมุน · C กลับจุดเดิม
+        </div>
+      )}
     </div>
   );
 }
