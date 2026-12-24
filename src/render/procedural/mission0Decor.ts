@@ -679,6 +679,165 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     () => undefined,
   );
 
+  // ------------------------------------------------------------------ the crash: rotor strikes, breaks and flies
+  // (Tawan, round 9: the blades went through the road; a real crash has them hit things, bend, snap and fly off).
+  // The main rotor is swapped for two bent stubs on the hub the moment a blade tip reaches the ground; the rest of
+  // each blade is thrown off as tumbling pieces that bounce off the road and the cars. The tail rotor snaps off on
+  // impact. All of it is rebuilt when the cutscene starts again.
+  const bladePair = reg.createDualMaterial({ temp: 0.5, nvgColor: 0x2b2f2a });
+  const ROTOR_R = 7.3;
+  /** a blade piece: a thin tapered slab, bent `bend` metres over its length and twisted a little */
+  const bladeGeo = (len: number, bend: number, twist: number, chord = 0.53) => {
+    const g = new THREE.BoxGeometry(len, 0.07, chord, 10, 1, 1);
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i) / len + 0.5; // 0 at the root, 1 at the torn end
+      const z = pos.getZ(i);
+      pos.setY(i, pos.getY(i) + bend * x * x + z * twist * x);
+      pos.setZ(i, z * (1 - 0.15 * x));
+    }
+    g.translate(len / 2, 0, 0);
+    g.computeVertexNormals();
+    return g;
+  };
+  const stubs = new THREE.Group();
+  stubs.visible = false;
+  addMesh(bladeGeo(2.3, -1.1, 0.35), bladePair, stubs);
+  addMesh(bladeGeo(1.5, 0.7, -0.5), bladePair, stubs).rotation.y = Math.PI;
+  interface Shard { mesh: THREE.Object3D; v: THREE.Vector3; w: THREE.Vector3; rest: boolean; hits: number }
+  const shards: Shard[] = [
+    [3.2, -0.6, 0.4],
+    [2.6, 0.9, -0.3],
+    [1.8, -0.3, 0.6],
+    [1.2, 0.4, 0.2],
+  ].map(([len, bend, tw]) => {
+    const mesh = addMesh(bladeGeo(len, bend, tw).translate(-len / 2, 0, 0), bladePair);
+    mesh.visible = false;
+    mesh.castShadow = true;
+    return { mesh, v: new THREE.Vector3(), w: new THREE.Vector3(), rest: false, hits: 0 };
+  });
+  // the tail rotor, torn off whole: two crossed short blades
+  const tailShard: Shard = (() => {
+    const g = new THREE.Group();
+    addMesh(new THREE.BoxGeometry(2.6, 0.05, 0.28), bladePair, g);
+    addMesh(new THREE.BoxGeometry(0.28, 0.05, 2.6), bladePair, g);
+    g.visible = false;
+    root.add(g);
+    return { mesh: g, v: new THREE.Vector3(), w: new THREE.Vector3(), rest: false, hits: 0 };
+  })();
+  let rotorBroken = false;
+  let tailBroken = false;
+  const wq = new THREE.Quaternion();
+  const wv = new THREE.Vector3();
+  const upV = new THREE.Vector3();
+  const throwShard = (sh: Shard, from: THREE.Vector3, dir: number, speed: number, up: number) => {
+    sh.mesh.visible = true;
+    sh.mesh.position.copy(from);
+    sh.mesh.rotation.set(Math.random() * 0.6, -dir, Math.random() * 0.6);
+    sh.v.set(Math.cos(dir) * speed, up, Math.sin(dir) * speed);
+    sh.w.set((Math.random() - 0.5) * 10, (Math.random() < 0.5 ? -1 : 1) * (14 + Math.random() * 10), (Math.random() - 0.5) * 8);
+    sh.rest = false;
+    sh.hits = 0;
+  };
+  const breakRotor = (puff: (x: number, y: number, z: number) => void) => {
+    if (rotorBroken || !mainRotor) return;
+    rotorBroken = true;
+    syncHeli();
+    const hub = mainRotor.getWorldPosition(new THREE.Vector3());
+    mainRotor.visible = false;
+    // the bent stubs stay on the hub, in the rotor's own frame
+    mainRotor.parent!.add(stubs);
+    stubs.position.copy(mainRotor.position);
+    stubs.quaternion.copy(mainRotor.quaternion);
+    stubs.rotation.y += mainRotor.rotation.y;
+    stubs.visible = true;
+    // the pieces leave on the tangent of the spin, fast, one of them low across the road
+    const base = Math.random() * Math.PI * 2;
+    shards.forEach((sh, i) => {
+      const a = base + i * (Math.PI / 2) + (Math.random() - 0.5) * 0.5;
+      const from = tmpA.set(hub.x + Math.cos(a) * ROTOR_R * 0.55, Math.max(0.6, hub.y - 0.6), hub.z + Math.sin(a) * ROTOR_R * 0.55);
+      throwShard(sh, from, a + Math.PI / 2, 13 + Math.random() * 11, i === 3 ? 1.5 : 3 + Math.random() * 6);
+    });
+    // where the tip went into the road: grit and chips
+    for (let k = 0; k < 6; k++) puff(hub.x + Math.cos(base + k) * ROTOR_R * 0.8, 0.2, hub.z + Math.sin(base + k) * ROTOR_R * 0.8);
+  };
+  const breakTail = () => {
+    if (tailBroken || !tailRotor) return;
+    tailBroken = true;
+    syncHeli();
+    const at = tailRotor.getWorldPosition(new THREE.Vector3());
+    tailRotor.visible = false;
+    throwShard(tailShard, at, Math.random() * Math.PI * 2, 6 + Math.random() * 4, 4 + Math.random() * 3);
+  };
+  const stepShards = (dt: number, puff: (x: number, y: number, z: number) => void) => {
+    for (const sh of rotorBroken || tailBroken ? [...shards, tailShard] : []) {
+      if (!sh.mesh.visible || sh.rest) continue;
+      sh.v.y -= 9.8 * dt;
+      sh.v.multiplyScalar(Math.pow(0.995, dt * 60)); // air
+      const o = sh.mesh;
+      o.position.addScaledVector(sh.v, dt);
+      o.rotation.x += sh.w.x * dt;
+      o.rotation.y += sh.w.y * dt;
+      o.rotation.z += sh.w.z * dt;
+      // the cars and props: glance off them
+      const q = pushOutOfMission0Obstacles(o.position.x, o.position.z, 0.3);
+      if (o.position.y < 1.6 && Math.abs(q.x - o.position.x) + Math.abs(q.z - o.position.z) > 1e-3) {
+        const nx = q.x - o.position.x, nz = q.z - o.position.z;
+        const nl = Math.hypot(nx, nz) || 1;
+        const vn = (sh.v.x * nx + sh.v.z * nz) / nl;
+        if (vn < 0) {
+          sh.v.x -= (1.5 * vn * nx) / nl;
+          sh.v.z -= (1.5 * vn * nz) / nl;
+          sh.v.y += 1.5;
+          sh.w.multiplyScalar(0.7);
+          puff(o.position.x, 0.8, o.position.z);
+        }
+        o.position.x = q.x;
+        o.position.z = q.z;
+      }
+      if (o.position.y < 0.06) {
+        o.position.y = 0.06;
+        if (sh.v.y < -2 && sh.hits < 3) {
+          sh.hits++;
+          puff(o.position.x, 0.15, o.position.z);
+        }
+        sh.v.y = -sh.v.y * 0.32;
+        sh.v.x *= 0.6;
+        sh.v.z *= 0.6;
+        sh.w.multiplyScalar(0.45);
+        if (Math.abs(sh.v.y) < 0.7 && Math.hypot(sh.v.x, sh.v.z) < 0.5) {
+          sh.rest = true;
+          o.rotation.x = 0;
+          o.rotation.z = (Math.random() - 0.5) * 0.2;
+        }
+      }
+    }
+  };
+  /** this frame's Huey position, before the pieces are placed from it (the root is only moved at the end of the frame) */
+  const syncHeli = () => {
+    heliRoot.position.copy(heliPos);
+    heliRoot.rotation.set(0, heliYaw, 0);
+    heliRoot.updateMatrixWorld(true);
+  };
+  const resetWreckage = () => {
+    rotorBroken = false;
+    tailBroken = false;
+    stubs.visible = false;
+    stubs.removeFromParent();
+    if (mainRotor) mainRotor.visible = true;
+    if (tailRotor) tailRotor.visible = true;
+    for (const sh of [...shards, tailShard]) sh.mesh.visible = false;
+  };
+  /** lowest point the main rotor's disc reaches, from the hub and how far the rotor is tipped over */
+  const rotorLow = () => {
+    if (!mainRotor) return Infinity;
+    mainRotor.getWorldPosition(wv);
+    mainRotor.getWorldQuaternion(wq);
+    upV.set(0, 1, 0).applyQuaternion(wq);
+    const tilt = Math.acos(THREE.MathUtils.clamp(upV.y, -1, 1));
+    return wv.y - ROTOR_R * Math.sin(tilt);
+  };
+
   // ------------------------------------------------------------------ the Hive's tentacles
   interface Tentacle {
     base: THREE.Vector3;
@@ -1530,10 +1689,22 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
             heliBody.rotation.y += rdt * (2 + k * 7) * (1 - 0.0);
             roll = 0.25 + k * 0.9;
             pitch = 0.2 * k;
+            // the disc tips into the road before the body gets there: the blades strike and snap
+            if (!rotorBroken && rotorLow() < 0.3) breakRotor((x, y, z) => f.spawnPuff(x, y, z, 'dust'));
           } else {
-            heliPos.copy(wreck);
-            roll = 1.25;
-            pitch = 0.12;
+            // the hit: one hard bounce, a short skid on its side, a rock and it lies still
+            const st = t - C.impact;
+            const skid = 2.4 * (1 - Math.exp(-st * 2.4));
+            const dx = wreck.x - landX, dz = wreck.z - (landZ - 3);
+            const dl = Math.hypot(dx, dz) || 1;
+            const bounce = st < 0.42 ? Math.sin((st / 0.42) * Math.PI) * 0.75 : st < 0.7 ? Math.sin(((st - 0.42) / 0.28) * Math.PI) * 0.18 : 0;
+            heliPos.set(wreck.x + (dx / dl) * skid, wreck.y + bounce, wreck.z + (dz / dl) * skid);
+            if (!rotorBroken) breakRotor((x, y, z) => f.spawnPuff(x, y, z, 'dust'));
+            breakTail();
+            heliBody.rotation.y += rdt * 7 * Math.exp(-st * 2.6);
+            roll = 1.25 + Math.exp(-st * 2.8) * Math.sin(st * 13) * 0.16;
+            pitch = 0.12 + Math.exp(-st * 3) * 0.1;
+            if (st < 0.9 && Math.random() < rdt * 30) f.spawnPuff(heliPos.x + (Math.random() - 0.5) * 4, 0.2, heliPos.z + (Math.random() - 0.5) * 4, 'dust');
             wreckSet = true;
           }
           wantYaw = heliYaw;
@@ -1571,6 +1742,8 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         debMesh.count = 0;
       }
       if (debrisFired) stepDebris(rdt, (x, z) => f.spawnPuff(x, 0.2, z, 'dust'));
+      if (stage !== 'done' && (rotorBroken || tailBroken)) resetWreckage();
+      stepShards(rdt, (x, y, z) => f.spawnPuff(x, y, z, 'dust'));
       const fore = stage === 'wave3_miniboss' || stage === 'heli_extract' || stage === 'done';
       tentacles.forEach((tn, i) => {
         let want = 0;
