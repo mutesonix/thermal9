@@ -1,7 +1,7 @@
 # Intel mission: closer camera
 - Date: 2026-12-24
 - Agent: claude
-- Branch / PR: claude/project-thread-xo9rku
+- Branch / PR: claude/project-thread-xo9rku · #91
 - สรุป: ภารกิจเก็บข่าวกรอง กล้องใกล้ขึ้นราว 1.7 เท่า ศัตรูยังเกิดไกลเท่าเดิม ภารกิจอื่นไม่เปลี่ยน
 
 ## What changed

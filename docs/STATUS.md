@@ -4,7 +4,6 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
-| claude/project-thread-xo9rku | claude | — | Intel mission: camera closer to the team | open |
 | claude/project-thread-030f7i | claude | #80 | Mission 0 characters no longer left standing at the FOB wall | open |
 | claude/project-thread-qh70m2 | claude | #83 | Test stage shown to players is now Alpha Test (was Beta) | open |
 | claude/project-thread-aajvoy | claude | #78 | Real Blender models for the engineer turrets | open |
@@ -23,6 +22,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/attachment-art | claude | #14 | Tawan's 14 attachment renders fitted onto the guns (logos removed) | merged |
 | claude/sig-spear-gfx | claude | #6 | SIG MCX Spear product shot (on top of #5) | merged |
 | claude/squad-cards-icons | claude | #7 | Soldier-first squad cards, UI icons, buy-for picker (on top of #6) | merged |
+| claude/project-thread-xo9rku | claude | #91 | Intel mission: camera closer to the team | open |
 | claude/wave-debrief | claude | #8 | Post-wave debrief, promotions after the wave (on top of #7) | merged |
 | claude/campaign-upgrades-endless-lock | claude | #9 | Command upgrades in campaign, Endless locked until campaign won (on top of #8) | merged |
 | claude/save-slots | claude | #10 | 3 profile save slots + manual save in campaign (on top of #9) | merged |
