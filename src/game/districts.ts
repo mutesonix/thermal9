@@ -48,7 +48,7 @@ export function signatureStrength(wave: number) {
 
 // ---------------------------------------------------------------- narrow alley
 export const NARROW = {
-  /** half width of the street between the containers, and of the lane the infected keep to */
+  /** half width of the street between the house fronts, and of the lane the infected keep to */
   ROAD_HALF_W: 6.75,
   LANE_HALF_W: 5.4,
   SIGHT: 22,

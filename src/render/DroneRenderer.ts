@@ -57,6 +57,7 @@ import type { DecorPuff } from './procedural/streetAtmosphere';
 import { loadMission0Layout, mission0LayoutVersion } from '../game/mission0Layout';
 import { collectMaterials, gpuIdle, loadersIdle, materialSwatches, nextPaint, pinPrograms, withEverythingVisible } from './warmup';
 import { getCityKit, loadCityKit } from './procedural/cityKit';
+import { loadVillageKit } from './procedural/villageKit';
 import { Cell } from './siteMask';
 import {
   buildWeaponMeshV2,
@@ -636,6 +637,7 @@ export class DroneRenderer {
       lamp.position.copy(lampPos);
       lamp.lookAt(flood.target.position);
       this.scene.add(beam, lamp);
+      this.floodRigs.push({ flood, beam, lamp, home: [tx, tz] });
     }
     // round 23: red hand flares. Lights live in the scene for good (intensity only) like every other light
     {
@@ -955,14 +957,16 @@ export class DroneRenderer {
     if (!this.avenueReady) return;
     const op = e.campaign;
     // it stays up (hidden) while a team is out on a side op
-    const key = op?.rule === 'narrow' ? `${op.zoneId}:${op.mapSeed}:${getCityKit() ? 'kit' : ''}` : '';
+    const key = op?.rule === 'narrow' ? `${op.zoneId}:${op.mapSeed}` : '';
     if (key !== this.narrowKey) {
       this.narrowKey = key;
       const had = !!this.narrowStreet;
       this.narrowStreet?.dispose();
-      this.narrowStreet = key ? buildNarrowStreet(op!.mapSeed, this.alleys, this.reg, getCityKit(), (x, z, r) => this.glbVehicles.near(x, z, r)) : null;
+      this.narrowStreet = key ? buildNarrowStreet(op!.mapSeed, this.alleys, this.reg, this.scene, (x, z) => site.get(x, z) !== Cell.Building) : null;
       if (this.narrowStreet) this.scene.add(this.narrowStreet.group);
       if (had || this.narrowStreet) this.bakeWorldNav();
+      // the left lamp would burn out the wall of the first house: point it along the front of the FOB instead
+      this.aimFlood(0, this.narrowStreet ? [4, -7.5] : null);
     }
     if (this.narrowStreet) this.narrowStreet.group.visible = !e.sideOp;
     if (e.drums.length && !this.drumField) {
@@ -1022,6 +1026,18 @@ export class DroneRenderer {
       }),
       soft(this.heavies.load(), 'large infected'),
       soft(this.turretField.load(), 'turrets'),
+      soft(
+        loadVillageKit().then((k) => {
+          // built when a narrow district starts: have its textures on the GPU before that
+          for (const piece of [...(k?.houses.values() ?? []), ...(k?.props.values() ?? [])])
+            for (const { material } of piece.parts) {
+              const map = (material as THREE.MeshStandardMaterial).map;
+              if (map) this.renderer.initTexture(map);
+            }
+          return k;
+        }),
+        'village'
+      ),
     ]);
     const { city, forest } = ground;
     if (this.disposed) return;
@@ -1833,6 +1849,16 @@ export class DroneRenderer {
   private debrisMatNvg = new THREE.MeshStandardMaterial({ color: 0x1d241e, roughness: 0.9 });
   private blastLight: THREE.PointLight | null = null;
   private fobFloods: THREE.SpotLight[] = [];
+  private floodRigs: { flood: THREE.SpotLight; beam: THREE.Mesh; lamp: THREE.Mesh; home: [number, number] }[] = [];
+  /** turn a wall lamp to another spot on the ground (null = back to its own) */
+  private aimFlood(i: number, spot: [number, number] | null) {
+    const rig = this.floodRigs[i];
+    if (!rig) return;
+    const [x, z] = spot ?? rig.home;
+    rig.flood.target.position.set(x, 0, z);
+    rig.beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), rig.flood.target.position.clone().sub(rig.flood.position).normalize());
+    rig.lamp.lookAt(rig.flood.target.position);
+  }
   private fobBeam!: THREE.ShaderMaterial;
   private flarePool: { light: THREE.PointLight; sprite: THREE.Sprite; id: number; puff: number }[] = [];
 
