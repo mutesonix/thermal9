@@ -96,6 +96,8 @@ to https://thermal9.sunn-studio-cnx.workers.dev. Other branches get preview buil
 - #1 `procedural-city` — procedural downtown maps for side ops.
 - #2 `campaign-reclaim` — OPERATION RECLAIM campaign: `src/game/citymap.ts`, `src/components/CityMap3D.tsx`,
   check script `npx tsx scripts/check-campaign.ts`. Map hook: `engine.campaign {mapSeed, archetype, hazard, tier}`.
+  Difficulty comes from the engine wave a tier opens on (`TIER_FIRST_WAVE`, 3 waves apart up to the Hive) and, inside the Hive, `HIVE_HORDE` per day;
+  `check-campaign.ts` fails on a jump. `bun run sim:campaign` plays whole campaigns with a bot and prints how hard each day was.
 - #3 `claude-gamedev-skills` — `.claude/skills/` design guides.
 Move these into the tables above once they merge.
 

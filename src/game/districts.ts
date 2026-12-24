@@ -145,10 +145,10 @@ export const forecastKey = (wave: number, op: CampaignOp | null) => `${op ? `${o
 
 const pick = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];
 
-/** Special weather and themed hordes stay off boss days and the last day of a district, as before */
+/** Special weather and themed hordes stay off boss days, the last day of a district and the Hive's first day */
 export function rollForecast(wave: number, op: CampaignOp | null): DayForecast {
   const boss = dayBoss(wave, op);
-  const plain = wave % 5 === 0 || (!!op && wave === op.finalWave);
+  const plain = wave % 5 === 0 || (!!op && (wave === op.finalWave || (op.archetype === 'hive' && wave === op.firstWave)));
   let night: Weather = 'CLEAR';
   if (!plain && op?.rule === 'blackout') night = 'BLACKOUT';
   else if (!plain && op?.rule === 'jammed') night = 'JAMMED';

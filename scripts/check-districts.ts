@@ -81,6 +81,14 @@ for (const [arche, d] of Object.entries(D.DISTRICTS)) {
   ok(e.night === f.night, `${arche}: forecast ${f.night}, got ${e.night}`);
 }
 
+// ---- the Hive opens with a clear sky and a mixed horde, then anything goes
+{
+  const op = { archetype: 'hive', kind: 'capture', firstWave: 12, finalWave: 16, boss: 'major', zoneId: 1, rule: null } as never;
+  const roll = (w: number) => Array.from({ length: 200 }, () => D.rollForecast(w, op));
+  ok(roll(12).every((f) => f.night === 'CLEAR' && !f.theme), 'hive: the first day has special weather or a themed horde');
+  ok(roll(13).some((f) => f.night !== 'CLEAR') && roll(13).some((f) => f.theme), 'hive: the second day is always plain');
+}
+
 // ---- a checkpoint and an op from before this version
 {
   const e = start('market');
