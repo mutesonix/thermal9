@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-24
 - **Agent:** claude
-- **Branch / PR:** claude/project-thread-l6qk9s / #TBD
+- **Branch / PR:** claude/project-thread-l6qk9s / #95
 
 ## สรุป
 SMG และลูกซองแรงขึ้น เจาะเกราะได้มากขึ้น และยิงได้ไกลขึ้น จนใช้เฝ้าฐานได้จริง ปืนอื่นไม่ถูกลดพลังเลย
