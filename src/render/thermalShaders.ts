@@ -281,6 +281,15 @@ export class MaterialRegistry {
     this.entries.push({ mesh, pair });
   }
 
+  /** give a bound mesh another look */
+  public rebind(mesh: THREE.Mesh, pair: DualMaterialPair) {
+    const entry = this.entries.find((e) => e.mesh === mesh);
+    if (!entry) return this.bind(mesh, pair);
+    entry.pair = pair;
+    const useNvg = this.currentMode === 'nvg' || this.currentMode === 'cctv';
+    mesh.material = useNvg ? pair.nvg : pair.thermal;
+  }
+
   public unbind(mesh: THREE.Mesh) {
     const idx = this.entries.findIndex((e) => e.mesh === mesh);
     if (idx !== -1) this.entries.splice(idx, 1);

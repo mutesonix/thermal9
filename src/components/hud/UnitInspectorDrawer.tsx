@@ -16,6 +16,7 @@ import type { OperatorEntity, UISnapshot } from '../../game/types';
 import { OperatorPortraitSvg, WeaponCardSvg } from '../../art/tacticalSvg';
 import { EffectRow, HudBar, HudHead } from './bits';
 import { soldierName } from './soldierName';
+import { pickLabel } from './SquadDock';
 import { soldierActivity, soldierEffects, soldierHealth, squadEffects } from './soldierStatus';
 
 interface UnitInspectorDrawerProps {
@@ -118,20 +119,16 @@ export function UnitInspectorDrawer({ snap, engine, operator, open, compact, onO
           </div>
 
           {/* effects */}
-          <div className="hud-section">
-            <SectionTitle right={effects.length ? String(effects.length) : undefined}>สถานะและบัฟ</SectionTitle>
-            {effects.length ? (
+          {effects.length > 0 && (
+            <div className="hud-section">
+              <SectionTitle right={String(effects.length)}>สถานะและบัฟ</SectionTitle>
               <div className="flex flex-col gap-1">
                 {effects.map((fx) => (
                   <EffectRow key={fx.id} fx={fx} />
                 ))}
               </div>
-            ) : (
-              <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
-                ปกติ ไม่มีบัฟหรือดีบัฟ
-              </div>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* weapon */}
           <div className="hud-section">
@@ -193,6 +190,11 @@ export function UnitInspectorDrawer({ snap, engine, operator, open, compact, onO
           <div className="p-2.5">
             <SectionTitle right={isMaxRank ? 'MAX' : `XP ${Math.round(xp.pct)}%`}>ยศและสกิล</SectionTitle>
             <HudBar pct={xp.pct} color="var(--signal-amber)" height={3} />
+            {operator.pendingPromotion && snap.phase === 'PREP' && !snap.sideOp && (
+              <button onClick={() => engine.openPromotion(operator.id)} className="w-full mt-2 px-2.5 py-1.5 flex items-center gap-2 text-[12px] aaa-btn-amber aaa-pulse-amber">
+                <Icon name="perk" size={14} /> {pickLabel(operator)}
+              </button>
+            )}
             {!isMaxRank && (
               <button
                 onClick={() => engine.fieldPromoteOperator(operator.id)}

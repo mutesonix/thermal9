@@ -382,3 +382,9 @@ export function computeWavePressure(
     pressureRatio: +pressureRatio.toFixed(2),
   };
 }
+
+/** the stored gun that can be merged into this one (same gun, same Mk.); a plain one before a recovered T1-T3 */
+export function findTwin(w: WeaponInstance, stored: WeaponInstance[]): WeaponInstance | null {
+  if (w.mk >= CAPS.MAX_MK) return null;
+  return stored.filter((o) => o.uid !== w.uid && o.baseId === w.baseId && o.mk === w.mk).sort((a, b) => (a.tier ?? 0) - (b.tier ?? 0))[0] ?? null;
+}

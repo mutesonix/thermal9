@@ -48,6 +48,7 @@ import { SquadDock } from './components/hud/SquadDock';
 import { UnitInspectorDrawer } from './components/hud/UnitInspectorDrawer';
 import { CommandDeck } from './components/hud/CommandDeck';
 import { BattleBanner } from './components/hud/BattleBanner';
+import { ForecastCard } from './components/hud/ForecastCard';
 import { HudBar } from './components/hud/bits';
 import { cancelArmedSupport } from './components/hud/hudHelpers';
 import { loadMission0Layout } from './game/mission0Layout';
@@ -152,7 +153,8 @@ function GameApp() {
   const compactRef = useRef(compact);
   compactRef.current = compact;
   const [drawer, setDrawer] = useState<'squad' | 'unit' | null>(null);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  // opens when a soldier is picked, so the break starts with a clear view
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const prevPhaseRef = useRef(snap.phase);
   const [dismissRotate, setDismissRotate] = useState(false);
   const [booted, setBooted] = useState(false);
@@ -550,6 +552,12 @@ function GameApp() {
           </button>
         )}
 
+        {canViewBase && !menuMode && !baseView && snap.forecast && (
+          <div className="absolute left-1/2 -translate-x-1/2 top-[98px] z-[26] w-[min(480px,94vw)]">
+            <ForecastCard snap={snap} engine={engine} compact={compact} />
+          </div>
+        )}
+
         {/* TOC Radio Toast */}
         <div
           className={`absolute bottom-[150px] left-1/2 -translate-x-1/2 z-[27] pointer-events-none transition-opacity duration-200 max-w-[92%] ${
@@ -777,6 +785,7 @@ function GameApp() {
         <Mission0Hud
           snap={snap}
           engine={engine}
+          rendererRef={rendererRef}
           hold={chapterCard}
           onMission0Complete={() => {
             setFrontView('base-campaign');

@@ -25,7 +25,14 @@ export interface Mission0View {
   waveNum: number;
   /** seconds into the heli crash cutscene, null before it */
   crashT: number | null;
+  /** the lesson the fight is waiting for */
+  drill: Mission0Drill | null;
 }
+
+/** what Mission 0 makes the player do once: point Thana at a target, throw a grenade */
+export type Mission0Drill = 'aim' | 'grenade';
+/** how far out Thana takes a target the player points at (m); unaided everyone waits until 11 m */
+export const MISSION0_AIM_RANGE = 22;
 
 /** where Sgt. Sak and the cop stand behind the police cars (they are there from the start) */
 export const MISSION0_POSTS = {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CLASSES, CLASS_STYLE, OFF_CLASS_PENALTY, SOLDIER_PERKS, classSkillsFor, type SoldierClassDef, type SoldierClassId, type SoldierPerkId, type WeaponCategory } from '../config/balance';
+import { CLASSES, CLASS_STYLE, OFF_CLASS_PENALTY, SOLDIER_PERKS, WEAPON_BY_ID, classSkillsFor, type SoldierClassDef, type SoldierClassId, type SoldierPerkId, type WeaponCategory } from '../config/balance';
 import { ClassIcon } from '../art/classIcon';
 import { OperatorPortraitSvg, WeaponCardSvg } from '../art/tacticalSvg';
 import { Icon, type IconName } from '../art/uiIcons';
@@ -49,6 +49,7 @@ function Promotion({ snap, engine }: { snap: UISnapshot; engine: GameEngine }) {
   const rank = getRankDef(op.level);
   const name = soldierName(op.callsign).name;
   const isClass = modal.mode === 'CLASS';
+  const gun = op.weapon ? WEAPON_BY_ID[op.weapon.baseId] : null;
 
   return (
     <TacFrame size="lg" z={50} label="เลื่อนยศ">
@@ -62,7 +63,19 @@ function Promotion({ snap, engine }: { snap: UISnapshot; engine: GameEngine }) {
             </div>
             <div className="text-[13px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
               {isClass ? 'เลือกสายที่จะฝึก เลือกได้ครั้งเดียว' : 'เลือกความสามารถ 1 อย่าง ติดตัวตลอด'}
+              <span className="short:hidden"> · กด "ไว้ทีหลัง" ได้ แล้วค่อยเลือกจากการ์ดทหารคนนี้</span>
             </div>
+            {!isClass && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-[14px]">
+                <span className="inline-flex items-center gap-1.5" style={{ color: CLASS_STYLE[op.unitClass].accent }}>
+                  <ClassIcon cls={op.unitClass} size={20} /> สาย{CLASS_TH[op.unitClass]}
+                </span>
+                <span className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+                  ถนัด {CLASSES[op.unitClass].proficient.map((w) => CAT_TH[w]).join(' ')}
+                  {gun ? ` · ถือ ${gun.name}` : ''}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 

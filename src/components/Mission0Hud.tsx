@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { frameDue } from '../frameCap';
+import type { DroneRenderer } from '../render/DroneRenderer';
 import type { GameEngine } from '../game/engine';
-import { MISSION0_CRASH, MISSION0_STAGE_PLACE } from '../game/mission0';
+import { Icon } from '../art/uiIcons';
+import { MISSION0_CRASH, MISSION0_STAGE_PLACE, type Mission0Drill } from '../game/mission0';
 import { markSeen, scenesFor } from '../game/story';
 import type { UISnapshot } from '../game/types';
 import { IntroSequence } from './IntroSequence';
@@ -25,11 +28,13 @@ type After = 'eyes' | 'narration' | 'intro';
 export function Mission0Hud({
   snap,
   engine,
+  rendererRef,
   hold = false,
   onMission0Complete,
 }: {
   snap: UISnapshot;
   engine: GameEngine;
+  rendererRef: RefObject<DroneRenderer | null>;
   /** the chapter card is still up: keep the opening dialogue back until it has faded */
   hold?: boolean;
   onMission0Complete: () => void;
@@ -81,12 +86,14 @@ export function Mission0Hud({
   const beatScene = m0.pendingBeat && !hold ? scenesFor({ kind: 'mission0', beat: m0.pendingBeat })[0] ?? null : null;
   const frags = snap.grenades?.frag ?? 0;
   const armed = snap.armedSupport === 'frag';
+  const touch = matchMedia('(pointer: coarse)').matches;
 
   return (
     <>
+      {/* out of the way during a lesson: the infected to point at may be right under it */}
       <div
         className="fixed top-4 left-1/2 -translate-x-1/2 z-[65] w-[min(92vw,560px)] px-3 py-2 border pointer-events-auto m0-hud"
-        style={{ fontFamily: 'var(--font-ui)', background: 'rgba(6, 8, 10, 0.72)', borderColor: 'rgba(232,163,61,0.55)' }}
+        style={{ visibility: m0.drill ? 'hidden' : undefined, fontFamily: 'var(--font-ui)', background: 'rgba(6, 8, 10, 0.72)', borderColor: 'rgba(232,163,61,0.55)' }}
       >
         <div className="text-[10px] font-mono tracking-[0.16em]" style={{ color: 'var(--signal-amber)' }}>
           MISSION 0 · {MISSION0_STAGE_PLACE[m0.stage] || 'คืนแรก'}
@@ -134,23 +141,25 @@ export function Mission0Hud({
       {!m0.pendingBeat && m0.stage !== 'hospital_start' && (
         <div className="tac-up fixed bottom-5 left-1/2 -translate-x-1/2 z-[65] flex items-center gap-2 pointer-events-auto" style={{ fontFamily: 'var(--font-ui)' }}>
           <div className="px-3 py-2 border text-[12px]" style={{ background: 'rgba(6,8,10,0.72)', borderColor: 'var(--border-hair)', color: 'var(--text-muted)' }}>
-            <span style={{ color: 'var(--text-main)' }}>คลิกซ้ายค้าง</span> ชี้เป้าให้ธนายิง
+            <span style={{ color: 'var(--text-main)' }}>{touch ? 'แตะค้าง' : 'คลิกซ้ายค้าง'}</span> ชี้เป้าให้ธนายิง
           </div>
           <button
             type="button"
             disabled={frags <= 0}
             onClick={() => engine.armGrenade('frag')}
-            className="px-3.5 py-2 border text-[12px] disabled:opacity-40"
+            className={`px-3.5 py-2 border text-[12px] disabled:opacity-40 ${m0.drill === 'grenade' && !armed ? 'aaa-pulse-amber' : ''}`}
             style={{
               background: armed ? 'rgba(232,163,61,0.25)' : 'rgba(6,8,10,0.72)',
-              borderColor: armed ? 'var(--signal-amber)' : 'var(--border-hair)',
-              color: armed ? 'var(--signal-amber)' : 'var(--text-main)',
+              borderColor: armed || m0.drill === 'grenade' ? 'var(--signal-amber)' : 'var(--border-hair)',
+              color: armed || m0.drill === 'grenade' ? 'var(--signal-amber)' : 'var(--text-main)',
             }}
           >
             <span key={String(armed)} className={armed ? 'tac-drop inline-block' : undefined}>{armed ? 'คลิกจุดที่จะขว้าง' : 'ขว้างระเบิด'}</span> <span className="font-mono opacity-70">G ×{frags}</span>
           </button>
         </div>
       )}
+
+      {m0.drill && !m0.pendingBeat && <Drill key={m0.drill} engine={engine} rendererRef={rendererRef} kind={m0.drill} armed={armed} touch={touch} />}
 
       {beatScene && (
         <StorySceneOverlay
@@ -161,6 +170,58 @@ export function Mission0Hud({
           }}
         />
       )}
+    </>
+  );
+}
+
+/** the fight stands still until the player has done this once; clicks go through to the battlefield */
+function Drill({ engine, rendererRef, kind, armed, touch }: { engine: GameEngine; rendererRef: RefObject<DroneRenderer | null>; kind: Mission0Drill; armed: boolean; touch: boolean }) {
+  const [title, sub] =
+    kind === 'aim'
+      ? [touch ? 'แตะค้างที่ผู้ติดเชื้อ' : 'คลิกซ้ายค้างที่ผู้ติดเชื้อ', 'ชี้เป้าไหน ธนายิงเป้านั้นก่อน และยิงได้ไกลขึ้น']
+      : armed
+        ? [touch ? 'แตะกลางฝูง' : 'คลิกกลางฝูง', 'ระเบิดลงตรงจุดที่เลือก']
+        : [touch ? 'แตะปุ่มขว้างระเบิด' : 'กด G เพื่อหยิบระเบิด', 'ฝูงเบียดกันแน่น ระเบิดลูกเดียวโดนหลายตัว'];
+  // a bracket that follows the infected to point at (or the middle of the crowd)
+  const mark = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const loop = (ts: number) => {
+      raf = requestAnimationFrame(loop);
+      if (!frameDue(ts) || !mark.current) return;
+      // the one closest to the middle of the picture: the others may stand behind a van or at the very edge
+      let p: { x: number; y: number } | null = null;
+      let best = Infinity;
+      for (const t of engine.mission0DrillTargets()) {
+        const q = rendererRef.current?.projectToScreen(t.x, 0.9, t.z);
+        const d = q ? Math.hypot(q.x - window.innerWidth / 2, q.y - window.innerHeight / 2) : Infinity;
+        if (q && d < best) [p, best] = [q, d];
+      }
+      mark.current.style.opacity = p ? '1' : '0';
+      if (p) mark.current.style.transform = `translate(${p.x}px, ${p.y}px)`;
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [engine, rendererRef]);
+  const size = kind === 'aim' ? 64 : 150;
+  return (
+    <>
+    <div ref={mark} className="fixed left-0 top-0 z-[63] pointer-events-none" style={{ opacity: 0 }}>
+      <div className="tp-pulse absolute rounded-full border-2" style={{ width: size, height: size, left: -size / 2, top: -size / 2, borderColor: 'var(--signal-amber)', borderStyle: kind === 'aim' ? 'solid' : 'dashed' }} />
+    </div>
+    <div className="fixed inset-x-0 bottom-[76px] short:bottom-[62px] z-[64] flex justify-center px-4 pointer-events-none" style={{ fontFamily: 'var(--font-ui)' }}>
+      <div key={title} className="tac-drop flex items-center gap-4 px-5 py-3 short:py-2 border" style={{ background: 'rgba(6,8,10,0.86)', borderColor: 'var(--signal-amber)' }}>
+        <Icon name={kind === 'aim' ? 'hit' : 'grenade'} size={34} color="var(--signal-amber)" className="tp-pulse shrink-0" />
+        <div>
+          <div className="text-[20px] sm:text-[24px] short:text-[18px] leading-tight" style={{ color: 'var(--signal-amber)' }}>
+            {title}
+          </div>
+          <div className="text-[13px] mt-0.5" style={{ color: 'var(--text-main)' }}>
+            {sub}
+          </div>
+        </div>
+      </div>
+    </div>
     </>
   );
 }

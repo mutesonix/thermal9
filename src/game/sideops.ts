@@ -226,4 +226,6 @@ export interface SideOpResult {
   wounded: string[];
   /** badly hurt, but a medic at the FOB had them back on their feet (AID STATION) */
   treated: string[];
+  /** campaign: what the district mission brought (or cost), in the player's words */
+  rewards: string[];
 }

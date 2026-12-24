@@ -77,3 +77,28 @@ side-op maps and the FOB avenue. Rules for adding a prop:
 - Keep repeated props under about 15k triangles.
 - Small detail goes in `streetDetail.ts`. On the ground it must stay flat or lower than a kerb.
 - Roofs stay darker than walls (Tawan). A surface that repeats across a whole roof or road needs `breakUp` in `worldDetail()` / `skin()`.
+
+## Narrow alley: the old neighbourhood (FOB avenue, `narrow` districts)
+
+`buildNarrowStreet()` in `src/render/procedural/districtScene.ts` lines both sides of the avenue with Thai houses, stalls,
+motorbikes, power poles and cables, from the models in `public/models/src/village/` (loaded by `villageKit.ts`).
+While the district lasts, `clearStrip()` hides the avenue's own wrecks, barriers, lamps and wires on that strip and puts them back after.
+
+- The lane stays `NARROW.ROAD_HALF_W` (6.75 m) either way. Props stand between 5.6 and 6.65 m and are in the walking grid.
+- Between two alley mouths the whole strip is solid in the walking grid, so nobody walks behind the houses. What no house
+  fills gets a fence. The mouths stay open.
+- The drone's usual seat looks over the +x roofs: keep that side one storey high, or the lane disappears behind it.
+- Same district seed, same street.
+
+Models are written in `tools/village/houses.py` (metres, +Y up, street front on z = 0 towards +Z), helpers in `vkit.py`,
+paints in `build_village.py`. The thermal picture uses the brightness of the paint, so contrast matters and hue does not.
+The corrugation is wider than life (0.32 m): at the drone's distance real ridges blur into a flat sheet.
+
+```sh
+pip install bpy
+python tools/village/build_village.py build/village wood2a --fast   # shape check, about 15 s
+python tools/village/build_village.py build/village                 # all, painted and baked, 1 to 2 min each
+sh tools/village/compress.sh build/village                          # into public/models/src/village
+```
+
+A new house also needs its plot size in `HOUSE_PLOT`. A new prop goes in `PropId` and in `PROPS` in `districtScene.ts`.

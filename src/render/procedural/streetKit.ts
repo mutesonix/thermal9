@@ -50,7 +50,7 @@ const FURNITURE: [string, boolean][] = [
 ];
 
 /** Freeze an object into plain merged geometry: one part per material, transforms and bones applied */
-function bake(obj: THREE.Object3D, finish: THREE.Matrix4): StreetPiece {
+export function bakePiece(obj: THREE.Object3D, finish: THREE.Matrix4): StreetPiece {
   obj.updateMatrixWorld(true);
   const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
   const v = new THREE.Vector3();
@@ -106,7 +106,7 @@ function bake(obj: THREE.Object3D, finish: THREE.Matrix4): StreetPiece {
 export function bakeCentred(obj: THREE.Object3D, yaw: number, length: number): StreetPiece {
   const turn = new THREE.Matrix4().makeRotationY(yaw);
   obj.updateMatrixWorld(true);
-  const probe = bake(obj, turn);
+  const probe = bakePiece(obj, turn);
   const box = new THREE.Box3();
   for (const p of probe.parts) box.union(p.geometry.boundingBox!);
   const c = box.getCenter(new THREE.Vector3());
@@ -204,6 +204,8 @@ export interface StreetPlacement {
   temp: number;
   nvg?: number;
   detail?: number;
+  /** brightness of the model's texture that leaves the temperature unchanged */
+  detailMid?: number;
 }
 
 const _d = new THREE.Object3D();
@@ -221,6 +223,7 @@ export function instanceStreetPieces(reg: MaterialRegistry, list: StreetPlacemen
     const { piece, temp, nvg = 0x454a4d, detail = 0.35 } = g[0];
     for (const part of piece.parts) {
       const pair = pairWithOriginal(basePair(temp, nvg), part.material, detail);
+      if (g[0].detailMid !== undefined) pair.thermal.uniforms.uDetailMid.value = g[0].detailMid;
       const im = new THREE.InstancedMesh(part.geometry, pair.thermal, g.length);
       g.forEach((p, i) => {
         _d.position.set(p.x, p.y ?? 0, p.z);

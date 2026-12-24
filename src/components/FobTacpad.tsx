@@ -20,10 +20,12 @@ import {
   mission0CompletedEver,
   rankIndex,
   zoneBlock,
+  zoneRule,
   type CampaignState,
   type City,
 } from '../game/campaign';
-import { ROOM_ORDER, activeJobs, baseEffects, type RoomId } from '../game/fobBase';
+import { DISTRICTS, DISTRICT_RULES, SHORT_TH } from '../game/districts';
+import { ROOM_ORDER, activeJobs, type RoomId } from '../game/fobBase';
 import { campaignFobState, type StructId } from '../game/fobState';
 import { SPEAKER_META, pendingScenes, sceneDelivery, type StoryScene } from '../game/story';
 import { Icon, type IconName } from '../art/uiIcons';
@@ -192,8 +194,8 @@ export function FobTacpad({
             )}
           </section>
 
-          {/* right column: what to do next */}
-          <aside className="shrink-0 lg:w-[340px] xl:w-[370px] border-t lg:border-t-0 lg:border-l flex flex-col lg:min-h-0" style={{ borderColor: 'var(--border-hair)' }}>
+          {/* right column: what to do next. The base and squad pages get the whole width */}
+          {(mode === 'endless' || tab === 'map') && <aside className="shrink-0 lg:w-[340px] xl:w-[370px] border-t lg:border-t-0 lg:border-l flex flex-col lg:min-h-0" style={{ borderColor: 'var(--border-hair)' }}>
             <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto aaa-scroll">
               {mode === 'campaign' ? (
                 <>
@@ -216,15 +218,16 @@ export function FobTacpad({
                       setSel(z);
                     }}
                     onOpen={(z) => onCampaignMap(z)}
+                    sel={sel}
                   />
-                  <CommsCard pending={pending} intel={camp?.intelFound ?? 0} onPlay={onPlayStory} onInbox={() => openOverlay('comms')} />
+                  {pending.length > 0 && <CommsCard pending={pending} onPlay={onPlayStory} onInbox={() => openOverlay('comms')} />}
                   <Sitrep log={camp?.log ?? []} />
                 </>
               ) : (
                 <EndlessTasking latest={latest} bestWave={meta.bestWave} medals={meta.medals} onUpgrades={() => openOverlay('upgrades')} />
               )}
             </div>
-          </aside>
+          </aside>}
         </div>
 
         <Readouts mode={mode} camp={camp} city={city} medals={meta.medals} bestWave={meta.bestWave} />
@@ -267,11 +270,7 @@ function StatusBar({
       </div>
       <div className="flex-1" />
       <div className="hidden lg:flex items-center gap-4 whitespace-nowrap font-mono text-[10px] tracking-[0.12em]" style={{ color: 'var(--text-muted)' }}>
-        <span>BANGKOK · 13°44′N 100°31′E</span>
-        <span style={{ color: 'var(--text-main)' }}>{clock}</span>
-        <span className="flex items-center gap-1" style={{ color: 'var(--accent-phosphor)' }}>
-          <Icon name="signal" size={12} /> LINK
-        </span>
+        <span>{clock}</span>
       </div>
       <div className="flex items-center gap-1">
         {mode === 'campaign' && (
@@ -342,7 +341,6 @@ function MapPane({
   const block = z ? zoneBlock(z.id) : null;
   const side = !zs ? '' : zs.status === 'player' ? 'ยึดแล้ว' : zs.status === 'contested' ? 'ถูกตีกลับ' : block ? 'ยังเข้าไม่ถึง' : 'ข้าศึก';
   const sideCol = !zs ? 'var(--text-muted)' : zs.status === 'player' ? FRIEND : zs.status === 'contested' ? '#d9906c' : HOSTILE;
-  const held = camp.zones.filter((s) => s.status !== 'enemy').length;
   return (
     <div className="relative flex-1 min-h-0 overflow-hidden">
       {failed ? (
@@ -353,21 +351,12 @@ function MapPane({
         <CityMap3D city={city} camp={camp} sel={sel} optic={optic} onSelect={onSelect} onFail={onFail} />
       )}
 
-      {/* corner labels */}
-      <div className="absolute left-3 top-3 pointer-events-none">
-        <div className="tp-label flex items-center gap-1.5" style={{ color: 'var(--text-main)' }}>
-          <span className="inline-block w-1.5 h-1.5 rounded-full tacpad-pulse" style={{ background: 'var(--accent-crimson)' }} /> Tacmap · live
-        </div>
-        <div className="font-mono text-[10px] mt-1" style={{ color: 'var(--text-muted)' }}>
-          OPERATION RECLAIM · TURN {pad(camp.turn)} · HELD {held}/{camp.zones.length}
-        </div>
-      </div>
-      <div className="absolute right-3 top-3 pointer-events-none hidden sm:flex flex-col gap-1 items-end font-mono text-[9.5px] tracking-[0.1em]" style={{ color: 'var(--text-muted)' }}>
+      <div className="absolute right-3 top-3 pointer-events-none hidden sm:flex flex-col gap-1 items-end text-[11px]" style={{ color: 'var(--text-muted)' }}>
         {/* the map is monochrome: who holds a district reads as brightness */}
-        <Legend col="#f2f2ef" label="FRIENDLY" />
-        <Legend col="#b0b0ae" label="CONTESTED" />
-        <Legend col="#6e6e6c" label="HOSTILE" />
-        <Legend col="#2a2a2a" label="NO INTEL" />
+        <Legend col="#f2f2ef" label="ฝ่ายเรา" />
+        <Legend col="#b0b0ae" label="ถูกตีกลับ" />
+        <Legend col="#6e6e6c" label="ข้าศึก" />
+        <Legend col="#2a2a2a" label="ไม่มีข่าว" />
       </div>
 
       {/* bottom: the district picked on the preview + open the full map */}
@@ -388,6 +377,12 @@ function MapPane({
                 {zs.status === 'contested' && <span style={{ color: '#d9906c' }}>เหลือ {zs.deadline} ตา</span>}
                 {z.missions.length > 0 && zs.status !== 'player' && <span>ภารกิจ: {z.missions.map((m) => MISSIONS[m].th).join(' · ')}</span>}
               </div>
+              {zs.status !== 'player' && DISTRICTS[z.archetype] && (
+                <div className="text-[12px] mt-1">
+                  {zoneRule(z.id) && <span style={{ color: AMBER }}>{DISTRICT_RULES[zoneRule(z.id)!].th} · </span>}
+                  ชุกชุม{SHORT_TH[DISTRICTS[z.archetype]!.signature]}
+                </div>
+              )}
               {block && zs.status !== 'player' && z.archetype !== 'lz' && (
                 <div className="text-[11px] mt-1" style={{ color: 'var(--text-dim)' }}>
                   🔒 {block}
@@ -579,6 +574,7 @@ function Tasking({
   onSkipM0,
   onFocus,
   onOpen,
+  sel,
 }: {
   city: City | null;
   camp: CampaignState | null;
@@ -588,6 +584,8 @@ function Tasking({
   onSkipM0?: () => void;
   onFocus: (zoneId: number) => void;
   onOpen: (zoneId?: number) => void;
+  /** district shown on the map: its task is lit */
+  sel: number | null;
 }) {
   const tasks = useMemo(() => {
     const t: Task[] = [];
@@ -624,7 +622,7 @@ function Tasking({
       const ms = z.missions.filter((m) => !s.missionsDone.includes(m));
       t.push({
         key: `e${z.id}`,
-        tag: `CAPTURE · TIER ${z.tier}${z.hazard ? ` · ${z.hazard.toUpperCase()}` : ''}`,
+        tag: '',
         title: z.name,
         th: ms.length ? `ภารกิจย่อย: ${ms.map((m) => MISSIONS[m].th).join(' · ')}` : ARCHETYPES[z.archetype].th,
         tone: 'blue',
@@ -652,12 +650,15 @@ function Tasking({
             onClick={() => t.zone !== undefined && onFocus(t.zone)}
             onKeyDown={(e) => e.key === 'Enter' && t.zone !== undefined && onFocus(t.zone)}
             className={`relative border pl-3 pr-2.5 py-2 tp-reveal ${t.zone !== undefined ? 'cursor-pointer hover:bg-white/[0.04]' : ''}`}
-            style={{ ['--i' as string]: i, borderColor: t.tone === 'amber' ? 'var(--signal-amber-border)' : 'var(--border-hair)', background: t.tone === 'amber' ? 'var(--signal-amber-bg)' : 'rgba(10,10,10,0.6)' }}
+            style={{ ['--i' as string]: i, borderColor: t.tone === 'amber' ? 'var(--signal-amber-border)' : t.zone !== undefined && t.zone === sel ? 'var(--text-muted)' : 'var(--border-hair)', background: t.tone === 'amber' ? 'var(--signal-amber-bg)' : 'rgba(10,10,10,0.6)' }}
+            aria-current={(t.zone !== undefined && t.zone === sel) || undefined}
           >
             <i className="absolute left-0 top-0 bottom-0 w-[2px]" style={{ background: tone[t.tone] }} />
-            <div className="font-mono text-[9.5px] tracking-[0.14em]" style={{ color: tone[t.tone] }}>
-              {t.tag}
-            </div>
+            {t.tag && (
+              <div className="font-mono text-[9.5px] tracking-[0.14em]" style={{ color: tone[t.tone] }}>
+                {t.tag}
+              </div>
+            )}
             <div className="flex items-center justify-between gap-2 mt-0.5">
               <div className="min-w-0">
                 <div className="text-[14px] truncate" style={{ fontWeight: 500, color: t.tone === 'dim' ? 'var(--text-muted)' : 'var(--text-main)' }}>
@@ -669,17 +670,11 @@ function Tasking({
               </div>
               <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                 {t.extra}
-                {t.act ? (
+                {/* a district row lights it on the map; the map's amber button opens it */}
+                {t.act && (
                   <button type="button" data-guide={`task-${t.key}`} disabled={!worldReady} className="aaa-btn-amber px-2.5 py-1 text-[10.5px] tracking-[0.1em] disabled:opacity-40" onClick={t.act}>
                     {t.actLabel}
                   </button>
-                ) : (
-                  t.zone !== undefined &&
-                  t.tone !== 'dim' && (
-                    <button type="button" disabled={!worldReady} className="tp-chip disabled:opacity-40" onClick={() => onOpen(t.zone)} title="เปิดบน TACMAP">
-                      MAP ▶
-                    </button>
-                  )
                 )}
               </div>
             </div>
@@ -718,15 +713,10 @@ function EndlessTasking({ latest, bestWave, medals, onUpgrades }: { latest: { wa
 }
 
 // ------------------------------------------------------------------------------------------------ comms + sitrep
-function CommsCard({ pending, intel, onPlay, onInbox }: { pending: StoryScene[]; intel: number; onPlay: (s: StoryScene) => void; onInbox: () => void }) {
+function CommsCard({ pending, onPlay, onInbox }: { pending: StoryScene[]; onPlay: (s: StoryScene) => void; onInbox: () => void }) {
   return (
     <section className="p-3 sm:p-4 border-b" style={{ borderColor: 'var(--border-hair)' }}>
-      <ColHead icon="mail" title="Comms · ข้อความ" right={pending.length ? `NEW ${pending.length}` : `INTEL ${Math.min(5, intel)}/5`} accent={pending.length > 0} />
-      {pending.length === 0 ? (
-        <button type="button" onClick={onInbox} className="w-full text-left text-[12px] py-1 hover:underline" style={{ color: 'var(--text-muted)' }}>
-          ไม่มีข้อความใหม่ · เปิดกล่องข้อความ / ย้อนดูฉาก ▸
-        </button>
-      ) : (
+      <ColHead icon="mail" title="Comms · ข้อความ" right={`NEW ${pending.length}`} accent />
         <div className="flex flex-col gap-1">
           {pending.slice(0, 3).map((s) => {
             const sp = SPEAKER_META[s.lines[0]?.speaker ?? 'narrator'];
@@ -758,7 +748,6 @@ function CommsCard({ pending, intel, onPlay, onInbox }: { pending: StoryScene[];
             </button>
           )}
         </div>
-      )}
     </section>
   );
 }
@@ -771,7 +760,7 @@ function Sitrep({ log }: { log: string[] }) {
         <Empty>ยังไม่มีรายงาน</Empty>
       ) : (
         <ul className="flex flex-col gap-1 font-mono text-[10.5px] leading-snug" style={{ color: 'var(--text-muted)' }}>
-          {log.slice(0, 6).map((l, i) => (
+          {log.slice(0, 3).map((l, i) => (
             <li key={i} style={{ color: i === 0 ? 'var(--text-main)' : undefined, opacity: 1 - i * 0.12 }}>
               {l}
             </li>
@@ -788,15 +777,12 @@ function Readouts({ mode, camp, city, medals, bestWave }: { mode: 'campaign' | '
   const rank = COMMANDER_RANKS[r];
   const next = COMMANDER_RANKS[r + 1];
   const pct = camp && next ? Math.max(0, Math.min(1, (camp.xp - rank.xp) / (next.xp - rank.xp))) : 1;
-  const base = mode === 'campaign' ? campaignBase() : null;
-  const fx = baseEffects(base);
   const cells: { label: string; v: string; accent?: string }[] =
     mode === 'campaign'
       ? [
           { label: 'Districts', v: camp && city ? `${camp.zones.filter((s) => s.status !== 'enemy').length}/${city.zones.length}` : '—' },
           { label: 'Turn', v: camp ? pad(camp.turn) : '—' },
           { label: 'Salvage', v: String(campaignSalvage() ?? 0) },
-          { label: 'Power', v: base ? `${fx.powerUsed}/${fx.powerMax}` : '—' },
           { label: 'Medals', v: pad(medals), accent: AMBER },
         ]
       : [

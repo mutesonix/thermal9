@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CLASS_STYLE, ECONOMY, MK_TIERS, SOLDIER_PERKS, WEAPON_BY_ID, categoryColor, classSkillsFor } from '../config/balance';
-import { computeEffectiveWeaponStats, getRankDef, getXpProgress } from '../game/combat';
+import { computeEffectiveWeaponStats, findTwin, getRankDef, getXpProgress } from '../game/combat';
 import type { GameEngine } from '../game/engine';
 import { WEAPON_TIERS } from '../game/meta';
 import type { UISnapshot, WeaponInstance } from '../game/types';
@@ -32,15 +32,12 @@ export function LoadoutBoard({
   engine,
   selectedUid,
   onSelect,
-  onGunsmith,
   onShop,
 }: {
   snap: UISnapshot;
   engine: GameEngine;
   selectedUid: string | null;
   onSelect: (uid: string) => void;
-  /** open the full-screen Gunsmith for this weapon */
-  onGunsmith: (uid: string) => void;
   onShop?: () => void;
 }) {
   const [drag, setDragState] = useState<Drag | null>(null);
@@ -233,6 +230,7 @@ export function LoadoutBoard({
                         <span style={{ color: FIT[st.proficiency].color }}>{FIT[st.proficiency].th.split(' ')[0]}</span>
                         {op.weapon.tier && <span>{WEAPON_TIERS[op.weapon.tier].code}</span>}
                       </div>
+                      <TwinTag weapon={op.weapon} stored={snap.inventoryWeapons} />
                     </div>
                   </div>
                 ) : (
@@ -248,15 +246,11 @@ export function LoadoutBoard({
                     ถือ {WEAPON_BY_ID[armed.baseId]?.name.split(' ')[0]}
                   </TacAlt>
                 )}
-                {op.weapon && (
-                  <>
-                    <TacAlt icon="mods" onClick={() => onGunsmith(op.weapon!.uid)}>
-                      แต่งปืน
-                    </TacAlt>
-                    <TacAlt icon="unequip" onClick={() => engine.unequipWeapon(op.id)}>
-                      ถอด
-                    </TacAlt>
-                  </>
+                {/* the picked gun only: modding is the amber button of its panel */}
+                {op.weapon && selectedUid === op.weapon.uid && (
+                  <TacAlt icon="unequip" onClick={() => engine.unequipWeapon(op.id)}>
+                    ถอดปืน
+                  </TacAlt>
                 )}
                 <button type="button" onClick={() => setSkillsOf(open ? null : op.id)} aria-expanded={open} className="ml-auto text-[12.5px] px-1.5 inline-flex items-center gap-1.5 hover:underline" style={{ color: open ? accent : 'var(--text-muted)' }}>
                   <Icon name="perk" size={14} /> ทักษะ {known}/{skills.length + op.perks.length}
@@ -294,7 +288,7 @@ export function LoadoutBoard({
       </div>
 
       {/* ── gun rack + scrap bin ─────────────────────────── */}
-      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_150px] gap-2">
+      <div className={`grid grid-cols-1 gap-2 ${drag ? 'md:grid-cols-[minmax(0,1fr)_150px]' : ''}`}>
         <div {...zone('storage', (d) => d.from === 'op' && engine.unequipWeapon(d.opId))} className="p-3 border transition-[outline,background]" style={{ borderColor: 'var(--border-hair)', ...hot('storage') }}>
           <div className="flex items-center gap-2 mb-2.5 text-[14px]">
             <Icon name="storage" size={17} /> ปืนในคลัง
@@ -337,19 +331,21 @@ export function LoadoutBoard({
                   </div>
                   <WeaponCardSvg weaponId={w.baseId} optic={snap.optic} attachments={w.attachments} className="w-full h-[54px] my-1 pointer-events-none" />
                   <div className="text-[12.5px] truncate">{def?.name}</div>
+                  <TwinTag weapon={w} stored={snap.inventoryWeapons} />
                 </div>
               );
             })}
           </div>
         </div>
-        <div
+        {/* the bin only shows while a gun is in hand; a stored gun also has the button in its panel */}
+        {drag && <div
           {...zone('scrap', (d) => setScrap(d.uid))}
           className="p-3 border border-dashed flex md:flex-col items-center justify-center text-center gap-2 min-h-[72px] text-[12.5px] transition-[outline,background]"
           style={{ borderColor: 'var(--signal-danger)', color: 'var(--signal-danger)', ...hot('scrap') }}
         >
           <Icon name="dismantle" size={26} strokeWidth={1.3} />
           ลากปืนมาทิ้งที่นี่ เพื่อแยกชิ้นส่วน
-        </div>
+        </div>}
       </div>
 
       {scrapW && scrapDef && (
@@ -397,6 +393,16 @@ function Bar({ icon, label, pct, color, title }: { icon: IconName; label: string
       <span className="text-[12px] tabular-nums w-[48px] text-right" style={{ color: 'var(--text-muted)' }}>
         {label}
       </span>
+    </div>
+  );
+}
+
+/** a second gun of the same kind and Mk. is in storage: the two can be merged from the gun's own panel */
+function TwinTag({ weapon, stored }: { weapon: WeaponInstance; stored: WeaponInstance[] }) {
+  if (!findTwin(weapon, stored)) return null;
+  return (
+    <div className="mt-1 text-[11.5px] leading-snug inline-flex items-center gap-1" style={{ color: 'var(--signal-amber)' }}>
+      <Icon name="gun" size={12} /> ปืนซ้ำ รวมเป็น Mk.{MK_TIERS[(weapon.mk + 1) as 2 | 3].roman} ได้
     </div>
   );
 }

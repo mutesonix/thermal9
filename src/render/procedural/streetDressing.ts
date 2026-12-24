@@ -276,7 +276,7 @@ export function addPowerLines(B: DressingBuilder, rows: { x: number; z: number; 
   if (!geos.length) return;
   const merged = mergeGeometries(geos);
   for (const g of geos) g.dispose();
-  if (merged) B.mesh(merged, wirePair);
+  if (merged) B.mesh(merged, wirePair).name = 'PowerLines';
 }
 
 /** shop signs, blade signs and awnings on faces that look onto a street; [x, z, nx, nz, span, height] */
@@ -332,6 +332,19 @@ function containerGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+/** box containers in three paints, [x, y, z, yaw, sx, sy, sz] each, with rust and clutter on the open tops */
+export function addContainers(B: DressingBuilder, boxes: number[][][], R: () => number) {
+  const geo = containerGeometry();
+  boxes.forEach((list, i) => {
+    const pair = B.pair(`container${i}`, { temp: [0.12, 0.16, 0.2][i], nvgColor: [0x2d3a2f, 0x4a3a30, 0x4c5054][i], roughness: 0.7, metalness: 0.4, noiseScale: 0.6, noiseAmp: 0.05, solar: 0.06 });
+    skin(pair, 'metal_rust', 2.5, 0.26, 0.52);
+    B.instances(geo, pair, list, true);
+  });
+  const stacks = boxes.flat();
+  const tops = stacks.filter((a) => !stacks.some((b) => b[1] > a[1] + 1 && Math.hypot(a[0] - b[0], a[2] - b[2]) < 1));
+  addContainerTops(B, tops.map(([x, y, z, yaw, sx, sy, sz]) => [x, y + 2.58 * sy, z, yaw, 2.28 * sx, 5.88 * sz]), R);
+}
+
 function addYard(B: DressingBuilder, L: ArenaLayout, kit: StreetKit, placed: StreetPlacement[], R: () => number) {
   const boxes: number[][][] = [[], [], []];
   const put = (x: number, y: number, z: number, yaw: number, sx = 1, sy = 1, sz = 1) => boxes[Math.floor(R() * 3)].push([x, y, z, yaw, sx, sy, sz]);
@@ -376,15 +389,7 @@ function addYard(B: DressingBuilder, L: ArenaLayout, kit: StreetKit, placed: Str
       }
     }
   }
-  const geo = containerGeometry();
-  boxes.forEach((list, i) => {
-    const pair = B.pair(`container${i}`, { temp: [0.12, 0.16, 0.2][i], nvgColor: [0x2d3a2f, 0x4a3a30, 0x4c5054][i], roughness: 0.7, metalness: 0.4, noiseScale: 0.6, noiseAmp: 0.05, solar: 0.06 });
-    skin(pair, 'metal_rust', 2.5, 0.26, 0.52);
-    B.instances(geo, pair, list, true);
-  });
-  const stacks = boxes.flat();
-  const tops = stacks.filter((a) => !stacks.some((b) => b[1] > a[1] + 1 && Math.hypot(a[0] - b[0], a[2] - b[2]) < 1));
-  addContainerTops(B, tops.map(([x, y, z, yaw, sx, sy, sz]) => [x, y + 2.58 * sy, z, yaw, 2.28 * sx, 5.88 * sz]), R);
+  addContainers(B, boxes, R);
   if (!panels.length) return;
   const steel = B.pair('fence', { temp: 0.24, nvgColor: 0x50554e, roughness: 0.6, metalness: 0.5 });
   const box = new THREE.BoxGeometry(1, 1, 1);

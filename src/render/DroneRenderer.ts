@@ -52,10 +52,12 @@ import { preloadPsxHuman, spawnPsxHuman, type PsxHumanHandle } from './procedura
 import { buildArena, type ArenaKind, type ArenaLayout } from '../game/arena';
 import { buildFobDressing, type StreetDressing } from './procedural/streetDressing';
 import { getStreetKit, loadStreetKit } from './procedural/streetKit';
+import { DrumField, buildNarrowStreet, type NarrowStreet } from './procedural/districtScene';
 import type { DecorPuff } from './procedural/streetAtmosphere';
 import { loadMission0Layout, mission0LayoutVersion } from '../game/mission0Layout';
 import { collectMaterials, gpuIdle, loadersIdle, materialSwatches, nextPaint, pinPrograms, withEverythingVisible } from './warmup';
 import { getCityKit, loadCityKit } from './procedural/cityKit';
+import { loadVillageKit } from './procedural/villageKit';
 import { Cell } from './siteMask';
 import {
   buildWeaponMeshV2,
@@ -308,6 +310,8 @@ const SHARP_BAND = 0.17;
 const SHARP_BAND_SIDE_OP = 0.09;
 /** side ops look down steeply into the alleys */
 const SIDE_OP_PITCH_DEG = 68;
+/** Intel mission (Tawan): the lane is only 6 m wide, so the lens goes in this much tighter than on the other side ops */
+const INTEL_FOV_MULT = 0.6;
 const DEFAULT_ZOOM_MULT = 0.7;
 const ZOOM_MIN = 0.58;
 const ZOOM_MAX = 0.84;
@@ -635,6 +639,7 @@ export class DroneRenderer {
       lamp.position.copy(lampPos);
       lamp.lookAt(flood.target.position);
       this.scene.add(beam, lamp);
+      this.floodRigs.push({ flood, beam, lamp, home: [tx, tz] });
     }
     // round 23: red hand flares. Lights live in the scene for good (intensity only) like every other light
     {
@@ -938,7 +943,39 @@ export class DroneRenderer {
         }
       });
     }
+    if (this.narrowStreet) quads.push(...this.narrowStreet.quads);
     this.engine.setWorldNav(quads, this.alleys);
+  }
+
+  // ---- what a district's rule puts on the avenue (procedural/districtScene.ts)
+  private narrowStreet: NarrowStreet | null = null;
+  private narrowKey = '';
+  private drumField: DrumField | null = null;
+  /** the GLB avenue stands and its nav grid is baked */
+  private avenueReady = false;
+
+  private syncDistrict() {
+    const e = this.engine;
+    if (!this.avenueReady) return;
+    const op = e.campaign;
+    // it stays up (hidden) while a team is out on a side op
+    const key = op?.rule === 'narrow' ? `${op.zoneId}:${op.mapSeed}` : '';
+    if (key !== this.narrowKey) {
+      this.narrowKey = key;
+      const had = !!this.narrowStreet;
+      this.narrowStreet?.dispose();
+      this.narrowStreet = key ? buildNarrowStreet(op!.mapSeed, this.alleys, this.reg, this.scene, (x, z) => site.get(x, z) !== Cell.Building) : null;
+      if (this.narrowStreet) this.scene.add(this.narrowStreet.group);
+      if (had || this.narrowStreet) this.bakeWorldNav();
+      // the left lamp would burn out the wall of the first house: point it along the front of the FOB instead
+      this.aimFlood(0, this.narrowStreet ? [4, -7.5] : null);
+    }
+    if (this.narrowStreet) this.narrowStreet.group.visible = !e.sideOp;
+    if (e.drums.length && !this.drumField) {
+      this.drumField = new DrumField(this.reg);
+      this.scene.add(this.drumField.group);
+    }
+    this.drumField?.sync(e.sideOp ? [] : e.drums);
   }
 
   private async loadGlbWorld() {
@@ -991,6 +1028,18 @@ export class DroneRenderer {
       }),
       soft(this.heavies.load(), 'large infected'),
       soft(this.turretField.load(), 'turrets'),
+      soft(
+        loadVillageKit().then((k) => {
+          // built when a narrow district starts: have its textures on the GPU before that
+          for (const piece of [...(k?.houses.values() ?? []), ...(k?.props.values() ?? [])])
+            for (const { material } of piece.parts) {
+              const map = (material as THREE.MeshStandardMaterial).map;
+              if (map) this.renderer.initTexture(map);
+            }
+          return k;
+        }),
+        'village'
+      ),
     ]);
     const { city, forest } = ground;
     if (this.disposed) return;
@@ -1023,6 +1072,7 @@ export class DroneRenderer {
     }
     void props;
     this.bakeWorldNav();
+    this.avenueReady = true;
     if (forest) {
       this.envHandles.proceduralTrees.forEach((m) => (m.visible = false));
     }
@@ -1665,6 +1715,7 @@ export class DroneRenderer {
     this.syncFieldObjects();
     this.syncFobUpgrades(realDt);
     this.syncArena(realDt);
+    this.syncDistrict();
     this.syncEnemies();
     this.syncProjectiles();
     this.syncVenom(realDt);
@@ -1800,6 +1851,16 @@ export class DroneRenderer {
   private debrisMatNvg = new THREE.MeshStandardMaterial({ color: 0x1d241e, roughness: 0.9 });
   private blastLight: THREE.PointLight | null = null;
   private fobFloods: THREE.SpotLight[] = [];
+  private floodRigs: { flood: THREE.SpotLight; beam: THREE.Mesh; lamp: THREE.Mesh; home: [number, number] }[] = [];
+  /** turn a wall lamp to another spot on the ground (null = back to its own) */
+  private aimFlood(i: number, spot: [number, number] | null) {
+    const rig = this.floodRigs[i];
+    if (!rig) return;
+    const [x, z] = spot ?? rig.home;
+    rig.flood.target.position.set(x, 0, z);
+    rig.beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), rig.flood.target.position.clone().sub(rig.flood.position).normalize());
+    rig.lamp.lookAt(rig.flood.target.position);
+  }
   private fobBeam!: THREE.ShaderMaterial;
   private flarePool: { light: THREE.PointLight; sprite: THREE.Sprite; id: number; puff: number }[] = [];
 
@@ -3587,9 +3648,10 @@ export class DroneRenderer {
 
     const isM0Cam = so?.arena.kind === 'mission0';
     const baseFov = isM0Cam ? 22.0 : this.currentFovMode === 'NFOV' ? 18.0 : 34.0;
+    const closeUp = so?.mission === 'intel' ? INTEL_FOV_MULT : 1;
     const targetFov = isM0Cam ? 22.0 :
-      THREE.MathUtils.clamp(baseFov * this.zoomMult, 12.0, 44.0);
-    this.currentFov = THREE.MathUtils.damp(this.currentFov, targetFov, 8, dt);
+      THREE.MathUtils.clamp(baseFov * this.zoomMult * closeUp, closeUp < 1 ? 10.0 : 12.0, 44.0);
+    this.currentFov = cut ? targetFov : THREE.MathUtils.damp(this.currentFov, targetFov, 8, dt);
     if (Math.abs(this.camera.fov - this.currentFov) > 0.01) {
       this.camera.fov = this.currentFov;
       this.camera.updateProjectionMatrix();
@@ -3619,7 +3681,14 @@ export class DroneRenderer {
     if (so) {
       // side ops bring contacts in where the player cannot see them
       this.camera.updateMatrixWorld();
-      this.droneViewProj.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+      this.droneViewProj.copy(this.camera.projectionMatrix);
+      if (closeUp < 1) {
+        // the close-up is a crop of the normal frame: contacts still start outside the normal one, not nearer the team
+        const crop = Math.tan(THREE.MathUtils.degToRad(this.currentFov / 2)) / Math.tan(THREE.MathUtils.degToRad(this.currentFov / closeUp / 2));
+        this.droneViewProj.elements[0] *= crop;
+        this.droneViewProj.elements[5] *= crop;
+      }
+      this.droneViewProj.multiply(this.camera.matrixWorldInverse);
       this.engine.setDroneView(this.droneViewProj.elements, camX, camY, camZ);
     }
 

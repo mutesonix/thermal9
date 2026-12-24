@@ -1,7 +1,8 @@
-import { type AttachmentTier } from '../config/balance';
+import { type AttachmentTier, type EnemyTypeId } from '../config/balance';
 import { isOldCallsign, nameForOldSoldier } from './names';
 import { advanceBase, baseEffects, newBase, type BaseState } from './fobBase';
 import type { SideOpId } from './sideops';
+import { DISTRICTS, type DistrictRule } from './districts';
 
 // ============================================================================
 // OPERATION RECLAIM — campaign layer (persists in localStorage 'thermal9.campaign.v1', synced with the account)
@@ -62,7 +63,7 @@ export const MISSIONS: Record<ZoneMission, { code: string; name: string; th: str
     th: 'เก็บข่าวกรอง',
     base: 'salvage',
     brief: 'กวาดซอยหลังเมืองหาเอกสารและฮาร์ดไดรฟ์ที่บอกทางเข้ารัง อยู่รอดจนครบเวลา',
-    reward: 'รู้ทางเข้ารัง: เขตนี้ใช้วันน้อยลง 1 + เห็นจุดอ่อนบอส (ดาเมจใส่บอส +25%)',
+    reward: 'รู้ทางเข้ารัง: เขตนี้ใช้วันน้อยลง 1 (ถ้าถึงวันบอสแล้ว: ศัตรูวันบอส -20%) + เห็นจุดอ่อนบอส (ดาเมจใส่บอส +25%)',
     risk: 2,
   },
   demo: {
@@ -139,6 +140,10 @@ export interface CampaignOp {
   bossCountMult?: number;
   /** intel located the nest boss's weak point: it takes WEAK_POINT_MULT damage */
   weakPoint?: boolean;
+  /** what the district forces on the FOB's defence (districts.ts); null = nothing, missing = an op from an older save */
+  rule?: DistrictRule | null;
+  /** the infected this district is known for */
+  signature?: EnemyTypeId | null;
   /** operator ids killed during this op: they stay dead even if the op is lost (permadeath) */
   kia?: number[];
 }
@@ -232,6 +237,8 @@ export const CAMPAIGN_RULES = {
   HIVE_MISSION_AFTER: 2,
   WEAK_POINT_MULT: 1.25,
   FAILED_DEMO_BOSS_MULT: 1.2,
+  /** intel found right before the boss day (no day left to skip): fewer contacts on it instead */
+  LATE_INTEL_BOSS_MULT: 0.8,
 };
 
 /** what losing a forced mission costs, on top of its reward (shown in the side-op panel) */
@@ -670,6 +677,15 @@ export function zoneBlock(zoneId: number): string | null {
   return null;
 }
 
+/** the first district of a campaign is fought without a forced rule: the player is still learning the FOB */
+export function zoneRule(zoneId: number): DistrictRule | null {
+  const c = getCampaign();
+  const city = getCity();
+  if (!c || !city) return null;
+  const first = !city.zones.some((z) => z.archetype !== 'lz' && c.zones[z.id].everCaptured);
+  return first ? null : DISTRICTS[city.zones[zoneId].archetype]?.rule ?? null;
+}
+
 export function buildOp(zoneId: number): CampaignOp {
   const c = getCampaign()!;
   const z = getCity()!.zones[zoneId];
@@ -693,6 +709,8 @@ export function buildOp(zoneId: number): CampaignOp {
     missions: kind === 'capture' ? z.missions.filter((m) => !s.missionsDone.includes(m)) : [],
     missionsDone: [],
     countMult: 1,
+    rule: zoneRule(zoneId),
+    signature: DISTRICTS[z.archetype]?.signature ?? null,
   };
 }
 

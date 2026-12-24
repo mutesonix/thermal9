@@ -21,10 +21,12 @@ import {
   newCampaign,
   rankIndex,
   zoneBlock,
+  zoneRule,
   type City,
   type CampaignState,
   type Zone,
 } from '../game/campaign';
+import { DISTRICTS, DISTRICT_RULES, SHORT_TH } from '../game/districts';
 
 /**
  * OPERATION RECLAIM — the tactical map (tacmap).
@@ -452,6 +454,7 @@ function DistrictCard({ zone, camp, onLaunch, onClose }: { zone: Zone; camp: Cam
     if (zone.hazard) facts.push(HAZARDS[zone.hazard].th);
   }
   const missions = !ours ? zone.missions : [];
+  const rule = zoneRule(zone.id);
   return (
     <div
       data-guide="map-card"
@@ -469,6 +472,19 @@ function DistrictCard({ zone, camp, onLaunch, onClose }: { zone: Zone; camp: Cam
           <div className="text-[14px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
             {facts.join('  ·  ')}
           </div>
+          {!ours && DISTRICTS[zone.archetype] && (
+            <div className="text-[13px] leading-[1.55] mt-2">
+              {rule && (
+                <div>
+                  <span style={{ color: 'var(--signal-amber)' }}>{DISTRICT_RULES[rule].th}</span>
+                  <span style={{ color: 'var(--text-muted)' }}> · {DISTRICT_RULES[rule].effect}</span>
+                </div>
+              )}
+              <div style={{ color: 'var(--text-muted)' }}>
+                ชุกชุม: <span style={{ color: 'var(--text-main)' }}>{SHORT_TH[DISTRICTS[zone.archetype]!.signature]}</span> · ปืนที่เหมาะ: {DISTRICTS[zone.archetype]!.guns}
+              </div>
+            </div>
+          )}
           {missions.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
               {missions.map((m, i) => {

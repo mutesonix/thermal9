@@ -68,6 +68,14 @@ export function DebriefModal({ snap, engine }: { snap: UISnapshot; engine: GameE
           <TacTile icon="xp" big={`+${d.sharedXp}`} label="XP ทั้งทีม" />
           <TacTile icon="fob" big={`${d.fobHpPct}%`} label="สภาพฐาน" color={d.fobHpPct < 40 ? RED : undefined} />
         </div>
+        {d.district && (d.district.title || d.district.lines.length > 0) && (
+          <div className="tac-up mb-5 short:mb-3 flex items-start gap-3 border-l-2 pl-3 text-[13px] leading-[1.6]" style={{ borderColor: AMBER }}>
+            <span className="min-w-0">
+              {d.district.title && <span style={{ color: AMBER }}>{d.district.title} </span>}
+              {d.district.lines.join(' · ')}
+            </span>
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 short:grid-cols-3 gap-2">
           {d.rows.map((r, i) => {
             const up = r.levelAfter > r.levelBefore;
@@ -354,12 +362,24 @@ export function SideOpResultModal({ snap, engine }: { snap: UISnapshot; engine: 
       <Verdict glyph={<OpGlyph id={r.id} size={48} />} color={o.color} title={o.title} note={o.note} />
       <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll">
         <TacBlock>
-          <div className="grid grid-cols-3 gap-3 py-1">
+          <div className={`grid ${r.salvage > 0 ? 'grid-cols-3' : 'grid-cols-2'} gap-3 py-1`}>
             <TacTile icon="mods" big={r.gained.length} label="ของแต่ง" />
-            <TacTile icon="salvage" big={`+${r.salvage}`} label="Salvage" color={AMBER} />
+            {r.salvage > 0 && <TacTile icon="salvage" big={`+${r.salvage}`} label="Salvage" color={AMBER} />}
             <TacTile icon="soldier" big={r.kia.length} label="เสียทหาร" color={r.kia.length ? RED : undefined} />
           </div>
         </TacBlock>
+        {r.rewards.length > 0 && (
+          <TacBlock title={r.outcome === 'success' ? 'รางวัลภารกิจ' : 'ผลที่ตามมา'}>
+            <ul className="flex flex-col gap-2">
+              {r.rewards.map((t, i) => (
+                <li key={t} className="tac-left flex gap-3 text-[14px] leading-snug" style={{ ['--i' as string]: i + 4 }}>
+                  <Icon name={r.outcome === 'success' ? 'task' : 'close'} size={18} color={r.outcome === 'success' ? OK : RED} />
+                  <span>{t}</span>
+                </li>
+              ))}
+            </ul>
+          </TacBlock>
+        )}
         {people.some((p) => p.names.length > 0) && (
           <TacBlock title="ทีม">
             <ul className="flex flex-col gap-2">
