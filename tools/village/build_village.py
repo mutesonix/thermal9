@@ -1,7 +1,8 @@
 """Builds the Thai neighbourhood of the narrow-alley district with Blender's Python module.
 
     pip install bpy
-    python tools/village/build_village.py <out dir> [house names ... | props] [--fast]
+    python tools/village/build_village.py <out dir> [house names ... | props | set names (districts.py) ...] [--fast]
+    or, with an installed Blender: blender -b -P tools/village/build_village.py -- <out dir> ...
 
 Writes one <house>.glb per house and props.glb (one node per prop), each with a baked colour texture, plus the
 editable .blend files with procedural paint and a studio picture. --fast skips the bake, to check shapes."""
@@ -14,12 +15,14 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from districts import SETS  # noqa: E402
 from houses import HOUSES, PROPS  # noqa: E402
 
-args = [a for a in sys.argv[1:] if not a.startswith('--')]
+args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]  # after blender -b -P <this> --
+args = [a for a in args if not a.startswith('--')]
 FAST = '--fast' in sys.argv
 OUT = os.path.abspath(args[0])
-NAMES = args[1:] or [*HOUSES, 'props']
+NAMES = args[1:] or [*HOUSES, 'props', *SETS]
 SIZE = 2048
 os.makedirs(OUT, exist_ok=True)
 
@@ -63,6 +66,16 @@ PAINT = {
     'rubber': ((0.015, 0.015, 0.015), (0.04, 0.04, 0.04), 'flat', None, 0),
     'dark': ((0.012, 0.012, 0.012), (0.03, 0.03, 0.03), 'flat', None, 0),
     'glass': ((0.018, 0.022, 0.026), (0.06, 0.07, 0.08), 'flat', None, 0),
+    # districts.py
+    'yellow': ((0.24, 0.17, 0.035), (0.40, 0.29, 0.06), 'flat', None, 0.35),
+    'red': ((0.17, 0.03, 0.022), (0.27, 0.05, 0.035), 'flat', None, 0.2),
+    'olive': ((0.07, 0.078, 0.05), (0.14, 0.15, 0.10), 'flat', None, 0.45),
+    'bag': ((0.17, 0.14, 0.095), (0.32, 0.27, 0.19), 'flat', None, 0.2),
+    'cont': ((0.10, 0.085, 0.075), (0.24, 0.20, 0.175), 'streak', None, 0.35),
+    'cont_b': ((0.05, 0.07, 0.085), (0.11, 0.15, 0.18), 'streak', None, 0.35),
+    'cont_c': ((0.24, 0.235, 0.22), (0.38, 0.375, 0.355), 'streak', None, 0.35),
+    'hull': ((0.035, 0.045, 0.055), (0.08, 0.095, 0.11), 'streak', None, 0.55),
+    'flesh': ((0.14, 0.055, 0.045), (0.36, 0.17, 0.13), 'plaster', None, 0.3),
     'brass': ((0.3, 0.2, 0.07), (0.45, 0.32, 0.12), 'flat', None, 0),
 }
 
@@ -339,10 +352,13 @@ for name in NAMES:
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'
     sc.cycles.device = 'CPU'
-    kits = [f() for f in PROPS.values()] if name == 'props' else [HOUSES[name]()]
+    kits = [f() for f in (PROPS if name == 'props' else SETS.get(name) or {name: HOUSES[name]}).values()]
     objs = [make_object(k) for k in kits]
-    for i, o in enumerate(objs):  # apart, so that they do not shade each other
-        o.location.x = i * 3.2
+    x = 0.0
+    for o in objs:  # apart, so that they do not shade each other
+        lo, hi = min(v[0] for v in o.bound_box), max(v[0] for v in o.bound_box)
+        o.location.x = x - lo if name in SETS else x
+        x += hi - lo + max(1.5, o.dimensions.z * 0.35) if name in SETS else 3.2
     bpy.context.view_layer.update()
     for o in objs:
         print(f'[{name}] {o.name} {[round(x, 2) for x in o.dimensions]} {sum(len(p.vertices) - 2 for p in o.data.polygons)} tris', flush=True)

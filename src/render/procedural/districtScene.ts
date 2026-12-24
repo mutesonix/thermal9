@@ -5,10 +5,11 @@ import { NARROW, type FuelDrum } from '../../game/districts';
 import type { Alley } from '../../game/nav';
 import type { MaterialRegistry } from '../thermalShaders';
 import { arenaTextures, boxProjectUVs, detailedPair } from './arenaTextures';
+import { Stage, getDistrictKit } from './districtKit';
 import { skin } from './streetDetail';
 import { DressingBuilder } from './streetDressing';
 import type { StreetPlacement } from './streetKit';
-import { getVillageKit, HOUSE_PLOT, PORCH, type HouseId, type PropId } from './villageKit';
+import { getVillageKit, HOUSE_PLOT, PORCH, type HouseId } from './villageKit';
 
 // What a district's rule puts on the FOB avenue (game/districts.ts): the narrow alley's old neighbourhood, and the
 // industrial estate's fuel drums. Built when the district starts, gone when it ends.
@@ -20,12 +21,15 @@ export interface NarrowStreet {
   dispose: () => void;
 }
 
-/** the neighbourhood stands on this strip, either side of the lane; the avenue's own dressing is cleared off it */
-const STRIP = { x0: NARROW.ROAD_HALF_W - 0.35, x1: 23.5, z0: -127, z1: -7.6 };
-const FRONT_X = NARROW.ROAD_HALF_W + PORCH;
+/** how much of the avenue a district builds over, from its far end to just in front of the FOB wall */
+export const STRIP = { z0: -127, z1: -7.6 };
+const DRESSING = /^(Fortifications.*|GlbVehicles|GlbStreetProps|SceneDressing|FobStreetDressing)$/;
 
-/** Hide what the avenue has standing on the strip (wrecks, barriers, lamps, bins, power lines); returns the undo */
-function clearStrip(scene: THREE.Scene): () => void {
+/**
+ * Hide what the avenue has standing where `inside` says (wrecks, barriers, lamps, bins, power lines); returns the undo.
+ * `flat`: the marks, paper and patches lying on the old road go as well, for a district that lays its own.
+ */
+export function clearAvenue(scene: THREE.Scene, inside: (x: number, z: number) => boolean, groups = DRESSING, flat = false): () => void {
   const undo: (() => void)[] = [];
   const m = new THREE.Matrix4();
   const box = new THREE.Box3();
@@ -33,12 +37,13 @@ function clearStrip(scene: THREE.Scene): () => void {
   const gone = new THREE.Matrix4().makeScale(0, 0, 0);
   const inStrip = () => {
     box.getCenter(c);
+    if (flat) return box.max.x - box.min.x < 200 && inside(c.x, c.z);
     // sheets of ground, paper and paint stay; so does what hangs overhead
     if (box.max.y - box.min.y < 0.35 || box.max.x - box.min.x > 40 || box.max.z - box.min.z > 40) return false;
-    return Math.abs(c.x) > STRIP.x0 && Math.abs(c.x) < STRIP.x1 && c.z > STRIP.z0 && c.z < STRIP.z1;
+    return inside(c.x, c.z);
   };
   for (const top of scene.children) {
-    if (!/^(Fortifications.*|GlbVehicles|GlbStreetProps|SceneDressing|FobStreetDressing)$/.test(top.name)) continue;
+    if (!groups.test(top.name)) continue;
     top.updateMatrixWorld(true);
     top.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -87,13 +92,16 @@ const DETAIL = { detail: 0.95, detailMid: 0.12 };
  * The drone's usual seat looks over the right-hand (+x) roofs, so that side is kept to one storey: taller houses
  * there would hide the lane.
  */
-export function buildNarrowStreet(seed: number, alleys: readonly Alley[], reg: MaterialRegistry, scene: THREE.Scene, free: (x: number, z: number) => boolean): NarrowStreet {
+export function buildNarrowStreet(seed: number, alleys: readonly Alley[], reg: MaterialRegistry, scene: THREE.Scene, free: (x: number, z: number) => boolean, ROAD = NARROW.ROAD_HALF_W): NarrowStreet {
+  // the same old neighbourhood on a street of the usual width, when the district does not force the narrow one
+  const FRONT_X = ROAD + PORCH;
   const R = rng(seed ^ 0x5a1e);
   const B = new DressingBuilder(reg, 'DistrictStreet');
   const quads: number[][] = [];
   const kit = getVillageKit();
   if (!kit) return { group: B.group, quads, dispose: () => B.dispose() };
-  const restore = clearStrip(scene);
+  const restore = clearAvenue(scene, (x, z) => Math.abs(x) > Math.min(ROAD - 0.35, 6.4) && Math.abs(x) < ROAD + 16.8 && z > STRIP.z0 && z < STRIP.z1);
+  const S = new Stage(B);
   const rect = (x0: number, x1: number, z0: number, z1: number) => quads.push([x0, z0, x1, z0, x1, z1, x0, z1]);
   const placed: StreetPlacement[] = [];
   const mouth = (side: number, z0: number, z1: number, pad: number) => alleys.some((a) => a.side === side && z1 > a.z - a.halfW - pad && z0 < a.z + a.halfW + pad);
@@ -135,7 +143,14 @@ export function buildNarrowStreet(seed: number, alleys: readonly Alley[], reg: M
   row(-1, FRONT_X, ['wood2a', 'wood2b', 'shop2', 'yard1', 'tin1b'], ['wood2a', 'tin1a', 'wood2b'], true);
   row(1, FRONT_X, ['tin1a', 'tin1b', 'yard1'], ['tin1a', 'yard1'], true);
   row(-1, FRONT_X + 9.9, ['shop3', 'shop2', 'wood2b', 'tin1a'], ['shop2', 'shop3'], false);
-  row(1, FRONT_X + 8.7, ['tin1a', 'tin1b', 'wood2a'], [], false);
+  // behind the right-hand shops the market itself: rows of tents and patched tarpaulins, low enough to see over
+  if (getDistrictKit())
+    for (let z = STRIP.z1 - 2; z > STRIP.z0 + 3; z -= 3.5)
+      for (let x = FRONT_X + 10.6; x < FRONT_X + 27; x += 3.5) {
+        if (mouth(1, z - 1.7, z + 1.7, 0.6) || !free(x - 1.6, z) || !free(x + 1.6, z) || R.chance(0.12)) continue;
+        S.put('tent', x, z, Math.floor(R.range(0, 4)) * (Math.PI / 2) + R.range(-0.05, 0.05), { temp: 0.2 + 0.02 * Math.floor(R.range(0, 3)) });
+      }
+  else row(1, FRONT_X + 8.7, ['tin1a', 'tin1b', 'wood2a'], [], false);
 
   // ---- the houses stand wall to wall as far as the infected are concerned: between two alley mouths nobody gets
   // through, so nobody wanders along the back yards out of sight. What no house fills is fenced off.
@@ -143,13 +158,13 @@ export function buildNarrowStreet(seed: number, alleys: readonly Alley[], reg: M
   for (const side of [-1, 1]) {
     const shut = (z0: number, z1: number) => {
       if (z1 - z0 < 0.3) return;
-      const xs = [side * NARROW.ROAD_HALF_W, side * 56]; // as far out as the alleys reach
+      const xs = [side * ROAD, side * 56]; // as far out as the alleys reach
       rect(Math.min(...xs), Math.max(...xs), z0, z1);
       let top = z1;
       for (const [a, b] of [...built[side].filter(([, b]) => b > z0 && b <= z1 + 0.01), [z0, z0] as [number, number]]) {
         const len = top - b;
         const n = Math.ceil(len / 2);
-        if (len > 0.7 && fence) for (let i = 0; i < n; i++) placed.push({ piece: fence, x: side * (NARROW.ROAD_HALF_W + 0.35), z: top - ((i + 0.5) * len) / n, yaw: yawOf(side) + R.range(-0.03, 0.03), temp: 0.23, ...DETAIL });
+        if (len > 0.7 && fence) for (let i = 0; i < n; i++) placed.push({ piece: fence, x: side * (ROAD + 0.35), z: top - ((i + 0.5) * len) / n, yaw: yawOf(side) + R.range(-0.03, 0.03), temp: 0.23, ...DETAIL });
         top = a;
       }
     };
@@ -162,7 +177,7 @@ export function buildNarrowStreet(seed: number, alleys: readonly Alley[], reg: M
   }
 
   // ---- poles with their web of cables; props keep off them and off the alley mouths
-  const poleX = NARROW.ROAD_HALF_W - 0.3;
+  const poleX = ROAD - 0.3;
   const poles: Record<string, THREE.Vector3[]> = { '-1': [], '1': [] };
   const pole = kit.props.get('pole');
   for (const side of [-1, 1] as const)
@@ -211,7 +226,9 @@ export function buildNarrowStreet(seed: number, alleys: readonly Alley[], reg: M
   }
 
   // ---- what stands along the house fronts
-  const PROPS: [PropId, number, number, number][] = [
+  const PROPS: [string, number, number, number][] = [
+    ['tuktuk', 2, 1.45, 0.66],
+    ...(ROAD > 9 ? ([['pickup_rack', 1.2, 2.7, 1], ['songthaew', 1, 2.8, 1], ['tent', 2, 1.6, 1.55], ['tarp', 1.6, 3.1, 1.6]] as [string, number, number, number][]) : []),
     // piece, weight, half length along the street, half width
     ['bike', 5, 1.0, 0.36],
     ['cart', 2, 1.25, 0.5],
@@ -228,27 +245,28 @@ export function buildNarrowStreet(seed: number, alleys: readonly Alley[], reg: M
     while (z > STRIP.z0 + 4) {
       let pick = R.next() * total;
       const [id, , len, half] = PROPS.find((p) => (pick -= p[1]) <= 0) ?? PROPS[0];
-      const piece = kit.props.get(id);
+      const piece = S.piece(id);
       const zc = z - len;
       if (!piece || (id === last && id !== 'bike') || mouth(side, zc - len, zc + len, 1.6) || poles[side].some((p) => Math.abs(p.z - zc) < len + 0.35)) {
         z -= 0.8;
         continue;
       }
       last = id;
-      const x = side * (NARROW.ROAD_HALF_W - 0.1 - half);
+      const x = side * (ROAD - 0.1 - half);
       // bikes stand slantwise to the wall, now and then one has fallen over
       const fallen = id === 'bike' && R.chance(0.15);
-      const yaw = id === 'bike' ? (R.chance(0.5) ? 0 : Math.PI) + R.range(-0.35, 0.35) : id === 'shrine' ? yawOf(side) : (side > 0 ? Math.PI : 0) + R.range(-0.1, 0.1);
+      const yaw = id === 'bike' ? (R.chance(0.5) ? 0 : Math.PI) + R.range(-0.35, 0.35) : id === 'shrine' || id === 'tarp' ? yawOf(side) : (side > 0 ? Math.PI : 0) + R.range(-0.1, 0.1);
       placed.push({ piece, x, z: zc, yaw, y: fallen ? 0.2 : 0, tiltZ: fallen ? 1.35 : 0, temp: id === 'bike' ? 0.32 : id === 'cart' ? 0.28 : 0.25, ...DETAIL, ...(id === 'stall' ? { detail: 0.6 } : {}) });
       rect(x - half, x + half, zc - len, zc + len);
       z -= len * 2 + (R.chance(0.6) ? R.range(0.1, 0.5) : R.range(0.8, 2.5));
     }
   }
+  S.flush();
   for (const m of B.pieces(placed)) m.frustumCulled = true;
 
   // ---- the soi is paved in concrete panels cast at different times, worn joints between them
   const panels: number[][][] = [[], [], []];
-  const half = NARROW.ROAD_HALF_W - 0.72;
+  const half = ROAD - 0.72;
   for (let z = STRIP.z1 + 1.2; z > STRIP.z0; ) {
     const len = R.range(3.6, 5.2);
     for (const side of [-1, 1]) panels[Math.floor(R.range(0, 3))].push([(side * half) / 2, 0.012, z - len / 2, R.range(-0.004, 0.004), half - 0.09, 0.03, len - 0.1]);
@@ -259,7 +277,7 @@ export function buildNarrowStreet(seed: number, alleys: readonly Alley[], reg: M
   // ---- the covered drain along both kerbs: slabs, some askew, some missing
   const slabs: number[][] = [];
   for (const side of [-1, 1])
-    for (let z = STRIP.z1; z > STRIP.z0; z -= 1.02) if (R.chance(0.94)) slabs.push([side * (NARROW.ROAD_HALF_W - 0.36), 0.03, z, R.range(-0.03, 0.03), 0.62, 0.07, 0.97, R.range(-0.02, 0.02), 0]);
+    for (let z = STRIP.z1; z > STRIP.z0; z -= 1.02) if (R.chance(0.94)) slabs.push([side * (ROAD - 0.36), 0.03, z, R.range(-0.03, 0.03), 0.62, 0.07, 0.97, R.range(-0.02, 0.02), 0]);
   B.instances(new THREE.BoxGeometry(1, 1, 1), skin(B.pair('drain', { temp: 0.19, nvgColor: 0x44463f, noiseScale: 1.4, noiseAmp: 0.06 }), 'sidewalk_tiles', 3, 0.2, 0.51), slabs);
 
   return {
