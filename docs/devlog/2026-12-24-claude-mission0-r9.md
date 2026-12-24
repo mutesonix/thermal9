@@ -20,3 +20,7 @@
 ## Not done / open
 - The impact explosion's volumetric fireball (shared explosion FX, tuned in the FX Editor) is still lumpy; not changed here.
 - Frame rate on a real GPU not measured.
+
+## Follow-up: the empty patch by the store (Tawan, 2026-12-25)
+- Cause: the river's water plane sat at y −0.35, under the street ground that has covered the whole map since the city-kit streets, so the river showed as bare ground. The water now lies just above it (`WY` in `mission0Decor.ts`), with a canvas ripple texture.
+- The stretch between the car park and the store now has a wooden pier with a sala and a Thai name board, a river bus and long-tail boats tied up (bobbing), one capsized, one burning with smoke, water hyacinth rafts and floating rubbish.

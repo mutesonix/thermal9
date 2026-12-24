@@ -206,12 +206,17 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   };
   const dummy = new THREE.Object3D();
   const R = rng(0x0d0a0);
+  let riverBob: { o: THREE.Object3D; y: number; ph: number; roll: number }[] = [];
+  const riverFires: THREE.Vector3[] = [];
+  let riverSmoke = 0;
 
   // ------------------------------------------------------------------ river + far bank
   {
     // the river runs from the multi-storey car park (z 13) south past the LZ
     const water = addMesh(new THREE.PlaneGeometry(40, 120).rotateX(-Math.PI / 2), reg.createDualMaterial({ temp: 0.08, nvgColor: 0x0b161c, noiseScale: 0.6, noiseAmp: 0.03, solar: 0.01, roughness: 0.15, metalness: 0.3 }));
-    water.position.set(M0.riverX + 20.3, -0.35, -47);
+    // just above the street ground, which runs under the whole map since the city-kit streets (it hid the river)
+    const WY = 0.02;
+    water.position.set(M0.riverX + 20.3, WY, -47);
     // embankment drop from the parapet to the water
     const bank = addMesh(new THREE.BoxGeometry(1.2, 0.9, 30), pairFor(0.2, 0x353a34));
     bank.position.set(M0.riverX + 0.85, -0.2, 0);
@@ -223,6 +228,208 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
       const b = addMesh(new THREE.BoxGeometry(w, h, 8 + r() * 6), pairFor(0.2 + r() * 0.05, 0x22261f));
       b.position.set(M0.riverX + 44 + r() * 6, h / 2 - 0.3, 54 - i * 11.5 - r() * 3);
       b.castShadow = true;
+    }
+
+    // ripples on the water, so it reads as a river and not a slab (Tawan, round 9: "what is this empty patch?")
+    {
+      const c = document.createElement('canvas');
+      c.width = c.height = 256;
+      const g = c.getContext('2d')!;
+      g.fillStyle = '#808080';
+      g.fillRect(0, 0, 256, 256);
+      const rr = rng(4242);
+      for (let i = 0; i < 220; i++) {
+        const v = rr() < 0.5 ? 150 + rr() * 70 : 40 + rr() * 50;
+        g.strokeStyle = `rgba(${v},${v},${v},${0.35 + rr() * 0.4})`;
+        g.lineWidth = 1 + rr() * 2.5;
+        const x = rr() * 256;
+        const y = rr() * 256;
+        const l = 10 + rr() * 40;
+        g.beginPath();
+        g.moveTo(x - l / 2, y);
+        g.quadraticCurveTo(x, y + (rr() - 0.5) * 6, x + l / 2, y);
+        g.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      extraTextures.push(tex);
+      const u = (water.material as THREE.ShaderMaterial).uniforms;
+      if (u?.uDetailMap) {
+        u.uDetailMap.value = tex;
+        u.uDetailAmp.value = 0.12;
+        u.uDetailMid.value = 0.5;
+        u.uDetailWorld.value = 7;
+        u.uDetailBreak.value = 1;
+      }
+    }
+
+    // the stretch of river between the car park and the store: a Chao Phraya-style pier with a sala, a river bus
+    // and long-tail boats tied up, one capsized, water hyacinth and rubbish drifting down
+    const wood = pairFor(0.19, 0x3e3a30, 0.07);
+    const woodDark = pairFor(0.16, 0x2c2a24, 0.07);
+    const hull = pairFor(0.17, 0x3a3e3a, 0.05);
+    const hullWarm = pairFor(0.24, 0x4a4e48, 0.05);
+    const tin = pairFor(0.18, 0x4a4d48, 0.05);
+    const px = M0.riverX + 0.6;
+    // deck on posts, just under the parapet's top
+    const deck = addMesh(new THREE.BoxGeometry(8.4, 0.18, 4), wood);
+    deck.position.set(px + 4.2, WY + 0.4, 3);
+    deck.receiveShadow = true;
+    const boards = instanced(new THREE.BoxGeometry(0.06, 0.03, 4), woodDark, 24);
+    for (let i = 0; i < 24; i++) {
+      dummy.position.set(px + 0.2 + i * 0.35, WY + 0.505, 3);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      boards.setMatrixAt(i, dummy.matrix);
+    }
+    const posts = instanced(new THREE.CylinderGeometry(0.14, 0.16, 1.6, 6), woodDark, 10, true);
+    for (let i = 0; i < 10; i++) {
+      dummy.position.set(px + 0.6 + (i % 5) * 1.9, WY - 0.3, i < 5 ? 1.1 : 4.9);
+      dummy.updateMatrix();
+      posts.setMatrixAt(i, dummy.matrix);
+    }
+    // the sala at the end: four posts, a Thai gable of tin, a name board towards the drone
+    const salaX = px + 6.4;
+    const salaPosts = instanced(new THREE.BoxGeometry(0.16, 2.6, 0.16), wood, 4, true);
+    [[-1.5, -1.6], [1.5, -1.6], [-1.5, 1.6], [1.5, 1.6]].forEach(([dx, dz], i) => {
+      dummy.position.set(salaX + dx, WY + 1.8, 3 + dz);
+      dummy.updateMatrix();
+      salaPosts.setMatrixAt(i, dummy.matrix);
+    });
+    for (const sd of [-1, 1]) {
+      const slope = addMesh(new THREE.BoxGeometry(4.2, 0.06, 2.3), tin);
+      slope.position.set(salaX, WY + 3.5, 3 + sd * 1.0);
+      slope.rotation.x = sd * 0.55;
+      slope.castShadow = true;
+    }
+    const ridge = addMesh(new THREE.BoxGeometry(4.4, 0.12, 0.2), woodDark);
+    ridge.position.set(salaX, WY + 4.07, 3);
+    {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 128;
+      const draw = () => {
+        const g = c.getContext('2d')!;
+        g.fillStyle = '#1a1a1a';
+        g.fillRect(0, 0, 512, 128);
+        g.fillStyle = '#f0f0f0';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.font = 'bold 64px "MiSans Thai", sans-serif';
+        g.fillText('ท่าเรือ นครหลวง', 256, 66);
+        tex.needsUpdate = true;
+      };
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      extraTextures.push(tex);
+      draw();
+      document.fonts?.ready.then(() => alive && draw());
+      const pair = reg.createDualMaterial({ temp: 0.26, nvgColor: 0xffffff, noiseAmp: 0.01, solar: 0 });
+      pair.thermal.uniforms.uDetailMap.value = tex;
+      pair.thermal.uniforms.uDetailAmp.value = 0.4;
+      pair.thermal.uniforms.uDetailMid.value = 0.5;
+      pair.nvg.map = tex;
+      pair.nvg.needsUpdate = true;
+      const board = addMesh(new THREE.PlaneGeometry(3.4, 0.85), pair);
+      board.position.set(salaX, WY + 2.9, 3 - 1.7);
+      board.rotation.y = Math.PI;
+    }
+    // a boat hull: a box pinched to a point at the bow, the bow raised, open on top
+    const boatGeo = (len: number, beam: number, depth: number, rise: number) => {
+      const g = new THREE.BoxGeometry(beam, depth, len, 2, 1, 12);
+      const p = g.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < p.count; i++) {
+        const t = p.getZ(i) / len + 0.5; // 0 stern, 1 bow
+        const pinch = t > 0.7 ? 1 - ((t - 0.7) / 0.3) ** 1.4 * 0.95 : t < 0.08 ? 0.85 + t * 1.8 : 1;
+        const bottom = p.getY(i) < 0;
+        p.setX(i, p.getX(i) * pinch * (bottom ? 0.7 : 1));
+        p.setY(i, p.getY(i) + (t > 0.6 ? ((t - 0.6) / 0.4) ** 2 * rise : 0));
+      }
+      g.computeVertexNormals();
+      return g;
+    };
+    const bob: { o: THREE.Object3D; y: number; ph: number; roll: number }[] = [];
+    const boat = (x: number, z: number, yaw: number, len: number, warm: boolean, capsized = false, burning = false) => {
+      const grp = new THREE.Group();
+      const h = addMesh(boatGeo(len, len * 0.16, 0.55, 0.6), burning ? pairFor(0.55, 0x2a2622, 0.12) : warm ? hullWarm : hull, grp);
+      h.castShadow = true;
+      if (capsized) h.rotation.z = Math.PI * 0.92;
+      else {
+        // the long-tail: engine on a pivot at the stern, the shaft trailing into the water
+        const eng = addMesh(new THREE.BoxGeometry(0.5, 0.45, 0.8), warm ? pairFor(0.42, 0x5a5a52) : pairFor(0.26, 0x4a4a44), grp);
+        eng.position.set(0, 0.45, -len / 2 + 0.2);
+        const shaft = addMesh(new THREE.CylinderGeometry(0.04, 0.04, 3.2, 5), woodDark, grp);
+        shaft.position.set(0, 0.1, -len / 2 - 1.2);
+        shaft.rotation.x = Math.PI / 2 - 0.25;
+        for (let k = 0; k < 3; k++) {
+          const seat = addMesh(new THREE.BoxGeometry(len * 0.15, 0.05, 0.3), wood, grp);
+          seat.position.set(0, 0.2, -len * 0.25 + k * len * 0.2);
+        }
+      }
+      grp.position.set(x, WY + (capsized ? 0.12 : 0.18), z);
+      grp.rotation.y = yaw;
+      root.add(grp);
+      bob.push({ o: grp, y: grp.position.y, ph: x * 1.7 + z, roll: 0 });
+      if (burning) riverFires.push(new THREE.Vector3(x, WY + 0.7, z));
+    };
+    boat(px + 2.2, 7.4, 0.12, 7.5, false);
+    boat(px + 4.6, -1.4, -0.08, 8, true);
+    boat(px + 10, 10.6, 0.6, 7, false, true);
+    // one burning where the drone over the avenue sees it, smoke drifting off it
+    boat(px + 3.4, 11, -0.3, 7, true, false, true);
+    // the river bus: long, low, a cabin roof on posts, tied up along the pier head
+    {
+      const grp = new THREE.Group();
+      const len = 13;
+      const h = addMesh(boatGeo(len, 2.9, 0.9, 0.7), hull, grp);
+      h.castShadow = true;
+      const roof = addMesh(new THREE.BoxGeometry(2.6, 0.1, len * 0.62), tin, grp);
+      roof.position.set(0, 2.05, -0.6);
+      roof.castShadow = true;
+      const cabin = addMesh(new THREE.BoxGeometry(2.7, 0.55, len * 0.6), pairFor(0.2, 0x40443e), grp);
+      cabin.position.set(0, 0.62, -0.6);
+      const windows = addMesh(new THREE.BoxGeometry(2.72, 0.5, len * 0.58), pairFor(0.11, 0x101412), grp);
+      windows.position.set(0, 1.35, -0.6);
+      grp.position.set(salaX + 3.6, WY + 0.3, 3.2);
+      root.add(grp);
+      bob.push({ o: grp, y: grp.position.y, ph: 0.4, roll: 0 });
+    }
+    riverBob = bob;
+    // water hyacinth rafts and floating rubbish (a little warmer than the water, so they show against it)
+    const weedSpots: [number, number, number][] = [];
+    const rr = rng(911);
+    while (weedSpots.length < 34) {
+      const x = M0.riverX + 1.5 + rr() * 38;
+      const z = -3.5 + rr() * 16;
+      if (x < px + 18 && z > -3 && z < 9.5) continue; // the pier, the boats tied to it
+      weedSpots.push([x, z, 0.6 + rr() * 1.6]);
+    }
+    const weed = instanced(new THREE.IcosahedronGeometry(0.5, 1), pairFor(0.19, 0x2c3a2a, 0.1), weedSpots.length * 4);
+    let wn = 0;
+    for (const [x, z, s] of weedSpots)
+      for (let k = 0; k < 4; k++) {
+        dummy.position.set(x + (rr() - 0.5) * s * 1.6, WY + 0.03, z + (rr() - 0.5) * s * 1.6);
+        dummy.rotation.set(0, rr() * 3, 0);
+        dummy.scale.set(s * (0.8 + rr() * 0.6), 0.1, s * (0.6 + rr() * 0.6));
+        dummy.updateMatrix();
+        weed.setMatrixAt(wn++, dummy.matrix);
+      }
+    weed.count = wn;
+    const junk = instanced(new THREE.BoxGeometry(1, 1, 1), pairFor(0.21, 0x6a6c66, 0.05), 40);
+    for (let i = 0; i < 40; i++) {
+      const x = M0.riverX + 1 + rr() * 39;
+      const z = -3.8 + rr() * 16.5;
+      const s = 0.2 + rr() * 0.5;
+      dummy.position.set(x, WY + 0.05, z);
+      dummy.rotation.set(rr() * 0.4, rr() * 3, rr() * 0.4);
+      dummy.scale.set(s, s * 0.4, s * (0.6 + rr()));
+      dummy.updateMatrix();
+      junk.setMatrixAt(i, dummy.matrix);
+    }
+    for (const m of [boards, posts, salaPosts, weed, junk]) {
+      m.instanceMatrix.needsUpdate = true;
+      m.computeBoundingSphere();
     }
   }
 
@@ -1380,6 +1587,17 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
       const now = performance.now();
       const rdt = Math.min(0.06, Math.max(0, (now - lastNow) / 1000));
       lastNow = now;
+
+      // ---- boats riding the swell
+      for (const b of riverBob) {
+        b.o.position.y = b.y + Math.sin(elapsed * 0.9 + b.ph) * 0.05;
+        b.o.rotation.z = Math.sin(elapsed * 0.7 + b.ph * 1.3) * 0.03;
+      }
+      riverSmoke += dt;
+      if (riverSmoke > 0.12) {
+        riverSmoke = 0;
+        for (const p of riverFires) f.spawnPuff(p.x + (Math.random() - 0.5) * 2.5, p.y, p.z + (Math.random() - 0.5) * 2.5, 'plume');
+      }
 
       // ---- lights
       const pulse = Math.sin(elapsed * 14);
