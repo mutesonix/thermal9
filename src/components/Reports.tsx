@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { ATTACHMENTS, ATTACHMENT_BY_ID, ATTACHMENT_TIERS, CLASS_STYLE, SLOT_LABELS, TIER_ORDER, WEAPON_BY_ID } from '../config/balance';
 import { ClassIcon } from '../art/classIcon';
-import { OpGlyph } from '../art/opGlyphs';
+import { OpGlyph, OpIcon } from '../art/opGlyphs';
+import { CONDITIONS } from '../game/conditions';
 import { DoctrineBadgeSvg, OperatorPortraitSvg, WeaponCardSvg } from '../art/tacticalSvg';
 import { Icon, type IconName } from '../art/uiIcons';
 import { getCampaign } from '../game/campaign';
@@ -144,18 +145,22 @@ export function DebriefModal({ snap, engine }: { snap: UISnapshot; engine: GameE
 export function AirdropModal({ snap, engine }: { snap: UISnapshot; engine: GameEngine }) {
   const [sel, setSel] = useState<string | null>(null);
   const drop = snap.pendingAirdrop;
-  if (!drop) return null;
+  if (!drop || snap.lastSideOpResult) return null; // a mission's result comes first
   const picked = drop.choices.find((c) => c.id === sel) ?? null;
   return (
     <TacFrame size="lg" z={50} label="กล่องรางวัล">
-      <TacBar title="Airdrop" sub={drop.isMajorBoss ? 'รางวัลล้มบอสใหญ่' : 'รางวัลล้มมินิบอส'} />
+      <TacBar title={drop.mission ? 'Mission reward' : 'Airdrop'} sub={drop.mission ? 'รางวัลภารกิจ' : drop.isMajorBoss ? 'รางวัลล้มบอสใหญ่' : 'รางวัลล้มมินิบอส'} />
       <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll px-3 sm:px-5 py-4 short:py-2">
-        <div className="tp-display tac-wipe text-[28px] short:text-[20px] !leading-[1.2]">เลือกรางวัล 1 ชิ้น</div>
+        <div className="tp-display tac-wipe text-[28px] short:text-[20px] !leading-[1.2]">{drop.mission ? 'เลือกรางวัล 1 ใบ' : 'เลือกรางวัล 1 ชิ้น'}</div>
+        {drop.mission?.upgraded && (
+          <div className="text-[13px] mt-1" style={{ color: AMBER }}>เงื่อนไขเสริมทำให้การ์ดดีขึ้น 1 ขั้น</div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-4 short:mt-2">
           {drop.choices.map((c, i) => {
             const on = sel === c.id;
             const part = c.attachmentId ? (ATTACHMENT_BY_ID[c.attachmentId] ?? ATTACHMENTS.find((a) => a.id === c.attachmentId)) : null;
-            const kind: [IconName, string] = c.weaponId ? ['gun', 'ปืน'] : part ? [`slot-${part.slot}`, SLOT_LABELS[part.slot].th] : ['doctrine', 'ผลถาวรทั้งทีม'];
+            const kind: [IconName, string] = c.weaponId ? ['gun', 'ปืน'] : part ? [`slot-${part.slot}`, SLOT_LABELS[part.slot].th] : c.category === 'SUPPLY' ? ['salvage', 'เสบียง'] : c.category === 'PERSONNEL' ? [c.heal ? 'medkit' : 'xp', 'กำลังพล'] : ['doctrine', 'ผลถาวรทั้งทีม'];
+            if (drop.mission && part) kind[1] = `อาวุธ · ${ATTACHMENT_TIERS[part.tier].th}`;
             const gun = c.weaponId ? WEAPON_BY_ID[c.weaponId] : null;
             return (
               <button key={c.id} type="button" aria-pressed={on} onClick={() => setSel(c.id)} className="tp-item tp-reveal p-4 short:p-2.5 flex flex-col" style={{ ['--i' as string]: i, borderColor: on ? AMBER : undefined, background: on ? 'var(--signal-amber-bg)' : undefined }}>
@@ -167,6 +172,10 @@ export function AirdropModal({ snap, engine }: { snap: UISnapshot; engine: GameE
                     <WeaponCardSvg weaponId={c.weaponId} optic={snap.optic} className="w-full h-[96px] short:h-[58px]" />
                   ) : part ? (
                     <PartArt def={part} className="h-[96px] short:h-[58px]" />
+                  ) : c.category === 'SUPPLY' || c.category === 'PERSONNEL' ? (
+                    <span className="flex items-center justify-center h-[96px] short:h-[58px]" style={{ color: AMBER }}>
+                      <Icon name={kind[0]} size={64} strokeWidth={1} />
+                    </span>
                   ) : (
                     <DoctrineBadgeSvg kind={c.doctrineId ?? 'default'} optic={snap.optic} className="w-full h-[96px] short:h-[58px]" />
                   )}
@@ -198,7 +207,7 @@ export function AirdropModal({ snap, engine }: { snap: UISnapshot; engine: GameE
       </div>
       <Foot>
         <TacGo icon="storage" disabled={!picked} onClick={() => picked && (setSel(null), engine.claimAirdrop(picked.id))} className="w-full sm:w-auto sm:min-w-[260px]">
-          {picked ? 'รับชิ้นนี้' : 'แตะเลือก 1 ชิ้น'}
+          {drop.mission ? (picked ? 'รับรางวัลนี้' : 'แตะเลือก 1 ใบ') : picked ? 'รับชิ้นนี้' : 'แตะเลือก 1 ชิ้น'}
         </TacGo>
       </Foot>
     </TacFrame>
@@ -368,6 +377,27 @@ export function SideOpResultModal({ snap, engine }: { snap: UISnapshot; engine: 
             <TacTile icon="soldier" big={r.kia.length} label="เสียทหาร" color={r.kia.length ? RED : undefined} />
           </div>
         </TacBlock>
+        {r.conditions.ids.length > 0 && (
+          <TacBlock title="เงื่อนไขคืนนี้">
+            <ul className="flex flex-col gap-2">
+              {r.conditions.ids.map((id, i) => (
+                <li key={id} className="tac-left flex gap-3 text-[14px] leading-snug" style={{ ['--i' as string]: i + 3 }}>
+                  <span style={{ color: AMBER }}>
+                    <OpIcon name={CONDITIONS[id].icon} size={20} />
+                  </span>
+                  <span>
+                    {CONDITIONS[id].th} <span style={{ color: 'var(--text-muted)' }}>{CONDITIONS[id].effect}</span>
+                  </span>
+                </li>
+              ))}
+              {r.conditions.pct > 0 && (
+                <li className="tac-left text-[13px]" style={{ color: OK, ['--i' as string]: 5 }}>
+                  ได้เพิ่ม {r.conditions.pct}%: +{r.conditions.salvage} Salvage{r.conditions.xp > 0 ? ` · +${r.conditions.xp} XP ยศ` : ''}
+                </li>
+              )}
+            </ul>
+          </TacBlock>
+        )}
         {r.rewards.length > 0 && (
           <TacBlock title={r.outcome === 'success' ? 'รางวัลภารกิจ' : 'ผลที่ตามมา'}>
             <ul className="flex flex-col gap-2">
@@ -427,7 +457,7 @@ export function SideOpResultModal({ snap, engine }: { snap: UISnapshot; engine: 
       </div>
       <Foot>
         <TacGo icon="fob" onClick={() => engine.dismissSideOpResult()} className="w-full sm:w-auto sm:min-w-[260px]">
-          กลับฐาน
+          {snap.pendingAirdrop?.mission ? 'ไปเลือกรางวัล' : 'กลับฐาน'}
         </TacGo>
       </Foot>
     </TacFrame>

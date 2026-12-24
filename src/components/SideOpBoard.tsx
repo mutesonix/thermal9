@@ -4,9 +4,10 @@ import { MountedGunPhoto } from '../art/mountedGun';
 import { OpGlyph, OpIcon, type OpIconName } from '../art/opGlyphs';
 import { OperatorPortraitSvg, tintClass } from '../art/tacticalSvg';
 import { Icon } from '../art/uiIcons';
-import { ENEMIES, WEAPON_BY_ID, type EnemyTypeId } from '../config/balance';
+import { ATTACHMENT_TIERS, ENEMIES, WEAPON_BY_ID, type EnemyTypeId } from '../config/balance';
 import { CAMPAIGN_RULES, HAZARDS, MISSIONS, type ZoneMission } from '../game/campaign';
 import { MEDKIT } from '../config/fob';
+import { CONDITIONS, CONDITION_RULES, cardTier, type ConditionId } from '../game/conditions';
 import type { GameEngine } from '../game/engine';
 import { SIDE_OP_ORDER, SIDE_OP_RULES, buildSideOpQueue, sideOpSalvage, type SideOpId } from '../game/sideops';
 import type { UISnapshot } from '../game/types';
@@ -66,9 +67,7 @@ const BASE: Record<SideOpId, Visual> = {
       { icon: 'exfil', label: 'ถึงจุดรับตัว' },
     ],
     pins: [START_PIN, { key: 'end', at: 'end', icon: 'exfil', label: 'จุดรับตัว', tone: 'amber' }],
-    win: [
-      { icon: 'star', big: 'ELITE+', label: 'ของแต่ง 1 ชิ้น' },
-    ],
+    win: [],
   },
   hunt: {
     steps: [
@@ -78,8 +77,7 @@ const BASE: Record<SideOpId, Visual> = {
     ],
     pins: [{ key: 'hub', at: 'hub', icon: 'guard', label: 'ทีมตั้งรับ', tone: 'amber' }, JUG_PIN],
     win: [
-      { icon: 'star', big: 'SPEC-OPS+', label: 'จาก Juggernaut' },
-      { icon: 'star', big: '+1 ชิ้น', label: 'รางวัลจบงาน' },
+      { icon: 'star', big: 'SPEC-OPS+', label: 'ของแต่งจาก Juggernaut' },
     ],
   },
   blacksite: {
@@ -90,7 +88,6 @@ const BASE: Record<SideOpId, Visual> = {
     ],
     pins: [{ key: 'hub', at: 'hub', icon: 'guard', label: 'ทีมตั้งรับ', tone: 'amber' }, JUG_PIN],
     win: [
-      { icon: 'star', big: 'BOSS ×2', label: 'ม้วนของแต่ง' },
       { icon: 'vault', big: '35%', label: 'ปืนหายากเข้า Vault' },
     ],
   },
@@ -101,7 +98,6 @@ const MISSION: Record<ZoneMission, Partial<Visual>> = {
   rescue: {
     win: [
       { icon: 'recruit', big: '+1 นาย', label: 'ทหารใหม่ฟรี' },
-      { icon: 'crate', big: 'ELITE+', label: 'ของแต่ง 1 ชิ้น' },
     ],
     lose: { icon: 'recruit', big: '0', label: 'ไม่ได้ทหารใหม่' },
   },
@@ -134,7 +130,7 @@ const MISSION: Record<ZoneMission, Partial<Visual>> = {
     ],
     lose: { icon: 'more', big: '+20%', label: 'ศัตรูวันบอส' },
   },
-  recon: { lose: { icon: 'none', big: '0', label: 'ไม่ได้ของระดับบอส' } },
+  recon: { lose: { icon: 'none', big: '0', label: 'ไม่ได้รางวัล ELITE' } },
 };
 
 /** infected this op can send on this day, heaviest last, and roughly how many (it is rolled at launch) */
@@ -164,8 +160,15 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
   const ready = snap.operators.filter(fit);
   const [team, setTeam] = useState<number[]>(() => ready.slice(0, def.maxTeam).map((o) => o.id));
   const [mapFailed, setMapFailed] = useState(false);
+  const cond = engine.sideOpConditions(sel);
+  // the extra condition is an offer per mission; walking away from the board drops it
+  const [extraFor, setExtraFor] = useState<SideOpId | null>(null);
+  const extra = !!cond && extraFor === sel;
+  const pct = cond ? Math.round(CONDITION_RULES.BONUS[extra ? 2 : 1] * 100) : 0;
+  const tier = ATTACHMENT_TIERS[cardTier(sel, extra)];
   const salvage = sideOpSalvage(sel, snap.wave);
   const win: Tile[] = [
+    { icon: 'crate', big: '1 ใน 3', label: `เลือกรางวัล · ${tier.th}` },
     // intel right before the boss day: no day is left to skip, the boss day gets lighter instead
     ...vis.win.map((t): Tile => (t.icon === 'dayMinus' && c && c.finalWave <= snap.wave ? { icon: 'less', big: `−${Math.round((1 - CAMPAIGN_RULES.LATE_INTEL_BOSS_MULT) * 100)}%`, label: 'ศัตรูวันบอส' } : t)),
     ...(salvage ? [{ icon: 'coin', big: `+${salvage}`, label: 'Salvage' } as Tile] : []),
@@ -317,6 +320,31 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
 
               {/* stakes */}
               <aside className="shrink-0 lg:w-[300px] border-t lg:border-t-0 lg:border-l lg:overflow-y-auto aaa-scroll flex flex-col" style={{ borderColor: 'var(--border-hair)' }}>
+                {cond && (
+                  <Block title="เงื่อนไขคืนนี้" right={`รางวัล +${pct}%`} color={AMBER}>
+                    <Condition key={`${sel}-f`} id={cond.forced} />
+                    <button
+                      type="button"
+                      data-feel="tick"
+                      aria-pressed={extra}
+                      disabled={!!block}
+                      onClick={() => setExtraFor(extra ? null : sel)}
+                      className="relative w-full mt-2 p-2.5 border text-left hover:bg-white/[0.04] disabled:opacity-45 disabled:hover:bg-transparent"
+                      style={{ borderColor: extra ? AMBER : 'var(--border-strong)', borderStyle: extra ? 'solid' : 'dashed', background: extra ? 'var(--signal-amber-bg)' : undefined }}
+                    >
+                      <span className="flex items-center justify-between text-[12px] mb-1.5" style={{ color: extra ? AMBER : 'var(--text-muted)' }}>
+                        {extra ? 'เพิ่มแล้ว' : 'เพิ่มความยาก ได้ของดีขึ้น'}
+                        <span className="flex items-center justify-center w-[18px] h-[18px] border" style={{ borderColor: extra ? AMBER : 'var(--border-strong)' }}>
+                          {extra && <Check />}
+                        </span>
+                      </span>
+                      <Condition id={cond.extra} dim={!extra} />
+                      <span className="block mt-1.5 text-[12px]" style={{ color: 'var(--signal-ok)' }}>
+                        Salvage{c ? ' และ XP' : ''} +{Math.round((CONDITION_RULES.BONUS[2] - CONDITION_RULES.BONUS[1]) * 100)}% · การ์ดรางวัลดีขึ้น 1 ขั้น
+                      </span>
+                    </button>
+                  </Block>
+                )}
                 {hazardSecs && c?.hazard && (
                   <Block>
                     <div className="tac-alarm flex items-center gap-3" style={{ color: '#e0906c' }}>
@@ -440,7 +468,7 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                   data-guide="ops-go"
                   data-feel="go"
                   disabled={!!block || team.length === 0}
-                  onClick={() => engine.startSideOp(sel, team) && onClose()}
+                  onClick={() => engine.startSideOp(sel, team, extra) && onClose()}
                   className="aaa-btn-amber tac-go w-full h-[64px] px-4 flex items-center justify-center gap-3 disabled:opacity-35"
                 >
                   <OpGlyph id={mission ?? sel} size={38} strokeWidth={2} />
@@ -477,6 +505,20 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
         )}
       </div>
     </div>
+  );
+}
+
+function Condition({ id, dim }: { id: ConditionId; dim?: boolean }) {
+  const d = CONDITIONS[id];
+  return (
+    <span className="flex items-start gap-3" style={{ color: dim ? 'var(--text-main)' : AMBER }}>
+      <OpIcon name={d.icon} size={34} />
+      <span className="min-w-0 leading-snug">
+        <span className="block text-[15px]">{d.th}</span>
+        <span className="block text-[12.5px]" style={{ color: 'var(--text-main)' }}>{d.effect}</span>
+        <span className="block text-[12px]" style={{ color: 'var(--text-muted)' }}>{d.tip}</span>
+      </span>
+    </span>
   );
 }
 
@@ -521,10 +563,10 @@ function Block({ title, right, color, children }: { title?: string; right?: stri
 
 function Tiles({ tiles, color }: { tiles: Tile[]; color: string }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="grid grid-cols-2 gap-x-2 gap-y-2">
       {tiles.map((t, i) => (
-        <div key={t.label} className="tac-left flex items-center gap-3" style={{ ['--i' as string]: i + 1 }}>
-          <span className="shrink-0 w-[38px] h-[38px] flex items-center justify-center border" style={{ color, borderColor: 'var(--border-strong)' }}>
+        <div key={t.label} className="tac-left flex items-center gap-2 min-w-0" style={{ ['--i' as string]: i + 1 }}>
+          <span className="shrink-0 w-[34px] h-[34px] flex items-center justify-center border" style={{ color, borderColor: 'var(--border-strong)' }}>
             <OpIcon name={t.icon} size={24} />
           </span>
           <span className="min-w-0 leading-tight">

@@ -145,6 +145,8 @@ export interface EnemyEntity {
   /** side ops on grid maps: countdown to the next street-graph re-route check */
   navT?: number;
   focusCiv?: boolean;
+  /** ถูกล่า: the Juggernaut that follows the team (conditions.ts) */
+  hunter?: boolean;
   /** side ops: points on the way round scenery, and seconds until the next look for one */
   detour?: { x: number; z: number }[];
   detourCd?: number;
@@ -272,7 +274,7 @@ export interface ThermalEvent {
 
 export interface AirdropChoice {
   id: string;
-  category: 'PROTOTYPE_GEAR' | 'DOCTRINE' | 'ATTACHMENT';
+  category: 'PROTOTYPE_GEAR' | 'DOCTRINE' | 'ATTACHMENT' | 'SUPPLY' | 'PERSONNEL';
   tag: string;
   title: string;
   subtitle: string;
@@ -283,6 +285,18 @@ export interface AirdropChoice {
   doctrineId?: DoctrineId;
   attachmentId?: string;
   bonusSalvage?: number;
+  /** mission reward cards: supplies and people */
+  mags?: number;
+  medkits?: number;
+  squadXp?: number;
+  heal?: boolean;
+}
+
+/** pick 1 of 3: a dead boss's airdrop, or the reward of a mission (`mission` set) */
+export interface RewardPick {
+  isMajorBoss: boolean;
+  choices: AirdropChoice[];
+  mission?: { op: import('./sideops').SideOpId; upgraded: boolean };
 }
 
 /** Post-wave debrief: what each soldier did this wave; promotions wait until it is closed */
@@ -422,7 +436,7 @@ export interface UISnapshot {
   } | null;
   /** S6: Hive final boss 3-phase narrative state (null outside Hive boss wave) */
   hiveBoss: import('./bossStory').HiveBossView | null;
-  pendingAirdrop: { isMajorBoss: boolean; choices: AirdropChoice[] } | null;
+  pendingAirdrop: RewardPick | null;
   pendingPromotionModal: PromotionModalState | null;
   pendingDebrief: WaveDebrief | null;
   activeStrikesCount: number;

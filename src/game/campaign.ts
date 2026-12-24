@@ -3,6 +3,7 @@ import { isOldCallsign, nameForOldSoldier } from './names';
 import { advanceBase, baseEffects, newBase, type BaseState } from './fobBase';
 import type { SideOpId } from './sideops';
 import { DISTRICTS, type DistrictRule } from './districts';
+import { rollConditions, type ConditionId, type MissionConditions } from './conditions';
 
 // ============================================================================
 // OPERATION RECLAIM — campaign layer (persists in localStorage 'thermal9.campaign.v1', synced with the account)
@@ -81,7 +82,7 @@ export const MISSIONS: Record<ZoneMission, { code: string; name: string; th: str
     th: 'เจาะรัง',
     base: 'blacksite',
     brief: 'บุกฐานวิจัยที่อยู่ใต้รังใหญ่ หมอกหนา ศัตรูเกราะหนา',
-    reward: 'ของระดับบอส 2 ม้วน + โอกาสได้ปืนเข้า Vault',
+    reward: 'เลือกรางวัล 1 ใน 3 (ของแต่ง ELITE) + โอกาสได้ปืนเข้า Vault',
     risk: 4,
   },
 };
@@ -144,6 +145,8 @@ export interface CampaignOp {
   rule?: DistrictRule | null;
   /** the infected this district is known for */
   signature?: EnemyTypeId | null;
+  /** what makes each mission different (conditions.ts); missing = none (first district, Hive, older save) */
+  conditions?: Partial<Record<ZoneMission, MissionConditions>>;
   /** operator ids killed during this op: they stay dead even if the op is lost (permadeath) */
   kia?: number[];
 }
@@ -169,6 +172,8 @@ export interface CampaignState {
   calm?: number;
   /** FOB Anchor rooms (fobBase.ts); created on first look */
   base?: BaseState;
+  /** forced condition of the last mission played: the next one gets another */
+  lastCondition?: ConditionId | null;
   /** Story scene ids already seen in this campaign (migrated to [] for old saves) */
   storySeen: string[];
   /** Number of intel missions succeeded (drives intel story triggers & ending check) */
@@ -253,7 +258,7 @@ export const MISSION_FAIL: Record<ZoneMission, string> = {
   rescue: 'ไม่ได้ทหารใหม่',
   intel: 'ไม่รู้ทางลัด และไม่เห็นจุดอ่อนบอส',
   demo: 'วันบอสศัตรูเพิ่ม +20%',
-  recon: 'ไม่ได้ของระดับบอส',
+  recon: 'ไม่ได้รางวัล ELITE',
 };
 
 /**
@@ -684,13 +689,35 @@ export function zoneBlock(zoneId: number): string | null {
   return null;
 }
 
+const isFirstDistrict = () => !getCity()!.zones.some((z) => z.archetype !== 'lz' && getCampaign()!.zones[z.id].everCaptured);
+
 /** the first district of a campaign is fought without a forced rule: the player is still learning the FOB */
 export function zoneRule(zoneId: number): DistrictRule | null {
-  const c = getCampaign();
   const city = getCity();
-  if (!c || !city) return null;
-  const first = !city.zones.some((z) => z.archetype !== 'lz' && c.zones[z.id].everCaptured);
-  return first ? null : DISTRICTS[city.zones[zoneId].archetype]?.rule ?? null;
+  if (!city) return null;
+  return isFirstDistrict() ? null : DISTRICTS[city.zones[zoneId].archetype]?.rule ?? null;
+}
+
+/** tonight's conditions for the district's missions: fixed for this turn, none in the first district and in the Hive */
+function opConditions(z: Zone, missions: ZoneMission[]): CampaignOp['conditions'] {
+  const c = getCampaign()!;
+  if (z.archetype === 'hive' || isFirstDistrict()) return undefined;
+  const out: CampaignOp['conditions'] = {};
+  const taken: (ConditionId | null | undefined)[] = [c.lastCondition];
+  missions.forEach((m, i) => {
+    const seed = (z.mapSeed ^ Math.imul(c.turn * 8 + i, 0x85ebca6b)) >>> 0;
+    out[m] = rollConditions(MISSIONS[m].base, seed, taken, z.hazard === 'flood' ? 'flood' : undefined);
+    taken.push(out[m]!.forced);
+  });
+  return out;
+}
+
+/** a mission with this forced condition was played: the next district avoids it */
+export function noteCondition(id: ConditionId) {
+  const c = getCampaign();
+  if (!c) return;
+  c.lastCondition = id;
+  saveCampaign();
 }
 
 export function buildOp(zoneId: number): CampaignOp {
@@ -702,6 +729,7 @@ export function buildOp(zoneId: number): CampaignOp {
   const waves = kind === 'defend' ? CAMPAIGN_RULES.DEFEND_WAVES : CAMPAIGN_RULES.TIER_WAVES[z.tier];
   // defending: the counterattack comes in at the strength of the district's last waves
   const firstWave = kind === 'defend' ? first + CAMPAIGN_RULES.TIER_WAVES[z.tier] - 1 : first;
+  const missions = kind === 'capture' ? z.missions.filter((m) => !s.missionsDone.includes(m)) : [];
   return {
     zoneId,
     kind,
@@ -713,11 +741,12 @@ export function buildOp(zoneId: number): CampaignOp {
     firstWave,
     finalWave: firstWave + waves - 1,
     boss: z.tier >= 4 ? 'major' : 'mini',
-    missions: kind === 'capture' ? z.missions.filter((m) => !s.missionsDone.includes(m)) : [],
+    missions,
     missionsDone: [],
     countMult: 1,
     rule: zoneRule(zoneId),
     signature: DISTRICTS[z.archetype]?.signature ?? null,
+    conditions: opConditions(z, missions),
   };
 }
 
@@ -772,13 +801,16 @@ export function grantXp(amount: number) {
   return lines;
 }
 
+/** commander XP of a district mission; `bonus` = what its conditions add (0.4 = +40%) */
+export const missionXp = (mission: ZoneMission, bonus = 0) => Math.round(MISSIONS[mission].risk * CAMPAIGN_RULES.XP_MISSION_PER_RISK * (1 + bonus));
+
 /** a district mission succeeded: XP now; it is struck off the district only if the op is won (see finishOp) */
-export function recordMission(zoneId: number, mission: ZoneMission) {
+export function recordMission(zoneId: number, mission: ZoneMission, bonus = 0) {
   const c = getCampaign();
   if (!c) return [];
   if (mission === 'intel') c.intelFound = (c.intelFound ?? 0) + 1;
   c.log.unshift(`T${c.turn} · ${getCity()!.zones[zoneId].name}: ${MISSIONS[mission].th} สำเร็จ`);
-  return grantXp(MISSIONS[mission].risk * CAMPAIGN_RULES.XP_MISSION_PER_RISK);
+  return grantXp(missionXp(mission, bonus));
 }
 
 /** a forced district mission was lost: no XP, logged; it stays open on the district for a later op */
