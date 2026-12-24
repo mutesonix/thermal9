@@ -44,6 +44,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-3l6jab | claude | #26 | Tawan's generated art in game: FOB skyline that grows with rooms + Infected index portraits | open |
 | claude/project-thread-82owno | claude | #28 | Miniboss (Juggernaut) HP 18000→10000, armor 70→60, softer late scaling | open |
 | gemini/story-s1-data-engine | gemini | #27 | S1: Story data model, trigger engine & check-story script | open |
+| claude/project-thread-tqlez7 | claude | #89 | Hive difficulty climbs day by day instead of jumping | open |
 | gemini/story-comms-dialogue | gemini | #29 | S3+S4: PSX dialogue/cutscene UI, Comms/Mail Inbox & intel triggers | open |
 | gemini/story-s5-mission0 | gemini | #31 | S5: Hand-made Mission 0 tutorial, beats, sandbags & Sak recruitment | open |
 | claude/project-thread-aznfej | claude | #50 | Main menu + save slots in the tacmap look, sign-in page taken out of the way (`LOGIN_GATE`) | open |

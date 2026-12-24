@@ -128,6 +128,7 @@ import {
   markFallen,
   recordMission,
   recordMissionFailed,
+  hiveHorde,
   missionDue,
   nextMissionWave,
   noteCampaignDay,
@@ -1855,6 +1856,8 @@ export class GameEngine {
       const bossMult = this.campaign.kind === 'capture' && w === this.campaign.finalWave ? this.campaign.bossCountMult ?? 1 : 1;
       this.dayLog.horde = rule === 'narrow' ? this.narrowHorde() : rule ? DISTRICTS[this.campaign.archetype]?.horde ?? 1 : 1;
       count = Math.max(4, Math.round(count * this.campaign.countMult * bossMult * this.dayLog.horde));
+      const hive = hiveHorde(this.campaign, w);
+      if (hive !== 1) count = Math.round(hive > 1 ? Math.max(count, Math.min(260, count * hive)) : count * hive); // 260 = the largest plain horde
     }
     // the district's own infected: about 1 in 4 of the horde (the first district opens with a plain day)
     const sig = this.campaign?.signature ?? null;
