@@ -66,7 +66,7 @@ export function SquadDock({ snap, engine, compact, drawerOpen, onSelectOperator,
         ))}
       </div>
 
-      {!snap.sideOp && (
+      {!snap.sideOp && !full && (
         <button
           onClick={() => engine.recruitOperator()}
           disabled={!canRecruit}
@@ -75,7 +75,7 @@ export function SquadDock({ snap, engine, compact, drawerOpen, onSelectOperator,
           style={{ boxShadow: 'none', borderRight: 0, borderTop: '1px solid var(--border-hair)' }}
         >
           <Icon name="recruit" size={14} />
-          {full ? `ที่พักเต็ม ${snap.squadCap} นาย` : `รับทหารใหม่ · ${recruitCost} SALVAGE`}
+          {`รับทหารใหม่ · ${recruitCost} SALVAGE`}
         </button>
       )}
     </aside>
