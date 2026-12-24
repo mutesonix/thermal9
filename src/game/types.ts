@@ -58,7 +58,10 @@ export interface OperatorEntity {
   damageDealt: number;
   shotsFired: number;
   shotsHit: number;
+  /** a class or perk is still to be picked (kept until it is) */
   pendingPromotion: boolean;
+  /** the perks on offer for that pick, kept so putting it off does not reroll them */
+  perkOffer?: SoldierPerkId[];
   /** Side-op health (only drops on side ops; 0 = KIA, permanent) */
   hp?: number;
   /** Came back from a side op badly hurt: sits out the next main wave */

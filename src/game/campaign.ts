@@ -62,7 +62,7 @@ export const MISSIONS: Record<ZoneMission, { code: string; name: string; th: str
     th: 'เก็บข่าวกรอง',
     base: 'salvage',
     brief: 'กวาดซอยหลังเมืองหาเอกสารและฮาร์ดไดรฟ์ที่บอกทางเข้ารัง อยู่รอดจนครบเวลา',
-    reward: 'รู้ทางเข้ารัง: เขตนี้ใช้วันน้อยลง 1 + เห็นจุดอ่อนบอส (ดาเมจใส่บอส +25%)',
+    reward: 'รู้ทางเข้ารัง: เขตนี้ใช้วันน้อยลง 1 (ถ้าถึงวันบอสแล้ว: ศัตรูวันบอส -20%) + เห็นจุดอ่อนบอส (ดาเมจใส่บอส +25%)',
     risk: 2,
   },
   demo: {
@@ -232,6 +232,8 @@ export const CAMPAIGN_RULES = {
   HIVE_MISSION_AFTER: 2,
   WEAK_POINT_MULT: 1.25,
   FAILED_DEMO_BOSS_MULT: 1.2,
+  /** intel found right before the boss day (no day left to skip): fewer contacts on it instead */
+  LATE_INTEL_BOSS_MULT: 0.8,
 };
 
 /** what losing a forced mission costs, on top of its reward (shown in the side-op panel) */

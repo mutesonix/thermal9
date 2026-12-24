@@ -119,7 +119,7 @@ export function FlirHud({ snap, rendererRef }: { snap: UISnapshot; rendererRef: 
 
   const blk = 'hud-blk aaa-flir-ambient absolute text-[10.5px] leading-[1.4] whitespace-pre';
   const sensor = snap.optic === 'nvg' ? 'NVG' : snap.optic === 'cctv' ? 'CCTV' : snap.optic === 'bhot' ? 'BHOT' : 'WHOT';
-  const armedInfo = snap.armedSupport ? getArmedLabel(snap.armedSupport) : null;
+  const armedInfo = snap.armedSupport && !snap.mission0?.drill ? getArmedLabel(snap.armedSupport) : null;
 
   return (
     <div className="flir-hud absolute inset-0 z-10 select-none">

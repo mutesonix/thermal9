@@ -166,7 +166,8 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
   const [mapFailed, setMapFailed] = useState(false);
   const salvage = sideOpSalvage(sel, snap.wave);
   const win: Tile[] = [
-    ...vis.win,
+    // intel right before the boss day: no day is left to skip, the boss day gets lighter instead
+    ...vis.win.map((t): Tile => (t.icon === 'dayMinus' && c && c.finalWave <= snap.wave ? { icon: 'less', big: `−${Math.round((1 - CAMPAIGN_RULES.LATE_INTEL_BOSS_MULT) * 100)}%`, label: 'ศัตรูวันบอส' } : t)),
     ...(salvage ? [{ icon: 'coin', big: `+${salvage}`, label: 'Salvage' } as Tile] : []),
     ...(c ? [{ icon: 'star', big: '+XP', label: 'ยศผู้บัญชาการ' } as Tile] : []),
   ];

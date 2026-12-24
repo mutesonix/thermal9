@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CLASS_STYLE, ECONOMY, MK_TIERS, SOLDIER_PERKS, WEAPON_BY_ID, categoryColor, classSkillsFor } from '../config/balance';
-import { computeEffectiveWeaponStats, getRankDef, getXpProgress } from '../game/combat';
+import { computeEffectiveWeaponStats, findTwin, getRankDef, getXpProgress } from '../game/combat';
 import type { GameEngine } from '../game/engine';
 import { WEAPON_TIERS } from '../game/meta';
 import type { UISnapshot, WeaponInstance } from '../game/types';
@@ -233,6 +233,7 @@ export function LoadoutBoard({
                         <span style={{ color: FIT[st.proficiency].color }}>{FIT[st.proficiency].th.split(' ')[0]}</span>
                         {op.weapon.tier && <span>{WEAPON_TIERS[op.weapon.tier].code}</span>}
                       </div>
+                      <TwinTag weapon={op.weapon} stored={snap.inventoryWeapons} />
                     </div>
                   </div>
                 ) : (
@@ -337,6 +338,7 @@ export function LoadoutBoard({
                   </div>
                   <WeaponCardSvg weaponId={w.baseId} optic={snap.optic} attachments={w.attachments} className="w-full h-[54px] my-1 pointer-events-none" />
                   <div className="text-[12.5px] truncate">{def?.name}</div>
+                  <TwinTag weapon={w} stored={snap.inventoryWeapons} />
                 </div>
               );
             })}
@@ -397,6 +399,16 @@ function Bar({ icon, label, pct, color, title }: { icon: IconName; label: string
       <span className="text-[12px] tabular-nums w-[48px] text-right" style={{ color: 'var(--text-muted)' }}>
         {label}
       </span>
+    </div>
+  );
+}
+
+/** a second gun of the same kind and Mk. is in storage: the two can be merged from the gun's own panel */
+function TwinTag({ weapon, stored }: { weapon: WeaponInstance; stored: WeaponInstance[] }) {
+  if (!findTwin(weapon, stored)) return null;
+  return (
+    <div className="mt-1 text-[11.5px] leading-snug inline-flex items-center gap-1" style={{ color: 'var(--signal-amber)' }}>
+      <Icon name="gun" size={12} /> ปืนซ้ำ รวมเป็น Mk.{MK_TIERS[(weapon.mk + 1) as 2 | 3].roman} ได้
     </div>
   );
 }
