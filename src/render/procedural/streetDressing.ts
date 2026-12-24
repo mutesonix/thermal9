@@ -12,6 +12,8 @@ import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { surfaceTexture } from './cityKit';
 import { addContainerTops, addFacadeDetail, addGableDetail, addGroundDetail, addRoofDetail, skin, type Face } from './streetDetail';
 import { createAtmosphere, type AtmosphereFrame } from './streetAtmosphere';
+import { buildThemedArena, themeHandles, themeOf } from './districtArena';
+import { DETAIL, districtPiece, THEMES } from './districtKit';
 import { instanceStreetPieces, type StreetKit, type StreetPiece, type StreetPlacement } from './streetKit';
 
 export interface StreetDressing {
@@ -415,6 +417,12 @@ export function buildArenaDressing(L: ArenaLayout, reg: MaterialRegistry, kit: S
   /** under a container, a shed or a car: nothing to lay there */
   const solid = (x: number, z: number) => L.blocks.some((b) => (b.kind === 'container' || b.kind === 'shed' || b.kind === 'bldg' || b.kind === 'wall') && Math.abs(x - b.x) < b.w / 2 && Math.abs(z - b.z) < b.d / 2);
 
+  // the district's own buildings, road, fences and vehicles (districtArena.ts); the rest below is laid over them
+  const theme = themeOf(L);
+  if (theme) buildThemedArena(B, L, theme);
+  /** little that hangs in the street of a factory, a port, a hospital or a base: no web of cables there */
+  const wired = !theme || theme === 'market' || theme === 'residential' || theme === 'downtown';
+
   // ---------------------------------------------------------------- vehicles, dumpsters, crates
   const placed: StreetPlacement[] = [];
   const wrecks: THREE.Vector3[] = [];
@@ -434,7 +442,7 @@ export function buildArenaDressing(L: ArenaLayout, reg: MaterialRegistry, kit: S
   let vi = 0;
   const dumpster = kit.furniture.get('dumpster_full_lid_open.glb');
   for (const k of L.blocks) {
-    if (!dressingHandles(k, kit)) continue;
+    if (!dressingHandles(k, kit) || (theme && themeHandles(k))) continue;
     if (k.kind === 'car') {
       const piece = vans.length && Rcar() < 0.28 ? vans[vi++ % vans.length] : cars[ci++ % cars.length];
       // never longer or wider than the block the nav grid knows about (a bumper's width of grace)
@@ -483,8 +491,10 @@ export function buildArenaDressing(L: ArenaLayout, reg: MaterialRegistry, kit: S
     if (f & 4 && on(b.x, b.z + b.d / 2 + 0.5)) faces.push([b.x, b.z + b.d / 2, 0, 1, b.w, b.h]);
     if (f & 8 && on(b.x, b.z - b.d / 2 - 0.5)) faces.push([b.x, b.z - b.d / 2, 0, -1, b.w, b.h]);
   }
-  addShopfronts(B, faces, R);
-  addFacadeDetail(B, faces, R);
+  if (!theme) {
+    addShopfronts(B, faces, R);
+    addFacadeDetail(B, faces, R);
+  }
   // sides without a street that the drone still looks at: over a lower neighbour or an empty lot
   const gables: Face[] = [];
   for (const b of L.blocks) {
@@ -497,7 +507,7 @@ export function buildArenaDressing(L: ArenaLayout, reg: MaterialRegistry, kit: S
       gables.push([x, z, nx, nz, nx ? b.d : b.w, b.h]);
     }
   }
-  addGableDetail(B, gables, R);
+  if (!theme) addGableDetail(B, gables, R);
 
   const rows: { x: number; z: number; yaw: number }[][] = [];
   const lamps: { x: number; z: number; yaw: number }[] = [];
@@ -560,7 +570,7 @@ export function buildArenaDressing(L: ArenaLayout, reg: MaterialRegistry, kit: S
       lamps.push({ x, z: y.z0 + WALL_GAP, yaw: 0 }, { x, z: y.z1 - WALL_GAP, yaw: Math.PI }, { x: y.x0 + WALL_GAP, z, yaw: Math.PI / 2 }, { x: y.x1 - WALL_GAP, z, yaw: -Math.PI / 2 });
     }
   }
-  addPowerLines(B, rows, across, R);
+  if (wired) addPowerLines(B, rows, across, R);
   addLamps(B, kit, lamps);
 
   // bins and stacked crates tucked against the walls, between the shopfronts
@@ -568,10 +578,17 @@ export function buildArenaDressing(L: ArenaLayout, reg: MaterialRegistry, kit: S
   for (const [fx, fz, nx, nz, span] of faces) {
     for (let s = -span / 2 + 1.5; s < span / 2 - 1; s += 5 + R() * 6) {
       const roll = R();
-      if (roll > 0.6) continue;
+      const own = theme && roll > 0.45 ? THEMES[theme].props : null;
+      if (roll > (own ? 0.85 : 0.6)) continue;
       const x = fx + (nx ? nx * WALL_GAP : s);
       const z = fz + (nz ? nz * WALL_GAP : s);
       if (!inWalk(x, z)) continue;
+      if (own) {
+        const piece = districtPiece(own[Math.floor(R() * own.length)]);
+        // lengthwise along the wall, no further out than the bins stand
+        if (piece) placed.push({ piece, x, z, yaw: Math.atan2(nx, nz) + (piece.size.z > piece.size.x ? Math.PI / 2 : 0), scale: Math.min(1, 0.72 / Math.min(piece.size.x, piece.size.z)), temp: 0.3, ...DETAIL });
+        continue;
+      }
       if (roll < 0.3 && bin) placed.push({ piece: bin, x, z, yaw: R() * 6, scale: Math.min(1, 0.62 / Math.max(bin.size.x, bin.size.z)), temp: 0.29, detail: 0.32 });
       else if (kit.crates.length) {
         const piece = kit.crates[Math.floor(R() ** 2 * kit.crates.length)]; // mostly boxes and pallets
@@ -579,7 +596,7 @@ export function buildArenaDressing(L: ArenaLayout, reg: MaterialRegistry, kit: S
       }
     }
   }
-  addYard(B, L, kit, placed, R);
+  if (!theme) addYard(B, L, kit, placed, R);
   B.pieces([...placed, ...lights]);
 
   // ---------------------------------------------------------------- ground: decals, paper, rubble
@@ -596,8 +613,10 @@ export function buildArenaDressing(L: ArenaLayout, reg: MaterialRegistry, kit: S
   // (the alley's low blocks are 'wall' kind but as deep as a building: they get roofs too)
   const roofed = L.blocks.filter((b) => (b.kind === 'bldg' || b.kind === 'wall') && !b.rot && Math.min(b.w, b.d) > 5);
   const roofs = roofed.map((b) => ({ x: b.x, z: b.z, w: b.w - 1, d: b.d - 1, y: () => b.h + 0.24 }));
-  addRooftops(B, roofs, R);
-  addRoofDetail(B, roofs, R);
+  if (!theme) {
+    addRooftops(B, roofs, R);
+    addRoofDetail(B, roofs, R);
+  }
   const columns = blds.filter(() => R() < 0.1).map((b) => new THREE.Vector3(b.x, b.h + 0.5, b.z));
   const air = createAtmosphere(reg, { columns, wrecks, steam, open: (x, z) => inWalk(x, z), fogOpacity: 0.32 }, R);
   B.group.add(air.group);

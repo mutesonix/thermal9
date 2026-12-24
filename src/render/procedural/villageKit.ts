@@ -33,7 +33,7 @@ export const getVillageKit = () => kit;
 
 const NONE = new THREE.Matrix4();
 /** clean plaster blooms under the drone's IR light in night vision: dull it to weathered */
-function weather(piece: StreetPiece) {
+export function weather(piece: StreetPiece) {
   for (const { material } of piece.parts) (material as THREE.MeshStandardMaterial).color?.setScalar(0.42);
   return piece;
 }
