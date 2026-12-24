@@ -11,6 +11,8 @@ import { WAVE_CONFIG, WEAPON_BY_ID, type FovMode, type OpticMode, type QualityMo
 import { SoundEngine } from '../game/audio';
 import { computeEffectiveWeaponStats } from '../game/combat';
 import { FLARE_BURN, FLARE_RISE, flareRadius, type GameEngine } from '../game/engine';
+import { FloodWater } from './fx/floodWater';
+import { SightVeil } from './fx/sightVeil';
 import { FlameSystem } from './fx/flames';
 import { FireFlipbook } from './fx/fireFlipbook';
 import { FilmicDofPass, SceneDepthPass } from './fx/filmicDof';
@@ -3076,6 +3078,10 @@ export class DroneRenderer {
       | { kind: 'box'; rig: ReturnType<typeof buildCivilianRig>; dispose: () => void }
       | null;
     decor: Mission0Decor | null;
+    /** น้ำท่วม condition: the water over the streets */
+    water: FloodWater | null;
+    /** ไฟดับ / หมอกหนา condition: what the team can't see */
+    veil: SightVeil | null;
     /** which model kits it was built with (a kit that arrives late rebuilds the map) */
     kit: string;
   } | null = null;
@@ -3099,7 +3105,12 @@ export class DroneRenderer {
       }
     }
     const decor = arena.kind === 'mission0' ? createMission0Decor(this.reg, this.scene) : null;
-    return { seed: arena.seed, kind: arena.kind, meshes, civ, decor, kit: kitsIn() };
+    const water = this.engine.hasCondition('flood') ? new FloodWater(arena.bounds) : null;
+    if (water) this.scene.add(water.mesh);
+    const fog = this.engine.hasCondition('fog');
+    const veil = fog || this.engine.hasCondition('dark') ? new SightVeil(fog) : null;
+    if (veil) this.scene.add(veil.mesh);
+    return { seed: arena.seed, kind: arena.kind, meshes, civ, decor, water, veil, kit: kitsIn() };
   }
 
   private syncArena(dt: number) {
@@ -3112,6 +3123,11 @@ export class DroneRenderer {
       this.arenaView.meshes.dispose();
       this.arenaView.civ?.dispose();
       this.arenaView.decor?.dispose();
+      for (const fx of [this.arenaView.water, this.arenaView.veil]) {
+        if (!fx) continue;
+        this.scene.remove(fx.mesh);
+        fx.dispose();
+      }
       this.arenaView = null;
       this.cameraSnap = true;
     }
@@ -3145,6 +3161,8 @@ export class DroneRenderer {
       });
     }
     this.arenaView.meshes.dressing?.update({ dt: this.engine.pausedByModal ? 0 : dt, elapsed: this.elapsed, x: this.targetX, z: this.targetZ, spawnPuff: this.spawnDecorPuff });
+    this.arenaView.water?.update(this.engine.pausedByModal ? 0 : dt, this.currentOptic === 'nvg', { x: this.targetX, z: this.targetZ }, this.waders());
+    this.arenaView.veil?.update(this.engine.pausedByModal ? 0 : dt, this.currentOptic === 'nvg', { x: this.targetX, z: this.targetZ }, this.engine.operators, this.engine.weatherMods().sensorRange, this.engine.litPatches());
     const civView = this.arenaView.civ;
     if (civView && s.civ) {
       if (civView.kind === 'psx') {
@@ -3190,6 +3208,14 @@ export class DroneRenderer {
         this.spawnSmokePuff(ex.x + 3, 0.4, ex.z - 3, 0.5, 1.4, -0.2, 0.4, 3.2, 4.5, nvg ? 0x9a958c : 0xe6e6e6, 0.45);
       }
     }
+  }
+
+  /** everybody standing in the flood */
+  private *waders() {
+    for (const o of this.engine.operators) yield { x: o.x, z: o.z, speed: o.moveSpeed ?? 0, yaw: o.yaw };
+    const civ = this.engine.sideOp?.civ;
+    if (civ) yield { x: civ.x, z: civ.z, speed: civ.speed, yaw: civ.yaw };
+    for (const e of this.engine.enemies) yield { x: e.x, z: e.z, speed: e.speedNow ?? 0, yaw: e.faceYaw ?? 0 };
   }
 
   private syncEnemies() {

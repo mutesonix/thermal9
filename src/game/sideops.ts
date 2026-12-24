@@ -1,4 +1,5 @@
 import type { AttachmentTier, EnemyTypeId } from '../config/balance';
+import type { ConditionId } from './conditions';
 
 /**
  * Side ops (loot farming between waves). A small hand-picked team leaves the FOB line during the PREP
@@ -51,7 +52,7 @@ export const SIDE_OPS: Record<SideOpId, SideOpDef> = {
     th: 'คุ้มกันพลเรือน',
     brief: 'ผู้รอดชีวิตคนสำคัญติดอยู่กลางเมือง ทีมต้องล้อมเขาไว้ตรงกลางแล้วพาเดินไปจุดรับตัวท้ายถนน ทหารจะสลับกันวิ่งทีละครึ่งทีม อีกครึ่งยืนยิงคุ้มกัน ถ้าพลเรือนตาย ภารกิจล้มเหลว',
     objective: 'พาพลเรือน (VIP) ไปถึงจุดรับตัวท้ายถนนอย่างปลอดภัย',
-    reward: 'การันตีของแต่ง ELITE ขึ้นไป 1 ชิ้น + Salvage',
+    reward: 'เลือกรางวัล 1 ใน 3 + Salvage',
     risk: 2,
     unlockWave: 3,
     maxTeam: 3,
@@ -64,7 +65,7 @@ export const SIDE_OPS: Record<SideOpId, SideOpDef> = {
     th: 'ล่าค่าหัว miniboss',
     brief: 'ตามล่า Juggernaut ที่ทำลายจุดส่งเสบียง มีฝูงคุ้มกัน และอาจมีตัวใหญ่กว่าโผล่มาแทรก',
     objective: 'สังหาร Juggernaut และเคลียร์พื้นที่',
-    reward: 'miniboss การันตี SPEC-OPS ขึ้นไป + ม้วนรางวัลเพิ่มอีก 1',
+    reward: 'miniboss การันตี SPEC-OPS ขึ้นไป + เลือกรางวัล 1 ใน 3',
     risk: 3,
     unlockWave: 4,
     maxTeam: 3,
@@ -77,7 +78,7 @@ export const SIDE_OPS: Record<SideOpId, SideOpDef> = {
     th: 'ฐานลับ · วันละครั้ง (วันจริง)',
     brief: 'บุกฐานวิจัยที่ถูกยึด ศัตรูเกราะหนาและระเบิดได้ หมอกหนา ยากที่สุด เปิดได้วันละครั้งตามวันจริง',
     objective: 'เคลียร์ฐานให้หมด',
-    reward: 'ม้วนแบบบอส 2 ครั้ง (มีโอกาส PROTOTYPE) + 35% ได้ปืนหายากเข้า Vault ถาวร',
+    reward: 'เลือกรางวัล 1 ใน 3 (ของแต่ง ELITE) + 35% ได้ปืนหายากเข้า Vault ถาวร',
     risk: 4,
     unlockWave: 6,
     maxTeam: 3,
@@ -214,6 +215,9 @@ export interface SideOpView {
   hazard?: 'flood' | 'fire' | null;
   hazardLeft?: number | null;
   mission?: import('./campaign').ZoneMission | null;
+  /** what is different tonight (conditions.ts), and the magazines left when they are limited */
+  conditions: ConditionId[];
+  mags: number | null;
 }
 
 export interface SideOpResult {
@@ -228,4 +232,6 @@ export interface SideOpResult {
   treated: string[];
   /** campaign: what the district mission brought (or cost), in the player's words */
   rewards: string[];
+  /** the conditions it was played under and what they added on success */
+  conditions: { ids: ConditionId[]; pct: number; salvage: number; xp: number };
 }

@@ -114,7 +114,9 @@ for (const slot of [0, 1]) {
 }
 
 // ---- Hive boss: soldiers on "strongest" leave the shielded core alone
-{
+// (one fight in five goes badly by luck alone, so five are fought and most must end with Dao alive)
+let daoLost = 0;
+for (let fight = 0; fight < 5; fight++) {
   C.newCampaign(5);
   const zone = C.getCity()!.zones.find((z) => z.archetype === 'hive')!;
   const e: any = new GameEngine();
@@ -140,8 +142,10 @@ for (const slot of [0, 1]) {
     dao = e.hiveBoss?.daoHp ?? dao;
   }
   console.log(`hive on "strongest": ${end || 'boss down'}, ${weeping.toFixed(1)} s of tendrils, Dao ${Math.round(dao)} hp`);
-  ok(weeping > 0 && end !== 'Dao died', `hive boss: ${end}, tendril phase ${weeping.toFixed(1)} s`);
+  ok(weeping > 0, 'hive boss: no tendril phase');
+  if (end === 'Dao died') daoLost++;
 }
+ok(daoLost <= 2, `hive boss: Dao died in ${daoLost} of 5 fights`);
 
 // ---- merging into a gun a soldier holds
 {

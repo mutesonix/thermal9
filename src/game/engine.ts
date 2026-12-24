@@ -126,6 +126,8 @@ import {
   getCampaign,
   getCity,
   markFallen,
+  missionXp,
+  noteCondition,
   recordMission,
   recordMissionFailed,
   hiveHorde,
@@ -138,6 +140,7 @@ import {
   type ZoneMission,
 } from './campaign';
 import { randomSoldierName, shortName } from './names';
+import { CONDITION_RULES, cardTier, conditionBonus, frenzied, rollConditions, squadXpCard, supplyCard, type ConditionId, type MissionConditions } from './conditions';
 import {
   COLD,
   DISTRICTS,
@@ -191,6 +194,7 @@ import type {
   TurretEntity,
   ProjectileEntity,
   PromotionModalState,
+  RewardPick,
   WaveDebrief,
   ThermalEvent,
   UISnapshot,
@@ -293,6 +297,12 @@ export interface SaveData {
   forecast?: DayForecast;
   /** narrow district: who stands on the wall, longest-serving first */
   wall?: number[];
+  /** a mission's reward cards still waiting for a choice */
+  missionReward?: RewardPick;
+  /** endless: what the mission conditions are rolled from (conditions.ts) */
+  runSeed?: number;
+  sideOpsRun?: number;
+  lastCondition?: ConditionId | null;
 }
 
 export interface SaveSummary {
@@ -406,7 +416,7 @@ export class GameEngine {
   public spawnQueue: { type: EnemyTypeId; delay: number; vanguard?: boolean }[] = [];
   public spawnElapsed = 0;
 
-  public pendingAirdrop: { isMajorBoss: boolean; choices: AirdropChoice[] } | null = null;
+  public pendingAirdrop: RewardPick | null = null;
   public pendingPromotionModal: PromotionModalState | null = null;
   /** soldiers (ids) whose class / perk pick opens by itself next; what they pick is worked out from the soldier (nextPick) */
   private promotionQueue: number[] = [];
@@ -439,7 +449,19 @@ export class GameEngine {
     /** medkits the team may still use, and whether a medic's STABILIZE is spent */
     kitsLeft: number;
     stabilized: boolean;
+    /** what is different tonight (conditions.ts): the forced one first, then the one the player added */
+    conditions: ConditionId[];
+    /** ammo: magazines the team has left (null = draws from the FOB's stock) */
+    mags: number | null;
+    /** hunted: the Juggernaut behind the team is still to come */
+    hunterDue: boolean;
+    /** Salvage from kills so far (the conditions' bonus is paid on it) */
+    earned: number;
   } | null = null;
+  /** endless: what the conditions are rolled from, side ops started this run, the last forced condition */
+  private runSeed = (Math.random() * 2 ** 31) >>> 0;
+  private sideOpsRun = 0;
+  private lastCondition: ConditionId | null = null;
   public salvageRunsLeft: number = SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
   public sideOpUsedThisBreak = false;
   /** OPERATION RECLAIM: the campaign op being fought (null = endless mode). Map generators read mapSeed/archetype. */
@@ -729,6 +751,9 @@ export class GameEngine {
     this.spawnQueue = [];
     this.spawnElapsed = 0;
     this.pendingAirdrop = null;
+    this.runSeed = (Math.random() * 2 ** 31) >>> 0;
+    this.sideOpsRun = 0;
+    this.lastCondition = null;
     this.pendingPromotionModal = null;
     this.promotionQueue = [];
     this.pendingDebrief = null;
@@ -1562,6 +1587,11 @@ export class GameEngine {
   }
 
   /** inside a burning flare's pool of light: the dark/optic handicap doesn't apply */
+  /** the ground burning flares light up right now */
+  public litPatches() {
+    return this.flares.filter((f) => FLARE_BURN - f.life >= FLARE_RISE * 0.8).map((f) => ({ x: f.x, z: f.z, r: flareRadius(f.y) }));
+  }
+
   public inFlare(e: { x: number; z: number }) {
     for (const f of this.flares) {
       if (FLARE_BURN - f.life < FLARE_RISE * 0.8) continue; // still climbing: the star isn't lit yet
@@ -2098,17 +2128,38 @@ export class GameEngine {
     }
     this.spawnEnemy(type, sp.x, sp.z);
     const e = this.enemies[this.enemies.length - 1];
-    if (type === 'JUG') {
-      const j = sideOpJuggernaut(this.wave);
-      e.hp = e.maxHp = Math.round(e.maxHp * j.hp);
-      e.armor = Math.round(e.armor * j.armor);
-      e.salvageReward = Math.round(e.salvageReward * Math.max(0.35, j.hp));
-    }
+    if (type === 'JUG') this.scaleOpJuggernaut(e);
+    if (type === 'RUN' && this.hasCondition('frenzy')) e.hp = e.maxHp = Math.max(1, Math.round(e.maxHp * CONDITION_RULES.FRENZY_HP));
     e.route = route;
     e.vx = 0;
     e.vz = 0;
     e.focusCiv = !!s.civ && !big && Math.random() < SIDE_OP_RULES.CIV_FOCUS_PCT;
     if (s.elapsed > 2 && rear && Math.random() < 0.12) this.showRadio('CONTACT REAR — THEY ARE BEHIND US!');
+    return true;
+  }
+
+  private scaleOpJuggernaut(e: EnemyEntity) {
+    const j = sideOpJuggernaut(this.wave);
+    e.hp = e.maxHp = Math.round(e.maxHp * j.hp);
+    e.armor = Math.round(e.armor * j.armor);
+    e.salvageReward = Math.round(e.salvageReward * Math.max(0.35, j.hp));
+  }
+
+  /** ถูกล่า: a Juggernaut picks up the team's trail and keeps up with it (false = nowhere out of sight yet) */
+  private spawnHunter(): boolean {
+    const unseen = (p: { x: number; z: number }) => this.nearestTeamDist(p.x, p.z) > 11 && !this.onCamera(p.x, p.z);
+    const spot = this.unseenGround('behind', unseen, true);
+    if (!spot) return false;
+    this.spawnEnemy('JUG', spot.x, spot.z);
+    const e = this.enemies[this.enemies.length - 1];
+    this.scaleOpJuggernaut(e);
+    e.hunter = true;
+    e.baseSpeed = CONDITION_RULES.HUNTER_SPEED;
+    e.route = [];
+    e.vx = 0;
+    e.vz = 0;
+    e.focusCiv = false;
+    this.showRadio('JUGGERNAUT ON OUR TRAIL — KILL IT OR KEEP MOVING!');
     return true;
   }
 
@@ -2185,7 +2236,7 @@ export class GameEngine {
       // the team stops to fight when something is on top of them, except final dash to Bell Huey extract
       const isExtract = this.mission0?.stage === 'heli_extract';
       const escort = this.mission0 ? 1.75 : SIDE_OP_RULES.ESCORT_SPEED;
-      if (!close || isExtract) s.progress = Math.min(maxRoute, s.progress + (isExtract ? (this.mission0 ? 3.6 : 2.4) : s.civ ? escort : SIDE_OP_RULES.SWEEP_SPEED) * dt);
+      if (!close || isExtract) s.progress = Math.min(maxRoute, s.progress + (isExtract ? (this.mission0 ? 3.6 : 2.4) : s.civ ? escort : SIDE_OP_RULES.SWEEP_SPEED) * this.wading() * dt);
     }
     if (s.civ) {
       // Mission 0: Dao runs a few metres ahead, Thana walks backwards behind her shooting what follows
@@ -2247,7 +2298,7 @@ export class GameEngine {
       const dz = slot.z - op.z;
       const d = Math.hypot(dx, dz);
       // smooth follow with eased speed: no dead-zone stop/start (that read as stutter-stepping)
-      const cap = m0?.stage === 'heli_extract' ? 4.4 : bounding || patient ? 3.6 : 2.4;
+      const cap = m0?.stage === 'heli_extract' ? 4.4 : (bounding || patient ? 3.6 : 2.4) * this.wading();
       const want = (covering && !patient && d < 3.2) || d < 0.03 ? 0 : Math.min(cap, d * 2.5);
       const cur = op.moveSpeed ?? 0;
       const sp = cur + (want - cur) * (1 - Math.exp(-6 * dt));
@@ -2268,6 +2319,15 @@ export class GameEngine {
       op.noFire = (bounding && d > 0.5) || !!op.treating;
       if (patient && op.moveSpeed <= 0.4) op.yaw = turnToward(op.yaw, Math.atan2(patient.x - op.x, patient.z - op.z), OP_TURN_RATE * dt);
     });
+  }
+
+  public hasCondition(id: ConditionId) {
+    return !!this.sideOp?.conditions.includes(id);
+  }
+
+  /** knee-deep water slows the team down */
+  private wading() {
+    return this.hasCondition('flood') ? CONDITION_RULES.FLOOD_TEAM : 1;
   }
 
   private nearestTeamDist(x: number, z: number) {
@@ -2349,6 +2409,7 @@ export class GameEngine {
       if (e.suppressionTimer > 0 && isRunnerType(e.type)) spd *= 1 - CLASSES.GUNNER.runnerSlowPct / 100;
       if (e.slowTimer && e.slowTimer > 0) spd *= 0.4;
       if (isRunnerType(e.type)) spd *= this.runnerGait(e, dt);
+      if (this.hasCondition('flood')) spd *= isRunnerType(e.type) ? CONDITION_RULES.FLOOD_RUNNER : CONDITION_RULES.FLOOD_WALKER;
       if (this.carNav) {
         // hurry while the player cannot see them, so starting out of sight costs the op no time
         e.seenCd = (e.seenCd ?? 0) - dt;
@@ -2678,6 +2739,8 @@ export class GameEngine {
   public weatherMods(): { sensorRange: number; hitPenalty: number } {
     if (this.phase !== 'COMBAT') return { sensorRange: 999, hitPenalty: 0 };
     const sky = this.skyMods();
+    if (this.hasCondition('dark')) return { ...sky, sensorRange: CONDITION_RULES.DARK_SIGHT };
+    if (this.hasCondition('fog')) return { sensorRange: CONDITION_RULES.FOG_SIGHT, hitPenalty: sky.hitPenalty + CONDITION_RULES.FOG_HIT };
     return this.districtRule() === 'narrow' ? { ...sky, sensorRange: Math.min(NARROW.SIGHT, sky.sensorRange) } : sky;
   }
 
@@ -2715,7 +2778,7 @@ export class GameEngine {
     if (this.optic === want) return;
     this.optic = want;
     SoundEngine.playClick(want === 'nvg' || want === 'cctv' ? 300 : 900);
-    if (want === 'nvg') this.showRadio('THERMAL CORE DEPLETED! SENSOR FORCED TO NVG.');
+    if (want === 'nvg') this.showRadio(this.hasCondition('dark') ? 'LIGHTS OUT — NIGHT VISION ONLY. FIRE FLARES TO SEE FURTHER.' : 'THERMAL CORE DEPLETED! SENSOR FORCED TO NVG.');
     else if (want === 'cctv') this.showRadio('THERMAL JAMMED! SENSOR FORCED TO CCTV — FIRE FLARES TO LIGHT TARGETS.');
     else this.showRadio(`OPTIC SENSOR RESTORED: ${want.toUpperCase()}`);
     this.notifyUI(true);
@@ -2883,7 +2946,7 @@ export class GameEngine {
         op.sustainFire = 0;
         // RIFLEMAN combat reload: top the mag up during a lull
         // (only while the bunker still has magazines: nobody burns a scarce mag on a top-up)
-        if (hasClassSkill(op, 'combat_reload') && op.ammo < stats.mag * 0.5 && this.ammoStock >= 1) {
+        if (hasClassSkill(op, 'combat_reload') && op.ammo < stats.mag * 0.5 && (this.sideOp?.mags ?? this.ammoStock) >= 1) {
           this.beginReload(op, stats, op.yaw);
         }
       }
@@ -2908,7 +2971,19 @@ export class GameEngine {
   private beginReload(op: OperatorEntity, stats: ReturnType<typeof computeEffectiveWeaponStats>, yaw: number) {
     let t = stats.reload;
     const cost = MAG_COST[stats.category as WeaponCategory] ?? 1;
-    if (!hasClassSkill(op, 'ammo_bearer')) {
+    const so = this.sideOp;
+    if (hasClassSkill(op, 'ammo_bearer')) {
+      // carries their own
+    } else if (so && so.mags !== null) {
+      // กระสุนจำกัด: only what the team brought along
+      if (so.mags >= cost) {
+        so.mags -= cost;
+        if (so.mags < 1) this.showRadio('LAST MAG GONE — RELOADS ARE SLOW FROM HERE ON!');
+      } else {
+        so.mags = 0;
+        t *= AMMO.DRY_RELOAD_MULT;
+      }
+    } else {
       if (this.ammoStock >= cost) {
         this.ammoStock -= cost;
         if (this.ammoStock < 6 && this.ammoStock + cost >= 6) this.showRadio('AMMO LOW — 5 MAGS LEFT IN THE BUNKER. BUY AN AMMO CRATE!');
@@ -3322,6 +3397,7 @@ export class GameEngine {
       this.kills++;
       if (e.type === this.campaign?.signature && !this.sideOp) this.dayLog.signature++;
       this.scrap += e.salvageReward;
+      if (this.sideOp) this.sideOp.earned += e.salvageReward;
       this.waveTotalXp += e.xpReward;
 
       const def = ENEMIES[e.type];
@@ -3399,6 +3475,7 @@ export class GameEngine {
   }
 
   private rollLoot(e: EnemyEntity) {
+    if (e.hunter) return; // the condition's own Juggernaut carries nothing: conditions pay in Salvage and cards
     if (e.isBoss || e.isMiniBoss) this.rollLauncher(e.isBoss ? 0.2 : this.sideOp ? 0.1 : 0.06, ENEMIES[e.type].name.toUpperCase()); // round 19: rarer
     const table: keyof typeof LOOT_TABLES = e.isBoss ? 'boss' : e.isMiniBoss ? 'miniboss' : e.type === 'SHAM' || e.type === 'RUN' ? 'common' : 'special';
     const t = LOOT_TABLES[table];
@@ -4431,7 +4508,18 @@ export class GameEngine {
     return (this.opSeeds[id] ??= (Math.random() * 1e9) >>> 0);
   }
 
-  public startSideOp(id: SideOpId, teamIds: number[]) {
+  /** what is different on this op tonight, for the board (null = nothing) */
+  public sideOpConditions(id: SideOpId): MissionConditions | null {
+    if (this.campaign) {
+      const m = [...this.campaign.missions, ...this.campaign.missionsDone, ...(this.campaign.missionsFailed ?? [])].find((x) => MISSIONS[x].base === id);
+      return (m && this.campaign.conditions?.[m]) ?? null;
+    }
+    if (!this.sideOpsRun) return null; // the first op of a run is played straight
+    return rollConditions(id, (this.runSeed ^ Math.imul(this.wave * 8 + SIDE_OP_ORDER.indexOf(id), 0x85ebca6b)) >>> 0, [this.lastCondition]);
+  }
+
+  /** `extra` = the player takes the second condition too, for better rewards */
+  public startSideOp(id: SideOpId, teamIds: number[], extra = false) {
     if (this.sideOpBlock(id)) return false;
     const def = SIDE_OPS[id];
     const team = this.operators.filter((o) => teamIds.includes(o.id) && o.weapon && !o.wounded && !heavyLauncherOnly(o.weapon.baseId)).slice(0, def.maxTeam);
@@ -4452,7 +4540,12 @@ export class GameEngine {
     if (!team.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = team[0].id;
 
     const mission = this.campaignMissionFor(id);
+    const cond = this.sideOpConditions(id);
+    const conditions: ConditionId[] = cond ? (extra ? [cond.forced, cond.extra] : [cond.forced]) : [];
+    if (cond && this.campaign) noteCondition(cond.forced);
     if (!this.campaign) {
+      this.lastCondition = cond?.forced ?? null;
+      this.sideOpsRun++;
       if (id === 'salvage') this.salvageRunsLeft--;
       if (id === 'blacksite') markBlackSiteUsed();
     }
@@ -4489,14 +4582,25 @@ export class GameEngine {
       hazardLeft: this.campaign?.hazard ? CAMPAIGN_RULES.HAZARD_SECONDS[id] ?? null : null,
       kitsLeft: Math.min(MEDKIT.PER_OP, this.medkits),
       stabilized: false,
+      conditions,
+      mags: conditions.includes('ammo') ? CONDITION_RULES.AMMO_MAGS * team.length : null,
+      hunterDue: conditions.includes('hunted'),
+      earned: 0,
     };
     this.repositionOperators();
     this.phase = 'COMBAT';
-    this.night = id === 'blacksite' ? 'FOG' : 'CLEAR';
+    this.night = conditions.includes('dark') ? 'BLACKOUT' : id === 'blacksite' || conditions.includes('fog') ? 'FOG' : 'CLEAR';
+    if (conditions.includes('dark')) {
+      // the lights are out from the first minute: night vision only, and flares to see further with
+      this.thermalBattery = 0;
+      this.grenades.flare = Math.max(this.grenades.flare, CONDITION_RULES.DARK_FLARES);
+      this.cooldowns.flare = 0;
+    }
     this.enemies = [];
     this.projectiles = [];
     this.acidGlobs = [];
     this.spawnQueue = buildSideOpQueue(id, this.wave);
+    if (conditions.includes('frenzy')) this.spawnQueue = this.spawnQueue.map((q) => ({ ...q, type: frenzied(q.type) }));
     this.spawnElapsed = 0;
     const hz = this.sideOp.hazardLeft !== null && this.campaign?.hazard ? ` · ${HAZARDS[this.campaign.hazard].name}: EXFIL IN ${this.sideOp.hazardLeft}s` : '';
     this.showRadio(
@@ -4582,6 +4686,10 @@ export class GameEngine {
       hazardLeft: null,
       kitsLeft: 0,
       stabilized: false,
+      conditions: [],
+      mags: null,
+      hunterDue: false,
+      earned: 0,
     };
     // Sgt. Sak and the cop already hold the roadblock: visible from the start, they open fire once Thana gets there
     const posts = mission0Posts();
@@ -4897,6 +5005,7 @@ export class GameEngine {
       s.hazardLeft = Math.max(0, s.hazardLeft - dt);
       if (s.hazardLeft <= 0) return this.finishSideOp('failed');
     }
+    if (s.hunterDue && s.elapsed >= CONDITION_RULES.HUNTER_AFTER) s.hunterDue = !this.spawnHunter();
     this.moveSideOpTeam(dt);
     if (s.civ) {
       // escort ends at the pickup point, whatever is still chasing
@@ -4918,34 +5027,23 @@ export class GameEngine {
     let gained: { attachmentId: string; tier: AttachmentTier }[] = [];
     let salvage = 0;
     let vaultWeapon: SideOpResult['vaultWeapon'] = null;
-    const roll = (table: keyof typeof LOOT_TABLES, minTier?: AttachmentTier) => {
-      const order: AttachmentTier[] = ['basic', 'tactical', 'spec', 'elite', 'proto'];
-      let tier = rollLootTier(table);
-      if (minTier && order.indexOf(tier) < order.indexOf(minTier)) tier = minTier;
-      const pool = ATTACHMENTS.filter((a) => a.tier === tier);
-      const att = pool[Math.floor(Math.random() * pool.length)];
-      if (att) gained.push({ attachmentId: att.id, tier });
-    };
+    // conditions pay on success: more of the Salvage earned out there, and more commander XP
+    const bonus = outcome === 'success' ? conditionBonus(s.conditions.length) : 0;
+    let bonusSalvage = 0;
 
     if (outcome === 'success') {
       gained = [...s.haul];
       salvage = sideOpSalvage(s.id, this.wave);
-      if (s.id === 'convoy') {
-        roll('boss', 'elite');
-        this.rollLauncher(0.1, 'CONVOY');
-      }
-      if (s.id === 'hunt') roll('miniboss', 'spec');
-      if (s.id === 'blacksite') {
-        roll('boss');
-        roll('boss');
-        if (Math.random() < 0.35) {
-          const tier: 1 | 2 | 3 = Math.random() < 0.6 ? 2 : 3;
-          const pool = WEAPONS.filter((w) => !w.isEmplacement && w.unlockWave <= this.wave + 8);
-          const wdef = pool[Math.floor(Math.random() * pool.length)];
-          const v = addToVault(wdef.id, tier, this.wave);
-          this.inventoryWeapons.push({ ...this.createWeapon(wdef.id, 1), tier, vaultUid: v.uid });
-          vaultWeapon = { baseId: wdef.id, tier };
-        }
+      bonusSalvage = Math.round((s.earned + salvage) * bonus);
+      salvage += bonusSalvage;
+      if (s.id === 'convoy') this.rollLauncher(0.1, 'CONVOY');
+      if (s.id === 'blacksite' && Math.random() < 0.35) {
+        const tier: 1 | 2 | 3 = Math.random() < 0.6 ? 2 : 3;
+        const pool = WEAPONS.filter((w) => !w.isEmplacement && w.unlockWave <= this.wave + 8);
+        const wdef = pool[Math.floor(Math.random() * pool.length)];
+        const v = addToVault(wdef.id, tier, this.wave);
+        this.inventoryWeapons.push({ ...this.createWeapon(wdef.id, 1), tier, vaultUid: v.uid });
+        vaultWeapon = { baseId: wdef.id, tier };
       }
     } else if (outcome === 'withdraw') {
       // keep the better half
@@ -4983,8 +5081,8 @@ export class GameEngine {
         rewards.push('ศัตรูทุกวันที่เหลือในเขตนี้ลดลง 20%');
         campaignNote = 'AMMO DUMP DESTROYED: -20% CONTACTS';
       }
-      const promo = recordMission(op.zoneId, s.mission);
-      rewards.push(`+${MISSIONS[s.mission].risk * CAMPAIGN_RULES.XP_MISSION_PER_RISK} XP ยศผู้บัญชาการ`);
+      const promo = recordMission(op.zoneId, s.mission, bonus);
+      rewards.push(`+${missionXp(s.mission, bonus)} XP ยศผู้บัญชาการ`);
       if (promo.length) campaignNote += ` · ${promo[0]}`;
     } else if (this.campaign && s.mission) {
       // compulsory mission lost (withdrawn, wiped or failed): no reward, a penalty on the boss wave, deploy unlocks
@@ -5034,7 +5132,18 @@ export class GameEngine {
     }
     if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
 
-    this.lastSideOpResult = { id: s.id, outcome, gained, salvage, vaultWeapon, kia: [...s.kia], wounded, treated, rewards };
+    this.lastSideOpResult = {
+      id: s.id,
+      outcome,
+      gained,
+      salvage,
+      vaultWeapon,
+      kia: [...s.kia],
+      wounded,
+      treated,
+      rewards,
+      conditions: { ids: [...s.conditions], pct: Math.round(bonus * 100), salvage: bonusSalvage, xp: s.mission && bonus ? missionXp(s.mission, bonus) - missionXp(s.mission) : 0 },
+    };
     this.sideOp = null;
     this.hpWaveBonus = 0;
     this.enemies = [];
@@ -5044,8 +5153,10 @@ export class GameEngine {
     this.fires = [];
     this.spawnQueue = [];
     this.night = 'CLEAR';
+    this.thermalBattery = 100;
     this.phase = 'PREP';
     this.repositionOperators();
+    if (outcome === 'success') this.openMissionReward(s.id, s.conditions.length > 1);
     if (outcome === 'success' || gained.length) SoundEngine.playUpgrade(true);
     this.showRadio(
       outcome === 'success'
@@ -5061,6 +5172,80 @@ export class GameEngine {
     if (campaignNote) this.showRadio(`${this.radioMessage} · ${campaignNote}`);
     this.saveGame('auto'); // KIA and loot are final
     this.notifyUI(true);
+  }
+
+  /** the mission is won: one attachment for a gun the squad has, supplies, or its people */
+  private openMissionReward(op: SideOpId, upgraded: boolean) {
+    const order: AttachmentTier[] = ['basic', 'tactical', 'spec', 'elite', 'proto'];
+    const choices: AirdropChoice[] = [];
+
+    // an attachment that goes on somebody's gun; one class lower when nothing in this one fits
+    for (let t = order.indexOf(cardTier(op, upgraded)); t >= 0 && !choices.length; t--) {
+      const fits: { a: (typeof ATTACHMENTS)[number]; op: OperatorEntity }[] = [];
+      for (const a of ATTACHMENTS) {
+        if (a.tier !== order[t] || this.inventoryAttachments.some((i) => i.baseId === a.id)) continue;
+        const who = this.operators.find((o) => o.weapon && this.attachmentFits(o.weapon, a.id));
+        if (who) fits.push({ a, op: who });
+      }
+      const pick = fits[Math.floor(Math.random() * fits.length)];
+      if (!pick) continue;
+      choices.push({
+        id: `mission_att_${pick.a.id}`,
+        category: 'ATTACHMENT',
+        tag: 'WEAPON',
+        title: pick.a.name,
+        subtitle: pick.a.statText,
+        desc: `ใส่กับ ${WEAPON_BY_ID[pick.op.weapon!.baseId].name} ของ${shortName(pick.op.callsign)}ได้`,
+        svgKey: `attachment:${pick.a.id}`,
+        attachmentId: pick.a.id,
+      });
+    }
+
+    const sup = supplyCard(this.wave, upgraded);
+    const mags = Math.floor(Math.max(0, Math.min(sup.mags, this.ammoCap() - this.ammoStock)));
+    const medkits = Math.max(0, Math.min(sup.medkits, MEDKIT.CAP - this.medkits));
+    choices.push({
+      id: 'mission_supply',
+      category: 'SUPPLY',
+      tag: 'SUPPLY',
+      title: `+${sup.salvage} Salvage`,
+      subtitle: [mags && `+${mags} แม็ก`, medkits && `+${medkits} medkit`].filter(Boolean).join(' · ') || 'คลังกระสุนและ medkit เต็มแล้ว',
+      desc: 'ใช้ซื้อปืน ซ่อมฐาน หรือรับทหารใหม่',
+      svgKey: 'supply',
+      bonusSalvage: sup.salvage,
+      mags,
+      medkits,
+    });
+
+    const hurt = this.operators.filter((o) => o.wounded).length;
+    const growing = this.operators.some((o) => o.level < RANKS.length);
+    const xp = growing ? Math.round(squadXpCard(this.wave, upgraded) * (hurt ? 0.5 : 1)) : 0;
+    const extraKits = hurt || xp ? 0 : Math.max(0, Math.min(2, MEDKIT.CAP - this.medkits));
+    choices.push({
+      id: 'mission_people',
+      category: 'PERSONNEL',
+      tag: 'PERSONNEL',
+      title: hurt ? `รักษาคนเจ็บ ${hurt} นาย` : xp ? `+${xp} XP ทุกคน` : `+${extraKits} medkit`,
+      subtitle: hurt ? `ออกรบวันถัดไปได้เลย${xp ? ` · +${xp} XP ทุกคน` : ''}` : xp ? 'ทั้งหน่วย รวมคนที่เฝ้าฐาน' : 'ทุกคนยศสูงสุดแล้ว',
+      desc: hurt ? 'ไม่ต้องพัก ไม่ใช้ medkit' : xp ? 'เลื่อนยศเร็วขึ้น ได้อาชีพและทักษะก่อน' : 'เก็บไว้ใช้ในภารกิจถัดไป',
+      svgKey: 'people',
+      heal: hurt > 0,
+      squadXp: xp,
+      medkits: extraKits,
+    });
+    this.pendingAirdrop = { isMajorBoss: false, choices, mission: { op, upgraded } };
+  }
+
+  /** would this part ever go on this gun (a full rail counts: something can come off) */
+  private attachmentFits(w: WeaponInstance, attId: string) {
+    const def = WEAPON_BY_ID[w.baseId];
+    const att = ATTACHMENT_BY_ID[attId];
+    return (
+      WEAPON_SLOTS[def.category].includes(att.slot) &&
+      !w.attachments.includes(attId) &&
+      (!att.allowedCategories || att.allowedCategories.includes(def.category)) &&
+      !att.disallowedCategories?.includes(def.category)
+    );
   }
 
   public dismissSideOpResult() {
@@ -5084,6 +5269,8 @@ export class GameEngine {
       hazard: s.hazardLeft !== null ? this.campaign?.hazard ?? null : null,
       hazardLeft: s.hazardLeft,
       mission: s.mission,
+      conditions: [...s.conditions],
+      mags: s.mags === null ? null : Math.floor(s.mags),
     };
   }
 
@@ -5214,6 +5401,10 @@ export class GameEngine {
       mines: this.mines.map((m) => ({ ...m })),
       forecast: { ...this.dayForecast() },
       wall: [...this.wallIds],
+      missionReward: this.pendingAirdrop?.mission ? this.pendingAirdrop : undefined,
+      runSeed: this.runSeed,
+      sideOpsRun: this.sideOpsRun,
+      lastCondition: this.lastCondition,
     };
   }
 
@@ -5270,6 +5461,11 @@ export class GameEngine {
     this.mines = data.mines ?? [];
     this.forecast = data.forecast ?? null;
     this.wallIds = [...(data.wall ?? [])];
+    this.pendingAirdrop = data.missionReward ?? null;
+    // saves from before the conditions: a fixed roll all the same
+    this.runSeed = data.runSeed ?? data.savedAt >>> 0;
+    this.sideOpsRun = data.sideOpsRun ?? (data.wave > 2 ? 1 : 0);
+    this.lastCondition = data.lastCondition ?? null;
     this.fieldIdCounter = 1 + Math.max(0, ...this.turrets.map((t) => t.id), ...this.mines.map((m) => m.id));
     // refill magazines with the (possibly upgraded) weapon stats
     for (const op of this.operators) {
@@ -5993,6 +6189,10 @@ export class GameEngine {
     if (choice.bonusSalvage) {
       this.scrap += choice.bonusSalvage;
     }
+    if (choice.mags) this.ammoStock = Math.min(this.ammoCap(), this.ammoStock + choice.mags);
+    if (choice.medkits) this.medkits = Math.min(MEDKIT.CAP, this.medkits + choice.medkits);
+    if (choice.heal) for (const op of this.operators) op.wounded = false;
+    if (choice.squadXp) for (const op of [...this.operators]) this.grantOperatorXp(op, choice.squadXp);
     if (choice.doctrineId && !this.doctrines.includes(choice.doctrineId) && this.doctrines.length < CAPS.MAX_DOCTRINES) {
       this.doctrines.push(choice.doctrineId);
       const doc = DOCTRINE_BY_ID[choice.doctrineId];
@@ -6003,8 +6203,10 @@ export class GameEngine {
     }
 
     SoundEngine.playClick(1000);
-    this.showRadio(`AIRDROP CLAIMED: ${choice.title}`);
+    const fromMission = !!this.pendingAirdrop.mission;
+    this.showRadio(`${fromMission ? 'REWARD' : 'AIRDROP'} CLAIMED: ${choice.title}`);
     this.pendingAirdrop = null;
+    if (fromMission) this.saveGame('auto'); // the cards are gone for good
     if (!this.pendingPromotionModal && !this.pendingDebrief && !this.sideOp && this.phase === 'PREP' && this.promotionQueue.length > 0) {
       this.advancePromotionQueue();
     }

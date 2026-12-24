@@ -19,6 +19,8 @@ export function opView(snap: UISnapshot, id: SideOpId): SideOpDef {
   return { ...def, code: M.code, name: M.name, th: M.th, brief: M.brief, objective: `${def.objective}${hz}`, reward: `${M.reward} + XP ยศ` };
 }
 import { useReact } from './motion';
+import { OpIcon } from '../art/opGlyphs';
+import { CONDITIONS } from '../game/conditions';
 import type { UISnapshot } from '../game/types';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -38,13 +40,25 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
   const held = s.timeLeft !== null && total ? 1 - s.timeLeft / total : null;
   const bar = held ?? s.progress;
   const counts = TIER_ORDER.map((t) => [t, s.haul.filter((h) => h.tier === t).length] as const).filter(([, n]) => n > 0);
+  const conditions = s.conditions.length > 0 && (
+    <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[12px]" style={{ color: 'var(--signal-amber)' }}>
+      {s.conditions.map((id) => (
+        <span key={id} className="flex items-center gap-1.5" title={CONDITIONS[id].effect}>
+          <OpIcon name={CONDITIONS[id].icon} size={16} />
+          {CONDITIONS[id].th}
+          {id === 'ammo' && s.mags !== null && <span style={{ color: s.mags < 3 ? 'var(--accent-crimson)' : undefined }}>เหลือ {s.mags} แม็ก</span>}
+        </span>
+      ))}
+    </div>
+  );
   return (
     <div className="hud-panel tac-drop">
       <div className="px-3 py-2 flex items-center gap-3 border-b" style={{ borderColor: 'var(--border-hair)' }}>
         <span className="tp-display text-[26px]">{def.code}</span>
         <div className="flex-1 min-w-0">
           <div className="text-[13px] tracking-[0.08em]">{def.name.toUpperCase()}</div>
-          <div className="text-[11.5px] leading-[1.5] truncate" style={{ color: 'var(--text-muted)' }}>{def.objective}</div>
+          {/* a phone has no room for both lines */}
+          {compact && conditions ? conditions : <div className="text-[11.5px] leading-[1.5] truncate" style={{ color: 'var(--text-muted)' }}>{def.objective}</div>}
         </div>
         {s.timeLeft !== null ? (
           <div className="text-right">
@@ -68,6 +82,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
           </span>
         </div>
       )}
+      {!compact && s.conditions.length > 0 && <div className="px-3 pt-2">{conditions}</div>}
       {bar !== null && (
         <div className="px-3 pt-2">
           <div className="flex justify-between hud-label">
