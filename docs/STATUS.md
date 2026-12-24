@@ -4,6 +4,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
+| claude/project-thread-xo9rku | claude | — | Intel mission: camera closer to the team | open |
 | claude/project-thread-030f7i | claude | #80 | Mission 0 characters no longer left standing at the FOB wall | open |
 | claude/project-thread-qh70m2 | claude | #83 | Test stage shown to players is now Alpha Test (was Beta) | open |
 | claude/project-thread-aajvoy | claude | #78 | Real Blender models for the engineer turrets | open |
