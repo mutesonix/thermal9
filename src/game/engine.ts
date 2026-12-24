@@ -108,7 +108,7 @@ import {
   type SideOpView,
 } from './sideops';
 import { mission0LayoutVersion } from './mission0Layout';
-import { buildArena, clampToWalk, navPath, pointAlong, segmentClear, type ArenaLayout } from './arena';
+import { MAP_THEMES, buildArena, clampToWalk, navPath, pointAlong, segmentClear, type ArenaLayout } from './arena';
 import {
   CAMPAIGN_RULES,
   MISSIONS,
@@ -4461,6 +4461,9 @@ export class GameEngine {
     this.hpWaveBonus = sideOpHpBonus(id, this.wave);
     // the same map the mission board showed; endless rolls a new one for the next time
     const arena = buildArena(SIDE_OP_ARENA[id], this.sideOpSeed(id));
+    // it looks like the district it lies in; endless is somewhere else every time
+    const zone = this.campaign?.archetype;
+    arena.theme = zone && zone !== 'lz' ? zone : MAP_THEMES[arena.seed % (MAP_THEMES.length - 1)];
     delete this.opSeeds[id];
     this.carNav = buildCarNav(arena);
     this.droneView = null;

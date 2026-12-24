@@ -49,10 +49,12 @@ import { createMission0Decor, type Mission0Decor } from './procedural/mission0De
 import { rotorWash } from './fx/rotorWash';
 import { createWispySmokeTextures } from './fx/wispSmoke';
 import { preloadPsxHuman, spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
-import { buildArena, type ArenaKind, type ArenaLayout } from '../game/arena';
+import { MAP_THEMES, buildArena, type ArenaKind, type ArenaLayout } from '../game/arena';
 import { buildFobDressing, type StreetDressing } from './procedural/streetDressing';
 import { getStreetKit, loadStreetKit } from './procedural/streetKit';
-import { DrumField, buildNarrowStreet, type NarrowStreet } from './procedural/districtScene';
+import { buildDistrictAvenue } from './procedural/districtAvenue';
+import { getDistrictKit, loadDistrictKit } from './procedural/districtKit';
+import { DrumField, type NarrowStreet } from './procedural/districtScene';
 import type { DecorPuff } from './procedural/streetAtmosphere';
 import { loadMission0Layout, mission0LayoutVersion } from '../game/mission0Layout';
 import { collectMaterials, gpuIdle, loadersIdle, materialSwatches, nextPaint, pinPrograms, withEverythingVisible } from './warmup';
@@ -947,7 +949,7 @@ export class DroneRenderer {
     this.engine.setWorldNav(quads, this.alleys);
   }
 
-  // ---- what a district's rule puts on the avenue (procedural/districtScene.ts)
+  // ---- the avenue of the district the FOB stands in (procedural/districtAvenue.ts)
   private narrowStreet: NarrowStreet | null = null;
   private narrowKey = '';
   private drumField: DrumField | null = null;
@@ -959,18 +961,23 @@ export class DroneRenderer {
     if (!this.avenueReady) return;
     const op = e.campaign;
     // it stays up (hidden) while a team is out on a side op
-    const key = op?.rule === 'narrow' ? `${op.zoneId}:${op.mapSeed}` : '';
+    const theme = op && op.archetype !== 'lz' ? op.archetype : null;
+    const narrow = op?.rule === 'narrow';
+    const key = theme ? `${theme}:${op!.zoneId}:${op!.mapSeed}:${narrow}` : '';
     if (key !== this.narrowKey) {
       this.narrowKey = key;
       const had = !!this.narrowStreet;
       this.narrowStreet?.dispose();
-      this.narrowStreet = key ? buildNarrowStreet(op!.mapSeed, this.alleys, this.reg, this.scene, (x, z) => site.get(x, z) !== Cell.Building) : null;
+      this.narrowStreet = theme ? buildDistrictAvenue(theme, narrow, op!.mapSeed, this.alleys, this.reg, this.scene, (x, z) => site.get(x, z) !== Cell.Building) : null;
       if (this.narrowStreet) this.scene.add(this.narrowStreet.group);
       if (had || this.narrowStreet) this.bakeWorldNav();
       // the left lamp would burn out the wall of the first house: point it along the front of the FOB instead
-      this.aimFlood(0, this.narrowStreet ? [4, -7.5] : null);
+      this.aimFlood(0, this.narrowStreet && narrow ? [4, -7.5] : null);
     }
-    if (this.narrowStreet) this.narrowStreet.group.visible = !e.sideOp;
+    if (this.narrowStreet) {
+      this.narrowStreet.group.visible = !e.sideOp;
+      if (!e.sideOp) this.narrowStreet.tick?.(this.elapsed);
+    }
     if (e.drums.length && !this.drumField) {
       this.drumField = new DrumField(this.reg);
       this.scene.add(this.drumField.group);
@@ -1039,6 +1046,17 @@ export class DroneRenderer {
           return k;
         }),
         'village'
+      ),
+      soft(
+        loadDistrictKit().then((k) => {
+          for (const piece of k?.values() ?? [])
+            for (const { material } of piece.parts) {
+              const map = (material as THREE.MeshStandardMaterial).map;
+              if (map && !IS_PHONE) this.renderer.initTexture(map);
+            }
+          return k;
+        }),
+        'districts'
       ),
     ]);
     const { city, forest } = ground;
@@ -1177,7 +1195,7 @@ export class DroneRenderer {
     let dropSwatches = () => {};
     try {
       await step('characters', async () => {
-        await Promise.all([loadMission0Layout(), loadCityKit(), loadStreetKit(), ...characters.map(preloadPsxHuman)]);
+        await Promise.all([loadMission0Layout(), loadCityKit(), loadStreetKit(), loadDistrictKit(), ...characters.map(preloadPsxHuman)]);
       });
       await step('mission 0 scene', async () => {
         // phones: too little memory to hold a second scene
@@ -1232,7 +1250,9 @@ export class DroneRenderer {
       });
       for (const kind of sideOps) {
         await step(`side op ${kind}`, async () => {
-          const [view, objects] = added(() => this.buildArenaView(buildArena(kind, 1), true));
+          const arena = buildArena(kind, 1);
+          arena.theme = MAP_THEMES[sideOps.indexOf(kind) % MAP_THEMES.length];
+          const [view, objects] = added(() => this.buildArenaView(arena, true));
           try {
             for (const o of optics) await this.warmFrame(o, objects);
           } finally {
@@ -3070,6 +3090,7 @@ export class DroneRenderer {
   private arenaView: {
     seed: number;
     kind: string;
+    theme: string | undefined;
     meshes: ArenaMeshes;
     civ:
       | { kind: 'psx'; handle: PsxHumanHandle; dispose: () => void }
@@ -3099,7 +3120,7 @@ export class DroneRenderer {
       }
     }
     const decor = arena.kind === 'mission0' ? createMission0Decor(this.reg, this.scene) : null;
-    return { seed: arena.seed, kind: arena.kind, meshes, civ, decor, kit: kitsIn() };
+    return { seed: arena.seed, kind: arena.kind, theme: arena.theme, meshes, civ, decor, kit: kitsIn() };
   }
 
   private syncArena(dt: number) {
@@ -3108,7 +3129,7 @@ export class DroneRenderer {
     const kind = s ? s.arena.kind : '';
     // the city kit finished loading after the op started: rebuild the map with it
     const kitLate = !!this.arenaView && this.arenaView.kit !== kitsIn();
-    if (this.arenaView && (this.arenaView.seed !== seed || this.arenaView.kind !== kind || kitLate)) {
+    if (this.arenaView && (this.arenaView.seed !== seed || this.arenaView.kind !== kind || this.arenaView.theme !== s?.arena.theme || kitLate)) {
       this.arenaView.meshes.dispose();
       this.arenaView.civ?.dispose();
       this.arenaView.decor?.dispose();
@@ -3809,7 +3830,7 @@ export class DroneRenderer {
 }
 
 /** the model kits that are loaded: the side-op maps are rebuilt when this changes */
-const kitsIn = () => `${getCityKit() ? 'city' : ''}|${getStreetKit() ? 'street' : ''}`;
+const kitsIn = () => `${getCityKit() ? 'city' : ''}|${getStreetKit() ? 'street' : ''}|${getDistrictKit() ? 'district' : ''}`;
 
 function detectSoftwareWebGL(): boolean {
   try {

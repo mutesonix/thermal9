@@ -69,6 +69,7 @@ export function buildEnvironment3D(scene: THREE.Scene, reg: MaterialRegistry): E
   const halfW = WAVE_CONFIG.CORRIDOR_HALF_W;
   const roadLen = 175;
   const envGroup = new THREE.Group();
+  envGroup.name = 'Environment';
   scene.add(envGroup);
 
   // 0.235: open ground reads as dark-grey textured soil on the high-contrast AGC (0.15 crushed to pure black)
