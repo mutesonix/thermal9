@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-24
 - **Agent:** claude
-- **Branch / PR:** claude/project-thread-tforlh / #92 (on top of #87)
+- **Branch / PR:** claude/project-thread-tforlh / #93 (first #92, which was merged into #87's branch after that had gone into main)
 
 ## สรุป
 แมพหลัก (FOB) ทั้ง 7 เขตและแมพภารกิจรองไม่ใช้ถนน รถ รั้ว และอาคารชุดเดียวกันแล้ว แต่ละเขตมีของตัวเองแบบเมืองไทย:
