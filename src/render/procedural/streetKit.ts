@@ -198,6 +198,8 @@ export interface StreetPlacement {
   yaw: number;
   y?: number;
   scale?: number;
+  /** on top of `scale`, along the piece's own axes */
+  stretch?: [number, number, number];
   tiltX?: number;
   tiltZ?: number;
   /** surface temperature (0..1); pieces with the same one share a material */
@@ -229,6 +231,7 @@ export function instanceStreetPieces(reg: MaterialRegistry, list: StreetPlacemen
         _d.position.set(p.x, p.y ?? 0, p.z);
         _d.rotation.set(p.tiltX ?? 0, p.yaw, p.tiltZ ?? 0, 'YXZ');
         _d.scale.setScalar(p.scale ?? 1);
+        if (p.stretch) _d.scale.set(_d.scale.x * p.stretch[0], _d.scale.y * p.stretch[1], _d.scale.z * p.stretch[2]);
         _d.updateMatrix();
         im.setMatrixAt(i, _d.matrix);
       });

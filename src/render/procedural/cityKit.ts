@@ -152,18 +152,19 @@ export function kitHandles(k: Block, K: CityKit): boolean {
   return !!names && K.pieces.has(names[0]);
 }
 
-export function buildKitMeshes(L: ArenaLayout, reg: MaterialRegistry, K: CityKit) {
+/** `themed`: the map is drawn out of its district's kit (districtArena.ts), which leaves the roadblocks and furniture */
+export function buildKitMeshes(L: ArenaLayout, reg: MaterialRegistry, K: CityKit, themed = false) {
   const P = new Placer(K.pieces);
   const R = rng(L.seed ^ 0x2c17);
 
   // ---------------- buildings
   for (const k of L.blocks) {
-    if (k.kind !== 'bldg' && k.kind !== 'shed') continue;
+    if (themed || (k.kind !== 'bldg' && k.kind !== 'shed')) continue;
     building(P, k);
   }
 
   // ---------------- streets
-  if (L.roads) {
+  if (L.roads && !themed) {
     for (const s of L.roads.streets) {
       const piece = s.a >= 6 ? 'Street_4Lane' : 'Street_2Lane';
       const n = Math.round((s.s1 - s.s0) / 6);
@@ -198,7 +199,7 @@ export function buildKitMeshes(L: ArenaLayout, reg: MaterialRegistry, K: CityKit
   }
 
   // ---------------- open asphalt (car parks): 6 m asphalt tiles stretched to fill the lot
-  for (const r of L.roads?.lots ?? []) {
+  for (const r of themed ? [] : L.roads?.lots ?? []) {
     const nx = Math.max(1, Math.round((r.x1 - r.x0) / 6));
     const nz = Math.max(1, Math.round((r.z1 - r.z0) / 6));
     const sx = (r.x1 - r.x0) / nx;

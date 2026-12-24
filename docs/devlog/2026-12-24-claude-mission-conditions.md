@@ -27,6 +27,8 @@ Testers found the missions repetitive. This is set 2 of the plan Tawan approved:
 - `bun run lint`, `bun run build`, check:districts, check:medic, check:playtest.
 - Browser (software rendering) at 1366x768 and 844x390: board, mission, result, cards.
 
+- After merging #93 (Thai districts): lint, build, check:conditions rules, check:districts, check:playtest and check:maps again; flood in market and harbour, fog in industrial, lights-out in hospital and (phone) downtown looked at on the new maps. The full balance table was not run again: #93 leaves layouts and rules as they were.
+
 ## Gun measurement (no gun changed)
 Five soldiers with the same gun, equal level, nobody helping, all with armour-piercing rounds and the reload perk unless noted. FOB HP left / days won:
 
