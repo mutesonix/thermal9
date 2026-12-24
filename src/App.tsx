@@ -66,6 +66,12 @@ export default function App() {
   return <GameApp />;
 }
 
+/** ?ending=1 plays the ending, ?ending=facts opens on its last card */
+const ENDING_PREVIEW = (() => {
+  const v = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('ending');
+  return v === '1' || v === 'facts' ? v : null;
+})();
+
 function GameApp() {
   const engineRef = useRef<GameEngine | null>(null);
   if (!engineRef.current) {
@@ -125,7 +131,7 @@ function GameApp() {
   }, [engine]);
   const [showEnding, setShowEnding] = useState(() => {
     if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('ending') === '1';
+    return ENDING_PREVIEW !== null;
   });
   const [endingIntelOverride] = useState<number | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -156,7 +162,7 @@ function GameApp() {
   const [intro, setIntro] = useState<'full' | 'title' | null>(() => {
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
-      if (sp.get('mission0') === '1' || sp.get('map') === '1' || !!sp.get('fob') || sp.get('ending') === '1' || sp.get('story')) return null;
+      if (sp.get('mission0') === '1' || sp.get('map') === '1' || !!sp.get('fob') || ENDING_PREVIEW || sp.get('story')) return null;
     }
     if (OPENED_BY_SWITCH) return null;
     return introSeen() ? 'title' : 'full';
@@ -800,6 +806,7 @@ function GameApp() {
       )}
       {booted && showEnding && (
         <EndingSequence
+          startAt={ENDING_PREVIEW === 'facts' ? 'facts' : undefined}
           intelFound={endingIntelOverride ?? getCampaign()?.intelFound ?? 0}
           onDone={() => {
             setShowEnding(false);

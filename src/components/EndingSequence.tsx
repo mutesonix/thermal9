@@ -4,6 +4,7 @@ import { recordEnding } from '../game/campaign';
 import { CREDITS, copyrightLine } from '../game/credits';
 import { ENDING_LABEL_TH, epilogueSceneId, resolveEndingOutcome, type EndingChoice, type EndingOutcome } from '../game/ending';
 import { markSeen, sceneById } from '../game/story';
+import { RealFacts } from './RealFacts';
 import { StorySceneOverlay } from './StoryScene';
 
 /** The ending plays on black: no battlefield or menu behind the scenes */
@@ -11,20 +12,24 @@ function Backdrop({ children }: { children: ReactNode }) {
   return <div className="fixed inset-0 z-[95] bg-[#040507]">{children}</div>;
 }
 
-type EndingStage = 'podium' | 'epilogue' | 'credits' | 'postcredit';
+type EndingStage = 'podium' | 'epilogue' | 'credits' | 'postcredit' | 'facts';
 
 /**
  * Campaign ending sequence (S7):
- * podium choice ("ยิ้มรับเหรียญ" / "พูดความจริง") → epilogue (intel-branched) → credits (Neon Elegy) → "ต้นน้ำ-24" post-credit.
+ * podium choice ("ยิ้มรับเหรียญ" / "พูดความจริง") → epilogue (intel-branched) → credits (Neon Elegy) → "ต้นน้ำ-24" post-credit
+ * → real river figures (RealFacts), last so that no fiction follows them.
  */
 export function EndingSequence({
   intelFound,
+  startAt = 'podium',
   onDone,
 }: {
   intelFound: number;
+  /** preview only: ?ending=facts */
+  startAt?: EndingStage;
   onDone: () => void;
 }) {
-  const [stage, setStage] = useState<EndingStage>('podium');
+  const [stage, setStage] = useState<EndingStage>(startAt);
   const [outcome, setOutcome] = useState<EndingOutcome>('smile');
 
   useEffect(() => {
@@ -39,7 +44,7 @@ export function EndingSequence({
     if (stage !== 'credits') return;
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
-      if (e.key === 'Escape') onDone();
+      if (e.key === 'Escape') setStage('facts');
       else if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
         advanceCredits();
@@ -47,7 +52,7 @@ export function EndingSequence({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [stage, advanceCredits, onDone]);
+  }, [stage, advanceCredits]);
 
   if (stage === 'podium') {
     const podium = sceneById('hive_end_podium');
@@ -128,8 +133,8 @@ export function EndingSequence({
             <button type="button" data-feel="go" className="aaa-btn-amber tac-go px-5 py-2 text-[12px] tracking-[0.14em]" onClick={advanceCredits}>
               ชมฉากหลังเครดิต ▶
             </button>
-            <button type="button" className="tp-chip" onClick={onDone}>
-              ESC · กลับหน้าหลัก
+            <button type="button" className="tp-chip" onClick={() => setStage('facts')}>
+              ESC · ข้ามฉากหลังเครดิต
             </button>
           </div>
         </div>
@@ -138,10 +143,7 @@ export function EndingSequence({
   }
 
   const post = sceneById('hive_end_postcredit');
-  if (!post) {
-    onDone();
-    return null;
-  }
+  if (stage === 'facts' || !post) return <RealFacts onDone={onDone} />;
   return (
     <Backdrop>
       <StorySceneOverlay
@@ -149,7 +151,7 @@ export function EndingSequence({
         scene={post}
         onDone={() => {
           markSeen(post.id);
-          onDone();
+          setStage('facts');
         }}
       />
     </Backdrop>

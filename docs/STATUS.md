@@ -89,3 +89,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-vuytk1 | claude | #77 | PC build workflow rebuilt: auto version, installs and starts the game, publishes so the in-game update works | open |
 | claude/project-thread-e4rd35 (radar) | claude | #79 | Loading screen: radar sweep ends on the outer ring | open |
 | claude/project-thread-bdi5he | claude | — | Dialogue: Thana's name shows without "(THERMAL)" | open |
+| claude/project-thread-fjo95c | claude | #85 | Ending: real river-pollution facts as film-style text cards after the post-credit scene | open |

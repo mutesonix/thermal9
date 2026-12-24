@@ -64,10 +64,21 @@ assert(persisted.endingOutcome === 'truth_full', 'recordEnding did not persist t
 // 4. Credits carry fiction disclaimer
 assert(CREDITS.claims.some((line) => /fiction/i.test(line)), 'CREDITS.claims must carry a fiction disclaimer');
 
+// 5. Real-world cards: the text matches the readings, every figure has a dated source, and nobody is blamed
+const F = await import('../src/game/realFacts');
+const cards = F.FACT_CARDS.map((c) => c.lines.join(' '));
+const has = (t: string) => cards.some((c) => c.includes(t));
+assert(has(`${Math.floor(F.READINGS.peak / F.ARSENIC_STANDARD + 1e-6)} เท่า`), 'peak card does not match the reading');
+assert(has(`${Object.values(F.READINGS.latest).reduce((a, b) => a + b, 0)} จุด`), 'latest-round card does not match the readings');
+for (const river of Object.keys(F.READINGS.latest)) assert(has(river), `river missing from the cards: ${river}`);
+assert(has(`${F.READINGS.waterSystems} แห่ง`) && has(`${F.READINGS.households} ครัวเรือน`), 'households card does not match');
+for (const c of F.FACT_CARDS) if (/\d/.test(c.lines.join(''))) assert(/25\d\d$/.test(c.source ?? ''), `figure without a dated source: ${c.lines.join(' ')}`);
+assert(!/เหมือง|บริษัท|จีน|เมียนมา/.test(cards.join()), 'the real-world cards must not blame anyone');
+
 if (errors.length) {
   console.error(`check-ending FAILED (${errors.length} error(s)):`);
   for (const e of errors) console.error(' -', e);
   process.exit(1);
 }
 
-console.log('check-ending OK: 3 ending branches (smile / truth_partial / truth_full), Neon Elegy cues, persistence & fiction disclaimer verified.');
+console.log('check-ending OK: 3 ending branches (smile / truth_partial / truth_full), Neon Elegy cues, persistence, fiction disclaimer & real-world cards verified.');
