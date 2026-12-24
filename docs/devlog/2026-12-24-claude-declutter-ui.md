@@ -1,7 +1,7 @@
 # Command list on the left, less busy screens
 - Date: 2026-12-24
 - Agent: claude
-- Branch / PR: claude/project-thread-rdakp4 (on top of #84 and #86)
+- Branch / PR: claude/project-thread-rdakp4 · #90 (on top of #84 and #86)
 - สรุป: หน้า Command ย้ายรายการอัปเกรดมาซ้ายเหมือนหน้าอื่น และตัดของซ้ำหรือของที่ยังกดไม่ได้ออกจากหน้าฐาน คลังแสง และสนามรบ
 
 ## What changed
