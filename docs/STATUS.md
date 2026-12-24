@@ -4,7 +4,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
-| claude/project-thread-tqlez7 | claude | #NN | Hive difficulty climbs day by day instead of jumping (on top of #86) | open |
+| claude/project-thread-tqlez7 | claude | #89 | Hive difficulty climbs day by day instead of jumping (on top of #86) | open |
 | claude/project-thread-l6qk9s | claude | #86 | District rules, signature infected, next-day forecast (on top of #84) | open |
 | claude/project-thread-cbbxm2 | claude | #84 | Alpha playtest fixes: owed class/perk picks, line of sight in side ops, intel, Hive core, mission rewards, Mission 0 lessons | open |
 | claude/project-thread-030f7i | claude | #80 | Mission 0 characters no longer left standing at the FOB wall | open |
