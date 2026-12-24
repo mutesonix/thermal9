@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GameEngine } from '../../game/engine';
+import { FRONT_TH } from '../../game/districts';
 import type { UISnapshot } from '../../game/types';
 import { reducedMotion } from '../motion';
 import { opView } from '../SideOps';
@@ -36,7 +37,7 @@ export function BattleBanner({ snap, engine, quiet }: { snap: UISnapshot; engine
     const key = performance.now();
     if (boss && boss !== before.boss) setBanner({ key, title: snap.activeBoss!.name, note: snap.activeBoss!.major ? 'บอสใหญ่มาแล้ว' : 'มินิบอสมาแล้ว', color: 'var(--signal-danger)' });
     else if (op && op !== before.op) setBanner({ key, title: opView(snap, op).name, note: 'เริ่มภารกิจ' });
-    else if (fighting && !before.fighting && !op) setBanner({ key, title: `วันที่ ${engine.dayLabel(snap.wave)}`, note: 'ผู้ติดเชื้อกำลังมา' });
+    else if (fighting && !before.fighting && !op) setBanner({ key, title: `วันที่ ${engine.dayLabel(snap.wave)}`, note: `ผู้ติดเชื้อกำลังมา · ${FRONT_TH[engine.dayForecast().front]}` });
     // reacts to these moments only; the rest of the snapshot is read as it is then
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fighting, boss, op, snap.baseHp, quiet]);

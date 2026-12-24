@@ -44,6 +44,8 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
   const isMiniBossNext = !isMajorBossNext && (snap.wave % 10 === 5 || nestNext === 'mini');
 
   const ownedGrenades = GRENADE_KEYS.filter(([t]) => snap.grenades[t] > 0);
+  // people are trapped in the houses: nothing that falls from the sky
+  const noHeavy = engine.districtRule() === 'civilians';
   const hasOrdnance = ownedGrenades.length > 0 || snap.mineCap > 0;
 
   // Cooldown curtain fractions (0..1)
@@ -63,10 +65,12 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           label="MORTAR"
           armed={snap.armedSupport === 'mortar'}
           cdPct={mortarCdPct}
-          disabled={snap.cooldowns.mortar > 0 || (snap.armedSupport !== 'mortar' && snap.scrap < SUPPORTS.MORTAR.cost)}
+          disabled={noHeavy || snap.cooldowns.mortar > 0 || (snap.armedSupport !== 'mortar' && snap.scrap < SUPPORTS.MORTAR.cost)}
           onClick={() => engine.armSupport('mortar')}
           sub={
-            snap.cooldowns.mortar > 0
+            noHeavy
+              ? 'ห้ามใช้'
+              : snap.cooldowns.mortar > 0
               ? `CD ${snap.cooldowns.mortar.toFixed(0)}s`
               : `${SUPPORTS.MORTAR.cost} SALV`
           }
@@ -79,6 +83,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           armed={snap.armedSupport === 'a10'}
           cdPct={a10CdPct}
           disabled={
+            noHeavy ||
             snap.cooldowns.a10 > 0 ||
             (snap.armedSupport !== 'a10' &&
               ((snap.wave < SUPPORTS.A10.unlockWave && !engine.devNoCooldown) ||
@@ -87,7 +92,9 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           }
           onClick={() => engine.armSupport('a10')}
           sub={
-            snap.wave < SUPPORTS.A10.unlockWave && !engine.devNoCooldown
+            noHeavy
+              ? 'ห้ามใช้'
+              : snap.wave < SUPPORTS.A10.unlockWave && !engine.devNoCooldown
               ? `D${engine.dayLabel(SUPPORTS.A10.unlockWave)}`
               : snap.a10SortiesLeft <= 0
               ? 'EMPTY'
@@ -104,6 +111,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           armed={snap.armedSupport === 'napalm'}
           cdPct={napalmCdPct}
           disabled={
+            noHeavy ||
             snap.cooldowns.napalm > 0 ||
             (snap.armedSupport !== 'napalm' &&
               ((snap.wave < SUPPORTS.NAPALM.unlockWave && !engine.devNoCooldown) ||
@@ -112,7 +120,9 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           }
           onClick={() => engine.armSupport('napalm')}
           sub={
-            snap.wave < SUPPORTS.NAPALM.unlockWave && !engine.devNoCooldown
+            noHeavy
+              ? 'ห้ามใช้'
+              : snap.wave < SUPPORTS.NAPALM.unlockWave && !engine.devNoCooldown
               ? `D${engine.dayLabel(SUPPORTS.NAPALM.unlockWave)}`
               : snap.cooldowns.napalm > 0
               ? `CD ${snap.cooldowns.napalm.toFixed(0)}s`

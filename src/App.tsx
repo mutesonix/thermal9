@@ -48,6 +48,7 @@ import { SquadDock } from './components/hud/SquadDock';
 import { UnitInspectorDrawer } from './components/hud/UnitInspectorDrawer';
 import { CommandDeck } from './components/hud/CommandDeck';
 import { BattleBanner } from './components/hud/BattleBanner';
+import { ForecastCard } from './components/hud/ForecastCard';
 import { HudBar } from './components/hud/bits';
 import { cancelArmedSupport } from './components/hud/hudHelpers';
 import { loadMission0Layout } from './game/mission0Layout';
@@ -542,6 +543,12 @@ function GameApp() {
           >
             <Icon name={baseView ? 'back' : 'fob'} size={12} /> {baseView ? 'กลับแนวยิง' : 'ดูฐาน'} · B
           </button>
+        )}
+
+        {canViewBase && !menuMode && !baseView && snap.forecast && (
+          <div className="absolute left-1/2 -translate-x-1/2 top-[98px] z-[26] w-[min(480px,94vw)]">
+            <ForecastCard snap={snap} engine={engine} compact={compact} />
+          </div>
         )}
 
         {/* TOC Radio Toast */}

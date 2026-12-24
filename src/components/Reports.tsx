@@ -68,6 +68,14 @@ export function DebriefModal({ snap, engine }: { snap: UISnapshot; engine: GameE
           <TacTile icon="xp" big={`+${d.sharedXp}`} label="XP ทั้งทีม" />
           <TacTile icon="fob" big={`${d.fobHpPct}%`} label="สภาพฐาน" color={d.fobHpPct < 40 ? RED : undefined} />
         </div>
+        {d.district && (d.district.title || d.district.lines.length > 0) && (
+          <div className="tac-up mb-5 short:mb-3 flex items-start gap-3 border-l-2 pl-3 text-[13px] leading-[1.6]" style={{ borderColor: AMBER }}>
+            <span className="min-w-0">
+              {d.district.title && <span style={{ color: AMBER }}>{d.district.title} </span>}
+              {d.district.lines.join(' · ')}
+            </span>
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 short:grid-cols-3 gap-2">
           {d.rows.map((r, i) => {
             const up = r.levelAfter > r.levelBefore;

@@ -20,9 +20,11 @@ import {
   mission0CompletedEver,
   rankIndex,
   zoneBlock,
+  zoneRule,
   type CampaignState,
   type City,
 } from '../game/campaign';
+import { DISTRICTS, DISTRICT_RULES, SHORT_TH } from '../game/districts';
 import { ROOM_ORDER, activeJobs, baseEffects, type RoomId } from '../game/fobBase';
 import { campaignFobState, type StructId } from '../game/fobState';
 import { SPEAKER_META, pendingScenes, sceneDelivery, type StoryScene } from '../game/story';
@@ -388,6 +390,12 @@ function MapPane({
                 {zs.status === 'contested' && <span style={{ color: '#d9906c' }}>เหลือ {zs.deadline} ตา</span>}
                 {z.missions.length > 0 && zs.status !== 'player' && <span>ภารกิจ: {z.missions.map((m) => MISSIONS[m].th).join(' · ')}</span>}
               </div>
+              {zs.status !== 'player' && DISTRICTS[z.archetype] && (
+                <div className="text-[12px] mt-1">
+                  {zoneRule(z.id) && <span style={{ color: AMBER }}>{DISTRICT_RULES[zoneRule(z.id)!].th} · </span>}
+                  ชุกชุม{SHORT_TH[DISTRICTS[z.archetype]!.signature]}
+                </div>
+              )}
               {block && zs.status !== 'player' && z.archetype !== 'lz' && (
                 <div className="text-[11px] mt-1" style={{ color: 'var(--text-dim)' }}>
                   🔒 {block}

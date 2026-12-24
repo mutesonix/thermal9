@@ -66,6 +66,8 @@ export interface OperatorEntity {
   hp?: number;
   /** Came back from a side op badly hurt: sits out the next main wave */
   wounded?: boolean;
+  /** narrow district: waits in the yard today, someone else mans the wall */
+  resting?: boolean;
   /** ENGINEER: turret under construction (finishes after this many more cleared main waves) */
   build?: { turret: import('../config/fob').TurretId; wavesLeft: number } | null;
   /** RIFLEMAN 'adrenaline' stacks this wave */
@@ -117,6 +119,8 @@ export interface EnemyEntity {
   slowTimer?: number;
   /** round 26: on fire (seconds of afterburn left) and the burn damage being accumulated */
   burnTimer?: number;
+  /** cold infected: seen by the thermal camera from now on */
+  revealed?: boolean;
   burnAcc?: number;
   burnTick?: number;
   x: number;
@@ -193,6 +197,8 @@ export interface ProjectileEntity {
   cat?: import('../config/balance').WeaponCategory;
   ammo?: import('../config/balance').AmmoType | null;
   splash?: number;
+  /** aimed at this fuel drum */
+  drumId?: number;
   x: number;
   y: number;
   z: number;
@@ -304,6 +310,8 @@ export interface WaveDebrief {
   rows: WaveDebriefRow[];
   /** a district was just won by this wave */
   districtSecured: boolean;
+  /** what the district's rule and its own infected did today */
+  district?: { title: string | null; lines: string[] } | null;
 }
 
 export interface PromotionModalState {
@@ -339,6 +347,11 @@ export interface UISnapshot {
   /** the WHOT/BHOT palette the player picked (optic can differ while a night forces NVG/CCTV) */
   playerOptic: OpticMode;
   night: 'CLEAR' | 'FOG' | 'RAIN' | 'BLACKOUT' | 'JAMMED';
+  /** the break: what the next day brings */
+  forecast: import('./districts').DayForecast | null;
+  /** narrow district: how many may man the wall (null = everyone), and the share of the horde that comes */
+  wallCap: number | null;
+  narrowHorde: number | null;
   thermalBattery: number;
   fovMode: FovMode;
   quality: QualityMode;

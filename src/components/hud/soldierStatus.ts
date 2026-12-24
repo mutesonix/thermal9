@@ -1,6 +1,7 @@
 import { AMMO, MEDIC } from '../../config/fob';
 import { DOCTRINE_BY_ID, ENEMIES, OFF_CLASS_PENALTY, SUPPORTS, hasClassSkill } from '../../config/balance';
 import type { IconName } from '../../art/uiIcons';
+import { DISTRICT_RULES, NARROW } from '../../game/districts';
 import type { ComputedWeaponStats } from '../../game/combat';
 import type { GameEngine } from '../../game/engine';
 import { SIDE_OP_RULES } from '../../game/sideops';
@@ -32,6 +33,9 @@ export const TONE_COLOR = {
 
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n).replace('-', '−'));
 
+/** a shotgun or an SMG on the wall of a narrow district */
+const closeWork = (snap: UISnapshot, st: ComputedWeaponStats | null) => !snap.sideOp && snap.campaign?.rule === 'narrow' && (st?.category === 'SHOTGUN' || st?.category === 'SMG');
+
 /** Effects on this soldier alone */
 export function soldierEffects(op: OperatorEntity, snap: UISnapshot, st: ComputedWeaponStats | null): StatusEffect[] {
   const out: StatusEffect[] = [];
@@ -48,6 +52,11 @@ export function soldierEffects(op: OperatorEntity, snap: UISnapshot, st: Compute
     });
   }
   if (op.wounded) out.push({ id: 'wounded', icon: 'hp', label: 'บาดเจ็บ', detail: 'พักรักษาตัว ไม่ออกรบวันถัดไป · ใช้ medkit ให้หายทันที', tone: 'debuff' });
+  if (op.resting && !snap.sideOp) out.push({ id: 'resting', icon: 'soldier', label: 'พักในฐาน', detail: 'ซอยแคบเฝ้าป้อมได้ไม่ครบทีม · สลับตัวได้ในการ์ดพยากรณ์ช่วงพัก', tone: 'info' });
+  else if (closeWork(snap, st)) {
+    const pct = Math.round((NARROW.CLOSE_MULT - 1) * 100);
+    out.push({ id: 'close', icon: 'dmg', label: 'ระยะประชิด', detail: `ซอยแคบ: ดาเมจ +${pct}% กับเป้าใน ${NARROW.CLOSE_M} ม.`, tone: 'buff', value: `+${pct}%` });
+  }
   if (snap.sideOp) {
     const carer = snap.operators.find((o) => o.treating?.patientId === op.id);
     const t = carer?.treating;
@@ -112,6 +121,8 @@ export function squadEffects(snap: UISnapshot, engine: GameEngine): StatusEffect
   }
   const leads = snap.operators.filter((o) => hasClassSkill(o, 'volley_lead')).length;
   if (leads > 0) out.push({ id: 'lead', icon: 'squad', label: 'หัวหน้าชุดยิง', detail: `ทั้งหมู่ HIT +${leads * 3}`, tone: 'buff', value: `HIT +${leads * 3}` });
+  const rule = engine.districtRule();
+  if (rule) out.push({ id: 'district', icon: 'map', label: DISTRICT_RULES[rule].th, detail: `${DISTRICT_RULES[rule].effect} · ${DISTRICT_RULES[rule].tip}`, tone: 'info' });
   const wx = engine.weatherMods();
   if (wx.hitPenalty > 0) {
     const label = snap.optic === 'cctv' ? 'กล้องถูกกวน' : snap.night === 'FOG' ? 'หมอก' : snap.night === 'RAIN' ? 'ฝน' : 'กล้อง NVG';
@@ -163,6 +174,7 @@ export function soldierHealth(op: OperatorEntity, inSideOp: boolean): SoldierHea
 /** One short line: what the soldier is doing */
 export function soldierActivity(op: OperatorEntity, snap: UISnapshot): { text: string; color: string } {
   if (op.wounded && !snap.sideOp) return { text: 'พักรักษาตัว', color: 'var(--signal-danger)' };
+  if (op.resting && !snap.sideOp) return { text: 'พักในฐาน', color: 'var(--text-muted)' };
   if (!op.weapon) return { text: 'ไม่มีอาวุธ', color: 'var(--signal-danger)' };
   if (op.treating) {
     const self = op.treating.patientId === op.id;

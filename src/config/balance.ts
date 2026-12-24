@@ -6,7 +6,7 @@ import { metaRepairDiscountPct } from '../game/meta';
 
 export type WeaponCategory = 'HANDGUN' | 'SMG' | 'AR' | 'SHOTGUN' | 'SNIPER' | 'LMG' | 'LAUNCHER';
 export type SoldierClassId = 'RECRUIT' | 'RIFLEMAN' | 'MARKSMAN' | 'GUNNER' | 'BREACHER' | 'ENGINEER' | 'DEMO' | 'MEDIC';
-export type EnemyTypeId = 'SHAM' | 'RUN' | 'RIOT' | 'SPIT' | 'BOMB' | 'ARMR' | 'BROOD' | 'SPAWN' | 'RRUN' | 'JUG' | 'TYR';
+export type EnemyTypeId = 'SHAM' | 'RUN' | 'RIOT' | 'SPIT' | 'BOMB' | 'ARMR' | 'BROOD' | 'SPAWN' | 'RRUN' | 'COLD' | 'JUG' | 'TYR';
 export type WeaponRarity = 'standard' | 'milspec' | 'custom' | 'tier1' | 'proto';
 export type OpticMode = 'whot' | 'bhot' | 'nvg' | 'cctv';
 export type QualityMode = 'HIGH' | 'LOW';
@@ -948,6 +948,22 @@ export const ENEMIES: Record<EnemyTypeId, EnemyDef> = {
     shielded: true,
     desc: 'ลูกผสม: โล่ปราบจลาจลด้านหน้า (Armor 45) แต่วิ่งเร็วแบบนักวิ่ง · ยิงด้านข้าง/หลัง หรือใช้ระเบิด',
   },
+  // the hospital's signature: an ordinary body the thermal camera barely sees (rules in game/districts.ts)
+  COLD: {
+    id: 'COLD',
+    name: 'Cold Infected',
+    thaiName: 'ผู้ติดเชื้อตัวเย็น',
+    hp: 130,
+    armor: 0,
+    speed: 1.7,
+    fobDps: 5,
+    salvage: 7,
+    xp: 6,
+    unlockWave: 1,
+    radius: 0.7,
+    look: 'SHAM',
+    desc: 'ตัวเย็นเท่าพื้นถนน กล้องความร้อนแทบมองไม่เห็นจนกว่าจะเข้าใกล้หรือโดนแสงพลุ · พบในเขตโรงพยาบาล',
+  },
   JUG: {
     id: 'JUG',
     name: 'Juggernaut Breacher',
@@ -1022,6 +1038,7 @@ export const WEAKNESS: Record<EnemyTypeId, Partial<Record<WeakKey, number>>> = {
   BROOD: { EXPLOSIVE: 1.6, SHOTGUN: 1.2, LMG: 1.15 },
   SPAWN: { SMG: 1.35, SHOTGUN: 1.4, LMG: 1.2, SNIPER: 0.7, EXPLOSIVE: 1.3 },
   RRUN: { AP: 1.35, EXPLOSIVE: 1.4, SHOTGUN: 0.75, HANDGUN: 0.65 },
+  COLD: { SHOTGUN: 1.4, SMG: 1.2, OTM: 1.2, EXPLOSIVE: 1.2 },
   JUG: { EXPLOSIVE: 1.5, SNIPER: 1.2, AP: 1.15, SHOTGUN: 0.7, HANDGUN: 0.6 },
   TYR: { EXPLOSIVE: 1.35, AP: 1.25, SNIPER: 1.15, SMG: 0.7, HANDGUN: 0.5 },
 };

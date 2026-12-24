@@ -52,6 +52,7 @@ import { preloadPsxHuman, spawnPsxHuman, type PsxHumanHandle } from './procedura
 import { buildArena, type ArenaKind, type ArenaLayout } from '../game/arena';
 import { buildFobDressing, type StreetDressing } from './procedural/streetDressing';
 import { getStreetKit, loadStreetKit } from './procedural/streetKit';
+import { DrumField, buildNarrowStreet, type NarrowStreet } from './procedural/districtScene';
 import type { DecorPuff } from './procedural/streetAtmosphere';
 import { loadMission0Layout, mission0LayoutVersion } from '../game/mission0Layout';
 import { collectMaterials, gpuIdle, loadersIdle, materialSwatches, nextPaint, pinPrograms, withEverythingVisible } from './warmup';
@@ -938,7 +939,37 @@ export class DroneRenderer {
         }
       });
     }
+    if (this.narrowStreet) quads.push(...this.narrowStreet.quads);
     this.engine.setWorldNav(quads, this.alleys);
+  }
+
+  // ---- what a district's rule puts on the avenue (procedural/districtScene.ts)
+  private narrowStreet: NarrowStreet | null = null;
+  private narrowKey = '';
+  private drumField: DrumField | null = null;
+  /** the GLB avenue stands and its nav grid is baked */
+  private avenueReady = false;
+
+  private syncDistrict() {
+    const e = this.engine;
+    if (!this.avenueReady) return;
+    const op = e.campaign;
+    // it stays up (hidden) while a team is out on a side op
+    const key = op?.rule === 'narrow' ? `${op.zoneId}:${op.mapSeed}:${getCityKit() ? 'kit' : ''}` : '';
+    if (key !== this.narrowKey) {
+      this.narrowKey = key;
+      const had = !!this.narrowStreet;
+      this.narrowStreet?.dispose();
+      this.narrowStreet = key ? buildNarrowStreet(op!.mapSeed, this.alleys, this.reg, getCityKit(), (x, z, r) => this.glbVehicles.near(x, z, r)) : null;
+      if (this.narrowStreet) this.scene.add(this.narrowStreet.group);
+      if (had || this.narrowStreet) this.bakeWorldNav();
+    }
+    if (this.narrowStreet) this.narrowStreet.group.visible = !e.sideOp;
+    if (e.drums.length && !this.drumField) {
+      this.drumField = new DrumField(this.reg);
+      this.scene.add(this.drumField.group);
+    }
+    this.drumField?.sync(e.sideOp ? [] : e.drums);
   }
 
   private async loadGlbWorld() {
@@ -1023,6 +1054,7 @@ export class DroneRenderer {
     }
     void props;
     this.bakeWorldNav();
+    this.avenueReady = true;
     if (forest) {
       this.envHandles.proceduralTrees.forEach((m) => (m.visible = false));
     }
@@ -1665,6 +1697,7 @@ export class DroneRenderer {
     this.syncFieldObjects();
     this.syncFobUpgrades(realDt);
     this.syncArena(realDt);
+    this.syncDistrict();
     this.syncEnemies();
     this.syncProjectiles();
     this.syncVenom(realDt);
