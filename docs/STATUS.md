@@ -25,6 +25,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/attachment-art | claude | #14 | Tawan's 14 attachment renders fitted onto the guns (logos removed) | merged |
 | claude/sig-spear-gfx | claude | #6 | SIG MCX Spear product shot (on top of #5) | merged |
 | claude/squad-cards-icons | claude | #7 | Soldier-first squad cards, UI icons, buy-for picker (on top of #6) | merged |
+| claude/project-thread-xo9rku | claude | #91 | Intel mission: camera closer to the team | open |
 | claude/wave-debrief | claude | #8 | Post-wave debrief, promotions after the wave (on top of #7) | merged |
 | claude/campaign-upgrades-endless-lock | claude | #9 | Command upgrades in campaign, Endless locked until campaign won (on top of #8) | merged |
 | claude/save-slots | claude | #10 | 3 profile save slots + manual save in campaign (on top of #9) | merged |
