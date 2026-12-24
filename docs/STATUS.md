@@ -4,7 +4,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
-| claude/project-thread-l6qk9s (2) | claude | #PRNUM | Mission conditions, optional second one, pick 1 of 3 rewards | open |
+| claude/project-thread-l6qk9s (2) | claude | #94 | Mission conditions, optional second one, pick 1 of 3 rewards | open |
 | claude/project-thread-78fvkt | claude | #87 | Narrow alley as an old Thai neighbourhood instead of containers (on top of #86) | open |
 | claude/project-thread-l6qk9s | claude | #86 | District rules, signature infected, next-day forecast (on top of #84) | merged |
 | claude/project-thread-cbbxm2 | claude | #84 | Alpha playtest fixes: owed class/perk picks, line of sight in side ops, intel, Hive core, mission rewards, Mission 0 lessons | open |
