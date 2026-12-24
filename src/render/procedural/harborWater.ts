@@ -13,6 +13,11 @@ export interface Shore {
   bow?: boolean;
 }
 const MAX = 12;
+/** how bright the water and its foam are; gives half the first version's brightness on the thermal screen (Tawan) */
+const BRIGHT = 0.58;
+const BRIGHT_NVG = 0.5;
+/** the heat the sensor picture shows as black (AGC in ThermalPostShader) */
+const BLACK = 0.106;
 
 const WATER = /* glsl */ `
   uniform float uSea;
@@ -106,6 +111,7 @@ export function buildWater(reg: MaterialRegistry, sheets: number[][], shores: Sh
         float facing = max(dot(n, v), 0.0);
         float heat = uTemp + (facing - 0.55) * 0.34 + s.y * 0.035;
         heat = mix(heat, 0.49, s.x * 0.85);
+        heat = ${BLACK} + (heat - ${BLACK}) * ${BRIGHT.toFixed(2)};
         for (int i = 0; i < 4; i++) {
           vec4 f = uFlash[i];
           if (f.w <= 0.0) continue;
@@ -127,7 +133,7 @@ export function buildWater(reg: MaterialRegistry, sheets: number[][], shores: Sh
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSea;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = (modelMatrix * vec4(position, 1.0)).xyz;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vSea;\n${WATER}`)
-      .replace('#include <color_fragment>', '#include <color_fragment>\nvec4 sea = seaAt(vSea.xz);\ndiffuseColor.rgb = mix(diffuseColor.rgb * (1.0 + sea.y * 0.5), vec3(0.15, 0.165, 0.155), sea.x * 0.85);')
+      .replace('#include <color_fragment>', `#include <color_fragment>\nvec4 sea = seaAt(vSea.xz);\ndiffuseColor.rgb = mix(diffuseColor.rgb * (1.0 + sea.y * 0.5), vec3(0.15, 0.165, 0.155), sea.x * 0.85) * ${BRIGHT_NVG.toFixed(2)};`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.9, sea.x);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(normalize(vec3(-sea.z * 0.4, 1.0, -sea.w * 0.4)), 0.0)).xyz);');
   };

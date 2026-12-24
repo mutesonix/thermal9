@@ -24,7 +24,8 @@
 - Downtown: the left rows stand 3 m further back, so the footbridge stairs and the crossing are clear of them. The cables
   on that side start behind the bridge.
 - Harbour: `harborWater.ts` replaces the flat dark sheet. Swell and chop move, foam surges up the quay and the hulls about
-  every six seconds and drifts back out as lace, whitecaps ride the higher swell. Moored ships heave and roll a little.
+  every six seconds and drifts back out as lace, whitecaps ride the higher swell. Water and foam were then
+  made half as bright on screen (`BRIGHT`), as Tawan asked. Moored ships heave and roll a little.
 - The ship's right side was missing (Blender drops a face laid on the points of another): hull sides now have their own
   points and the bow is closed. Same fix for the hospital's flag. Both sets rebuilt.
 
