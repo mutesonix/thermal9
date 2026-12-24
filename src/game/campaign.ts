@@ -227,19 +227,26 @@ export const CAMPAIGN_RULES = {
   SUPPLY_PER_ZONE: 40,
   DEFEAT_SALVAGE_LOSS: 0.3,
   DEFEND_WAVES: 2,
-  /** waves and starting wave per tier (tier 5 = Hive) */
+  /** waves and starting wave per tier (tier 5 = Hive). Most cities have no tier 4, so the Hive is usually fought
+   *  right after tier 3 (waves 6-9): it opens 3 waves above that, the same step as between the other tiers */
   TIER_WAVES: { 1: 3, 2: 4, 3: 4, 4: 5, 5: 5 } as Record<number, number>,
-  TIER_FIRST_WAVE: { 1: 1, 2: 3, 3: 6, 4: 9, 5: 16 } as Record<number, number>,
+  TIER_FIRST_WAVE: { 1: 1, 2: 3, 3: 6, 4: 9, 5: 12 } as Record<number, number>,
   /** hazard clock for side missions without their own timer (s) */
   HAZARD_SECONDS: { convoy: 210, hunt: 110, blacksite: 150 } as Partial<Record<SideOpId, number>>,
   /** forced missions: a 2-mission district plays one after wave 1 and one in the break before the boss wave;
    *  the Hive's single recon comes after wave 2 */
   HIVE_MISSION_AFTER: 2,
+  /** size of the Hive's horde by day: day 3 comes right after the recon, with soldiers hurt or lost, and day 4 is a
+   *  wave 15, which is a small one everywhere; this keeps every day a little heavier than the one before */
+  HIVE_HORDE: [1, 1, 0.88, 1.25, 1],
   WEAK_POINT_MULT: 1.25,
   FAILED_DEMO_BOSS_MULT: 1.2,
   /** intel found right before the boss day (no day left to skip): fewer contacts on it instead */
   LATE_INTEL_BOSS_MULT: 0.8,
 };
+
+/** horde multiplier of a Hive day (1 in every other district) */
+export const hiveHorde = (op: CampaignOp, wave: number) => (op.archetype === 'hive' ? CAMPAIGN_RULES.HIVE_HORDE[wave - op.firstWave] ?? 1 : 1);
 
 /** what losing a forced mission costs, on top of its reward (shown in the side-op panel) */
 export const MISSION_FAIL: Record<ZoneMission, string> = {

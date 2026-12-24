@@ -17,6 +17,7 @@
     "check:turrets": "tsx scripts/check-turrets.ts",
     "check:playtest": "tsx scripts/check-playtest-fixes.ts",
     "check:districts": "tsx scripts/check-districts.ts",
+    "sim:campaign": "tsx scripts/sim-campaign.ts",
     "m0:export": "tsx scripts/export-mission0-layout.ts",
     "m0:check": "tsx scripts/check-mission0-layout.ts"
   },

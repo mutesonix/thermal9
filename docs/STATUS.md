@@ -26,6 +26,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/attachment-art | claude | #14 | Tawan's 14 attachment renders fitted onto the guns (logos removed) | merged |
 | claude/sig-spear-gfx | claude | #6 | SIG MCX Spear product shot (on top of #5) | merged |
 | claude/squad-cards-icons | claude | #7 | Soldier-first squad cards, UI icons, buy-for picker (on top of #6) | merged |
+| claude/project-thread-xo9rku | claude | #91 | Intel mission: camera closer to the team | open |
 | claude/wave-debrief | claude | #8 | Post-wave debrief, promotions after the wave (on top of #7) | merged |
 | claude/campaign-upgrades-endless-lock | claude | #9 | Command upgrades in campaign, Endless locked until campaign won (on top of #8) | merged |
 | claude/save-slots | claude | #10 | 3 profile save slots + manual save in campaign (on top of #9) | merged |
@@ -44,6 +45,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-3l6jab | claude | #26 | Tawan's generated art in game: FOB skyline that grows with rooms + Infected index portraits | open |
 | claude/project-thread-82owno | claude | #28 | Miniboss (Juggernaut) HP 18000→10000, armor 70→60, softer late scaling | open |
 | gemini/story-s1-data-engine | gemini | #27 | S1: Story data model, trigger engine & check-story script | open |
+| claude/project-thread-tqlez7 | claude | #89 | Hive difficulty climbs day by day instead of jumping | open |
 | gemini/story-comms-dialogue | gemini | #29 | S3+S4: PSX dialogue/cutscene UI, Comms/Mail Inbox & intel triggers | open |
 | gemini/story-s5-mission0 | gemini | #31 | S5: Hand-made Mission 0 tutorial, beats, sandbags & Sak recruitment | open |
 | claude/project-thread-aznfej | claude | #50 | Main menu + save slots in the tacmap look, sign-in page taken out of the way (`LOGIN_GATE`) | open |
@@ -84,6 +86,8 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-0t2div | claude | #74 | Every remaining submenu in the tacpad look: armory, gunsmith, reports, promotion, pause menu, settings, how to play, infected index, comms (contains #69, #70, #72, #73) | open |
 | claude/project-thread-0p0qhk | claude | #75 | UI animation on every screen and button feel: press, heat print, metal clicks, day / boss banner, HUD damage and skill cues, campaign map, spec ops, dialogue, results (on top of #74) | open |
 | claude/project-thread-qaxrkm | claude | #76 | Button guide: highlights the real buttons step by step (contains #74, #75) | open |
+| claude/project-thread-rdakp4 | claude | #90 | Command list on the left, less busy FOB, armory and battle screens (on top of #84 and #86) | open |
 | claude/project-thread-vuytk1 | claude | #77 | PC build workflow rebuilt: auto version, installs and starts the game, publishes so the in-game update works | open |
 | claude/project-thread-e4rd35 (radar) | claude | #79 | Loading screen: radar sweep ends on the outer ring | open |
 | claude/project-thread-bdi5he | claude | — | Dialogue: Thana's name shows without "(THERMAL)" | open |
+| claude/project-thread-fjo95c | claude | #85 | Ending: real river-pollution facts as film-style text cards after the post-credit scene | open |

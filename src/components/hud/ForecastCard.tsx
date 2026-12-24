@@ -35,6 +35,8 @@ export function ForecastCard({ snap, engine, compact }: { snap: UISnapshot; engi
   const sig = snap.campaign?.signature;
   const hint = forecastHint(f, sig);
   const horde = f.boss ? 'วันบอส' : THEME_TH[f.theme];
+  const camp = snap.campaign;
+  const mission = camp && camp.nextMissionWave !== null ? `ภารกิจเขต${camp.missionDue ? 'ต้องทำก่อนเริ่มวันนี้' : `มาก่อนวันที่ ${camp.nextMissionWave - camp.firstWave + 1}`}` : null;
   const wall = snap.operators.filter((o) => !o.resting);
   // phones have little height: who mans the wall is the only thing to press here, so it goes first
   const picker = snap.wallCap !== null && (
@@ -97,18 +99,19 @@ export function ForecastCard({ snap, engine, compact }: { snap: UISnapshot; engi
       {open && (
         <div className="overflow-y-auto" style={{ maxHeight: 'max(120px, calc(100dvh - 200px))' }}>
           {compact && picker}
-          <div className="grid grid-cols-4 border-t" style={{ borderColor: 'var(--border-hair)' }}>
+          <div className={`grid ${rule ? 'grid-cols-4' : 'grid-cols-3'} border-t`} style={{ borderColor: 'var(--border-hair)' }}>
             <Cell label="อากาศ" color={f.night !== 'CLEAR' ? AMBER : undefined} art={<Icon name={WEATHER_ICON[f.night]} size={18} />} text={WEATHER_TH[f.night]} />
             <Cell label="ฝูง" color={f.boss ? RED : f.theme ? AMBER : undefined} art={<Icon name="kills" size={18} />} text={horde} note={sig && snap.wave > 1 ? `มี${SHORT_TH[sig]}ปน` : undefined} />
             <Cell label="มาทาง" art={<FrontGlyph front={f.front} />} text={FRONT_TH[f.front]} />
-            <Cell label="กฎของเขต" color={rule ? AMBER : 'var(--text-muted)'} art={<Icon name="map" size={18} />} text={rule?.th ?? 'ไม่มี'} />
+            {rule && <Cell label="กฎของเขต" color={AMBER} art={<Icon name="map" size={18} />} text={rule.th} />}
           </div>
-          {(hint || rule) && (
+          {(hint || rule || mission) && (
             <div className="px-3 py-2 border-t text-[12px] leading-[1.5]" style={{ borderColor: 'var(--border-hair)' }}>
               {rule && <div style={{ color: 'var(--text-muted)' }}>{rule.effect}</div>}
               <div>
                 {[hint, rule?.tip].filter(Boolean).join(' · ')}
               </div>
+              {mission && <div style={{ color: 'var(--text-muted)' }}>{mission}</div>}
             </div>
           )}
           {!compact && picker}
