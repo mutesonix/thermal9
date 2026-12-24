@@ -276,7 +276,7 @@ export function addPowerLines(B: DressingBuilder, rows: { x: number; z: number; 
   if (!geos.length) return;
   const merged = mergeGeometries(geos);
   for (const g of geos) g.dispose();
-  if (merged) B.mesh(merged, wirePair);
+  if (merged) B.mesh(merged, wirePair).name = 'PowerLines';
 }
 
 /** shop signs, blade signs and awnings on faces that look onto a street; [x, z, nx, nz, span, height] */

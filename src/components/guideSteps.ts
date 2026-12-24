@@ -82,7 +82,10 @@ export const GUIDE_STEPS: GuideStep[] = [
     part: 'ฐาน',
     screen: 'fob',
     when: m0Done,
-    ways: [{ sel: g('tasking'), text: 'ภารกิจที่ต้องทำต่ออยู่ตรงนี้', hint: 'เรื่องสำคัญที่สุดอยู่บนสุดเสมอ', read: true }],
+    ways: [
+      { sel: g('tasking'), text: 'ภารกิจที่ต้องทำต่ออยู่ตรงนี้', hint: 'เรื่องสำคัญที่สุดอยู่บนสุดเสมอ', read: true },
+      { sel: g('app-map'), text: 'กลับมาที่แผนที่', more: true },
+    ],
   },
   {
     id: 'base',

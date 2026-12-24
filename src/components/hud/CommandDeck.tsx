@@ -46,6 +46,9 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
   const ownedGrenades = GRENADE_KEYS.filter(([t]) => snap.grenades[t] > 0);
   // people are trapped in the houses: nothing that falls from the sky
   const noHeavy = engine.districtRule() === 'civilians';
+  // a strike shows up on the day it can be called, not before
+  const a10Open = snap.wave >= SUPPORTS.A10.unlockWave || engine.devNoCooldown;
+  const napalmOpen = !engine.sideOp && (snap.wave >= SUPPORTS.NAPALM.unlockWave || engine.devNoCooldown);
   const hasOrdnance = ownedGrenades.length > 0 || snap.mineCap > 0;
 
   // Cooldown curtain fractions (0..1)
@@ -76,59 +79,55 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           }
         />
 
-        <SupportTile
-          hotkey="E"
-          icon="jet"
-          label="A-10"
-          armed={snap.armedSupport === 'a10'}
-          cdPct={a10CdPct}
-          disabled={
-            noHeavy ||
-            snap.cooldowns.a10 > 0 ||
-            (snap.armedSupport !== 'a10' &&
-              ((snap.wave < SUPPORTS.A10.unlockWave && !engine.devNoCooldown) ||
-                snap.a10SortiesLeft <= 0 ||
-                snap.scrap < SUPPORTS.A10.cost))
-          }
-          onClick={() => engine.armSupport('a10')}
-          sub={
-            noHeavy
-              ? 'ห้ามใช้'
-              : snap.wave < SUPPORTS.A10.unlockWave && !engine.devNoCooldown
-              ? `D${engine.dayLabel(SUPPORTS.A10.unlockWave)}`
-              : snap.a10SortiesLeft <= 0
-              ? 'EMPTY'
-              : snap.cooldowns.a10 > 0
-              ? `CD ${snap.cooldowns.a10.toFixed(0)}s`
-              : `${SUPPORTS.A10.cost} · ×${snap.a10SortiesLeft}`
-          }
-        />
+        {a10Open && (
+          <SupportTile
+            hotkey="E"
+            icon="jet"
+            label="A-10"
+            armed={snap.armedSupport === 'a10'}
+            cdPct={a10CdPct}
+            disabled={
+              noHeavy ||
+              snap.cooldowns.a10 > 0 ||
+              (snap.armedSupport !== 'a10' &&
+                (snap.a10SortiesLeft <= 0 || snap.scrap < SUPPORTS.A10.cost))
+            }
+            onClick={() => engine.armSupport('a10')}
+            sub={
+              noHeavy
+                ? 'ห้ามใช้'
+                : snap.a10SortiesLeft <= 0
+                ? 'EMPTY'
+                : snap.cooldowns.a10 > 0
+                ? `CD ${snap.cooldowns.a10.toFixed(0)}s`
+                : `${SUPPORTS.A10.cost} · ×${snap.a10SortiesLeft}`
+            }
+          />
+        )}
 
-        <SupportTile
-          hotkey="N"
-          icon="flame"
-          label="NAPALM"
-          armed={snap.armedSupport === 'napalm'}
-          cdPct={napalmCdPct}
-          disabled={
-            noHeavy ||
-            snap.cooldowns.napalm > 0 ||
-            (snap.armedSupport !== 'napalm' &&
-              ((snap.wave < SUPPORTS.NAPALM.unlockWave && !engine.devNoCooldown) ||
-                snap.scrap < SUPPORTS.NAPALM.cost ||
-                !!engine.sideOp))
-          }
-          onClick={() => engine.armSupport('napalm')}
-          sub={
-            noHeavy
-              ? 'ห้ามใช้'
-              : snap.wave < SUPPORTS.NAPALM.unlockWave && !engine.devNoCooldown
-              ? `D${engine.dayLabel(SUPPORTS.NAPALM.unlockWave)}`
-              : snap.cooldowns.napalm > 0
-              ? `CD ${snap.cooldowns.napalm.toFixed(0)}s`
-              : `${SUPPORTS.NAPALM.cost} SALV`
-          }
-        />
+        {napalmOpen && (
+          <SupportTile
+            hotkey="N"
+            icon="flame"
+            label="NAPALM"
+            armed={snap.armedSupport === 'napalm'}
+            cdPct={napalmCdPct}
+            disabled={
+              noHeavy ||
+              snap.cooldowns.napalm > 0 ||
+              (snap.armedSupport !== 'napalm' &&
+                snap.scrap < SUPPORTS.NAPALM.cost)
+            }
+            onClick={() => engine.armSupport('napalm')}
+            sub={
+              noHeavy
+                ? 'ห้ามใช้'
+                : snap.cooldowns.napalm > 0
+                ? `CD ${snap.cooldowns.napalm.toFixed(0)}s`
+                : `${SUPPORTS.NAPALM.cost} SALV`
+            }
+          />
+        )}
 
         <div className="w-[5px] shrink-0 border-r" style={{ borderColor: 'var(--border-hair)' }} />
 
@@ -216,7 +215,7 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
                 />
               ))}
           </>
-        ) : (
+        ) : snap.phase === 'PREP' && (
           <button onClick={onOpenArmory} className="hud-tile" title="ซื้อระเบิดมือใน Armory → FOB">
             <span className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
               ไม่มีระเบิดมือ
@@ -273,33 +272,16 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           </button>
         )}
 
-        {/* a due district mission takes over the main button instead (below) */}
-        {snap.phase === 'PREP' && (snap.wave >= 2 || !!snap.campaign) && !snap.campaign?.missionDue && (() => {
-          // campaign: district missions are compulsory (open only when due); endless: optional, one per break
-          const camp = snap.campaign;
-          const off = camp ? true : snap.sideOpUsedThisBreak;
-          const sub = camp
-            ? camp.nextMissionWave !== null
-              ? `ถัดไปก่อนวันที่ ${camp.nextMissionWave - camp.firstWave + 1}`
-              : 'ครบแล้ว'
-            : snap.sideOpUsedThisBreak
-            ? 'ใช้แล้ววันนี้'
-            : 'หาของ · ไม่บังคับ';
-          return (
-            <button
-              onClick={onOpenSideOps}
-              disabled={off}
-              className="hud-tile !min-w-0"
-              style={off ? undefined : { background: 'rgba(224, 83, 61, 0.14)', color: '#ff9a82' }}
-            >
-              <span className="flex items-center gap-2 text-[12px]">
-                <Icon name="task" size={18} />
-                {camp ? 'DISTRICT OPS' : 'SIDE OPS'}
-              </span>
-              <span className="text-[10.5px]">{sub}</span>
-            </button>
-          );
-        })()}
+        {/* endless: optional, one per break. Campaign missions take over the main button when due (below) */}
+        {snap.phase === 'PREP' && snap.wave >= 2 && !snap.campaign && !snap.sideOpUsedThisBreak && (
+          <button onClick={onOpenSideOps} className="hud-tile !min-w-0" style={{ background: 'rgba(224, 83, 61, 0.14)', color: '#ff9a82' }}>
+            <span className="flex items-center gap-2 text-[12px]">
+              <Icon name="task" size={18} />
+              SIDE OPS
+            </span>
+            <span className="text-[10.5px]">หาของ · ไม่บังคับ</span>
+          </button>
+        )}
 
         {snap.phase === 'PREP' ? (
           snap.campaign?.missionDue ? (

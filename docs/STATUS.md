@@ -4,7 +4,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
-| claude/project-thread-tqlez7 | claude | #89 | Hive difficulty climbs day by day instead of jumping (on top of #86) | open |
+| claude/project-thread-78fvkt | claude | #87 | Narrow alley as an old Thai neighbourhood instead of containers (on top of #86) | open |
 | claude/project-thread-l6qk9s | claude | #86 | District rules, signature infected, next-day forecast (on top of #84) | open |
 | claude/project-thread-cbbxm2 | claude | #84 | Alpha playtest fixes: owed class/perk picks, line of sight in side ops, intel, Hive core, mission rewards, Mission 0 lessons | open |
 | claude/project-thread-030f7i | claude | #80 | Mission 0 characters no longer left standing at the FOB wall | open |
@@ -43,6 +43,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-3l6jab | claude | #26 | Tawan's generated art in game: FOB skyline that grows with rooms + Infected index portraits | open |
 | claude/project-thread-82owno | claude | #28 | Miniboss (Juggernaut) HP 18000→10000, armor 70→60, softer late scaling | open |
 | gemini/story-s1-data-engine | gemini | #27 | S1: Story data model, trigger engine & check-story script | open |
+| claude/project-thread-tqlez7 | claude | #89 | Hive difficulty climbs day by day instead of jumping | open |
 | gemini/story-comms-dialogue | gemini | #29 | S3+S4: PSX dialogue/cutscene UI, Comms/Mail Inbox & intel triggers | open |
 | gemini/story-s5-mission0 | gemini | #31 | S5: Hand-made Mission 0 tutorial, beats, sandbags & Sak recruitment | open |
 | claude/project-thread-aznfej | claude | #50 | Main menu + save slots in the tacmap look, sign-in page taken out of the way (`LOGIN_GATE`) | open |
@@ -83,6 +84,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-0t2div | claude | #74 | Every remaining submenu in the tacpad look: armory, gunsmith, reports, promotion, pause menu, settings, how to play, infected index, comms (contains #69, #70, #72, #73) | open |
 | claude/project-thread-0p0qhk | claude | #75 | UI animation on every screen and button feel: press, heat print, metal clicks, day / boss banner, HUD damage and skill cues, campaign map, spec ops, dialogue, results (on top of #74) | open |
 | claude/project-thread-qaxrkm | claude | #76 | Button guide: highlights the real buttons step by step (contains #74, #75) | open |
+| claude/project-thread-rdakp4 | claude | #90 | Command list on the left, less busy FOB, armory and battle screens (on top of #84 and #86) | open |
 | claude/project-thread-vuytk1 | claude | #77 | PC build workflow rebuilt: auto version, installs and starts the game, publishes so the in-game update works | open |
 | claude/project-thread-e4rd35 (radar) | claude | #79 | Loading screen: radar sweep ends on the outer ring | open |
 | claude/project-thread-bdi5he | claude | — | Dialogue: Thana's name shows without "(THERMAL)" | open |
