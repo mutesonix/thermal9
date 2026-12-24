@@ -9,8 +9,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, type MapTheme } from '../../game/arena';
 import type { Alley } from '../../game/nav';
 import type { MaterialRegistry } from '../thermalShaders';
+import { buildWater, type Shore } from './harborWater';
 import { buildNarrowStreet, clearAvenue, STRIP, type NarrowStreet } from './districtScene';
-import { getDistrictKit, putBuilding, putVehicle, Stage, THEMES, type Look, type Style } from './districtKit';
+import { DETAIL, getDistrictKit, putBuilding, putVehicle, Stage, THEMES, type Look, type Style } from './districtKit';
 import { addGroundDetail } from './streetDetail';
 import { DressingBuilder, addLitter, addRoadDecals } from './streetDressing';
 
@@ -29,10 +30,14 @@ interface Seg {
 
 class Avenue {
   readonly quads: number[][] = [];
+  /** run every frame with the running time, and when the district goes */
+  readonly ticks: ((t: number) => void)[] = [];
+  readonly onDispose: (() => void)[] = [];
   readonly S: Stage;
   readonly R: ReturnType<typeof rng>;
   constructor(
     readonly B: DressingBuilder,
+    readonly reg: MaterialRegistry,
     seed: number,
     readonly alleys: readonly Alley[],
     /** buildings of the old avenue beside the FOB that stay */
@@ -168,8 +173,28 @@ class Avenue {
     for (const [name, x, z, yaw, temp] of low) this.S.put(name, x, z, yaw, { temp: temp ?? 0.24 });
   }
 
-  /** poles down one side with sagging bundles of cable */
-  wires(side: number, x: number, every = 15, across = 0.35) {
+  /** a moored ship: it heaves and rolls a little on the swell */
+  ship(x: number, z: number, yaw: number, scale: number, temp: number): Shore {
+    const piece = this.S.piece('ship');
+    if (piece) {
+      const phase = this.R.range(0, 6);
+      const [to, back, turn] = [new THREE.Matrix4().makeTranslation(x, 0, z), new THREE.Matrix4().makeTranslation(-x, 0, -z), new THREE.Matrix4()];
+      const e = new THREE.Euler();
+      for (const m of this.B.pieces([{ piece, x, z, yaw, scale, temp, ...DETAIL }])) {
+        m.matrixAutoUpdate = false;
+        this.ticks.push((t) => {
+          turn.makeRotationFromEuler(e.set(Math.sin(t * 0.5 + phase) * 0.004, 0, Math.sin(t * 0.72 + phase) * 0.011));
+          m.matrix.copy(to).multiply(turn).multiply(back);
+          m.matrix.elements[13] += Math.sin(t * 0.95 + phase) * 0.09;
+          m.matrixWorldNeedsUpdate = true;
+        });
+      }
+    }
+    return { x, z, hx: 4.5 * scale, hz: 14.3 * scale, yaw, bow: true };
+  }
+
+  /** poles down one side with sagging bundles of cable, from `from` on */
+  wires(side: number, x: number, every = 15, across = 0.35, from = STRIP.z1 - 4) {
     const R = this.R;
     const geos: THREE.BufferGeometry[] = [];
     const wire = (a: THREE.Vector3, b: THREE.Vector3, sag: number, r: number) => {
@@ -178,7 +203,7 @@ class Avenue {
       geos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n, r, 4, false));
     };
     let last: number | null = null;
-    for (let z = STRIP.z1 - 4; z > STRIP.z0; z -= every + R.range(-1.5, 1.5)) {
+    for (let z = from; z > STRIP.z0; z -= every + R.range(-1.5, 1.5)) {
       if (this.mouth(side, z, z, 0.8)) z -= 4;
       this.prop('pole', side * x, z, side > 0 ? -HALF_PI : HALF_PI, { temp: 0.24, tiltZ: R.range(-0.02, 0.02) }, [0.4, 0.4]);
       if (last !== null) {
@@ -277,8 +302,10 @@ function harbor(A: Avenue) {
   A.slabs(-EDGE - 0.4, EDGE + 0.6, 7.6, ['slab', 'slab', 'slabB'], 0.1);
   A.ground('slabB', -FAR, -EDGE, STRIP.z0, STRIP.z1, 0.012);
   // the harbour basin; the piers in it are the alleys the infected come down
-  A.S.box('water', EDGE + 0.6 + 60, 0.0, (STRIP.z0 - 60 + STRIP.z1) / 2, 0, 120, 0.05, STRIP.z1 - STRIP.z0 + 60);
-  A.S.box('water', 80, 0.02, 14, 0, 118, 0.05, 48);
+  const shores: Shore[] = [
+    { x: -34, z: -104.4, hx: 50, hz: 100 },
+    { x: -29.6, z: 45.6, hx: 50, hz: 50 },
+  ];
   for (let z = -2.6; z < 14; z += 4) S.put('quay', 20, z, 0, { temp: 0.22 });
   for (const a of A.alleys) {
     if (a.side < 0) {
@@ -286,6 +313,7 @@ function harbor(A: Avenue) {
       continue;
     }
     const w = a.halfW * 2 + 1.2;
+    shores.push({ x: (EDGE + FAR) / 2, z: a.z, hx: (FAR - EDGE) / 2, hz: w / 2 + 0.32 });
     S.box('slab', (EDGE + FAR) / 2, 0.03, a.z, 0, FAR - EDGE, 0.1, w);
     for (const s of [-1, 1]) {
       S.box('concrete', (EDGE + 1.2 + FAR) / 2, 0.16, a.z + s * (w / 2 + 0.15), 0, FAR - EDGE - 1.2, 0.36, 0.34);
@@ -310,10 +338,13 @@ function harbor(A: Avenue) {
     const len = g.z1 - g.z0;
     if (len < 24) continue;
     const scale = Math.min(1.08, (len - 1.5) / 29);
-    S.put('ship', EDGE + 2.0 + 4.8 * scale, (g.z0 + g.z1) / 2, 0, { temp: 0.36, scale }); // bow to the FOB, the tall bridge away from it
+    shores.push(A.ship(EDGE + 2.4 + 4.8 * scale, (g.z0 + g.z1) / 2, 0, scale, 0.36)); // bow to the FOB, the tall bridge away from it
   }
-  S.put('ship', 49, -55, 0.12, { temp: 0.33, scale: 1.25 });
-  S.put('ship', 66, -108, 0.5, { temp: 0.32, scale: 1.3 });
+  shores.push(A.ship(49, -58, 0.12, 1.25, 0.33), A.ship(74, -104, 0.5, 1.3, 0.32));
+  const water = buildWater(A.reg, [[EDGE + 0.6, 136, STRIP.z0 - 60, FRONT], [20, 140, FRONT, 38]], shores, 0.035);
+  A.B.group.add(...water.meshes);
+  A.ticks.push(water.tick);
+  A.onDispose.push(water.dispose);
   // the stacks: bays of five with a gantry riding over them
   for (const g of A.segs(-1)) {
     let bay = 0;
@@ -392,7 +423,7 @@ function downtown(A: Avenue) {
   for (const z of [-24, -58]) A.zebra(z, 11, 3.4);
   // the median, broken by gaps where people cross
   for (let z = -17; z > STRIP.z0 + 3; z -= 4) if (Math.abs(z + 24) > 4 && Math.abs(z + 58) > 5 && Math.floor(-z / 4) % 5 !== 0) A.prop('median', 0, z, 0, { temp: 0.22 }, [1.2, 4]);
-  for (const b of [...A.row(-1, EDGE + 1.2, 13, ['office', 'shop', 'shop'], [9, 18], [12, 20], { gap: 0.2, roof: 'flat' }), ...A.row(-1, EDGE + 18, 14, ['office', 'office', 'shop'], [15, 27], [16, 24], { gap: 2.5, roof: 'flat', behind: true })])
+  for (const b of [...A.row(-1, EDGE + 4, 13, ['office', 'shop', 'shop'], [9, 18], [12, 20], { gap: 0.2, roof: 'flat' }), ...A.row(-1, EDGE + 20.5, 14, ['office', 'office', 'shop'], [15, 27], [16, 24], { gap: 2.5, roof: 'flat', behind: true })])
     if (R.chance(0.5)) S.put('billboard', b.x + b.w / 2 - 2.2, b.z, HALF_PI - R.range(0, 0.5), { y: b.h + 0.1, temp: 0.36, scale: R.range(0.9, 1.25) });
   A.row(1, EDGE + 7.5, 12, ['shop', 'shop', 'office'], [6, 6.2], [12, 20], { gap: 0.2 });
   A.row(1, EDGE + 23, 14, ['office', 'shop'], [9, 15], [14, 22], { gap: 2 });
@@ -420,7 +451,7 @@ function downtown(A: Avenue) {
   A.park(['2027_mercedes-benz_gls_facelift_low_poly.glb', '2010_toyota_prius.glb', 'songthaew', '2022_toyota_esquire.glb'], 1, 9.7, [7, 15]);
   for (const [x, z] of [[-5.8, -38], [5.9, -49], [-6, -81], [6, -78]]) A.vehicle('2010_toyota_prius.glb', x, z, R.range(-0.5, 0.5));
   for (const [side, z] of [[-1, -44], [1, -56], [1, -90]]) if (!A.mouth(side, z - 3, z + 3)) A.prop('busstop_graffiti.glb', side * 13.2, z, side > 0 ? -HALF_PI : HALF_PI, { temp: 0.25, detail: 0.32 } as object, [1.6, 4]);
-  A.wires(-1, 13.6, 17, 0);
+  A.wires(-1, 13.6, 17, 0, -41);
 }
 
 /** the last base in town, taken over: blast walls, towers, bunkers, and what grows out of them */
@@ -521,7 +552,7 @@ export function buildDistrictAvenue(theme: MapTheme, narrow: boolean, seed: numb
     };
   }
   const B = new DressingBuilder(reg, 'DistrictAvenue');
-  const A = new Avenue(B, seed, alleys, kept);
+  const A = new Avenue(B, reg, seed, alleys, kept);
   const [look, style, h, low] = BESIDE[theme];
   A.flanks(look, style, h, low);
   LAYOUT[theme](A);
@@ -538,7 +569,9 @@ export function buildDistrictAvenue(theme: MapTheme, narrow: boolean, seed: numb
   return {
     group: B.group,
     quads: A.quads,
+    tick: (t) => A.ticks.forEach((f) => f(t)),
     dispose: () => {
+      A.onDispose.forEach((f) => f());
       B.dispose();
       restore();
     },

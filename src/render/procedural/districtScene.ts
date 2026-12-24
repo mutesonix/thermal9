@@ -18,6 +18,8 @@ export interface NarrowStreet {
   group: THREE.Group;
   /** footprints for the nav grid */
   quads: number[][];
+  /** what moves (the harbour's water and ships); seconds of running time */
+  tick?: (t: number) => void;
   dispose: () => void;
 }
 

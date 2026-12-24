@@ -86,7 +86,7 @@ drone goes back to `engine.playerOptic`, which is also what the save keeps.
 | `worker/index.ts` | `/api/login`, `/api/logout`, `/api/me`, `/api/save`, `/api/admin/*`, `/api/health`; D1 `thermal9-db` |
 | `src/render/turrets.ts` + `tools/turrets/` | Engineer turrets: Blender-built models (base / head / gun), recoil, flash, barrel heat. See `docs/TURRETS.md` |
 | `src/render/procedural/villageKit.ts` + `tools/village/` | Blender-built Thai houses, stalls, motorbikes and power poles of the narrow-alley district, placed by `districtScene.ts`. See "Narrow alley" in `MAPS.md` |
-| `src/render/procedural/districtKit.ts` + `districtAvenue.ts` + `districtArena.ts` | The look of each kind of district, from Blender-built Thai modules, vehicles and landmarks (`public/models/src/districts/`): the FOB avenue per archetype, and side-op maps by `ArenaLayout.theme`. See "Districts" in `MAPS.md` |
+| `src/render/procedural/districtKit.ts` + `districtAvenue.ts` + `districtArena.ts` | The look of each kind of district, from Blender-built Thai modules, vehicles and landmarks (`public/models/src/districts/`): the FOB avenue per archetype, and side-op maps by `ArenaLayout.theme`. `harborWater.ts`: the harbour's moving water and foam. See "Districts" in `MAPS.md` |
 | `public/models/` | GLB assets (compress before commit, max 25 MB) |
 | `docs/` | Game data lists (`GUN_LIST.md`, `ATTACHMENT_LIST.md`), this page, `STATUS.md`, `devlog/` |
 

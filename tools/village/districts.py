@@ -833,7 +833,13 @@ def ship():
         n = 4
         for lo, paint in ((0, 'red'), (1, 'hull'), (2, 'hull')):
             F = [(i * n + lo, (i + 1) * n + lo, (i + 1) * n + lo + 1, i * n + lo + 1) for i in range(len(st) - 1)]
-            k.quads(paint, P, F + [f[::-1] for f in F], pat, var=0.5)
+            k.quads(paint, P, F, pat, var=0.5)  # each side its own points: Blender drops a face on the points of another
+            k.quads(paint, P, [f[::-1] for f in F], pat, var=0.5)
+    # the stem closes the gap between the two sides
+    z, top, bot = st[-1]
+    P = [(s * B / 2 * w, y, zz) for y, w, zz in ((-0.4, bot, z - 1.6), (0.7, bot + (top - bot) * 0.35, z - 1.6), (rise(z), top, z), (rise(z) + 0.75, top, z)) for s in (-1, 1)]
+    for paint, i in (('red', 0), ('hull', 2), ('hull', 4)):
+        k.quads(paint, P, [(i, i + 1, i + 3, i + 2)], var=0.5)
     P = []
     for z, top, _ in st:
         P += [(-B / 2 * top, rise(z), z), (B / 2 * top, rise(z), z)]
@@ -1023,7 +1029,8 @@ def flag_circle():
         n = 8
         P = [(0.06 + i * 0.27, y0 + h * r - i * 0.045, math.sin(i * 0.95) * 0.16) for r in (0, 1) for i in range(n + 1)]
         F = [(i, i + 1, n + 2 + i, n + 1 + i) for i in range(n)]
-        k.quads(paint, P, F + [f[::-1] for f in F], var=0.5)
+        k.quads(paint, P, F, var=0.5)
+        k.quads(paint, P, [f[::-1] for f in F], var=0.5)
     return k
 
 

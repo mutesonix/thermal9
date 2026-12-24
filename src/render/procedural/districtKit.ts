@@ -73,13 +73,13 @@ export class Stage {
     this.B.pieces(this.placed);
     if (this.roofs.length) addRoofDetail(this.B, this.roofs, rng(this.roofs.length * 977 + this.placed.length).next);
     this.roofs.length = 0;
-    for (const [look, list] of this.boxes) this.B.instances(new THREE.BoxGeometry(1, 1, 1), surface(this.B, look as Look), list, !/^(asphalt|slab|slabB|broken|paint|paintY|water|soil|tiles|deck)$/.test(look));
+    for (const [look, list] of this.boxes) this.B.instances(new THREE.BoxGeometry(1, 1, 1), surface(this.B, look as Look), list, !/^(asphalt|slab|slabB|broken|paint|paintY|soil|tiles|deck)$/.test(look));
     this.placed.length = 0;
     this.boxes.clear();
   }
 }
 
-export type Look = 'plaster' | 'tin' | 'white' | 'concrete' | 'deck' | 'asphalt' | 'slab' | 'slabB' | 'broken' | 'tiles' | 'soil' | 'paint' | 'paintY' | 'water' | 'rail';
+export type Look = 'plaster' | 'tin' | 'white' | 'concrete' | 'deck' | 'asphalt' | 'slab' | 'slabB' | 'broken' | 'tiles' | 'soil' | 'paint' | 'paintY' | 'rail';
 /** the flat surfaces the pieces stand on and between */
 export function surface(B: DressingBuilder, look: Look) {
   switch (look) {
@@ -109,8 +109,6 @@ export function surface(B: DressingBuilder, look: Look) {
       return skin(B.pair('d:paint', { temp: 0.175, nvgColor: 0x565b55, polygonOffset: true }), 'asphalt_cracked', 4, 0.22, 0.38);
     case 'paintY':
       return skin(B.pair('d:paintY', { temp: 0.17, nvgColor: 0x57502c, polygonOffset: true }), 'asphalt_cracked', 4, 0.22, 0.38);
-    case 'water':
-      return B.pair('d:water', { temp: 0.045, nvgColor: 0x0a1110, roughness: 0.25, metalness: 0.4, noiseScale: 1.1, noiseAmp: 0.035 });
     case 'rail':
       return B.pair('d:rail', { temp: 0.09, nvgColor: 0x15171a, roughness: 0.5, metalness: 0.6 });
   }

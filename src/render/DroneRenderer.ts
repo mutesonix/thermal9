@@ -972,7 +972,10 @@ export class DroneRenderer {
       // the left lamp would burn out the wall of the first house: point it along the front of the FOB instead
       this.aimFlood(0, this.narrowStreet && narrow ? [4, -7.5] : null);
     }
-    if (this.narrowStreet) this.narrowStreet.group.visible = !e.sideOp;
+    if (this.narrowStreet) {
+      this.narrowStreet.group.visible = !e.sideOp;
+      if (!e.sideOp) this.narrowStreet.tick?.(this.elapsed);
+    }
     if (e.drums.length && !this.drumField) {
       this.drumField = new DrumField(this.reg);
       this.scene.add(this.drumField.group);

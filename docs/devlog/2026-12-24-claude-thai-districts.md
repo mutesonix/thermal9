@@ -20,11 +20,19 @@
   are drawn from that district's kit. Endless picks a theme from the map seed. Layouts are byte for byte the same.
 - `compress.sh` sorts the sets into `village` or `districts`.
 
+## Second round (same day, Tawan's review)
+- Downtown: the left rows stand 3 m further back, so the footbridge stairs and the crossing are clear of them. The cables
+  on that side start behind the bridge.
+- Harbour: `harborWater.ts` replaces the flat dark sheet. Swell and chop move, foam surges up the quay and the hulls about
+  every six seconds and drifts back out as lace, whitecaps ride the higher swell. Moored ships heave and roll a little.
+- The ship's right side was missing (Blender drops a face laid on the points of another): hull sides now have their own
+  points and the bow is closed. Same fix for the hospital's flag. Both sets rebuilt.
+
 ## Why
 Tawan: the road in the middle, the cars and the fences were the same everywhere; only the edges changed, which are hardly seen.
 
 ## Files
-`src/render/procedural/districtKit.ts`, `districtAvenue.ts`, `districtArena.ts` (new); `districtScene.ts`, `streetDressing.ts`,
+`src/render/procedural/districtKit.ts`, `districtAvenue.ts`, `districtArena.ts`, `harborWater.ts` (new); `districtScene.ts`, `streetDressing.ts`,
 `arenaMesh.ts`, `cityKit.ts`, `streetKit.ts`, `villageKit.ts`, `environment.ts`, `DroneRenderer.ts`; `src/game/arena.ts`,
 `src/game/engine.ts`; `tools/village/`.
 
@@ -33,11 +41,13 @@ Tawan: the road in the middle, the cars and the fences were the same everywhere;
 - Headless Edge: all 7 FOB maps and 14 side-op maps rendered in WHOT, two side-op maps in NVG.
 - A full TIDE wave without defenders on each of the 7 FOB maps in the page: everyone arrives, nobody stuck.
 - 84 to 103 fps on the FOB maps on the desktop used (no phone tested).
+- Second round: harbour, downtown and hospital rendered again; harbour, downtown and market also in NVG. Wave run again on
+  the first three: everyone arrives; one of 128 stood still for over 3 s in downtown before going on. Harbour 142 fps.
 - `check:maps`, `check:districts`, `check:playtest`: pass.
 - `check:nav` and `check:sideops` (black site) fail; `check:nav` gives the same numbers and `check:sideops` the same
   failure on the branch this one starts from.
 
 ## Open issues
 - The elevated railway downtown lies beyond the usual view; it shows when the camera looks further up the road.
-- FOB maps were not looked at in NVG: the test rig did not switch the optic there.
+- Of the FOB maps only harbour, downtown and market were looked at in NVG.
 - Not tried on a phone.
