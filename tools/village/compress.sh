@@ -5,6 +5,7 @@ cd "$(dirname "$0")/../.." || exit 1
 for f in "$1"/*.glb; do
   case "$(basename "$f" .glb)" in
     modules|roofs|vehicles|market|industrial|harbor|hospital|downtown|hive) dir=districts ;;
+    signs) dir=districts ;; # from signs.py
     *) dir=village ;;
   esac
   mkdir -p "public/models/src/$dir"

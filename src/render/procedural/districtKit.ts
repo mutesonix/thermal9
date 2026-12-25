@@ -11,7 +11,7 @@ import type { DressingBuilder, Roof } from './streetDressing';
 import { bakePiece, getStreetKit, type StreetPiece, type StreetPlacement } from './streetKit';
 import { getVillageKit, weather, type HouseId, type PropId } from './villageKit';
 
-const SETS = ['modules', 'roofs', 'vehicles', 'market', 'industrial', 'harbor', 'hospital', 'downtown', 'hive', 'signs'];
+const SETS = ['modules', 'roofs', 'vehicles', 'market', 'industrial', 'harbor', 'hospital', 'downtown', 'hive'];
 
 let kit: Map<string, StreetPiece> | null = null;
 let loading: Promise<Map<string, StreetPiece> | null> | null = null;
@@ -20,7 +20,7 @@ export const getDistrictKit = () => kit;
 
 export function loadDistrictKit(): Promise<Map<string, StreetPiece> | null> {
   loading ??= (async () => {
-    const files = await Promise.all(SETS.map((s) => loadOptionalGlb(`districts/${s}.glb`)));
+    const files = await Promise.all([...SETS, 'signs'].map((s) => loadOptionalGlb(`districts/${s}.glb`)));
     const out = new Map<string, StreetPiece>();
     for (const g of files) for (const o of g ? [...g.scene.children] : []) out.set(o.name, weather(bakePiece(o, new THREE.Matrix4())));
     if (out.has('shop_a') && out.has('r_slope')) kit = out;
