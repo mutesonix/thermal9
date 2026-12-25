@@ -4,6 +4,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
+| claude/project-thread-5metyg | claude | #103 | Interface sounds redesigned: one modern set for buttons and stingers | open |
 | claude/project-thread-98hb6k | claude | #97 | Realistic grenade throw: full animation, grenade leaves the hand, Sak throws in Mission 0 | open |
 | claude/project-thread-hato5l (2) | claude | #102 | Loading screen: PC download button, one line on the game, version | open |
 | claude/project-thread-hato5l | claude | #98 | Minimal loading screen: the logo is the progress bar | merged |

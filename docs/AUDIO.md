@@ -28,19 +28,32 @@ Who uses what (`src/game/audio.ts` `CATEGORY_VOICE`, overrides in `WEAPON_VOICE`
 
 Suppressed: 42% level, 1.5 kHz low-pass, pitch ×1.08, almost no echo.
 
-## Button sounds
-`public/assets/sounds/ui/` (WAV, so there is no encoder delay): single metal clicks cut from the `reload_*` files,
-35-200 ms, peak -1.5 dBFS. Never synth tones: beeps were removed earlier because they read as odd chirps.
-`SoundEngine.playUi()` sets the levels (`UI_SOUND` in `audio.ts`), called only from `src/uiFeel.ts`. They follow the
-SFX slider and skip the camera-mic chain. On touch only the click sounds, not the press, so scrolling a list is silent.
+## Interface sounds
+`public/assets/sounds/ui/`: one set rendered from scratch by `tools/ui-sounds/make.py` (numpy + ffmpeg), so it needs no
+licence. Change a sound there and run the script; never edit the files by hand. Each one is a tick (filtered noise),
+a body (sine dropping in pitch), a few very short resonances and some air. No bare synth beeps: earlier ones were
+removed because they read as odd chirps.
 
-| File | From | Used for |
-|---|---|---|
-| ui_press_1-2 | pistol, breach | mouse button down, slider notches |
-| ui_tap_1-3 | breach, DMR, pump | normal buttons, tabs (pitched up) |
-| ui_go | AR bolt release | amber button, buying |
-| ui_back | DMR | back |
-| ui_deny | AK, low-passed, twice | locked button |
+Buttons are WAV, so there is no encoder delay. `SoundEngine.playUi()` sets the levels (`UI_SOUND` in `audio.ts`), called
+only from `src/uiFeel.ts`. Everything here follows the SFX slider, skips the camera-mic chain and drifts only ±1% in
+pitch (gunfire: ±4%). On touch only the click sounds, not the press, so scrolling a list is silent.
+
+| File | Used for |
+|---|---|
+| key_hover | mouse reaches a button (very quiet, never on touch) |
+| key_press_1-2 | mouse button down |
+| key_tap_1-3 | normal buttons |
+| key_tab_1-2 | tabs, picks |
+| key_go | amber button, buying |
+| key_back | back |
+| key_deny | locked button |
+| key_notch | slider notches |
+| sting_upgrade | bought / upgraded |
+| sting_merge | big reward, mission success |
+| sting_start | the day's attack begins |
+| sting_lost | defeat |
+
+`python3 tools/ui-sounds/make.py glass <folder>` renders the brighter alternative that was offered to Tawan.
 
 ## Mix
 - Every one-shot is loudness-matched when decoded: its loudest 300 ms is scaled to -12 dB RMS, but its peak is never

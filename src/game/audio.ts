@@ -24,31 +24,35 @@ const SAMPLE_FILES = {
   explosionLarge: ['impact_grenadelauncher.mp3', 'impact_launcher.mp3'],
   a10: ['skill_a10.mp3'],
   hit: ['hit1.mp3', 'hit2.wav', 'hit3.wav'],
-  waveStart: ['ui_startwave.mp3'],
-  gameOver: ['ui_gameover.mp3'],
-  upgrade: ['ui_upgradedone.mp3'],
-  merge: ['ui_mergecomplete.mp3'],
-  // buttons: real metal clicks cut from the reload recordings (no synth beeps), see docs/AUDIO.md
-  uiPress: ['ui/ui_press_1.wav', 'ui/ui_press_2.wav'],
-  uiTap: ['ui/ui_tap_1.wav', 'ui/ui_tap_2.wav', 'ui/ui_tap_3.wav'],
-  uiGo: ['ui/ui_go.wav'],
-  uiBack: ['ui/ui_back.wav'],
-  uiDeny: ['ui/ui_deny.wav'],
+  // interface: one designed set, rendered by tools/ui-sounds/make.py (no samples, no licence), see docs/AUDIO.md
+  waveStart: ['ui/sting_start.mp3'],
+  gameOver: ['ui/sting_lost.mp3'],
+  upgrade: ['ui/sting_upgrade.mp3'],
+  merge: ['ui/sting_merge.mp3'],
+  uiPress: ['ui/key_press_1.wav', 'ui/key_press_2.wav'],
+  uiTap: ['ui/key_tap_1.wav', 'ui/key_tap_2.wav', 'ui/key_tap_3.wav'],
+  uiTab: ['ui/key_tab_1.wav', 'ui/key_tab_2.wav'],
+  uiGo: ['ui/key_go.wav'],
+  uiBack: ['ui/key_back.wav'],
+  uiDeny: ['ui/key_deny.wav'],
+  uiNotch: ['ui/key_notch.wav'],
+  uiHover: ['ui/key_hover.wav'],
   ambient: ['ambient_bg.mp3'],
 } as const satisfies Record<string, readonly string[]>;
 type SampleKey = keyof typeof SAMPLE_FILES;
 /** Interface stingers and menu music stay clean; everything else is heard through the camera feed */
-const UI_KEYS = new Set<SampleKey>(['waveStart', 'gameOver', 'upgrade', 'merge', 'uiPress', 'uiTap', 'uiGo', 'uiBack', 'uiDeny']);
+const UI_KEYS = new Set<SampleKey>(['waveStart', 'gameOver', 'upgrade', 'merge', 'uiPress', 'uiTap', 'uiTab', 'uiGo', 'uiBack', 'uiDeny', 'uiNotch', 'uiHover']);
 /** button feedback, played by src/uiFeel.ts */
-export type UiSound = 'press' | 'tap' | 'tab' | 'go' | 'back' | 'deny' | 'notch';
-const UI_SOUND: Record<UiSound, { key: SampleKey; vol: number; rate?: number }> = {
-  press: { key: 'uiPress', vol: 0.16 },
-  tap: { key: 'uiTap', vol: 0.34 },
-  tab: { key: 'uiTap', vol: 0.24, rate: 1.25 },
-  go: { key: 'uiGo', vol: 0.5 },
-  back: { key: 'uiBack', vol: 0.36 },
-  deny: { key: 'uiDeny', vol: 0.42 },
-  notch: { key: 'uiPress', vol: 0.1, rate: 1.3 },
+export type UiSound = 'press' | 'tap' | 'tab' | 'go' | 'back' | 'deny' | 'notch' | 'hover';
+const UI_SOUND: Record<UiSound, { key: SampleKey; vol: number }> = {
+  press: { key: 'uiPress', vol: 0.22 },
+  tap: { key: 'uiTap', vol: 0.47 },
+  tab: { key: 'uiTab', vol: 0.3 },
+  go: { key: 'uiGo', vol: 0.8 },
+  back: { key: 'uiBack', vol: 0.45 },
+  deny: { key: 'uiDeny', vol: 0.6 },
+  notch: { key: 'uiNotch', vol: 0.12 },
+  hover: { key: 'uiHover', vol: 0.07 },
 };
 
 type GunKey = 'gun22' | 'gun556' | 'gun762' | 'gun54r' | 'shotgun' | 'launcher';
@@ -407,7 +411,9 @@ class SoundEngineImpl {
       const src = this.ctx.createBufferSource();
       const pick = bufs[Math.floor(Math.random() * bufs.length)];
       src.buffer = pick.buf;
-      src.playbackRate.value = (opts.rate ?? 1) * (0.96 + Math.random() * 0.08);
+      // interface sounds are tuned to each other, so they drift far less than gunfire does
+      const drift = UI_KEYS.has(key) ? 0.01 : 0.04;
+      src.playbackRate.value = (opts.rate ?? 1) * (1 - drift + Math.random() * drift * 2);
       const gain = this.ctx.createGain();
       gain.gain.value = vol * pick.norm * (0.9 + Math.random() * 0.16);
       let node: AudioNode = src;
@@ -582,14 +588,14 @@ class SoundEngineImpl {
     if (!this.playSample('waveStart', 0.8)) this.playAlarm();
   }
   public playGameOver() {
-    this.playSample('gameOver', 0.6);
+    this.playSample('gameOver', 0.78);
   }
   public playUi(sound: UiSound) {
     const s = UI_SOUND[sound];
-    this.playSample(s.key, s.vol, { rate: s.rate });
+    this.playSample(s.key, s.vol);
   }
   public playUpgrade(merge = false) {
-    this.playSample(merge ? 'merge' : 'upgrade', merge ? 0.6 : 1.0); // the chime is very spiky: needs more level
+    this.playSample(merge ? 'merge' : 'upgrade', merge ? 0.9 : 0.6);
   }
 
   private buildNoiseBuffers() {
