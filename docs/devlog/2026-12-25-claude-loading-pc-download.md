@@ -1,7 +1,7 @@
 # PC download button on the loading screen
 - Date: 2026-12-25
 - Agent: claude
-- Branch / PR: claude/project-thread-hato5l · #PRNUM
+- Branch / PR: claude/project-thread-hato5l · #102
 - สรุป: หน้าโหลดมีปุ่มดาวน์โหลดเกมสำหรับ Windows พร้อมคำอธิบายเกมสั้นๆ กับเลขเวอร์ชันตัวเล็กด้านล่าง
 
 ## What changed
