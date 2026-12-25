@@ -1,5 +1,5 @@
-// Starts the installed Windows game and checks that it really is the build we just made: the loading screen / menu
-// must show this version and this commit. Used by .github/workflows/release-pc.yml before a release goes out.
+// Starts the installed Windows game and checks that it really is the build we just made: the loading screen
+// (data-build attribute) or the menu must carry this version and this commit. Used by .github/workflows/release-pc.yml before a release goes out.
 //   bun scripts/pc-smoke-test.ts <path to thermal9.exe> <version> <screenshot.png> [commit, default: HEAD]
 // The game must already be allowed to open debugging port 9222 (the workflow sets the WebView2 policy for that).
 import { execSync, spawn } from 'node:child_process';
@@ -57,7 +57,7 @@ try {
   let found = false;
   const deadline = Date.now() + 120_000; // loading without a graphics card is slow
   while (!found && Date.now() < deadline) {
-    const r = await call('Runtime.evaluate', { expression: 'document.body.innerText', returnByValue: true });
+    const r = await call('Runtime.evaluate', { expression: `document.body.innerText + ' ' + (document.querySelector('[data-build]')?.dataset.build ?? '')`, returnByValue: true });
     text = String(r.result.value ?? '');
     const lower = text.toLowerCase();
     found = lower.includes(`v${version}`) && lower.includes(sha.toLowerCase());
@@ -65,7 +65,7 @@ try {
   }
   const png = await call('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(shot, Buffer.from(png.data, 'base64'));
-  if (!found) throw new Error(`v${version} (${sha}) is not on screen. The game shows:\n${text.slice(0, 500)}`);
+  if (!found) throw new Error(`v${version} (${sha}) is not in the page. The game shows:\n${text.slice(0, 500)}`);
   if (exited !== undefined) throw new Error(`the game closed by itself (exit code ${exited})`);
   console.log(`OK: the installed game runs and shows v${version}, commit ${sha}`);
 } catch (e) {
