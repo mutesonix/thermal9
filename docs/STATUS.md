@@ -7,7 +7,8 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-hato5l | claude | #98 | Minimal loading screen: the logo is the progress bar | open |
 | claude/project-thread-l6qk9s (3) | claude | #95 | SMG and shotgun stats raised to match the other guns | open |
 | claude/project-thread-l6qk9s (2) | claude | #94 | Mission conditions, optional second one, pick 1 of 3 rewards | merged |
-| claude/project-thread-tforlh | claude | #93 | Each district gets its own Thai road, cars, fences and buildings, on the FOB maps and the side ops (#92 again, into main) | open |
+| claude/project-thread-tforlh | claude | #93 | Each district gets its own Thai road, cars, fences and buildings, on the FOB maps and the side ops | merged |
+| claude/project-thread-tforlh (2) | claude | #100 | Thai signs modelled from Tawan's texture sheets, on every map built from the district kit | open |
 | claude/project-thread-78fvkt | claude | #87 | Narrow alley as an old Thai neighbourhood instead of containers (on top of #86) | open |
 | claude/project-thread-l6qk9s | claude | #86 | District rules, signature infected, next-day forecast (on top of #84) | merged |
 | claude/project-thread-cbbxm2 | claude | #84 | Alpha playtest fixes: owed class/perk picks, line of sight in side ops, intel, Hive core, mission rewards, Mission 0 lessons | open |

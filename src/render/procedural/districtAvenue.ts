@@ -146,6 +146,13 @@ class Avenue {
     return built;
   }
 
+  /** a roadside hoarding on its column, off the lane */
+  hoarding(name: string, x: number, z: number, yaw: number, high = 6, lean = 0) {
+    if (this.mouth(Math.sign(x), z - 1.2, z + 1.2, 0.2) || this.taken(x - 1, x + 1, z - 1, z + 1)) return;
+    this.S.put('sg_mast', x, z, yaw, { temp: 0.23, tiltZ: lean, stretch: [1, high / 6, 1] });
+    this.S.put(name, x - Math.sin(lean) * high * Math.cos(yaw), z + Math.sin(lean) * high * Math.sin(yaw), yaw, { y: high * Math.cos(lean), temp: 0.3, tiltZ: lean });
+  }
+
   /** vehicles left along the kerb at x; they are obstacles */
   park(names: string[], side: number, x: number, every: [number, number], o: { from?: number; to?: number; along?: boolean } = {}) {
     const R = this.R;
@@ -257,6 +264,9 @@ function residential(A: Avenue) {
   A.park(['pickup_rack', '2015_mazda2.glb', 'pickup', '2005_toyota_hiace.glb'], 1, 11.7, [10, 19]);
   for (const z of [-22, -52, -88]) A.prop('cart', 12.6, z, 0, { temp: 0.28 }, [1, 2.4]);
   for (const [x, z] of [[-13.6, -31], [13.6, -57], [-13.6, -92]]) if (!A.mouth(Math.sign(x), z, z, 3)) S.put('tree', x, z, z, { temp: 0.19 });
+  // a tea seller's banner across the soi, a noodle shop's flags at the kerb
+  S.put('sg_teabanner', 0, -21, 0.12, { y: 6.4, temp: 0.3, scale: 1.4 });
+  for (const z of [-12, -34, -63]) if (!A.mouth(-1, z, z, 1)) S.put('sg_noodleflag', -13.9, z, HALF_PI, { y: 3.6, temp: 0.26 });
   A.wires(-1, 13.9);
   A.wires(1, 13.9, 17, 0);
 }
@@ -294,6 +304,8 @@ function industrial(A: Avenue) {
     A.prop('container', x, z, yaw, { temp: 0.17 }, [2.5, 6.1]);
   }
   A.prop('booth', -EDGE + 1.2, -12, HALF_PI, { temp: 0.25 }, [2.6, 2.6]);
+  A.hoarding('sg_bb_noodles', -EDGE - 1.7, -21, HALF_PI - 0.42, 4.2);
+  A.hoarding('sg_bb_net5g', -EDGE - 1.6, -92, HALF_PI - 0.5);
 }
 
 /** container quay: stacks under gantries on the left, cranes over the road, ships and black water on the right */
@@ -360,6 +372,8 @@ function harbor(A: Avenue) {
     }
   }
   for (const [x, z] of [[-13.6, -16], [-13.6, -48], [-13.6, -86], [-13.6, -117]]) if (!A.mouth(-1, z, z, 1.5)) A.prop('lightmast', x, z, 0, { temp: 0.3 }, [1.6, 1.6]);
+  A.hoarding('sg_bb_cola', -EDGE - 0.4, -13, HALF_PI - 0.6, 3.8);
+  A.hoarding('sg_bb_siamnet', -EDGE - 0.6, -98, HALF_PI - 0.6);
   A.park(['container', 'truck6', 'container', 'forklift'], -1, 10.7, [8, 16]);
   for (const [x, z] of [[9.2, -20], [8.6, -76], [-2, -58]]) A.vehicle('forklift', x, z, R.range(0, 6), 0.36);
 }
@@ -405,6 +419,9 @@ function hospital(A: Avenue) {
   for (const g of A.segs(1)) for (let z = g.z1 - 2; z > g.z0 + 2; z -= 4) if (!A.taken(EDGE + 17, EDGE + 20, z - 2, z + 2)) S.put('walkway', EDGE + 18.4, z, HALF_PI, { temp: 0.23 });
   A.row(1, EDGE + 21, 13, 'hospital', [6, 9], [22, 34], { gap: 4, temp: 0.26, roof: 'flat' });
   A.prop('booth', EDGE - 2.6, -27.6, -HALF_PI, { temp: 0.27 }, [2.6, 2.6]);
+  S.put('sg_parking', EDGE - 0.6, -8, 0.4, { temp: 0.26 });
+  S.put('sg_taxi', -EDGE + 1.4, -20, 0.6, { temp: 0.26 });
+  A.hoarding('sg_bb_thanakit', EDGE + 9, -17, 0.5, 4.5);
   A.park(['toyota_hiace_ambulance.glb', 'tuktuk', 'toyota_hiace_ambulance.glb', '2015_mazda2.glb'], -1, 9, [8, 15]);
   A.park(['2010_toyota_prius.glb', 'toyota_hiace_ambulance.glb', 'pickup'], 1, 9, [12, 22]);
 }
@@ -451,6 +468,12 @@ function downtown(A: Avenue) {
   A.park(['2027_mercedes-benz_gls_facelift_low_poly.glb', '2010_toyota_prius.glb', 'songthaew', '2022_toyota_esquire.glb'], 1, 9.7, [7, 15]);
   for (const [x, z] of [[-5.8, -38], [5.9, -49], [-6, -81], [6, -78]]) A.vehicle('2010_toyota_prius.glb', x, z, R.range(-0.5, 0.5));
   for (const [side, z] of [[-1, -44], [1, -56], [1, -90]]) if (!A.mouth(side, z - 3, z + 3)) A.prop('busstop_graffiti.glb', side * 13.2, z, side > 0 ? -HALF_PI : HALF_PI, { temp: 0.25, detail: 0.32 } as object, [1.6, 4]);
+  // the towers' own signs on the pavement, advertising screens gone dead mid-picture
+  for (const [name, x, z, yaw] of [['sg_t_metropolis', -13.3, -13.5, 0.75], ['sg_t_square', -13.3, -48, 0.7], ['sg_t_silom', 13.4, -44, 0.3], ['sg_screen1', 13.2, -9.5, 0.35], ['sg_screen2', 13.2, -52, 0.35]] as const)
+    if (!A.mouth(Math.sign(x), z - 1.5, z + 1.5, 0.3)) A.prop(name, x, z, yaw, { temp: 0.26 }, [2, 1.6]);
+  S.put('sg_taxi', -12.4, -36, 0.6, { temp: 0.26 });
+  S.put('sg_bb_siamtea', EDGE + 12, -7.5, 0.5, { y: 6.2, temp: 0.3 });
+  A.hoarding('sg_bb_smart5g', EDGE + 4.5, -62, 0.25);
   A.wires(-1, 13.6, 17, 0, -41);
 }
 
@@ -488,6 +511,9 @@ function hive(A: Avenue) {
     if (A.mouth(Math.sign(x), z - 3, z + 3, 0.2)) continue;
     A.prop('growth', x, z, z, { temp: 0.46, scale: k }, Math.abs(x) < EDGE ? [3 * k, 3 * k] : null);
   }
+  // what is left of the town's advertising
+  S.put('sg_bb_sky', -EDGE - 3.4, -17.5, 1.05, { y: -0.7, tiltX: -0.5, tiltZ: 0.12, temp: 0.26 });
+  A.hoarding('sg_bb_siamnet', EDGE + 5, -78, 0.3, 6, 0.1);
   // hedgehogs of rail across the approach
   for (let i = 0; i < 15; i++) {
     const [x, z] = [R.range(-11, 11), R.range(-118, -20)];
