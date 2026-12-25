@@ -4,6 +4,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
+| claude/project-thread-hato5l | claude | #PRNUM | Minimal loading screen: the logo is the progress bar | open |
 | claude/project-thread-l6qk9s (3) | claude | #95 | SMG and shotgun stats raised to match the other guns | open |
 | claude/project-thread-l6qk9s (2) | claude | #94 | Mission conditions, optional second one, pick 1 of 3 rewards | merged |
 | claude/project-thread-tforlh | claude | #93 | Each district gets its own Thai road, cars, fences and buildings, on the FOB maps and the side ops (#92 again, into main) | open |
