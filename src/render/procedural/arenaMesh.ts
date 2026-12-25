@@ -348,7 +348,7 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
   const kitMeshes = kit ? buildKitMeshes(L, reg, kit, !!theme, !!theme || m0Thai) : null;
   if (kitMeshes) group.add(kitMeshes.group);
   const thai = m0Thai ? new DressingBuilder(reg, 'Mission0Thai') : null;
-  const signTex = thai ? buildMission0Thai(thai, L) : [];
+  if (thai) buildMission0Thai(thai, L);
   if (thai) group.add(thai.group);
   const dressing = dress ? buildArenaDressing(L, reg, dress) : null;
   if (dressing) group.add(dressing.group);
@@ -360,7 +360,6 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
       dressing?.dispose();
       kitMeshes?.dispose();
       thai?.dispose();
-      for (const t of signTex) t.dispose();
       for (const m of meshes) reg.unbind(m);
       group.traverse((o) => {
         const m = o as THREE.Mesh;
