@@ -21,6 +21,8 @@ deployed as a Cloudflare Worker. Owner: Tawan (writes in Thai; answer Tawan in T
    e.g. `MAPS.md`, `DEPLOY.md`) in the same PR. Update your line in `docs/STATUS.md` when you start and finish.
 5. **Check before you push.** `bun run lint` and `bun run build` must pass. Say in the PR what you tested.
 
+Don't edit the version number in `package.json`: it goes up by itself with every merge to `main` (`scripts/app-version.ts`).
+
 ## Devlog entry
 
 File: `docs/devlog/YYYY-MM-DD-<agent>-<topic>.md` (date in UTC).
