@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { frameDue } from '../frameCap';
+import { IS_TOUCH } from '../game/device';
 import type { DroneRenderer } from '../render/DroneRenderer';
 import type { GameEngine } from '../game/engine';
 import { Icon } from '../art/uiIcons';
@@ -7,6 +8,7 @@ import { MISSION0_CRASH, MISSION0_STAGE_PLACE, type Mission0Drill } from '../gam
 import { markSeen, scenesFor } from '../game/story';
 import type { UISnapshot } from '../game/types';
 import { IntroSequence } from './IntroSequence';
+import { NextButton } from './NextButton';
 import { StorySceneOverlay } from './StoryScene';
 
 /**
@@ -14,7 +16,7 @@ import { StorySceneOverlay } from './StoryScene';
  * the two things the player does (point targets for Thana, throw a grenade) and the tutorial buttons.
  * After boarding the Huey everything is a cutscene: letterbox, shaking + blurred picture, no input. When the
  * Huey is down, Thana blacks out (eyelids close), a short narration tells what happened, the intro clips play
- * without text, then the game moves on to the FOB.
+ * without text, then the game moves on to the FOB. All of it can be skipped at any moment (Tawan, 2026-12-25).
  */
 const NARRATION = [
   'ธนาลืมตาขึ้นท่ามกลางซากเหล็กที่ยังลุกไหม้',
@@ -22,6 +24,8 @@ const NARRATION = [
   'สามวันต่อมา ศบฟ. ยื่นข้อเสนอเดียวให้เขา: กลับมาสวมเครื่องแบบ แล้วยึดเมืองคืน',
   'เขาตอบตกลง ไม่ใช่เพื่อชาติ แต่เพื่อตามหาเธอ',
 ];
+
+const SKIP_FADE_MS = 450;
 
 type After = 'eyes' | 'narration' | 'intro';
 
@@ -46,12 +50,31 @@ export function Mission0Hud({
     if (crashBeat && after === null) setAfter('eyes');
   }, [crashBeat, after]);
 
-  // no input during the cutscene (the canvas, hot keys and wheel all stop)
+  // skip: a short fade to black, then the same ending as watching it to the last frame
+  const [skipping, setSkipping] = useState(false);
+  const finished = useRef(false);
+  const finishCrash = () => {
+    if (finished.current) return;
+    finished.current = true;
+    const scene = scenesFor({ kind: 'mission0', beat: 'heli_crash' })[0];
+    if (scene) markSeen(scene.id);
+    engine.ackMission0Beat();
+    onMission0Complete();
+  };
+  const finishRef = useRef(finishCrash);
+  finishRef.current = finishCrash;
+  useEffect(() => {
+    if (!skipping) return;
+    const t = window.setTimeout(() => finishRef.current(), SKIP_FADE_MS);
+    return () => window.clearTimeout(t);
+  }, [skipping]);
+
+  // no input during the cutscene (the canvas, hot keys and wheel all stop), except Esc = skip
   const cutscene = !!m0 && m0.stage === 'done';
   useEffect(() => {
     if (!cutscene) return;
     const block = (e: Event) => {
-      if (e instanceof KeyboardEvent && after === 'intro') return; // the intro handles its own Esc
+      if (e instanceof KeyboardEvent && e.key === 'Escape' && !e.repeat) setSkipping(true);
       e.stopImmediatePropagation();
       e.preventDefault();
     };
@@ -61,16 +84,9 @@ export function Mission0Hud({
       window.removeEventListener('keydown', block, true);
       window.removeEventListener('wheel', block, true);
     };
-  }, [cutscene, after]);
+  }, [cutscene]);
 
   if (!m0) return null;
-
-  const finishCrash = () => {
-    const scene = scenesFor({ kind: 'mission0', beat: 'heli_crash' })[0];
-    if (scene) markSeen(scene.id);
-    engine.ackMission0Beat();
-    onMission0Complete();
-  };
 
   if (cutscene) {
     return (
@@ -79,6 +95,13 @@ export function Mission0Hud({
         {after === 'eyes' && <EyesClose onDone={() => setAfter('narration')} />}
         {after === 'narration' && <Narration onDone={() => setAfter('intro')} />}
         {after === 'intro' && <IntroSequence bare onDone={finishCrash} />}
+        <div className="fixed inset-0 z-[97] bg-black pointer-events-none" style={{ opacity: skipping ? 1 : 0, transition: `opacity ${SKIP_FADE_MS - 50}ms ease-in` }} />
+        {!skipping && (
+          <button type="button" data-feel="back" className="cut-skip" onClick={() => setSkipping(true)}>
+            ข้ามคัตซีน
+            {!IS_TOUCH && <kbd className="aaa-keycap">Esc</kbd>}
+          </button>
+        )}
       </>
     );
   }
@@ -107,17 +130,13 @@ export function Mission0Hud({
             <button type="button" className="tp-chip px-3 py-1.5" onClick={() => engine.setOptic(snap.optic === 'whot' ? 'bhot' : 'whot')}>
               {m0.thermalToggled ? `กล้อง ${snap.optic.toUpperCase()} ✓` : 'ลองสลับกล้อง WHOT / BHOT'}
             </button>
-            <button type="button" data-feel="go" className="aaa-btn-amber tac-go px-3.5 py-1.5 text-[11px] tracking-[0.12em]" onClick={() => engine.advanceMission0FromHospital()}>
-              พาดาวหนี ▶
-            </button>
+            <NextButton className="flex-1" onClick={() => engine.advanceMission0FromHospital()}>พาดาวหนี</NextButton>
           </div>
         )}
 
         {m0.stage === 'intersection_prep' && !m0.pendingBeat && (
           <div className="flex flex-wrap gap-2 mt-2">
-            <button type="button" data-feel="go" className="aaa-btn-amber tac-go px-3.5 py-1.5 text-[11px] tracking-[0.12em]" onClick={() => engine.placeMission0Sandbags()}>
-              วางกระสอบทราย ▶
-            </button>
+            <NextButton className="flex-1" onClick={() => engine.placeMission0Sandbags()}>วางกระสอบทราย</NextButton>
           </div>
         )}
 

@@ -849,6 +849,27 @@ body,
   .m0-cut-blur, .m0-letterbox { animation: none; }
 }
 
+/* NextButton.tsx: the button that moves a lesson or a dialogue on */
+.next-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 46px; padding: 0 18px; white-space: nowrap;
+  font-family: var(--font-ui); font-size: 17px; font-weight: 700; border: 1px solid var(--signal-amber); color: var(--signal-amber);
+}
+.next-btn.aaa-btn-amber { color: var(--signal-amber-ink); font-weight: 700; }
+.next-btn[data-ready='true'] { animation: next-glow 1.5s ease-in-out infinite; }
+.next-btn > svg { flex: none; animation: next-arrow 0.75s ease-in-out infinite alternate; }
+.next-btn .aaa-keycap { font-size: 11px; padding: 4px 6px; }
+@keyframes next-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(232, 163, 61, 0.55); } 50% { box-shadow: 0 0 20px 4px rgba(232, 163, 61, 0.55); } }
+@keyframes next-arrow { from { transform: translateX(-2px); } to { transform: translateX(4px); } }
+
+/* skip button over the Mission 0 ending cutscene */
+.cut-skip {
+  position: fixed; z-index: 96; top: max(14px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right));
+  display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 18px; cursor: pointer;
+  font-family: var(--font-ui); font-size: 15px; color: var(--text-main); background: rgba(6, 7, 7, 0.72); border: 1px solid var(--border-strong);
+}
+.cut-skip:hover { border-color: var(--text-main); background: rgba(30, 32, 32, 0.85); }
+.cut-skip .aaa-keycap { font-size: 11px; padding: 4px 6px; }
+
 /* Button guide (Guide.tsx): everything but the button to press goes dark. Over every menu, under story scenes. */
 .guide { position: fixed; inset: 0; z-index: 110; pointer-events: none; font-family: var(--font-ui); user-select: none; -webkit-user-select: none; }
 .guide-shade { position: absolute; left: 0; top: 0; background: rgba(2, 3, 3, 0.68); pointer-events: auto; }
@@ -863,7 +884,9 @@ body,
 .guide-ring[data-press='true']::after { animation: guide-ping 1.3s ease-out infinite; }
 @keyframes guide-ping { 0% { inset: 0; opacity: 0.9; } 75%, 100% { inset: -13px; opacity: 0; } }
 .guide-arrow { position: absolute; left: 0; top: 0; width: 0; height: 0; color: var(--signal-amber); }
-.guide-arrow > svg { position: absolute; left: -14px; top: -19px; animation: guide-nudge 0.7s ease-in-out infinite alternate; filter: drop-shadow(0 1px 3px #000); }
+.guide-arrow > svg { position: absolute; left: -14px; top: -19px; filter: drop-shadow(0 1px 3px #000); }
+/* only a button to press bounces; in a card that is only read, the "next" button is what moves */
+.guide-arrow[data-press='true'] > svg { animation: guide-nudge 0.7s ease-in-out infinite alternate; }
 @keyframes guide-nudge { from { transform: translateY(-5px); } to { transform: translateY(3px); } }
 .guide-card {
   position: absolute; left: 0; top: 0; width: min(330px, calc(100vw - 20px)); padding: 11px 14px 9px; pointer-events: auto;
@@ -875,10 +898,9 @@ body,
 .guide-pips > i[data-on='true'] { background: var(--signal-amber); }
 .guide-card-text { margin-top: 5px; font-size: 16.5px; line-height: 1.4; font-weight: 500; }
 .guide-card-hint { margin-top: 2px; font-size: 13px; line-height: 1.45; color: var(--text-muted); }
-.guide-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 5px; min-height: 34px; }
+.guide-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 8px; min-height: 34px; }
 .guide-link { display: inline-flex; align-items: center; gap: 5px; padding: 8px 0; font-size: 12.5px; color: var(--text-muted); }
 .guide-link:hover { color: var(--text-main); }
-.guide-next { min-height: 34px; padding: 0 22px; font-size: 14px; }
 .guide-note {
   position: fixed; z-index: 110; left: 50%; top: 18%; transform: translateX(-50%); padding: 9px 16px; font-size: 14px; pointer-events: none;
   font-family: var(--font-ui); color: var(--text-main); background: rgba(6, 7, 7, 0.96); border: 1px solid var(--border-strong);
@@ -887,8 +909,9 @@ body,
   .guide-card { width: min(290px, calc(100vw - 20px)); padding: 8px 12px 5px; }
   .guide-card-text { font-size: 15px; margin-top: 3px; }
   .guide-card-hint { font-size: 12.5px; }
-  .guide-card-foot { margin-top: 2px; }
+  .guide-card-foot { margin-top: 4px; }
+  .next-btn { min-height: 40px; font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .guide-ring[data-press='true']::after, .guide-arrow > svg { animation: none; }
+  .guide-ring[data-press='true']::after, .guide-arrow[data-press='true'] > svg, .next-btn[data-ready='true'], .next-btn > svg { animation: none; }
 }
