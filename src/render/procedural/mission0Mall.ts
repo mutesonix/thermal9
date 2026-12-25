@@ -4,7 +4,7 @@
 // of the district kit (districtKit.ts) instead of the American downtown kit:
 //   - the hospital where it starts, shophouse rows along the river, office towers down the avenue
 //   - a department store on the block the fight looks at (north-east corner of the junction), with its name across
-//     the front in Thai, a glass ground floor, an entrance canopy, cladding fins and an LED screen, and a second one
+//     the front (shared Thai sign set), a glass ground floor, an entrance canopy, cladding fins and an LED screen, and a second one
 //     across the junction by the LZ, the one the crash is framed against
 // The elevated rail, power lines and street clutter stay in mission0Dressing.ts.
 import * as THREE from 'three';
@@ -38,68 +38,9 @@ const ROLE: Record<number, Style | 'mall'> = {
   1503: 'office',
 };
 
-/** the store's names: made up, no real chain */
-const NAMES = [
-  ['ห้างสรรพสินค้า', 'นครหลวง พลาซ่า'],
-  ['ศูนย์การค้า', 'ศรีเมือง สแควร์'],
-];
-
-/** a sign painted on a canvas: white letters are the hot part of a lit sign in the thermal picture */
-function signTexture(lines: string[], wide: number, led = false) {
-  const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = Math.round(1024 / wide);
-  const draw = () => {
-    const g = c.getContext('2d')!;
-    g.fillStyle = led ? '#0a0a0a' : '#262626';
-    g.fillRect(0, 0, c.width, c.height);
-    g.fillStyle = '#ffffff';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    if (led) {
-      // a screen mid-advert: a big line of Thai, a price strip and the pixel grid of the panel
-      g.font = `bold ${Math.round(c.height * 0.3)}px "MiSans Thai", sans-serif`;
-      g.fillText(lines[0], c.width / 2, c.height * 0.36);
-      g.fillRect(c.width * 0.12, c.height * 0.62, c.width * 0.76, c.height * 0.2);
-      g.fillStyle = '#0a0a0a';
-      g.font = `bold ${Math.round(c.height * 0.15)}px "MiSans Thai", sans-serif`;
-      g.fillText(lines[1], c.width / 2, c.height * 0.72);
-      g.fillStyle = 'rgba(0,0,0,0.45)';
-      for (let x = 0; x < c.width; x += 8) g.fillRect(x, 0, 2, c.height);
-      for (let y = 0; y < c.height; y += 8) g.fillRect(0, y, c.width, 2);
-    } else {
-      g.font = `bold ${Math.round(c.height * (lines.length > 1 ? 0.42 : 0.62))}px "MiSans Thai", sans-serif`;
-      g.fillText(lines[0], c.width / 2, c.height * (lines.length > 1 ? 0.33 : 0.52));
-      if (lines[1]) {
-        g.font = `${Math.round(c.height * 0.3)}px "MiSans Thai", sans-serif`;
-        g.fillText(lines[1], c.width / 2, c.height * 0.76);
-      }
-    }
-    tex.needsUpdate = true;
-  };
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  draw();
-  // the Thai face may still be on its way when the map is built
-  document.fonts?.ready.then(draw);
-  return tex;
-}
-
-/** a flat sign with its own picture (UV-mapped detail, not the world-projected surfaces) */
-function signPair(B: DressingBuilder, key: string, tex: THREE.Texture, temp: number, amp: number) {
-  const pair = B.pair(key, { temp, nvgColor: 0xffffff, noiseAmp: 0.01, solar: 0 });
-  const u = pair.thermal.uniforms;
-  u.uDetailMap.value = tex;
-  u.uDetailAmp.value = amp;
-  u.uDetailMid.value = 0.5;
-  u.uDetailWorld.value = 0;
-  pair.nvg.map = tex;
-  pair.nvg.emissive = new THREE.Color(0x444444);
-  pair.nvg.emissiveMap = tex;
-  pair.nvg.needsUpdate = true;
-  return pair;
-}
+/** the stores' names and the screen: models from the shared Thai sign set (tools/village/signs.py), made-up names */
+const STORE_NAMES = ['sg_plaza', 'sg_grand'];
+const SCREENS = ['sg_screen1', 'sg_screen2'];
 
 /** the river between the car park and the store (mission0Decor.ts draws the water): x from the parapet, y on the
  * water, models from tools/village/districts.py's river set. Pieces point their bow at +z; the pier runs out along +x */
@@ -121,20 +62,19 @@ const FACES = [
   { bit: 8, nx: 0, nz: -1 },
 ];
 
-/** returns the sign pictures, for the caller to free with the map */
-export function buildMission0Thai(B: DressingBuilder, L: ArenaLayout): THREE.Texture[] {
+export function buildMission0Thai(B: DressingBuilder, L: ArenaLayout) {
   const S = new Stage(B);
   const glass = B.pair('m0:mallglass', { temp: 0.11, nvgColor: 0x101412, roughness: 0.2, metalness: 0.6 });
   const canopy = B.pair('m0:canopy', { temp: 0.2, nvgColor: 0x4a4e48, noiseScale: 0.5, noiseAmp: 0.03 });
   const glassBoxes: number[][] = [];
   const canopyBoxes: number[][] = [];
-  const signs: { tex: THREE.Texture; key: string; temp: number; amp: number; at: number[] }[] = [];
   let malls = 0;
 
   const mall = (block: Block, r: () => number) => {
     // a store is taller than the shophouse row it replaces; the walking grid only knows the footprint, so this is safe
     const k = { ...block, h: Math.max(block.h, 13) };
-    const [name, sub] = NAMES[malls % NAMES.length];
+    const name = STORE_NAMES[malls % STORE_NAMES.length];
+    const screenName = SCREENS[malls % SCREENS.length];
     const first = malls++ === 0;
     const faces = (k.faces ?? 15) || 15;
     const body: Look = 'white';
@@ -156,6 +96,14 @@ export function buildMission0Thai(B: DressingBuilder, L: ArenaLayout): THREE.Tex
         if (typeof list === 'string') S.box(list, at[0], at[1], at[2], yaw, w, h, d);
         else list.push(at);
       };
+      /** a sign piece fitted into w x h, centred `s` along the wall and `cy` up */
+      const sign = (piece: string, s: number, cy: number, w: number, h: number, temp: number) => {
+        const p = S.piece(piece);
+        if (!p) return;
+        const k = Math.min(w / p.size.x, h / p.size.y);
+        const [x, z] = along(s);
+        S.put(piece, x + f.nx * 0.4, z + f.nz * 0.4, yaw, { y: cy - (p.size.y * k) / 2, scale: k, temp });
+      };
       // ground floor: a run of shop windows between concrete piers
       box(glassBoxes, 0, 2.2, -0.05, span - 1, 3.9, 0.3);
       for (let s = -span / 2 + 0.4; s <= span / 2 - 0.3; s += 3.2) box('concrete', s, 2.2, 0.05, 0.45, 4.4, 0.5);
@@ -169,13 +117,11 @@ export function buildMission0Thai(B: DressingBuilder, L: ArenaLayout): THREE.Tex
       for (let s = -span / 2 + 1.2; s < span / 2 - 0.8; s += 2.4) box(r() < 0.5 ? 'concrete' : 'white', s, (k.h + 5) / 2, 0.18, 0.35, k.h - 5, 0.45);
       // the name across the front, lit (one face each, the one towards the fight)
       const sw = Math.min(span * (span < 16 ? 0.86 : 0.72), 24);
-      const sh = Math.min(3.4, sw / 4);
+      const sh = Math.min(5, sw / 3);
       // low, just over the canopy, where the drone over the junction still has it in frame
       const sy = Math.min(k.h - sh / 2 - 1.2, 5.7 + sh / 2);
       if (span >= 10) {
-        const [x, z] = along(0);
-        signs.push({ tex: signTexture([name, sub], sw / sh), key: `m0:sign${malls}:${f.bit}`, temp: 0.3, amp: 0.55, at: [x + f.nx * 0.5, sy, z + f.nz * 0.5, yaw, sw, sh] });
-        box('concrete', 0, sy, 0.3, sw + 0.8, sh + 0.6, 0.35);
+        sign(name, 0, sy, sw, sh, 0.32);
       }
       // the LED screen beside the name, on the long front the drone sees first
       const room = span / 2 - sw / 2;
@@ -184,9 +130,7 @@ export function buildMission0Thai(B: DressingBuilder, L: ArenaLayout): THREE.Tex
         const h = Math.min(5, k.h - 5.6);
         const w = Math.min(h * 1.45, room * 2 - 1.6);
         const s = sw / 2 + room / 2 - (f.nx ? 0 : 0.2);
-        const [x, z] = along(s);
-        signs.push({ tex: signTexture(['ลดกระหน่ำ ปีใหม่', 'SALE 70%  ทุกชั้น'], w / h, true), key: `m0:led${malls}`, temp: 0.46, amp: 0.4, at: [x + f.nx * 0.5, 5.3 + h / 2, z + f.nz * 0.5, yaw, w, h] });
-        box('concrete', s, 5.3 + h / 2, 0.3, w + 0.5, h + 0.5, 0.35);
+        sign(screenName, s, 5.3 + h / 2, w, h, 0.42);
       }
     }
     // plant on the roof of a building this size: chillers, cooling towers, a lift motor room
@@ -213,11 +157,4 @@ export function buildMission0Thai(B: DressingBuilder, L: ArenaLayout): THREE.Tex
   S.flush();
   B.instances(new THREE.BoxGeometry(1, 1, 1), glass, glassBoxes, true);
   B.instances(new THREE.BoxGeometry(1, 1, 1), canopy, canopyBoxes, true);
-  for (const s of signs) {
-    const [x, y, z, yaw, w, h] = s.at;
-    const m = B.mesh(new THREE.PlaneGeometry(w, h), signPair(B, s.key, s.tex, s.temp, s.amp));
-    m.position.set(x, y, z);
-    m.rotation.y = yaw;
-  }
-  return signs.map((s) => s.tex);
 }
