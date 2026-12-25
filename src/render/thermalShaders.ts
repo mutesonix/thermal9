@@ -65,7 +65,6 @@ const THERMAL_FRAG = /* glsl */ `
   uniform vec2 uDetailRepeat;
   uniform float uDetailWorld; // > 0: project the detail map in world space, metres per repeat (kit pieces with odd UVs)
   uniform float uDetailBreak; // 0..1: hide the repeat of a world-projected surface (second, turned layer + big stains)
-  uniform float uRim; // bodies: the outline runs hotter than the middle, so a figure reads against any background
   uniform float uTopCool; // roofs (upward faces above head height) run this much colder than the walls below them
   uniform vec3 uHaze; // x: exp2 density, y: haze temperature, z: rain contrast flattening
   uniform vec4 uFlash[4]; // round 19: muzzle flashes / blasts heating up nearby surfaces (xyz, strength)
@@ -169,11 +168,6 @@ const THERMAL_FRAG = /* glsl */ `
     float contact = (1.0 - smoothstep(0.0, 0.6, vWorldPos.y)) * (1.0 - abs(nrm.y)) * 0.05;
 
     float heat = clamp(uTemp + flash - contact + surfaceNoise * (uDetailAmp > 0.0 ? 0.5 : 1.0) + sunLoad * lit + form - shadowCool - rim * 0.35 + detail, 0.02, 1.0);
-    if (uRim > 0.0) {
-      // cool bodies (infected) only gain the outline; hot ones would clip to a flat white, so their middle drops a little
-      float edge = pow(1.0 - abs(dot(nrm, viewDir)), 2.0);
-      heat = clamp(heat + uRim * (edge - 0.45 * smoothstep(0.6, 0.85, heat)), 0.02, 1.0);
-    }
     // Special nights: ground fog swallows heat signatures with distance; rain flattens contrast
     float hz = 1.0 - exp(-pow(uHaze.x * max(0.0, -vWorldPos.z - 8.0), 2.0)); // range out from the wire
     heat = mix(heat, uHaze.y, clamp(hz, 0.0, 1.0));
@@ -181,9 +175,6 @@ const THERMAL_FRAG = /* glsl */ `
     gl_FragColor = vec4(vec3(heat), alpha);
   }
 `;
-
-/** `rim` of living bodies (soldiers, civilians, infected, bosses). Dead and unseen cold bodies have none. */
-export const BODY_RIM = 0.3;
 
 /** Shared by every thermal material (same uniform object), driven by the renderer per special night */
 export const THERMAL_HAZE = { value: new THREE.Vector3(0, 0.3, 0) };
@@ -218,8 +209,6 @@ export class MaterialRegistry {
     alphaMap?: THREE.Texture;
     /** Cutout mode (foliage cards): discard below this alpha and keep depth writes on */
     alphaCutoff?: number;
-    /** Living bodies: how much hotter the outline reads than the middle (thermal modes) */
-    rim?: number;
   }): DualMaterialPair {
     const cutout = opts.alphaCutoff !== undefined;
     const thermal = new THREE.ShaderMaterial({
@@ -243,7 +232,6 @@ export class MaterialRegistry {
         uDetailWorld: { value: 0.0 },
         uDetailBreak: { value: 0.0 },
         uTopCool: { value: 0.0 },
-        uRim: { value: opts.rim ?? 0.0 },
         uHaze: THERMAL_HAZE,
         uFlash: THERMAL_FLASH,
       },
@@ -337,7 +325,7 @@ export class MaterialRegistry {
 }
 
 // ============================================================================
-// THERMAL POST-PROCESSING SHADER (C2: SHARPEN + HALO + AGC + GRAIN + LUT)
+// THERMAL POST-PROCESSING SHADER (C2: 640x512 MTF + AGC + HALO + NOISE + LUT)
 // ============================================================================
 export const ThermalPostShader = {
   uniforms: {
@@ -345,9 +333,7 @@ export const ThermalPostShader = {
     uResolution: { value: new THREE.Vector2(640, 512) },
     tCoc: { value: null as THREE.Texture | null }, // depth of field: how blurred each pixel is (screen heights)
     uDof: { value: 0.0 }, // 1 = depth of field is on
-    uJpeg: { value: 0.4 }, // downlink compression artefacts (8x8 blocking + quantisation)
-    uSharpen: { value: 1.3 }, // detail enhancement
-    uGrain: { value: 1.0 }, // sensor noise
+    uJpeg: { value: 1.0 }, // downlink compression artefacts (8x8 blocking + quantisation)
     uTime: { value: 0 },
     uInvert: { value: 0.0 }, // 0 = WHOT, 1 = BHOT
     uAgcLevel: { value: 0.28 },
@@ -372,28 +358,17 @@ export const ThermalPostShader = {
     uniform float uWhiteout;
     uniform float uZoomPixel;
     uniform float uJpeg;
-    uniform float uSharpen;
-    uniform float uGrain;
     uniform sampler2D tCoc;
     uniform float uDof;
     varying vec2 vUv;
 
-    // integer hash: no visible pattern and the same result on every GPU (sin() hashes differ between them)
-    float hash(uvec3 v) {
-      uint h = v.x * 1597334677u ^ v.y * 3812015801u ^ v.z * 2798796413u;
-      h = (h ^ (h >> 15)) * 2246822519u;
-      h = (h ^ (h >> 13)) * 3266489917u;
-      return float(h ^ (h >> 16)) * (1.0 / 4294967295.0);
-    }
-
-    // -1..1, most values near 0 like real sensor noise
-    float bell(uvec2 cell, uint seed) {
-      return hash(uvec3(cell, seed)) + hash(uvec3(cell, seed + 7919u)) - 1.0;
+    float rand(vec2 co) {
+      return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
     }
 
     // Cheap MPEG/JPEG downlink look: in flat areas the 8x8 macroblock collapses toward its mean
     // (blocking), while edges keep detail; values are quantised in coarse steps.
-    float jpegBlock(vec2 uv, float val, float soft) {
+    float jpegBlock(vec2 uv, float val) {
       vec2 px = uv * uResolution;
       vec2 blk = (floor(px / 8.0) * 8.0 + 4.0) / uResolution;
       vec2 o = 2.5 / uResolution;
@@ -401,19 +376,11 @@ export const ThermalPostShader = {
                  texture2D(tDiffuse, blk + vec2(-o.x, o.y)).r + texture2D(tDiffuse, blk + vec2(o.x, o.y)).r) * 0.25;
       float flatness = 1.0 - smoothstep(0.015, 0.09, abs(val - m));
       // per-block random quantiser like a varying bitrate
-      float q = mix(60.0, 110.0, hash(uvec3(uvec2(px / 8.0), 3u)));
+      float q = mix(60.0, 110.0, rand(floor(px / 8.0) + 3.1));
       float blocked = mix(val, m, 0.55 * flatness);
       // the blocks would chop up smooth out-of-focus areas, so they fade out there
+      float soft = uDof * smoothstep(0.002, 0.007, abs(texture2D(tCoc, uv).r));
       return mix(val, floor(blocked * q + 0.5) / q, uJpeg * (1.0 - soft));
-    }
-
-    // Film-like ends instead of a hard clip: cold ground keeps a trace of its surface, white-hot bodies keep their form
-    float filmEnds(float x) {
-      const float TOE = 0.1;
-      const float KNEE = 0.62;
-      if (x < TOE) return TOE * exp((x - TOE) / TOE);
-      if (x > KNEE) return 1.0 - (1.0 - KNEE) * exp((KNEE - x) / (1.0 - KNEE));
-      return x;
     }
 
     void main() {
@@ -425,56 +392,47 @@ export const ThermalPostShader = {
       }
 
       vec2 texel = 1.0 / uResolution;
-      float soft = uDof * smoothstep(0.002, 0.007, abs(texture2D(tCoc, uv).r)); // 1 = out of focus
 
-      // 1. Detail enhancement: edges are steepened, but never past what is next to them, so no bright fringes.
-      //    What the lens blurred stays blurred.
+      // 1. Optical MTF slight Gaussian soften
       float c = texture2D(tDiffuse, uv).r;
       float n = texture2D(tDiffuse, uv + vec2(0.0, texel.y)).r;
       float s = texture2D(tDiffuse, uv - vec2(0.0, texel.y)).r;
       float e = texture2D(tDiffuse, uv + vec2(texel.x, 0.0)).r;
       float w = texture2D(tDiffuse, uv - vec2(texel.x, 0.0)).r;
-      float lo = min(c, min(min(n, s), min(e, w)));
-      float hi = max(c, max(max(n, s), max(e, w)));
-      float sharp = clamp(c + (c - (n + s + e + w) * 0.25) * uSharpen, lo - 0.02, hi + 0.02);
-      sharp = mix(sharp, c, soft);
+      float mtf = c * 0.52 + (n + s + e + w) * 0.12;
 
-      // 2. Wider blur sample for uncooled thermal sensor dark-halo artifact (sized on screen, not in sensor pixels)
-      const vec2 HALO = vec2(0.0036, 0.0062);
+      // 2. Wider blur sample for uncooled thermal sensor dark-halo artifact
       float haloAvg = (
-        texture2D(tDiffuse, uv + HALO).r +
-        texture2D(tDiffuse, uv + vec2(-HALO.x, HALO.y)).r +
-        texture2D(tDiffuse, uv + vec2(HALO.x, -HALO.y)).r +
-        texture2D(tDiffuse, uv - HALO).r
+        texture2D(tDiffuse, uv + vec2(texel.x * 3.0, texel.y * 3.0)).r +
+        texture2D(tDiffuse, uv + vec2(-texel.x * 3.0, texel.y * 3.0)).r +
+        texture2D(tDiffuse, uv + vec2(texel.x * 3.0, -texel.y * 3.0)).r +
+        texture2D(tDiffuse, uv + vec2(-texel.x * 3.0, -texel.y * 3.0)).r
       ) * 0.25;
-      float haloEdge = sharp + (sharp - haloAvg) * 0.32;
-      haloEdge = jpegBlock(uv, haloEdge, soft);
+      float haloEdge = mtf + (mtf - haloAvg) * 0.32;
+      haloEdge = jpegBlock(uv, haloEdge);
 
       // 3. AGC stretch + explosion AGC whiteout/bloom-out recovery
       float agcDip = uWhiteout * 0.24;
       float val = (haloEdge - (uAgcLevel + agcDip)) * uAgcGain + 0.24;
-      val = filmEnds(val + uWhiteout * smoothstep(0.62, 1.0, haloEdge) * 0.45);
+      val = clamp(val + uWhiteout * smoothstep(0.62, 1.0, haloEdge) * 0.45, 0.0, 1.0);
 
-      // 4. Sensor grain, 24 times a second: a fine grain and a coarser one, strongest in the dark where the gain
-      //    lifts the noise floor; plus the fixed column pattern of an uncooled sensor
-      float grainPx = max(1.0, floor(1.0 / (900.0 * max(abs(dFdy(vUv.y)), 1e-5)))); // same size on 1080p and 4K
-      uvec2 cell = uvec2(gl_FragCoord.xy / grainPx);
-      uint tick = uint(mod(uTime * 24.0, 4096.0));
-      float grain = bell(cell, tick) * 0.62 + bell(cell / 2u, tick + 101u) * 0.38;
-      float colNoise = hash(uvec3(uint(uv.x * uResolution.x), 7u, 13u)) - 0.5;
-      val += (grain * mix(0.105, 0.04, smoothstep(0.0, 0.7, val)) + colNoise * 0.018) * uGrain;
-      val = clamp(val, 0.0, 1.0);
+      // 4. Temporal Gaussian noise (2.5%) + fixed-pattern column noise (~1.1%)
+      float tNoise = (rand(uv * uResolution + fract(uTime * 19.37)) - 0.5) * 0.052;
+      float colNoise = (rand(vec2(floor(uv.x * uResolution.x), 7.13)) - 0.5) * 0.022;
+      val = clamp(val + tNoise + colNoise, 0.0, 1.0);
 
       // 5. Palette LUT: WHOT vs BHOT
       float mapped = mix(val, 1.0 - val, uInvert);
 
       // 6. Subtle optical vignette (no chromatic aberration)
       float dist = length(vUv - 0.5);
-      float vig = 1.0 - smoothstep(0.34, 0.84, dist);
+      float vig = smoothstep(0.84, 0.34, dist);
       float finalLuma = mix(mapped * (0.78 + 0.22 * vig), mapped, 0.25);
 
+      // Slight cool-slate monochrome tint for authentic FLIR CRT/LCD feel
       // Neutral grayscale like gunship FLIR recordings
-      gl_FragColor = vec4(vec3(finalLuma), 1.0);
+      vec3 whotTint = vec3(finalLuma);
+      gl_FragColor = vec4(whotTint, 1.0);
     }
   `,
 };

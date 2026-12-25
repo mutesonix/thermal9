@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { EnemyEntity } from '../game/types';
-import { BODY_RIM, type DualMaterialPair, type MaterialRegistry } from './thermalShaders';
+import type { DualMaterialPair, MaterialRegistry } from './thermalShaders';
 import { loadOptionalGlb } from './glbWorld';
 import type { DebrisField, ShardShape } from './fx/debris';
 
@@ -119,7 +119,7 @@ export function splitShards(mesh: THREE.Mesh): ShardShape[] {
 export function heatPair(reg: MaterialRegistry, original: THREE.Material): DualMaterialPair {
   const src = original as THREE.MeshStandardMaterial;
   if (src.map) src.map.anisotropy = 4;
-  const pair = reg.createDualMaterial({ temp: HEAT_MID, nvgColor: 0xffffff, noiseAmp: 0, solar: 0.07, rim: BODY_RIM });
+  const pair = reg.createDualMaterial({ temp: HEAT_MID, nvgColor: 0xffffff, noiseAmp: 0, solar: 0.07 });
   pair.thermal.uniforms.uDetailMap.value = src.map;
   pair.thermal.uniforms.uDetailAmp.value = 1;
   pair.thermal.uniforms.uDetailMid.value = HEAT_MID;
