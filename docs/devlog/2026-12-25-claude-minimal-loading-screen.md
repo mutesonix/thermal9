@@ -1,7 +1,7 @@
 # Minimal loading screen
 - Date: 2026-12-25
 - Agent: claude
-- Branch / PR: claude/project-thread-hato5l · #PRNUM
+- Branch / PR: claude/project-thread-hato5l · #98
 - สรุป: หน้าโหลดใหม่เหลือแค่โลโก้กับตัวเลข โลโก้ค่อยๆ ร้อนเป็นสีขาวตามที่โหลดไปแล้ว
 
 ## What changed
