@@ -101,6 +101,19 @@ function signPair(B: DressingBuilder, key: string, tex: THREE.Texture, temp: num
   return pair;
 }
 
+/** the river between the car park and the store (mission0Decor.ts draws the water): x from the parapet, y on the
+ * water, models from tools/village/districts.py's river set. Pieces point their bow at +z; the pier runs out along +x */
+const RIVER_X = 2009.6 + 0.6;
+const WATER_Y = 0.02;
+const RIVER: { name: string; x: number; z: number; yaw: number; temp: number; y?: number; tiltZ?: number }[] = [
+  { name: 'pier', x: RIVER_X, z: 3, yaw: 0, temp: 0.22 },
+  { name: 'riverbus', x: RIVER_X + 10, z: 3.2, yaw: 0, temp: 0.24 },
+  { name: 'longtail_open', x: RIVER_X + 1.5, z: 9, yaw: 0.06, temp: 0.55 }, // on fire (smoke from the decor)
+  { name: 'longtail', x: RIVER_X + 3.2, z: -2.2, yaw: Math.PI - 0.05, temp: 0.23 },
+  { name: 'longtail', x: RIVER_X + 16.5, z: 1.5, yaw: -0.25, temp: 0.21 },
+  { name: 'longtail_open', x: RIVER_X + 21, z: 9, yaw: 0.7, temp: 0.2, y: 0.32, tiltZ: Math.PI }, // capsized
+];
+
 const FACES = [
   { bit: 1, nx: 1, nz: 0 },
   { bit: 2, nx: -1, nz: 0 },
@@ -196,6 +209,7 @@ export function buildMission0Thai(B: DressingBuilder, L: ArenaLayout): THREE.Tex
       if (role !== 'hospital' && k.w > 12 && r() < 0.5) S.put('billboard', k.x + (r() - 0.5) * 4, k.z + (r() - 0.5) * 4, r() * 0.6, { y: k.h + 0.1, temp: 0.36, scale: Math.min(1.15, k.w / 9.5) });
     }
   }
+  for (const p of RIVER) S.put(p.name, p.x, p.z, p.yaw, { y: WATER_Y + (p.y ?? 0), temp: p.temp, tiltZ: p.tiltZ });
   S.flush();
   B.instances(new THREE.BoxGeometry(1, 1, 1), glass, glassBoxes, true);
   B.instances(new THREE.BoxGeometry(1, 1, 1), canopy, canopyBoxes, true);

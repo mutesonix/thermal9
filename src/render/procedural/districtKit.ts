@@ -10,7 +10,7 @@ import type { DressingBuilder, Roof } from './streetDressing';
 import { bakePiece, getStreetKit, type StreetPiece, type StreetPlacement } from './streetKit';
 import { getVillageKit, weather, type HouseId, type PropId } from './villageKit';
 
-const SETS = ['modules', 'roofs', 'vehicles', 'market', 'industrial', 'harbor', 'hospital', 'downtown', 'hive'];
+const SETS = ['modules', 'roofs', 'vehicles', 'market', 'industrial', 'harbor', 'hospital', 'downtown', 'hive', 'river'];
 
 let kit: Map<string, StreetPiece> | null = null;
 let loading: Promise<Map<string, StreetPiece> | null> | null = null;

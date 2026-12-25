@@ -24,3 +24,7 @@
 ## Follow-up: the empty patch by the store (Tawan, 2026-12-25)
 - Cause: the river's water plane sat at y −0.35, under the street ground that has covered the whole map since the city-kit streets, so the river showed as bare ground. The water now lies just above it (`WY` in `mission0Decor.ts`), with a canvas ripple texture.
 - The stretch between the car park and the store now has a wooden pier with a sala and a Thai name board, a river bus and long-tail boats tied up (bobbing), one capsized, one burning with smoke, water hyacinth rafts and floating rubbish.
+
+## Follow-up: new boats (Tawan, 2026-12-25: the boats did not look good, match the game's look)
+- The code-built boxes are gone. The pier, river bus and long-tail boats are now Blender models in a new `river` set of `tools/village/districts.py` (same kit, painted and baked like the Thai buildings): `longtail` (canopy), `longtail_open`, `riverbus`, `pier` (deck on piles, tyre fenders, rail, a Thai sala). Built with `python tools/village/build_village.py <out> river` and `tools/village/compress.sh <out>` into `public/models/src/districts/river.glb` (447 KB); `river.blend` is in project files under `models/village/`. `districtKit.ts` loads the set; `mission0Mall.ts` (`RIVER`) places them; one long-tail is on fire (smoke from `mission0Decor.ts`), one capsized.
+- The round hyacinth blobs and the canvas pier sign are removed (signs go to the shared Thai sign set).
