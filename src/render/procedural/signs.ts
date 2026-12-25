@@ -11,9 +11,9 @@ export const HOARDINGS = pics('bb_', 'thaitea siamnet noodles sky siamtea cola n
 const SHOPS = pics('', 'gold kitchen maethong dental pharmacy massage cafe goldshop yaowarat');
 /** stick out over the pavement, read from both sides */
 const BLADES = pics('p_', 'dental law tutor gold law2 tutor2');
-/** a building's name on its front */
-const NAMES = pics('', 'terrace center commerce krungsiam hotel cinema pratunam roongruang avenue ratchada');
-const OFFICES = pics('', 'metropol ratchada plaza galleria grand commerce krungsiam roongruang');
+/** a building's name on its front (not sg_krungsiam: green with a leaf, too close to a real bank) */
+const NAMES = pics('', 'terrace center commerce metropol hotel cinema pratunam roongruang avenue ratchada');
+const OFFICES = pics('', 'metropol ratchada plaza galleria grand commerce center roongruang');
 const FACTORIES = pics('', 'maethong roongruang commerce kitchen');
 /** solid letters along the edge of a flat roof */
 const LETTERS = pics('l_', 'tower plaza city metro');

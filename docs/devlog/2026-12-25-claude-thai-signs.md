@@ -15,7 +15,7 @@ used in the whole game.
 - Each FOB avenue has a few signs of its own where the default camera sees them.
 
 Changed or left out because the game will be sold: the Siam Cola picture had a real Coca-Cola logo and bottle (cropped away,
-only the words are used); two banks whose name or logo is close to a real one; phone numbers; lines of garbled Thai.
+only the words are used); three banks whose name or logo is close to a real one (`sg_krungsiam` is modelled but not placed); phone numbers; lines of garbled Thai.
 
 Mission 0 on `main` does not use the district kit, so it has no new signs yet. PR #96 builds its streets from the kit: with a
 trial merge of both, the signs show up there without further code. The mall names in `mission0Mall.ts` are still
