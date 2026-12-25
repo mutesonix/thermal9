@@ -1,7 +1,7 @@
 # A real grenade throw
 - Date: 2026-12-25
 - Agent: claude
-- Branch / PR: claude/project-thread-98hb6k · #PRNUM
+- Branch / PR: claude/project-thread-98hb6k · #97
 - สรุป: ทหารโยนระเบิดเต็มท่าแล้ว (หยิบ ดึงสลัก ก้าวเหวี่ยง ปล่อย) ลูกระเบิดอยู่ในมือ ลอยเป็นวิถีโค้ง เด้งแล้วกลิ้งก่อนระเบิด เกมปกติสุ่มทหารหนึ่งคน ส่วน Mission 0 จ่าศักดิ์เป็นคนโยน
 
 ## What changed
