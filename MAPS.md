@@ -114,6 +114,8 @@ A new house also needs its plot size in `HOUSE_PLOT`. A new prop goes in `PropId
   walkable one between a parked car and what stands behind it, or infected get caught there.
 - **Side ops** (`districtArena.ts`): draws the blocks and streets of a layout in `ArenaLayout.theme`. It must never put
   anything solid outside the layout's own blocks, because the walking grid does not know about it.
+- **Signs** (`signs.ts`): `putBuilding()` hangs them by itself, `Stage.put('billboard')` picks one of eleven hoardings, and
+  `Stage.put('sg_...')` places any other (names: `tools/village/signs.py`). No real brands on a sign.
 - Mission 0 has no theme. Without the models both fall back to the old look.
 
 Models: `tools/village/districts.py`, one function per piece, grouped in `SETS`. The front looks towards +Z.
@@ -121,5 +123,6 @@ Models: `tools/village/districts.py`, one function per piece, grouped in `SETS`.
 ```sh
 blender -b -P tools/village/build_village.py -- build/districts harbor --fast   # shape check of one set
 blender -b -P tools/village/build_village.py -- build/districts harbor          # painted and baked
+blender -b -P tools/village/signs.py -- build/districts                         # the signs, from signs_atlas.png
 sh tools/village/compress.sh build/districts                                    # into public/models/src/districts
 ```
