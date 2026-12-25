@@ -22,6 +22,7 @@ import { glbLoader, loadOptionalGlb, pairWithOriginal } from '../glbWorld';
 import { surfaceTexture } from './cityKit';
 import { createMission0Dressing } from './mission0Dressing';
 import { rotorWash } from '../fx/rotorWash';
+import { windField } from '../fx/windField';
 import { spawnPsxHuman, type PsxClipName, type PsxHumanHandle } from './psxHumanRig';
 
 // ============================================================================
@@ -1328,8 +1329,8 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   const washStep = (dt: number) => {
     for (let i = 0; i < WASH; i++) {
       const p = wash[i];
-      // the shared rotor-wash field (fx/rotorWash.ts): paper is dragged toward the local wind speed
-      rotorWash.sample(p.x, p.y, p.z, washWind);
+      // rotor downwash and blasts (fx/windField.ts): paper is dragged toward the local wind speed
+      windField.push(p.x, p.y, p.z, washWind);
       const f = Math.min(1, washWind.length() / 12);
       if (f > 0.01) {
         const k = (3.2 / p.mass) * dt;
@@ -1580,9 +1581,9 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         const b = fogBanks[i];
         b.x += b.v * dt;
         b.z -= b.v * 0.35 * dt;
-        if (rotorWash.active) {
-          // the downwash shoves the mist banks out from under the rotor
-          rotorWash.sample(b.x, 0.3, b.z, washWind);
+        if (windField.pushed) {
+          // the downwash (or a blast) shoves the mist banks out from under the rotor
+          windField.push(b.x, 0.3, b.z, washWind);
           b.x += washWind.x * 0.45 * dt;
           b.z += washWind.z * 0.45 * dt;
         }
@@ -1603,8 +1604,8 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         const p = flyers[i];
         p.vx += (0.9 * gust - p.vx) * dt * 1.5;
         p.vz += (-0.7 * gust - p.vz) * dt * 1.5;
-        if (rotorWash.active) {
-          rotorWash.sample(p.x, p.y, p.z, washWind);
+        if (windField.pushed) {
+          windField.push(p.x, p.y, p.z, washWind);
           p.vx += (washWind.x - p.vx) * Math.min(1, 2.5 * dt) * 0.6;
           p.vz += (washWind.z - p.vz) * Math.min(1, 2.5 * dt) * 0.6;
           p.vy += washWind.y * 1.2 * dt;

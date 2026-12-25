@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { windField } from './windField';
 
 /**
  * Round 26 (Tawan): open flames for molotov pools, napalm strips and burning infected.
@@ -28,6 +29,7 @@ const RAMP = [
   new THREE.Color(0.3, 0.05, 0.0),
 ];
 const tmp = new THREE.Color();
+const air = new THREE.Vector3();
 function ramp(t: number, out: THREE.Color) {
   const x = Math.min(0.999, Math.max(0, t)) * (RAMP.length - 1);
   const i = Math.floor(x);
@@ -90,7 +92,7 @@ export class FlameSystem {
   }
 
   /** mode: 'color' (CCTV / day), 'nvg' (intensifier: still drawn in colour, the post makes it mono), 'thermal' */
-  update(dt: number, mode: 'color' | 'nvg' | 'thermal', windX = 0.4) {
+  update(dt: number, mode: 'color' | 'nvg' | 'thermal') {
     for (const t of this.pool) {
       if (t.life <= 0) continue;
       t.life -= dt;
@@ -101,7 +103,14 @@ export class FlameSystem {
       }
       const u = 1 - t.life / t.max; // 0 born .. 1 gone
       t.vy += 1.2 * dt; // hot gas accelerates upward
-      t.sprite.position.x += (t.vx + windX * u) * dt;
+      // a flame is light: it goes with the air almost at once
+      const at = t.sprite.position;
+      windField.sample(at.x, at.y, at.z, air);
+      const k = Math.min(1, 4 * dt);
+      t.vx += (air.x - t.vx) * k;
+      t.vz += (air.z - t.vz) * k;
+      t.vy += air.y * k * 0.6;
+      t.sprite.position.x += t.vx * dt;
       t.sprite.position.y += t.vy * dt;
       t.sprite.position.z += t.vz * dt;
       // grows fast, then necks off and licks away
