@@ -13,6 +13,9 @@ import { getVillageKit, weather, type HouseId, type PropId } from './villageKit'
 
 const SETS = ['modules', 'roofs', 'vehicles', 'market', 'industrial', 'harbor', 'hospital', 'downtown', 'hive', 'river'];
 
+/** rounds go through these */
+const SEE_THROUGH = ['meshfence', 'hedge', 'tree', 'palm', 'tent', 'tarp'];
+
 let kit: Map<string, StreetPiece> | null = null;
 let loading: Promise<Map<string, StreetPiece> | null> | null = null;
 /** null until the facade modules are in: every map then falls back to what it looked like without them */
@@ -23,6 +26,7 @@ export function loadDistrictKit(): Promise<Map<string, StreetPiece> | null> {
     const files = await Promise.all([...SETS, 'signs'].map((s) => loadOptionalGlb(`districts/${s}.glb`)));
     const out = new Map<string, StreetPiece>();
     for (const g of files) for (const o of g ? [...g.scene.children] : []) out.set(o.name, weather(bakePiece(o, new THREE.Matrix4())));
+    for (const name of SEE_THROUGH) if (out.has(name)) out.get(name)!.seeThrough = true;
     if (out.has('shop_a') && out.has('r_slope')) kit = out;
     return kit;
   })();

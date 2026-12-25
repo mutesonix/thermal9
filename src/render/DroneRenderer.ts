@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { scanCover } from './coverScan';
 import { HeavyInfected } from './heavyInfected';
 import { DebrisField } from './fx/debris';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -971,6 +972,13 @@ export class DroneRenderer {
     }
     if (this.narrowStreet) quads.push(...this.narrowStreet.quads);
     this.engine.setWorldNav(quads, this.alleys);
+    // and what stops a round on its way there
+    const scenery = this.scene.children.filter((o) => o.visible && /^(Fortifications.*|GlbVehicles|GlbStreetProps|SceneDressing|FobStreetDressing|GlbBuildings)$/.test(o.name));
+    if (this.narrowStreet) {
+      this.narrowStreet.group.updateMatrixWorld(true);
+      scenery.push(this.narrowStreet.group);
+    }
+    scanCover(this.engine.cover, scenery);
   }
 
   // ---- the avenue of the district the FOB stands in (procedural/districtAvenue.ts)

@@ -13,6 +13,8 @@ export interface StreetPiece {
   parts: { geometry: THREE.BufferGeometry; material: THREE.Material }[];
   /** metres after baking; long side along z, standing on y = 0, centred on the origin */
   size: THREE.Vector3;
+  /** wire mesh, leaves, canvas: rounds go through it (coverScan.ts) */
+  seeThrough?: boolean;
 }
 
 export type StreetVehicle = 'car' | 'van' | 'truck';
@@ -235,6 +237,7 @@ export function instanceStreetPieces(reg: MaterialRegistry, list: StreetPlacemen
         _d.updateMatrix();
         im.setMatrixAt(i, _d.matrix);
       });
+      im.userData.seeThrough = piece.seeThrough;
       im.castShadow = true;
       im.receiveShadow = true;
       im.computeBoundingSphere();
