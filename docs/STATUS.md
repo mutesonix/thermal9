@@ -5,7 +5,8 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
 | claude/project-thread-98hb6k | claude | #97 | Realistic grenade throw: full animation, grenade leaves the hand, Sak throws in Mission 0 | open |
-| claude/project-thread-hato5l | claude | #98 | Minimal loading screen: the logo is the progress bar | open |
+| claude/project-thread-hato5l (2) | claude | #102 | Loading screen: PC download button, one line on the game, version | open |
+| claude/project-thread-hato5l | claude | #98 | Minimal loading screen: the logo is the progress bar | merged |
 | claude/project-thread-l6qk9s (3) | claude | #95 | SMG and shotgun stats raised to match the other guns | open |
 | claude/project-thread-l6qk9s (2) | claude | #94 | Mission conditions, optional second one, pick 1 of 3 rewards | merged |
 | claude/project-thread-tforlh | claude | #93 | Each district gets its own Thai road, cars, fences and buildings, on the FOB maps and the side ops | merged |
