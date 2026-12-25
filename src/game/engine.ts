@@ -1,4 +1,5 @@
 import { touchActiveSlot } from './slots';
+import { THROW_RELEASE, THROW_ROLL, THROW_TOTAL, throwFlight } from './throwTiming';
 import {
   AIRDROP_WEIGHTS,
   attachmentSellValue,
@@ -225,16 +226,37 @@ function turnToward(from: number, to: number, maxStep: number) {
 export type GrenadeType = 'frag' | 'flash' | 'stun' | 'flare' | 'molotov';
 
 /** Hand-thrown ordnance (from the nearest operator to the designated point) */
-export const GRENADES: Record<GrenadeType, { name: string; th: string; cost: number; radius: number; fuse: number; maxRange: number }> = {
-  frag: { name: 'M67 FRAG', th: 'ระเบิดสังหาร', cost: 45, radius: 6, fuse: 1.4, maxRange: 38 },
-  flash: { name: 'M84 FLASHBANG', th: 'ระเบิดแสง', cost: 35, radius: 8, fuse: 1.2, maxRange: 38 },
-  stun: { name: 'CONCUSSION', th: 'ระเบิดสั่นสะเทือน', cost: 35, radius: 9, fuse: 1.3, maxRange: 38 },
+export const GRENADES: Record<GrenadeType, { name: string; th: string; cost: number; radius: number; maxRange: number }> = {
+  frag: { name: 'M67 FRAG', th: 'ระเบิดสังหาร', cost: 45, radius: 6, maxRange: 38 },
+  flash: { name: 'M84 FLASHBANG', th: 'ระเบิดแสง', cost: 35, radius: 8, maxRange: 38 },
+  stun: { name: 'CONCUSSION', th: 'ระเบิดสั่นสะเทือน', cost: 35, radius: 9, maxRange: 38 },
   // round 23 (Tawan): a red hand flare lights the ground around it; troops see and hit everything inside
   // round 25 (Tawan): fired from a flare pistol, climbs, then hangs under a parachute and drifts down
-  flare: { name: 'RED PARA FLARE', th: 'พลุร่มแดง', cost: 20, radius: 15, fuse: 0, maxRange: 70 },
+  flare: { name: 'RED PARA FLARE', th: 'พลุร่มแดง', cost: 20, radius: 15, maxRange: 70 },
   // round 26 (Tawan): bottle of fuel, splashes a burning pool that sets anything walking through alight
-  molotov: { name: 'MOLOTOV', th: 'ระเบิดขวด', cost: 30, radius: 4.2, fuse: 1.1, maxRange: 30 },
+  molotov: { name: 'MOLOTOV', th: 'ระเบิดขวด', cost: 30, radius: 4.2, maxRange: 30 },
 };
+
+/** a grenade on its way: `hold` seconds left in the thrower's hand, then `flight` through the air, goes off at timer 0 */
+export interface ThrownNade {
+  id: number;
+  type: GrenadeType;
+  /** where it goes off */
+  x: number;
+  z: number;
+  throwerId: number | null;
+  hold: number;
+  /** counts down from `fuse` once it has left the hand */
+  timer: number;
+  fuse: number;
+  flight: number;
+  /** where the thrower stood */
+  sx: number;
+  sz: number;
+}
+
+/** Sgt. Sak covers the whole street in Mission 0 (m) */
+const MISSION0_THROW_RANGE = 60;
 
 /** a patch of burning ground (molotov pool, napalm strip, a burning body) */
 export interface FireZone {
@@ -1548,20 +1570,23 @@ export class GameEngine {
     this.notifyUI(true);
   }
 
-  /** grenades in the air (the renderer draws the burning molotov bottle along its arc) */
-  public pendingNades: { type: GrenadeType; x: number; z: number; timer: number; sx: number; sz: number; fuse: number }[] = [];
+  /** grenades in a hand or in the air, oldest first (drawn by render/fx/thrownNades.ts) */
+  public pendingNades: ThrownNade[] = [];
+  private nadeIdCounter = 1;
 
   private throwGrenade(type: GrenadeType, x: number, z: number) {
     if (this.grenades[type] <= 0) return;
-    const g = GRENADES[type];
+    // Mission 0: always Sgt. Sak, from his police car, even while he waits for Thana to get there (Tawan)
+    const sak = this.mission0 ? this.renderOperators().find((o) => o.callsign === SAK_CALLSIGN) : undefined;
+    const g = sak ? { ...GRENADES[type], maxRange: MISSION0_THROW_RANGE } : GRENADES[type];
     // round 19: a random soldier who is free (not reloading) and in throwing range does the throw,
     // falling back to the closest one; he plays the throw animation
     const byDist = this.operators.filter((o) => !o.resting).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
-    const free = byDist.filter((o) => o.reloading <= 0 && Math.hypot(o.x - x, o.z - z) <= g.maxRange);
-    const thrower = this.mission0 ? this.operators[0] : free.length ? free[Math.floor(Math.random() * free.length)] : byDist[0];
+    const free = byDist.filter((o) => o.reloading <= 0 && !o.throwing && !o.treating && Math.hypot(o.x - x, o.z - z) <= g.maxRange);
+    const thrower = sak ?? (free.length ? free[Math.floor(Math.random() * free.length)] : byDist.find((o) => !o.throwing) ?? byDist[0]);
     if (type === 'frag') this.mission0DrillDone('grenade');
     if (thrower) {
-      if (type !== 'flare') thrower.throwing = 1.6; // the flare is a pistol shot, not a throw
+      if (type !== 'flare') thrower.throwing = THROW_TOTAL; // the flare is a pistol shot, not a throw
       thrower.yaw = Math.atan2(x - thrower.x, z - thrower.z);
     }
     if (thrower && Math.hypot(thrower.x - x, thrower.z - z) > g.maxRange) {
@@ -1580,7 +1605,9 @@ export class GameEngine {
       if (this.flares.length >= 2) this.flares.shift(); // two up at once; a third replaces the oldest
       this.flares.push({ id: this.flareId++, x: sx, y: 1.5, z: sz, life: FLARE_BURN, sx, sz, tx: x, tz: z });
     } else {
-      this.pendingNades.push({ type, x, z, timer: g.fuse, sx: thrower?.x ?? x, sz: thrower?.z ?? z, fuse: g.fuse });
+      const flight = throwFlight(thrower ? Math.hypot(thrower.x - x, thrower.z - z) : 0);
+      const fuse = flight + (type === 'molotov' ? 0 : THROW_ROLL); // a bottle breaks where it lands
+      this.pendingNades.push({ id: this.nadeIdCounter++, type, x, z, throwerId: thrower?.id ?? null, hold: thrower ? THROW_RELEASE : 0, timer: fuse, fuse, flight, sx: thrower?.x ?? x, sz: thrower?.z ?? z });
     }
     this.armedSupport = null;
     this.notifyUI(true);
@@ -1602,6 +1629,8 @@ export class GameEngine {
 
   private updateGrenades(dt: number) {
     const sk = this.skillStats();
+    // the squad's own throws run in updateOperators; Sak can also throw while he still waits at the roadblock
+    for (const o of this.m0Standby) if (o.throwing) o.throwing = Math.max(0, o.throwing - dt);
     for (let i = this.flares.length - 1; i >= 0; i--) {
       const f = this.flares[i];
       f.life -= dt;
@@ -1627,6 +1656,19 @@ export class GameEngine {
     }
     for (let i = this.pendingNades.length - 1; i >= 0; i--) {
       const n = this.pendingNades[i];
+      if (n.hold > 0) {
+        // still in the hand: it goes with the soldier, and back in the locker if he falls before he lets go
+        const by = this.renderOperators().find((o) => o.id === n.throwerId);
+        if (!by) {
+          this.grenades[n.type]++;
+          this.pendingNades.splice(i, 1);
+          continue;
+        }
+        n.sx = by.x;
+        n.sz = by.z;
+        n.hold = Math.max(0, n.hold - dt);
+        continue;
+      }
       n.timer -= dt;
       if (n.timer > 0) continue;
       this.pendingNades.splice(i, 1);
@@ -2299,7 +2341,7 @@ export class GameEngine {
       const d = Math.hypot(dx, dz);
       // smooth follow with eased speed: no dead-zone stop/start (that read as stutter-stepping)
       const cap = m0?.stage === 'heli_extract' ? 4.4 : (bounding || patient ? 3.6 : 2.4) * this.wading();
-      const want = (covering && !patient && d < 3.2) || d < 0.03 ? 0 : Math.min(cap, d * 2.5);
+      const want = (covering && !patient && d < 3.2) || d < 0.03 || op.throwing ? 0 : Math.min(cap, d * 2.5);
       const cur = op.moveSpeed ?? 0;
       const sp = cur + (want - cur) * (1 - Math.exp(-6 * dt));
       op.moveSpeed = sp < 0.02 ? 0 : sp;
@@ -2314,7 +2356,7 @@ export class GameEngine {
         }
         // Mission 0: back-pedal behind Dao, rifle on what is chasing
         const walkYaw = m0 && m0.stage !== 'heli_extract' ? Math.atan2(-dx, -dz) : Math.atan2(dx, dz);
-        if ((op.currentTargetId === null || bounding) && op.moveSpeed > 0.4) op.yaw = turnToward(op.yaw, walkYaw, OP_TURN_RATE * dt);
+        if ((op.currentTargetId === null || bounding) && op.moveSpeed > 0.4 && !op.throwing) op.yaw = turnToward(op.yaw, walkYaw, OP_TURN_RATE * dt);
       }
       op.noFire = (bounding && d > 0.5) || !!op.treating;
       if (patient && op.moveSpeed <= 0.4) op.yaw = turnToward(op.yaw, Math.atan2(patient.x - op.x, patient.z - op.z), OP_TURN_RATE * dt);
@@ -2515,6 +2557,11 @@ export class GameEngine {
   // ============================================================================
   // FIXED-TIMESTEP SIMULATION (30 Hz)
   // ============================================================================
+  /** game time (s) passed since the last simulation step: fast motion is drawn between the 30 Hz steps with it */
+  public get stepLead() {
+    return this.pausedByModal || this.mission0?.pendingBeat ? 0 : Math.min(FIXED_DT, this.accumulator);
+  }
+
   public advanceFrame(realDt: number) {
     // campaign: the district falls once the last boss airdrop / promotions have been dealt with
     if (this.campaignWonPending && !this.pendingAirdrop && !this.pendingPromotionModal && !this.pendingDebrief && this.phase === 'PREP') this.endCampaignOp(true);
@@ -4824,7 +4871,7 @@ export class GameEngine {
       const thana = this.operators[0];
       if (this.m0Standby.length && thana && Math.hypot(thana.x - (this.m0Standby[0].m0Post?.x ?? thana.x), thana.z - (this.m0Standby[0].m0Post?.z ?? thana.z)) < 13) {
         // Thana and Dao reach the police cars: the police turn to them and start shooting at what is chasing them
-        for (const o of this.m0Standby) o.yaw = Math.atan2(thana.x - o.x, thana.z - o.z);
+        for (const o of this.m0Standby) if (!o.throwing) o.yaw = Math.atan2(thana.x - o.x, thana.z - o.z);
         this.operators.push(...this.m0Standby);
         this.m0Standby = [];
         this.showRadio('SGT SAK: เปิดฉาก! ยิงคุ้มกันสองคนนั้น!');

@@ -3,6 +3,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { loadOptionalGlb } from './glbWorld';
 import { createBeveledPlate, createFastHelmetGeo, type SharedModelMaterials } from './models';
 import type { DualMaterialPair, MaterialRegistry } from './thermalShaders';
+import { throwClipTime, throwGunShift } from '../game/throwTiming';
 
 // ============================================================================
 // Skinned soldiers (Tawan's Mixamo "Basic Shooter Pack": X Bot + rifle clips).
@@ -44,6 +45,8 @@ const UPPER_BONE = /(Spine|Neck|Head|Shoulder|Arm|Hand)/;
 /** feet stay planted until the aim is this far off the hips, then the soldier steps round */
 const TURN_START = 1.05;
 const TURN_STOP = 0.12;
+/** a throw needs the whole body behind it: the feet step round for much less */
+const TURN_START_THROW = 0.3;
 /** how fast the hips swing round when stepping in place (rad/s) */
 const TURN_SPEED = 4.2;
 /** the spine can twist this far off the hips before the hips have to follow */
@@ -54,6 +57,13 @@ interface Layer {
   actions: Map<SoldierClip, THREE.AnimationAction>;
   cur: SoldierClip;
   hold: number;
+}
+
+/** in the left hand bone's frame: right-hand grip point (m), barrel direction, gun's up */
+interface ThrowGrip {
+  grip: THREE.Vector3;
+  dir: THREE.Vector3;
+  up: THREE.Vector3;
 }
 
 export interface SoldierBody {
@@ -73,6 +83,10 @@ export interface SoldierBody {
   offsets: Map<SoldierClip, number>;
   /** chest heading the current upper clip has on its own, relative to the body (smoothed between clips) */
   chestOff: number;
+  /** chest heading through the throw, sampled evenly over the clip: it winds up and whips round, not a fixed offset */
+  throwChest: number[];
+  /** how the left hand holds the gun while the right one throws (measured at the start of the clip) */
+  throwGrip: ThrowGrip | null;
   /** yaw of the hips / feet in world space; the aim yaw comes from the game */
   legYaw: number;
   turning: boolean;
@@ -128,6 +142,8 @@ export class GlbSoldierKit {
   private clips = new Map<SoldierClip, THREE.AnimationClip>();
   private chestOffset = new Map<SoldierClip, number>();
   private chestFwd = new THREE.Vector3(0, 0, 1);
+  private throwChest: number[] = [];
+  private throwGrip: ThrowGrip | null = null;
 
   async load() {
     const gltf = await loadOptionalGlb('soldier.glb');
@@ -138,7 +154,8 @@ export class GlbSoldierKit {
       // The hips' parent (armature) is rotated Z-up -> Y-up, so "horizontal" has to be worked out in the
       // parent's local frame; stripping local X/Z only left the forward travel in, and soldiers walked
       // ahead then snapped back every loop (Tawan, v0.20.0).
-      for (const tr of clip.tracks) {
+      // The throw keeps its step: it ends where it began, and the planted foot would slide without it.
+      for (const tr of clip.name === 'grenade' ? [] : clip.tracks) {
         if (/Hips\.position$/.test(tr.name)) {
           const nodeName = tr.name.slice(0, tr.name.lastIndexOf('.'));
           const hips = gltf.scene.getObjectByName(nodeName);
@@ -230,12 +247,37 @@ export class GlbSoldierKit {
           sz += f.z;
         }
         this.chestOffset.set(name, Math.atan2(sx, sz));
+        if (name === 'grenade') {
+          const N = 64;
+          for (let i = 0; i <= N; i++) {
+            mx.setTime((clip.duration * i * 0.999) / N);
+            probe.updateMatrixWorld(true);
+            f.copy(this.chestFwd).applyQuaternion(probeChest.getWorldQuaternion(q));
+            this.throwChest.push(Math.atan2(f.x, f.z));
+          }
+        }
         a.stop();
       }
       mx.stopAllAction();
       mx.uncacheRoot(probe);
     }
     const idle = this.clips.get('idle');
+    const toss = this.clips.get('grenade');
+    const pr = findBone(probe, 'RightHand');
+    const pl = findBone(probe, 'LeftHand');
+    if (toss && pr && pl) {
+      const mx = new THREE.AnimationMixer(probe);
+      mx.clipAction(toss).play();
+      mx.setTime(0.01);
+      probe.updateMatrixWorld(true);
+      const l = pl.getWorldPosition(new THREE.Vector3());
+      const grip = pr.getWorldPosition(new THREE.Vector3()).sub(l);
+      const inv = pl.getWorldQuaternion(new THREE.Quaternion()).invert();
+      const dir = grip.clone().negate().normalize().multiplyScalar(0.65).add(new THREE.Vector3(0, 0, 0.35)).normalize();
+      this.throwGrip = { grip: grip.applyQuaternion(inv), dir: dir.applyQuaternion(inv), up: new THREE.Vector3(0, 1, 0).applyQuaternion(inv) };
+      mx.stopAllAction();
+      mx.uncacheRoot(probe);
+    }
     if (idle) {
       const mx = new THREE.AnimationMixer(probe);
       mx.clipAction(idle).play();
@@ -350,6 +392,8 @@ export class GlbSoldierKit {
       chestFwd: this.chestFwd.clone(),
       offsets: this.chestOffset,
       chestOff: this.chestOffset.get('idle') ?? 0,
+      throwChest: this.throwChest,
+      throwGrip: this.throwGrip,
       legYaw: NaN,
       turning: false,
       fireT: 0,
@@ -383,7 +427,8 @@ export interface SoldierDrive {
   handgun: boolean;
   recoil: number;
   lowered: boolean;
-  throwing: boolean;
+  /** seconds into a grenade throw, or null */
+  throwT: number | null;
 }
 
 /** cross-fades a layer to `want` (keeps the current clip for a short beat unless `force`) */
@@ -439,11 +484,10 @@ export function driveSoldier(s: SoldierBody, root: THREE.Group, weaponPivot: THR
 
   // ---- upper body: what the hands are doing ----
   let upWant: SoldierClip | null = null;
-  if (d.throwing) upWant = 'grenade';
+  if (d.throwT !== null) upWant = 'grenade';
   else if (d.reloading) upWant = 'reload';
   else if (s.hitT > 0) upWant = 'hit';
   else if (s.fireT > 0) upWant = 'fire';
-  if (s.up.cur === 'grenade' && d.throwing) upWant = 'grenade';
 
   // ---- lower body: where the feet are going ----
   let loWant: SoldierClip = 'idle';
@@ -475,7 +519,7 @@ export function driveSoldier(s: SoldierBody, root: THREE.Group, weaponPivot: THR
   } else {
     // standing: feet stay planted while the torso swings; past TURN_START they step round to the aim
     const off = wrap(d.yaw - s.legYaw);
-    if (!s.turning && Math.abs(off) > TURN_START) s.turning = true;
+    if (!s.turning && Math.abs(off) > (d.throwT !== null ? TURN_START_THROW : TURN_START)) s.turning = true;
     if (s.turning && Math.abs(off) < TURN_STOP) s.turning = false;
     if (s.turning) {
       legTarget = d.yaw;
@@ -509,6 +553,13 @@ export function driveSoldier(s: SoldierBody, root: THREE.Group, weaponPivot: THR
   loAct.timeScale = LOCO.has(s.lo.cur) || TURN.has(s.lo.cur) ? rate : 1;
   const upAct = s.up.actions.get(s.up.cur)!;
   upAct.timeScale = LOCO.has(s.up.cur) ? loAct.timeScale : 1;
+  // the throw follows the game's clock, so the hand opens exactly when the grenade leaves it
+  for (const l of [s.up, s.lo]) {
+    if (l.cur !== 'grenade') continue;
+    const a = l.actions.get('grenade')!;
+    a.timeScale = 0;
+    if (d.throwT !== null) a.time = throwClipTime(d.throwT);
+  }
   s.mixer.update(dt);
   // arms swing in step with the legs when both halves play the same walk cycle
   if (s.up.cur === s.lo.cur && LOCO.has(s.up.cur)) {
@@ -519,7 +570,14 @@ export function driveSoldier(s: SoldierBody, root: THREE.Group, weaponPivot: THR
   // ---- hips face the legs' way, the spine turns the chest onto the aim ----
   root.rotation.y = s.legYaw;
   root.updateMatrixWorld(true);
-  s.chestOff += wrap((s.offsets.get(s.up.cur) ?? 0) - s.chestOff) * (1 - Math.exp(-12 * dt));
+  let chestWant = s.offsets.get(s.up.cur) ?? 0;
+  let chestRate = 12;
+  if (s.up.cur === 'grenade' && s.throwChest.length) {
+    const n = s.throwChest.length - 1;
+    chestWant = s.throwChest[Math.min(n, Math.round((upAct.time / upAct.getClip().duration) * n))];
+    chestRate = 40;
+  }
+  s.chestOff += wrap(chestWant - s.chestOff) * (1 - Math.exp(-chestRate * dt));
   if (s.spine.length) {
     const chest = s.spine[s.spine.length - 1];
     _fwd.copy(s.chestFwd).applyQuaternion(chest.getWorldQuaternion(_q));
@@ -559,6 +617,21 @@ export function driveSoldier(s: SoldierBody, root: THREE.Group, weaponPivot: THR
   if (d.handgun) _r.lerp(_l, 0.5);
   _r.addScaledVector(_dir, -grip - d.recoil * 0.6);
   _m.makeBasis(_x, _y, _dir).setPosition(_r);
+  // throwing: the left hand keeps the gun and carries it along while the right hand is busy
+  const shift = d.throwT !== null && s.throwGrip ? throwGunShift(d.throwT) : 0;
+  if (shift > 0) {
+    const g = s.throwGrip!;
+    s.lHand.getWorldQuaternion(_q);
+    _dir.copy(g.dir).applyQuaternion(_q);
+    _y.copy(g.up).applyQuaternion(_q);
+    _x.crossVectors(_y, _dir).normalize();
+    _y.crossVectors(_dir, _x);
+    if (d.handgun) _l.addScaledVector(_dir, -grip);
+    else _l.add(_fwd.copy(g.grip).applyQuaternion(_q)).addScaledVector(_dir, -grip);
+    _pq.setFromRotationMatrix(_m);
+    _tq.setFromRotationMatrix(_inv.makeBasis(_x, _y, _dir));
+    _m.compose(_r.lerp(_l, shift), _pq.slerp(_tq, shift), _x.set(1, 1, 1));
+  }
   _inv.copy(root.matrixWorld).invert();
   _m.premultiply(_inv);
   _m.decompose(weaponPivot.position, weaponPivot.quaternion, weaponPivot.scale);

@@ -50,7 +50,9 @@ import { buildArenaMeshes, buildCivilianRig, type ArenaMeshes } from './procedur
 import { createMission0Decor, type Mission0Decor } from './procedural/mission0Decor';
 import { rotorWash } from './fx/rotorWash';
 import { createWispySmokeTextures } from './fx/wispSmoke';
-import { preloadPsxHuman, spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
+import { ThrownNades } from './fx/thrownNades';
+import { THROW_TOTAL, throwClipTime, throwGunShift } from '../game/throwTiming';
+import { palmOf, preloadPsxHuman, spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
 import { MAP_THEMES, buildArena, type ArenaKind, type ArenaLayout } from '../game/arena';
 import { buildFobDressing, type StreetDressing } from './procedural/streetDressing';
 import { getStreetKit, loadStreetKit } from './procedural/streetKit';
@@ -680,6 +682,7 @@ export class DroneRenderer {
     this.fireballs = new FireballSystem(this.scene);
     this.smokeTrails = new SmokeTrailSystem(this.scene);
     this.venom = new VenomStreamSystem(this.scene);
+    this.thrown = new ThrownNades(this.scene, this.reg);
     // round 26: molotov / napalm flames + three always-present fire lights (intensity only)
     this.flames = new FlameSystem(this.scene);
     // round 27: Tawan's filmed fire, baked into looping 32-frame atlases (public/assets/fx)
@@ -2037,14 +2040,12 @@ export class DroneRenderer {
       this.fireBookAdd(this.fireSmall, e.x, 0.05, e.z, (e.id % 2 ? 1 : -1) * s * 0.8, s, (e.id * 0.137) % 1, 11, 0.85 * k);
     }
 
-    // molotov in flight: the burning rag tumbling along its arc
+    // molotov: the burning rag, in the hand and tumbling along its arc
     for (const n of this.engine.pendingNades) {
       if (n.type !== 'molotov') continue;
-      const u = 1 - Math.max(0, n.timer) / n.fuse;
-      const x = n.sx + (n.x - n.sx) * u;
-      const z = n.sz + (n.z - n.sz) * u;
-      const y = 1.7 * (1 - u) + 7 * u * (1 - u);
-      if (Math.random() < dt * 45) this.flames.emit(x, y, z, 0.35, 0.22);
+      const at = this.thrown.bottleMouth(n.id, this.nadeTmp);
+      // the rag is lit in the hand: a small flame, bigger once the bottle flies
+      if (at && Math.random() < dt * 45) this.flames.emit(at.x, at.y, at.z, n.hold > 0 ? 0.16 : 0.35, 0.22);
     }
 
     this.flames.update(dt, isNvg ? (cctv ? 'color' : 'nvg') : 'thermal');
@@ -2749,6 +2750,9 @@ export class DroneRenderer {
     }
   >();
 
+  private thrown!: ThrownNades;
+  private readonly nadeTmp = new THREE.Vector3();
+
   private syncOperators(dt: number) {
     // Mission 0's people and the FOB squad use the same ids (0, 1, 2...): track them apart, or the old
     // bodies stay standing at the wall once a squad member takes over their id
@@ -2833,10 +2837,15 @@ export class DroneRenderer {
         p.h.root.rotation.y = p.yaw;
         const fwd = p.vx * Math.sin(p.yaw) + p.vz * Math.cos(p.yaw);
         const back = p.backwards ? fwd < 0.15 * sp : fwd < -0.45 * sp;
+        // Sgt. Sak's grenade: pistol to the left hand, the whole body behind the throw
+        const throwT = op.throwing ? THROW_TOTAL - op.throwing + this.engine.stepLead : null;
         let want: string;
         let rate = 1;
         if (!alive) want = 'death';
-        else if (!p.moving) want = op.m0Post && this.engine.operators.includes(op) && op.id % 2 === 0 ? 'crouch' : 'idle';
+        else if (throwT !== null) {
+          want = 'throw';
+          rate = 0;
+        } else if (!p.moving) want = op.m0Post && this.engine.operators.includes(op) && op.id % 2 === 0 ? 'crouch' : 'idle';
         else if (back) {
           want = 'walk';
           rate = -THREE.MathUtils.clamp(sp / 1.3, 0.7, 1.6);
@@ -2850,23 +2859,27 @@ export class DroneRenderer {
           want = 'walk';
           rate = THREE.MathUtils.clamp(sp / 1.3, 0.7, 1.4);
         }
-        if (want !== p.anim && (p.hold > 0.35 || want === 'death')) {
+        if (want !== p.anim && (p.hold > 0.35 || want === 'death' || want === 'throw')) {
           p.anim = want;
           p.hold = 0;
           p.backwards = back;
         }
         if (p.anim === want) p.h.setAnim(want as 'idle', rate);
+        if (throwT !== null) p.h.setThrowTime(throwClipTime(throwT));
         const mv = p.moving ? sp : 0;
         const backwards = p.backwards;
         // guns up when there is something to shoot or the team is on the move; lowered while waiting
         const ready = alive && (op.currentTargetId !== null || mv > 0.4 || !op.m0Post || this.engine.operators.includes(op));
-        p.h.setAim(ready && !(mv > 2.6 && !backwards) ? 1 : 0);
+        p.h.setAim(ready && throwT === null && !(mv > 2.6 && !backwards) ? 1 : 0);
         p.h.update(dt);
         const hand = new THREE.Vector3();
         p.gun.visible = alive && p.h.getHand(hand);
         if (p.gun.visible) {
+          const shift = throwT === null ? 0 : throwGunShift(throwT);
+          const left = new THREE.Vector3();
+          if (shift > 0 && p.h.getLeftHand(left)) hand.lerp(left, shift);
           p.gun.position.copy(hand);
-          p.gun.rotation.set(ready ? 0 : 0.9, p.yaw, 0, 'YXZ');
+          p.gun.rotation.set(THREE.MathUtils.lerp(ready ? 0 : 0.9, 0.5, shift), p.yaw, 0, 'YXZ');
           p.flash.visible = op.muzzleFlash > 0;
           if (p.flash.visible) p.flash.scale.setScalar(0.7 + Math.random() * 0.8);
         }
@@ -2952,7 +2965,7 @@ export class DroneRenderer {
           handgun: cat === 'HANDGUN',
           recoil: op.recoilOffset,
           lowered: !!op.noFire,
-          throwing: (op.throwing ?? 0) > 0,
+          throwT: op.throwing ? THROW_TOTAL - op.throwing + this.engine.stepLead : null,
         }, dt);
         // the root now turns with the legs; keep an emplacement's tripod under the gun (aim)
         rig.tripodGroup.rotation.y = rig.currentYaw - rig.root.rotation.y;
@@ -2992,6 +3005,16 @@ export class DroneRenderer {
         if (this.opticSel === 'cctv') rig.flashGroup.scale.multiplyScalar(1.7);
       }
     }
+
+    this.thrown.sync(this.engine.pendingNades, dt, this.engine.stepLead, (n, out) => {
+      // Mission 0's people and the squad share ids, and only one of the two is on the field
+      const psx = this.psxOpRigs.get(n.throwerId ?? -1);
+      if (psx) return psx.h.getPalm(out);
+      const skin = this.operatorRigs.get(n.throwerId ?? -1)?.skin;
+      if (!skin) return false;
+      palmOf(skin.rHand, out);
+      return true;
+    });
 
     for (const [id, rig] of this.operatorRigs.entries()) {
       if (!soldierIds.has(id)) {

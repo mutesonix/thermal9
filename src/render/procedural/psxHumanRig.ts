@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
-import { glbLoader, pairWithOriginal } from '../glbWorld';
+import { glbLoader, loadOptionalGlb, pairWithOriginal } from '../glbWorld';
+import { MISSION0_MODELS } from '../../game/mission0';
 
 // ============================================================================
 // PSX HUMANS (Mission 0) — "Characters_PSX" FBX models (Mixamo rig) driven by the
@@ -13,7 +14,7 @@ import { glbLoader, pairWithOriginal } from '../glbWorld';
 // to the target's local space. Hips height follows the source pelvis, scaled to the model's legs.
 // ============================================================================
 
-export type PsxClipName = 'sprint' | 'jog' | 'walk' | 'idle' | 'death' | 'roll' | 'crouch';
+export type PsxClipName = 'sprint' | 'jog' | 'walk' | 'idle' | 'death' | 'roll' | 'crouch' | 'throw';
 
 export interface PsxHumanHandle {
   root: THREE.Group;
@@ -24,6 +25,11 @@ export interface PsxHumanHandle {
   setAim: (amount: number) => void;
   /** world position of the right hand after the last update (for a held pistol); false until loaded */
   getHand: (out: THREE.Vector3) => boolean;
+  /** world position of the right palm (for something held in it) */
+  getPalm: (out: THREE.Vector3) => boolean;
+  getLeftHand: (out: THREE.Vector3) => boolean;
+  /** seconds into the `throw` clip (its time is set from outside, frame by frame) */
+  setThrowTime: (clipTime: number) => void;
   /** play the current one-shot clip (death / roll) backwards from where it is: lying -> standing up */
   reverse: (speed: number) => void;
   /** seconds of a baked clip (0 until loaded) */
@@ -37,6 +43,10 @@ interface UalLibrary {
   mixer: THREE.AnimationMixer;
   tPose: THREE.AnimationClip | null;
   clips: Partial<Record<PsxClipName, THREE.AnimationClip>>;
+  /** source bone name for a Mixamo bone key (see mixamoKey) */
+  boneFor: (key: string) => string | undefined;
+  /** puts the rig in its rest pose, where Skeleton.pose() can't (an armature with its own rotation and scale) */
+  toRest?: () => void;
 }
 
 interface CharacterTemplate {
@@ -95,7 +105,7 @@ const CHAIN_CHILD: Record<string, string> = {
   rightfoot: 'righttoebase',
 };
 
-const UAL_CLIPS: Record<PsxClipName, RegExp[]> = {
+const UAL_CLIPS: Record<Exclude<PsxClipName, 'throw'>, RegExp[]> = {
   sprint: [/^Sprint_Loop$/i, /Sprint/i],
   jog: [/^Jog_Fwd_Loop$/i, /Jog/i],
   walk: [/^Walk_Loop$/i, /Walk/i],
@@ -108,6 +118,15 @@ const UAL_CLIPS: Record<PsxClipName, RegExp[]> = {
 };
 
 const mixamoKey = (name: string) => name.replace(/^mixamorig\d*[:_]?/i, '').toLowerCase();
+
+/** the hand bone sits at the wrist: the palm is just short of the knuckles (or, on a hand without fingers, along the forearm's line) */
+export function palmOf(hand: THREE.Object3D, out: THREE.Vector3) {
+  const wrist = hand.getWorldPosition(new THREE.Vector3());
+  const knuckle = hand.children.find((c) => /(Middle|Index)1$/i.test(c.name));
+  if (knuckle) return knuckle.getWorldPosition(out).sub(wrist).multiplyScalar(0.9).add(wrist);
+  const elbow = hand.parent!.getWorldPosition(out);
+  return out.subVectors(wrist, elbow).normalize().multiplyScalar(0.09).add(wrist);
+}
 
 function findSkinned(root: THREE.Object3D): THREE.SkinnedMesh | null {
   let found: THREE.SkinnedMesh | null = null;
@@ -141,11 +160,11 @@ function loadUalLibrary(): Promise<UalLibrary | null> {
           return undefined;
         };
         const clips: Partial<Record<PsxClipName, THREE.AnimationClip>> = {};
-        for (const k of Object.keys(UAL_CLIPS) as PsxClipName[]) {
+        for (const k of Object.keys(UAL_CLIPS) as (keyof typeof UAL_CLIPS)[]) {
           const c = pick(UAL_CLIPS[k]);
           if (c) clips[k] = c;
         }
-        resolve({ scene: gltf.scene, mixer: new THREE.AnimationMixer(gltf.scene), tPose: pick([/^A_TPose$/i, /TPose/i]) ?? null, clips });
+        resolve({ scene: gltf.scene, mixer: new THREE.AnimationMixer(gltf.scene), tPose: pick([/^A_TPose$/i, /TPose/i]) ?? null, clips, boneFor: (key) => MIXAMO_TO_UAL[key] });
       },
       undefined,
       () => resolve(null),
@@ -154,12 +173,48 @@ function loadUalLibrary(): Promise<UalLibrary | null> {
   return ualPromise;
 }
 
+/** who gets the grenade throw baked (Mission 0: only Sgt. Sak throws) */
+const THROWERS = new Set([`${MISSION0_MODELS.sak}.fbx`]);
+
+let throwPromise: Promise<UalLibrary | null> | null = null;
+
+/** The UAL has no throw: take the squad soldier's motion-captured one (a Mixamo rig, like the PSX models) */
+function loadThrowLibrary(): Promise<UalLibrary | null> {
+  throwPromise ??= loadOptionalGlb('soldier.glb').then((gltf) => {
+    const clip = gltf?.animations.find((a) => a.name === 'grenade');
+    if (!gltf || !clip) return null;
+    const names = new Map<string, string>();
+    gltf.scene.traverse((o) => {
+      if ((o as THREE.Bone).isBone) names.set(mixamoKey(o.name), o.name);
+    });
+    // the file's own node transforms are the bind pose
+    const rest: [THREE.Object3D, THREE.Vector3, THREE.Quaternion, THREE.Vector3][] = [];
+    gltf.scene.traverse((o) => rest.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]));
+    return {
+      toRest: () => {
+        for (const [o, p, q, s] of rest) {
+          o.position.copy(p);
+          o.quaternion.copy(q);
+          o.scale.copy(s);
+        }
+      },
+      scene: gltf.scene,
+      mixer: new THREE.AnimationMixer(gltf.scene),
+      tPose: null,
+      clips: { throw: clip },
+      boneFor: (key) => (key in MIXAMO_TO_UAL ? names.get(key) : undefined),
+    };
+  });
+  return throwPromise;
+}
+
 /** pose the UAL source rig with `clip` at time `t` (null = T-pose) */
 function poseSource(ual: UalLibrary, clip: THREE.AnimationClip | null, t: number) {
   ual.mixer.stopAllAction();
   if (!clip) {
     // bind pose of the mannequin = its T-pose
-    ual.scene.traverse((o) => {
+    if (ual.toRest) ual.toRest();
+    else ual.scene.traverse((o) => {
       const sk = o as THREE.SkinnedMesh;
       if (sk.isSkinnedMesh) sk.skeleton.pose();
     });
@@ -192,8 +247,8 @@ function bakeClips(wrapper: THREE.Group, ual: UalLibrary): Partial<Record<PsxCli
 
   // --- match facing: the UAL mannequin looks down +Z
   poseSource(ual, null, 0);
-  const sL = findBone(ual.scene, (n) => n === 'upperarm_l');
-  const sR = findBone(ual.scene, (n) => n === 'upperarm_r');
+  const sL = findBone(ual.scene, (n) => n === ual.boneFor('leftarm'));
+  const sR = findBone(ual.scene, (n) => n === ual.boneFor('rightarm'));
   const tL = findBone(wrapper, (n) => mixamoKey(n) === 'leftarm');
   const tR = findBone(wrapper, (n) => mixamoKey(n) === 'rightarm');
   if (!sL || !sR || !tL || !tR) return {};
@@ -223,7 +278,7 @@ function bakeClips(wrapper: THREE.Group, ual: UalLibrary): Partial<Record<PsxCli
   for (const b of ordered) {
     restLocal.set(b, b.quaternion.clone());
     tgtRestWorld.set(b, b.getWorldQuaternion(new THREE.Quaternion()));
-    const s = srcByName.get(MIXAMO_TO_UAL[mixamoKey(b.name)] ?? '');
+    const s = srcByName.get(ual.boneFor(mixamoKey(b.name)) ?? '');
     if (s) {
       src.set(b, s);
       srcRestInv.set(b, s.getWorldQuaternion(new THREE.Quaternion()).invert());
@@ -277,7 +332,7 @@ function bakeClips(wrapper: THREE.Group, ual: UalLibrary): Partial<Record<PsxCli
     for (let f = 0; f < frames; f++) {
       const t = Math.min(clip.duration, (f / (frames - 1)) * clip.duration);
       times[f] = t;
-      poseSource(ual, clip, key === 'death' || key === 'roll' ? Math.min(t, clip.duration - 1e-3) : t % clip.duration);
+      poseSource(ual, clip, key === 'death' || key === 'roll' || key === 'throw' ? Math.min(t, clip.duration - 1e-3) : t % clip.duration);
       for (const b of ordered) {
         const parentW = parentWorldStatic.get(b) ?? world.get(b.parent as THREE.Bone)!;
         let w: THREE.Quaternion;
@@ -349,13 +404,14 @@ function loadCharacterTemplate(fbxFile: string, texFile: string): Promise<Charac
         () => res(null),
       );
     }),
-  ]).then(([ual, fbx, tex]) => {
+    THROWERS.has(fbxFile) ? loadThrowLibrary() : null,
+  ]).then(([ual, fbx, tex, toss]) => {
     if (!fbx) return null;
     // the FBX ships a 1-frame "mixamo.com" take; drop it so it never fights the baked clips
     fbx.animations = [];
     const wrapper = new THREE.Group();
     wrapper.add(fbx);
-    const clips = ual ? bakeClips(wrapper, ual) : {};
+    const clips = { ...(ual ? bakeClips(wrapper, ual) : {}), ...(toss ? bakeClips(wrapper, toss) : {}) };
     const stdMat = new THREE.MeshStandardMaterial({ map: tex ?? undefined, color: tex ? 0xffffff : 0xc8c0b8, roughness: 0.72, metalness: 0.04 });
 
     wrapper.updateMatrixWorld(true);
@@ -530,6 +586,19 @@ export function spawnPsxHuman(
       if (!rig) return false;
       rig.handR.getWorldPosition(out);
       return true;
+    },
+    getPalm(out) {
+      if (!rig) return false;
+      palmOf(rig.handR, out);
+      return true;
+    },
+    getLeftHand(out) {
+      if (!rig) return false;
+      rig.handL.getWorldPosition(out);
+      return true;
+    },
+    setThrowTime(clipTime) {
+      if (actions.throw) actions.throw.time = clipTime;
     },
     reverse(speed) {
       if (!current) return;
