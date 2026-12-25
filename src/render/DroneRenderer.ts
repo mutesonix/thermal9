@@ -142,8 +142,11 @@ interface KineticParticle {
 }
 
 interface SmokePuff {
-  sprite: THREE.Sprite;
-  mat: THREE.SpriteMaterial;
+  /** a camera-facing sprite, or for `flat` dust a sheet lying on the road */
+  sprite: THREE.Sprite | THREE.Mesh;
+  mat: THREE.SpriteMaterial | THREE.MeshBasicMaterial;
+  flat?: boolean;
+  aspect?: number;
   vx: number;
   vy: number;
   vz: number;
@@ -166,6 +169,11 @@ interface PuffOpts {
   spin?: number;
   windX?: number;
   windZ?: number;
+  /** a sheet on the ground instead of a billboard: rotor dust that races out along the road (round 9: from the
+   *  drone, billboards of any texture read as balls floating over the LZ) */
+  flat?: boolean;
+  /** sheet stretch along its own x (streaks pointing the way it blows) */
+  aspect?: number;
 }
 
 interface ShockRing {
@@ -392,6 +400,7 @@ export class DroneRenderer {
   // Procedural textures
   /** torn, uneven puffs for smoke that should curl and drift (fx/wispSmoke.ts) */
   private wispTex: THREE.CanvasTexture[];
+  private flatPuffGeo = new THREE.PlaneGeometry(1, 1);
   private bloodSplatterTextures: THREE.CanvasTexture[];
   private craterTex: THREE.CanvasTexture;
   private footprintTex: THREE.CanvasTexture;
@@ -2371,21 +2380,25 @@ export class DroneRenderer {
     if (!opts?.map) {
       opts = { ...opts, map: this.wispTex[Math.floor(Math.random() * this.wispTex.length)], rot: Math.random() * Math.PI * 2, spin: opts?.spin ?? (Math.random() - 0.5) * 0.6 };
     }
-    const mat = new THREE.SpriteMaterial({
-      map: opts.map,
-      color: colorHex,
-      transparent: true,
-      opacity: baseOpacity,
-      depthWrite: false,
-      rotation: opts?.rot ?? 0,
-    });
-    const sprite = new THREE.Sprite(mat);
+    let sprite: THREE.Sprite | THREE.Mesh;
+    let mat: THREE.SpriteMaterial | THREE.MeshBasicMaterial;
+    if (opts.flat) {
+      mat = new THREE.MeshBasicMaterial({ map: opts.map, color: colorHex, transparent: true, opacity: baseOpacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+      sprite = new THREE.Mesh(this.flatPuffGeo, mat);
+      sprite.rotation.set(-Math.PI / 2, 0, opts.rot ?? 0);
+      sprite.scale.set(startScale * (opts.aspect ?? 1), startScale, 1);
+    } else {
+      mat = new THREE.SpriteMaterial({ map: opts.map, color: colorHex, transparent: true, opacity: baseOpacity, depthWrite: false, rotation: opts?.rot ?? 0 });
+      sprite = new THREE.Sprite(mat);
+      sprite.scale.set(startScale, startScale, 1);
+    }
     sprite.position.set(x, y, z);
-    sprite.scale.set(startScale, startScale, 1);
     this.scene.add(sprite);
     this.smokePuffs.push({
       sprite,
       mat,
+      flat: opts.flat,
+      aspect: opts.aspect,
       vx,
       vy,
       vz,
@@ -2405,8 +2418,15 @@ export class DroneRenderer {
     const nvg = this.currentOptic === 'nvg';
     if (kind === 'dust') {
       // rotor wash: low, wide, fast-spreading grit
-      this.spawnSmokePuff(mx, my, mz, (Math.random() - 0.5) * 2.4, 0.5 + Math.random() * 0.4, (Math.random() - 0.5) * 2.4, 0.8, 4.2, 1.8, nvg ? 0x4a4a40 : 0x9a9a98, 0.34, {
-        spin: (Math.random() - 0.5) * 1.2,
+      // a sheet of grit on the road, streaked the way the wash blows it (rotorWash moves it out from the hub)
+      const out = rotorWash.active ? rotorWash.sample(mx, 0.3, mz, this.washTmp) : null;
+      const dir = out && Math.hypot(out.x, out.z) > 0.1 ? Math.atan2(out.z, out.x) : Math.random() * Math.PI * 2;
+      this.spawnSmokePuff(mx, 0.08, mz, Math.cos(dir) * 2.6, 0, Math.sin(dir) * 2.6, 1.2, 5.5, 1.6, nvg ? 0x4a4a40 : 0x9a9a98, 0.3, {
+        map: this.wispTex[Math.floor(Math.random() * this.wispTex.length)],
+        flat: true,
+        rot: -dir,
+        aspect: 1.9,
+        spin: (Math.random() - 0.5) * 0.3,
       });
     } else if (kind === 'tower') {
       // the city burning: tall, slow columns leaning off with the wind
@@ -2774,7 +2794,7 @@ export class DroneRenderer {
             anim: 'idle',
           };
           // every PSX model is normalised to one height: give people their own (Thana, ex-army, stands tall)
-          p.h.root.scale.setScalar(op.psxModel === 'Character_03' ? 1.06 : /female/i.test(op.psxModel) ? 0.95 : 1.0 + (op.id % 3) * 0.02);
+          p.h.root.scale.setScalar(op.psxModel === 'Character_03' ? 1.1 : /female/i.test(op.psxModel) ? 0.95 : 1.0 + (op.id % 3) * 0.02);
           this.scene.add(p.h.root);
           this.psxOpRigs.set(op.id, p);
         }
@@ -3116,7 +3136,7 @@ export class DroneRenderer {
       if (arena.kind === 'mission0') {
         const daoPair = this.reg.createDualMaterial({ temp: 0.9, nvgColor: 0xd0c2b4, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
         const handle = spawnPsxHuman('Character_Female_08.fbx', 'Character_Female_08.png', this.reg, daoPair, 'idle', 0);
-        handle.root.scale.setScalar(0.93); // a head shorter than Thana (1.06)
+        handle.root.scale.setScalar(0.84); // well under Thana (1.1): round 9, Tawan still read her as the bigger one
         this.scene.add(handle.root);
         civ = { kind: 'psx', handle, dispose: () => handle.dispose() };
       } else {
@@ -3466,7 +3486,10 @@ export class DroneRenderer {
       s.vz *= Math.pow(0.95, dt * 60);
       if (s.windX) s.vx += s.windX * dt;
       if (s.windZ) s.vz += s.windZ * dt;
-      if (s.spin) s.mat.rotation += s.spin * dt;
+      if (s.spin) {
+        if (s.flat) s.sprite.rotation.z += s.spin * dt;
+        else (s.mat as THREE.SpriteMaterial).rotation += s.spin * dt;
+      }
       // a helicopter's downwash pushes smoke, dust and flare smoke about (fx/rotorWash.ts)
       if (rotorWash.active) {
         const w = rotorWash.sample(s.sprite.position.x, s.sprite.position.y, s.sprite.position.z, this.washTmp);
@@ -3475,9 +3498,10 @@ export class DroneRenderer {
         s.vy += w.y * k * 0.5;
         s.vz += (w.z - s.vz) * k * 0.8;
         if (s.sprite.position.y < 0.15) s.sprite.position.y = 0.15;
+        if (s.flat) s.sprite.position.y = Math.min(s.sprite.position.y, 0.6);
       }
       const curScale = THREE.MathUtils.lerp(s.startScale, s.endScale, Math.pow(t, 0.72));
-      s.sprite.scale.set(curScale, curScale, 1);
+      s.sprite.scale.set(curScale * (s.aspect ?? 1), curScale, 1);
       s.mat.opacity = s.baseOpacity * (1 - t * t);
       if (s.life <= 0) {
         this.scene.remove(s.sprite);

@@ -153,13 +153,13 @@ export function kitHandles(k: Block, K: CityKit): boolean {
 }
 
 /** `themed`: the map is drawn out of its district's kit (districtArena.ts), which leaves the roadblocks and furniture */
-export function buildKitMeshes(L: ArenaLayout, reg: MaterialRegistry, K: CityKit, themed = false) {
+export function buildKitMeshes(L: ArenaLayout, reg: MaterialRegistry, K: CityKit, themed = false, ownBuildings = themed) {
   const P = new Placer(K.pieces);
   const R = rng(L.seed ^ 0x2c17);
 
   // ---------------- buildings
   for (const k of L.blocks) {
-    if (themed || (k.kind !== 'bldg' && k.kind !== 'shed')) continue;
+    if (ownBuildings || (k.kind !== 'bldg' && k.kind !== 'shed')) continue;
     building(P, k);
   }
 

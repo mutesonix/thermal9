@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/../.." || exit 1
 for f in "$1"/*.glb; do
   case "$(basename "$f" .glb)" in
-    modules|roofs|vehicles|market|industrial|harbor|hospital|downtown|hive) dir=districts ;;
+    modules|roofs|vehicles|market|industrial|harbor|hospital|downtown|hive|river) dir=districts ;;
     *) dir=village ;;
   esac
   mkdir -p "public/models/src/$dir"
