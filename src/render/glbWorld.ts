@@ -11,7 +11,7 @@ import type { EnemyEntity } from '../game/types';
 import type { Alley } from '../game/nav';
 import { footpathSurface, roadSurface } from './procedural/cityKit';
 import { instanceStreetPieces, type StreetKit, type StreetPlacement } from './procedural/streetKit';
-import type { DualMaterialPair, MaterialRegistry } from './thermalShaders';
+import { BODY_RIM, type DualMaterialPair, type MaterialRegistry } from './thermalShaders';
 
 // ============================================================================
 // GLB WORLD ASSETS (MODELING GUIDE §4 Option B)
@@ -262,8 +262,8 @@ export class GlbZombieHorde {
     this.reg = reg;
     this.group.name = 'GlbZombieHorde';
     // Infected run cooler than living operators (MODELING_GUIDE 3.3: temp 0.5)
-    this.fleshPair = reg.createDualMaterial({ temp: 0.6, nvgColor: 0x4a4f46, noiseScale: 3.2, noiseAmp: 0.08, solar: 0.02 });
-    this.coldPairs = COLD_TEMPS.map((temp, i) => reg.createDualMaterial({ temp, nvgColor: 0x4a4f46, noiseScale: 3.2, noiseAmp: 0.02 + i * 0.015, solar: 0.02 }));
+    this.fleshPair = reg.createDualMaterial({ temp: 0.6, nvgColor: 0x4a4f46, noiseScale: 3.2, noiseAmp: 0.08, solar: 0.02, rim: BODY_RIM });
+    this.coldPairs = COLD_TEMPS.map((temp, i) => reg.createDualMaterial({ temp, nvgColor: 0x4a4f46, noiseScale: 3.2, noiseAmp: 0.02 + i * 0.015, solar: 0.02, rim: (BODY_RIM * i) / (COLD_TEMPS.length - 1) }));
   }
 
   /** warm a cold body up a step at a time once it has been seen */

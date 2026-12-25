@@ -17,7 +17,7 @@ import {
   type Mission0VehicleSpec,
 } from '../../game/mission0';
 import { getMission0Layout } from '../../game/mission0Layout';
-import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
+import { BODY_RIM, type DualMaterialPair, type MaterialRegistry } from '../thermalShaders';
 import { glbLoader, loadOptionalGlb, pairWithOriginal } from '../glbWorld';
 import { surfaceTexture } from './cityKit';
 import { createMission0Dressing } from './mission0Dressing';
@@ -574,7 +574,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     state: 'run' | 'roll' | 'fall' | 'getup';
     stateT: number;
   }
-  const civPair = reg.createDualMaterial({ temp: 0.88, nvgColor: 0xc2b9ae, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
+  const civPair = reg.createDualMaterial({ temp: 0.88, nvgColor: 0xc2b9ae, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02, rim: BODY_RIM });
   // everyone runs along the footpaths (Tawan), clear of the lamp posts at ±8.3
   const LANES = [-7.4, 7.3, -6.8, 6.9, -7.8, 7.7];
   // a crowd, not a trickle (Tawan): ~46 people pouring out of the hospital and down the avenue
@@ -909,7 +909,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     crack: THREE.Object3D;
   }
   const SEG = 44;
-  const tentPair = reg.createDualMaterial({ temp: 0.6, nvgColor: 0x4a2f2c, noiseScale: 2.4, noiseAmp: 0.22, solar: 0.0, roughness: 0.4 });
+  const tentPair = reg.createDualMaterial({ temp: 0.6, nvgColor: 0x4a2f2c, noiseScale: 2.4, noiseAmp: 0.22, solar: 0.0, roughness: 0.4, rim: BODY_RIM });
   // generated Hive skin: plates and veins as emissivity detail, wrapped twice round each segment
   tentPair.thermal.uniforms.uDetailMap.value = surfaceTexture('tentacle_skin');
   tentPair.thermal.uniforms.uDetailAmp.value = 0.34;

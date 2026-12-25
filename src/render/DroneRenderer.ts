@@ -82,7 +82,7 @@ import {
 } from './models';
 import { IS_PHONE, LITE_RENDER } from '../game/device';
 import { GlbSoldierKit, driveSoldier } from './glbSoldier';
-import { MaterialRegistry, NvgPostShader, SUN_OFFSET, THERMAL_FLASH, THERMAL_HAZE, ThermalPostShader, type DualMaterialPair } from './thermalShaders';
+import { BODY_RIM, MaterialRegistry, NvgPostShader, SUN_OFFSET, THERMAL_FLASH, THERMAL_HAZE, ThermalPostShader, type DualMaterialPair } from './thermalShaders';
 import { frameDue } from '../frameCap';
 import { TurretField } from './turrets';
 import { TURRETS, TURRET_ORDER } from '../config/fob';
@@ -1448,11 +1448,10 @@ export class DroneRenderer {
     this.thermalDof.enabled = this.nvgDof.enabled = high && depthOfFieldOn();
     this.thermalPostPass.uniforms.uDof.value = this.thermalDof.enabled ? 1 : 0;
 
-    // Both presets keep the 640x512 uncooled-sensor look (soft, compressed downlink feel);
-    // HIGH adds real-time shadows, bloom and depth of field on top.
-    const tw = 640;
-    const th = 512;
-    this.thermalRT.setSize(tw, th);
+    // HIGH draws the heat picture at 1280x720 and adds real-time shadows, bloom and depth of field;
+    // LOW keeps the 640x512 uncooled sensor. Night vision is 640x512 on both.
+    const [tw, th] = high ? [1280, 720] : [640, 512];
+    if (this.thermalRT.width !== tw || this.thermalRT.height !== th) this.thermalComposer.setSize(tw, th); // both buffers and every pass
     this.thermalPostPass.uniforms.uResolution.value.set(tw, th);
   }
 
@@ -2765,7 +2764,7 @@ export class DroneRenderer {
         // Mission 0's cop: a Characters_PSX policeman (idle at his car, a death fall when he is taken)
         let p = this.psxOpRigs.get(op.id);
         if (!p) {
-          const pair = this.reg.createDualMaterial({ temp: 0.86, nvgColor: 0xc8bcb0, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
+          const pair = this.reg.createDualMaterial({ temp: 0.86, nvgColor: 0xc8bcb0, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02, rim: BODY_RIM });
           // a pistol held in the right hand (everyone in Mission 0 carries a handgun) + its muzzle flash
           const gun = new THREE.Group();
           const gunPair = this.reg.createDualMaterial({ temp: 0.5, nvgColor: 0x1c1d1f, roughness: 0.5, metalness: 0.6 });
@@ -3157,7 +3156,7 @@ export class DroneRenderer {
     let civ: NonNullable<DroneRenderer['arenaView']>['civ'] = null;
     if (withCiv) {
       if (arena.kind === 'mission0') {
-        const daoPair = this.reg.createDualMaterial({ temp: 0.9, nvgColor: 0xd0c2b4, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
+        const daoPair = this.reg.createDualMaterial({ temp: 0.9, nvgColor: 0xd0c2b4, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02, rim: BODY_RIM });
         const handle = spawnPsxHuman('Character_Female_08.fbx', 'Character_Female_08.png', this.reg, daoPair, 'idle', 0);
         handle.root.scale.setScalar(0.84); // well under Thana (1.1): round 9, Tawan still read her as the bigger one
         this.scene.add(handle.root);

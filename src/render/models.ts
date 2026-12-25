@@ -5,7 +5,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { ENEMIES, type EnemyTypeId, type WeaponCategory } from '../config/balance';
 import type { EnemyEntity, WeaponInstance } from '../game/types';
-import type { DualMaterialPair, MaterialRegistry } from './thermalShaders';
+import { BODY_RIM, type DualMaterialPair, type MaterialRegistry } from './thermalShaders';
 
 // ============================================================================
 // PROCEDURAL V3 ARTICULATED MODELS (Tactical Stances, Multi-Joint Zombies,
@@ -169,14 +169,14 @@ export interface SharedModelMaterials {
 
 export function createSharedModelMaterials(reg: MaterialRegistry): SharedModelMaterials {
   return {
-    soldierSkin: reg.createDualMaterial({ temp: 0.95, nvgColor: 0x98ad98, roughness: 0.72, noiseAmp: 0.03 }),
-    soldierTorso: reg.createDualMaterial({ temp: 0.64, nvgColor: 0x4b5a4e, roughness: 0.86, noiseAmp: 0.05 }),
-    soldierGear: reg.createDualMaterial({ temp: 0.45, nvgColor: 0x344036, roughness: 0.88, metalness: 0.14, noiseAmp: 0.05 }),
+    soldierSkin: reg.createDualMaterial({ temp: 0.95, nvgColor: 0x98ad98, roughness: 0.72, noiseAmp: 0.03, rim: BODY_RIM }),
+    soldierTorso: reg.createDualMaterial({ temp: 0.64, nvgColor: 0x4b5a4e, roughness: 0.86, noiseAmp: 0.05, rim: BODY_RIM }),
+    soldierGear: reg.createDualMaterial({ temp: 0.45, nvgColor: 0x344036, roughness: 0.88, metalness: 0.14, noiseAmp: 0.05, rim: BODY_RIM }),
     soldierDarkGear: reg.createDualMaterial({ temp: 0.34, nvgColor: 0x1e2420, roughness: 0.72, metalness: 0.35, noiseAmp: 0.03 }),
     weaponBody: reg.createDualMaterial({ temp: 0.30, nvgColor: 0x1a201c, roughness: 0.36, metalness: 0.82, noiseAmp: 0.02 }),
-    zombieSkin: reg.createDualMaterial({ temp: 0.57, nvgColor: 0x6a7a6c, roughness: 0.82, noiseAmp: 0.06 }),
-    zombieClothes: reg.createDualMaterial({ temp: 0.43, nvgColor: 0x353f37, roughness: 0.93, noiseAmp: 0.07 }),
-    zombiePants: reg.createDualMaterial({ temp: 0.38, nvgColor: 0x262e28, roughness: 0.94, noiseAmp: 0.06 }),
+    zombieSkin: reg.createDualMaterial({ temp: 0.57, nvgColor: 0x6a7a6c, roughness: 0.82, noiseAmp: 0.06, rim: BODY_RIM }),
+    zombieClothes: reg.createDualMaterial({ temp: 0.43, nvgColor: 0x353f37, roughness: 0.93, noiseAmp: 0.07, rim: BODY_RIM }),
+    zombiePants: reg.createDualMaterial({ temp: 0.38, nvgColor: 0x262e28, roughness: 0.94, noiseAmp: 0.06, rim: BODY_RIM }),
     zombieArmor: reg.createDualMaterial({ temp: 0.33, nvgColor: 0x1e2520, roughness: 0.42, metalness: 0.68, noiseAmp: 0.04 }),
     acidSac: reg.createDualMaterial({
       temp: 0.94,
