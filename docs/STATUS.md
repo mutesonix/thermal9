@@ -102,3 +102,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-fjo95c | claude | #85 | Ending: real river-pollution facts as film-style text cards after the post-credit scene | open |
 | claude/project-thread-0jyjtt | claude | — | Version number goes up by itself with every merge to main | open |
 | claude/project-thread-vuytk1 (2) | claude | — | PC app uses the real models and maps (it was drawing old stand-ins); release check requires every model to load | open |
+| claude/project-thread-k2pz7p | claude | — | Large "next" button in the tutorial and dialogue, skip button for the cutscene after Mission 0 | open |

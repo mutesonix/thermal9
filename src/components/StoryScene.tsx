@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SoundEngine } from '../game/audio';
+import { NextButton } from './NextButton';
 import { SPEAKER_META, sceneDelivery, storyPortraitUrl, type StoryMood, type StoryScene, type StorySpeaker } from '../game/story';
 
 const SEGMENTER =
@@ -343,16 +344,10 @@ export function StorySceneOverlay({
               ))}
             </div>
           ) : (
-            <div className="mt-3 pt-2.5 border-t flex items-center justify-between text-[10.5px] font-mono tracking-[0.14em]" style={{ borderColor: 'var(--border-hair)', color: 'var(--text-dim)' }}>
-              <span>{isComplete ? 'SPACE / CLICK · NEXT' : 'SPACE / CLICK · REVEAL'}</span>
-              <button
-                type="button"
-                className={`px-2.5 py-1 border hover:bg-white/10 ${isComplete ? 'tac-alarm' : ''}`}
-                style={{ borderColor: 'var(--border-hair)', color: 'var(--signal-amber)' }}
-                onClick={advance}
-              >
-                {!isComplete ? 'REVEAL ▶' : isLastLine ? 'CLOSE ■' : 'NEXT ▶'}
-              </button>
+            <div className="mt-3 pt-3 border-t flex justify-end" style={{ borderColor: 'var(--border-hair)' }}>
+              <NextButton className="w-full sm:w-[230px]" hotkey="Space" ready={isComplete} arrow={!(isComplete && isLastLine)} onClick={advance}>
+                {!isComplete ? 'แสดงทั้งหมด' : isLastLine ? 'จบบทสนทนา' : 'ต่อไป'}
+              </NextButton>
             </div>
           )}
         </div>

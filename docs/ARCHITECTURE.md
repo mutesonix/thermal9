@@ -109,3 +109,6 @@ Move these into the tables above once they merge.
 `src/components/Guide.tsx` lights up the real button to press, one step at a time (first campaign op, or restarted from "How to play").
 Lessons live in `guideSteps.ts`; each lists the controls that lead to it, deepest first. Controls are found by `data-guide="…"`, so keep
 those attributes when you restyle a screen, and add one when a lesson needs a new button. Overlay z-index is 110: above menus, below story scenes.
+
+The button that moves a lesson or a dialogue on is always `src/components/NextButton.tsx` (guide cards, `StoryScene`, Mission 0 HUD); don't draw another one.
+The cutscene after Mission 0 (crash, black-out, narration, intro clips) can be skipped at any point with the button or Esc: `Mission0Hud.tsx`, `finishCrash`.
