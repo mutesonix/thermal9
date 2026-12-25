@@ -1,7 +1,7 @@
 # New soldiers, Dao and guns
 - Date: 2026-12-25
 - Agent: claude
-- Branch / PR: claude/project-thread-g02bkx
+- Branch / PR: claude/project-thread-g02bkx · #108
 - สรุป: ปั้นโมเดลทหารใหม่ให้ดูเป็นคนจริง มีหน้า ชุดสนามมีรอยยับ เสื้อเกราะ กระเป๋าแม็ก และของสวมต่างกันตามคลาส ปืนในมือปั้นใหม่ทุกประเภท และทำโมเดลดาวใหม่ตามแบบตัวละคร ท่าทางเดิมใช้ได้ครบ
 
 ## What changed
