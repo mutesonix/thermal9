@@ -1,7 +1,7 @@
 # Sharper thermal picture: grain, detail, body outlines
 - Date: 2026-12-25
 - Agent: claude
-- Branch / PR: claude/project-thread-i5trqi · #105
+- Branch / PR: claude/project-thread-i5trqi
 - สรุป: ภาพกล้องความร้อน (WHOT/BHOT) คมขึ้น เห็นรอยแตกบนถนนและรายละเอียดรถ มีเม็ดนอยส์แบบเซนเซอร์จริง และตัวละครมีขอบสว่างอ่านง่ายขึ้น
 
 ## What changed
