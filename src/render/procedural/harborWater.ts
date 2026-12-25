@@ -1,6 +1,8 @@
 // HARBOUR WATER (Tawan, 2026-12-24: foam, and water that moves in a rhythm). A flat sheet; swell, chop, foam and
 // the surge along the quay are all worked out in the shader from the distance to whatever stands in the water.
 import * as THREE from 'three';
+import { WATER_RINGS_GLSL } from '../fx/waterRings';
+import { WATER_RINGS } from '../fx/windField';
 import { THERMAL_FLASH, THERMAL_HAZE, type DualMaterialPair, type MaterialRegistry } from '../thermalShaders';
 
 /** something the water breaks on: centre, half size, yaw; `bow` tapers its +z end like a hull */
@@ -23,6 +25,7 @@ const WATER = /* glsl */ `
   uniform float uSea;
   uniform vec4 uShore[${MAX}];
   uniform vec3 uShoreTurn[${MAX}]; // cos, sin, bow
+  ${WATER_RINGS_GLSL}
 
   float seaHash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -61,6 +64,9 @@ const WATER = /* glsl */ `
   vec4 seaAt(vec2 p) {
     float h = seaHeight(p);
     vec2 slope = vec2(seaHeight(p + vec2(0.22, 0.0)) - h, seaHeight(p + vec2(0.0, 0.22)) - h) / 0.22;
+    vec4 wave = waterRings(p); // a blast or a hit
+    h += wave.x * 0.9;
+    slope += wave.yz * 1.3;
     float d = seaShore(p);
     // foam is a net of bubbles: the thin lines between drifting cells
     vec2 fp = p + 0.35 * slope + vec2(uSea * 0.10, uSea * 0.05);
@@ -77,7 +83,8 @@ const WATER = /* glsl */ `
     float wash = smoothstep(0.62, 0.95, run) * exp(-max(d, 0.0) * 0.2) * net;
     // whitecaps where the swell stands highest
     float cap = smoothstep(0.35, 0.8, h) * net * smoothstep(0.42, 0.62, seaNoise(p * 0.21 + uSea * 0.07));
-    return vec4(clamp(edge + wash * 0.85 + cap * 0.7, 0.0, 1.0), h, slope);
+    float churn = smoothstep(0.15, 0.7, wave.x) * (0.4 + 0.6 * net) + clamp(wave.w * 1.3, 0.0, 1.0) * mix(net, 1.0, 0.4 * wave.w);
+    return vec4(clamp(edge + wash * 0.85 + cap * 0.7 + churn, 0.0, 1.0), h, slope);
   }
 `;
 
@@ -85,6 +92,7 @@ const WATER = /* glsl */ `
 export function buildWater(reg: MaterialRegistry, sheets: number[][], shores: Shore[], y: number) {
   const uniforms = {
     uSea: { value: 0 },
+    uRing: WATER_RINGS,
     uShore: { value: Array.from({ length: MAX }, (_, i) => (shores[i] ? new THREE.Vector4(shores[i].x, shores[i].z, shores[i].hx, shores[i].hz) : new THREE.Vector4())) },
     uShoreTurn: { value: Array.from({ length: MAX }, (_, i) => new THREE.Vector3(Math.cos(shores[i]?.yaw ?? 0), Math.sin(shores[i]?.yaw ?? 0), shores[i]?.bow ? 1 : 0)) },
   };
@@ -109,7 +117,7 @@ export function buildWater(reg: MaterialRegistry, sheets: number[][], shores: Sh
         vec3 v = normalize(cameraPosition - vWorldPos);
         // seen square on, water shows its own warmth; at a slant it mirrors the cold sky
         float facing = max(dot(n, v), 0.0);
-        float heat = uTemp + (facing - 0.55) * 0.34 + s.y * 0.035;
+        float heat = uTemp + (facing - 0.55) * 0.34 + s.y * 0.035 - 0.1 * pow(1.0 - facing, 5.0); // Schlick's fresnel
         heat = mix(heat, 0.49, s.x * 0.85);
         heat = ${BLACK} + (heat - ${BLACK}) * ${BRIGHT.toFixed(2)};
         for (int i = 0; i < 4; i++) {

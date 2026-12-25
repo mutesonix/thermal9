@@ -1,4 +1,4 @@
-import type { ExplosionPreset, ExplosionVariant, FireKind, FirePreset, SmokePreset } from '../render/fx/fxPresets';
+import type { AirPreset, ExplosionPreset, ExplosionVariant, FireKind, FirePreset, SmokePreset } from '../render/fx/fxPresets';
 
 /** One slider or colour picker in the FX Editor. Numbers are multipliers: 1 = the shipped look. */
 export interface Field<T> {
@@ -58,6 +58,14 @@ export const FIRE_FIELDS: Field<FirePreset>[] = [
   { key: 'smokeRise', label: 'ควันลอยสูง', min: 0, max: 3 },
   { key: 'smokeColor', label: 'สีควัน (NVG / CCTV)', color: true },
   { key: 'smokeColorThermal', label: 'เฉดควัน (FLIR)', color: true },
+];
+
+export const AIR_FIELDS: Field<AirPreset>[] = [
+  { key: 'wind', label: 'ความแรงลม', min: 0, max: 4 },
+  { key: 'turbulence', label: 'ลมหมุนวน (curl noise)', min: 0, max: 4 },
+  { key: 'blast', label: 'แรงดันระเบิดผลักควัน / ไฟ', min: 0, max: 3 },
+  { key: 'scatter', label: 'แสงไฟเรืองในควัน', min: 0, max: 3 },
+  { key: 'shafts', label: 'ลำแสงรอบไฟ', min: 0, max: 3 },
 ];
 
 export const SMOKE_FIELDS: Field<SmokePreset>[] = [

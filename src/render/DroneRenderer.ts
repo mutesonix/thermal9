@@ -49,6 +49,10 @@ import { FX, hex } from './fx/fxPresets';
 import { buildArenaMeshes, buildCivilianRig, type ArenaMeshes } from './procedural/arenaMesh';
 import { createMission0Decor, type Mission0Decor } from './procedural/mission0Decor';
 import { rotorWash } from './fx/rotorWash';
+import { airLight } from './fx/airLight';
+import { AirPass, BlastFronts } from './fx/airPass';
+import { PuffMaterial } from './fx/puffMaterial';
+import { windField } from './fx/windField';
 import { createWispySmokeTextures } from './fx/wispSmoke';
 import { ThrownNades } from './fx/thrownNades';
 import { THROW_TOTAL, throwClipTime, throwGunShift } from '../game/throwTiming';
@@ -162,6 +166,8 @@ interface SmokePuff {
   /** steady wind push, m/s² (smoke that leans off and drifts as it climbs) */
   windX?: number;
   windZ?: number;
+  /** m/s it keeps climbing on its own warmth, until it has cooled */
+  rise: number;
 }
 
 /** extra options for a smoke puff */
@@ -178,14 +184,11 @@ interface PuffOpts {
   aspect?: number;
 }
 
-interface ShockRing {
-  mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
-  life: number;
-  maxLife: number;
-  startScale: number;
-  endScale: number;
-}
+// colours of the light that scatters in smoke (fx/airLight.ts)
+const GLOW_BLAST = [1, 0.6, 0.26] as const;
+const GLOW_FIRE = [1, 0.43, 0.13] as const;
+const GLOW_FLARE = [1, 0.16, 0.08] as const;
+const GLOW_MUZZLE = [1, 0.78, 0.45] as const;
 
 // ============================================================================
 // PROCEDURAL CANVAS ALPHA TEXTURES (Organic Blood, Smoke, Craters, Footprints)
@@ -397,7 +400,9 @@ export class DroneRenderer {
   private smokePuffs: SmokePuff[] = [];
   private washTmp = new THREE.Vector3();
   private decals: CoolingDecal[] = [];
-  private shockRings: ShockRing[] = [];
+  private blastFronts!: BlastFronts;
+  private thermalAir!: AirPass;
+  private nvgAir!: AirPass;
 
   // Procedural textures
   /** torn, uneven puffs for smoke that should curl and drift (fx/wispSmoke.ts) */
@@ -680,6 +685,7 @@ export class DroneRenderer {
       }
     }
     this.fireballs = new FireballSystem(this.scene);
+    this.blastFronts = new BlastFronts(this.scene);
     this.smokeTrails = new SmokeTrailSystem(this.scene);
     this.venom = new VenomStreamSystem(this.scene);
     this.thrown = new ThrownNades(this.scene, this.reg);
@@ -800,6 +806,8 @@ export class DroneRenderer {
     // Filmic depth of field: the look point is sharp, the near wall edge and the far avenue melt into bokeh
     this.thermalDof = new FilmicDofPass(thermalScene, this.camera, 640, 512);
     this.thermalComposer.addPass(this.thermalDof);
+    this.thermalAir = new AirPass(this.camera, LITE_RENDER || IS_PHONE);
+    this.thermalComposer.addPass(this.thermalAir);
     // Drone-video persistence: hot movers leave a faint, fast-fading smear (applied to the heat image,
     // before the palette / grain pass, so the sensor noise itself stays crisp)
     this.thermalComposer.addPass(new AfterimagePass(MOTION_TRAIL_DAMP));
@@ -826,6 +834,8 @@ export class DroneRenderer {
     }
     this.nvgDof = new FilmicDofPass(nvgScene, this.camera, 640, 512);
     this.nvgComposer.addPass(this.nvgDof);
+    this.nvgAir = new AirPass(this.camera, LITE_RENDER || IS_PHONE);
+    this.nvgComposer.addPass(this.nvgAir);
     this.nvgBloomPass = new UnrealBloomPass(
       new THREE.Vector2(320, 256),
       0.62,
@@ -1236,7 +1246,7 @@ export class DroneRenderer {
         this.rain!.visible = false;
         this.spawnCoolingDecal(0, -20, 1, 0.7, 0.2, 30, this.craterTex, 0, 0x14130f);
         this.spawnCoolingCorpse(0, -20, 1, 0, 1, false);
-        const swatches = materialSwatches([...collectMaterials(this), ...(this.fobField?.materials ?? []), new THREE.SpriteMaterial({ map: this.wispTex[0], transparent: true, depthWrite: false })]);
+        const swatches = materialSwatches([...collectMaterials(this), ...(this.fobField?.materials ?? []), new PuffMaterial({ map: this.wispTex[0], transparent: true, depthWrite: false })]);
         dropSwatches = swatches.dispose;
         bench.add(swatches.group);
         scene.add(bench);
@@ -1250,6 +1260,9 @@ export class DroneRenderer {
         }
         // let them burn out (at 20 fps of game time) so nothing is left on the field
         for (let i = 0; i < 400; i++) this.syncParticlesAndDecals(0.05);
+        this.blastFronts.clear();
+        windField.clear();
+        airLight.clear();
       });
       // the rest is drawn together with the field: infected and effects need their shaders under those lights too
       await step('mission 0 shaders', async () => {
@@ -1295,6 +1308,7 @@ export class DroneRenderer {
     const r = this.renderer;
     const comp = mode === 'nvg' ? this.nvgComposer : this.thermalComposer;
     this.applyOpticState(mode);
+    this.thermalAir.enabled = this.nvgAir.enabled = true; // off when nothing burns, but it has to link now
     await withEverythingVisible(this.scene, async () => {
       // link in parallel first (the page stays alive), against the buffer the real frames are drawn into
       const prev = r.getRenderTarget();
@@ -1756,6 +1770,7 @@ export class DroneRenderer {
     this.syncParticlesAndDecals(realDt);
     this.syncTacticalOverlays(realDt);
     this.updateCameraAndSensors(realDt);
+    (this.currentOptic === 'nvg' ? this.nvgAir : this.thermalAir).update(this.elapsed, this.blastFronts.live, this.currentOptic !== 'nvg');
 
     if (this.isSoftwareGl) {
       this.renderer.render(this.scene, this.camera);
@@ -1787,6 +1802,7 @@ export class DroneRenderer {
     const dx = ev.dirX ?? 0;
     const dz = ev.dirZ ?? -1;
     const heavy = !!ev.heavy;
+    windField.ring(ev.x, ev.z, heavy ? 0.16 : 0.07); // a small ring if there is water here
     const k = heavy ? 1.6 : 1;
     const hard = site.get(ev.x, ev.z) >= Cell.Path;
     const budget = () => this.particles.length < 260;
@@ -1927,6 +1943,7 @@ export class DroneRenderer {
       slot.light.position.set(f.x, f.y, f.z);
       slot.light.distance = f.y + reach * 1.6;
       slot.light.intensity = isNvg ? (cctv ? 380 : 160) * Math.pow(1 + f.y * 0.2, 1.05) * k : 0;
+      airLight.steady(f.x, f.y, f.z, 9, 0.7 * k, GLOW_FLARE);
       slot.sprite.visible = true;
       slot.sprite.position.set(f.x, f.y, f.z);
       const s = climbing ? 1.4 : (isNvg ? 3.2 : 2.2) * (0.85 + 0.25 * flick) * Math.max(0.35, pop * gutter);
@@ -2019,6 +2036,10 @@ export class DroneRenderer {
 
     // fire lights: the three biggest fires light their surroundings with a nervous orange flicker
     const ranked = [...fires].sort((a, b) => b.r * Math.min(1, b.life / 2.5) - a.r * Math.min(1, a.life / 2.5));
+    for (const f of ranked.slice(0, 3)) {
+      const flick = 0.85 + Math.random() * 0.12 + Math.sin(this.elapsed * 11 + f.id) * 0.06;
+      airLight.steady(f.x, (f.y ?? 0) + 1.2, f.z, f.r * 2.6 + 5, 0.95 * Math.min(1, f.life / 2.5) * flick * FX.fire[f.kind].light, GLOW_FIRE);
+    }
     this.fireLights.forEach((l, i) => {
       const f = ranked[i];
       if (!f || !isNvg) {
@@ -2132,6 +2153,16 @@ export class DroneRenderer {
     if (P.flash > 0) {
       this.spawnBlastLight(ev.x, ev.z, (heavy ? 260 : 170) * k * P.flash, variant === 'thermo' ? 0.9 : 0.45);
       this.spawnMuzzlePointLight(ev.x, 2.8, ev.z, Math.max(60, (heavy ? 115 : 75) * P.flash), 0.2);
+    }
+
+    // the air: a pressure front that shoves smoke, fire, fog and paper, bends the picture and rings the water
+    const punch = variant === 'thermo' ? 1.35 : variant === 'grenade' ? 0.65 : heavy ? 1.1 : 0.9;
+    windField.blast(ev.x, 0.5, ev.z, radius, punch);
+    if (P.shockwave > 0) this.blastFronts.add(ev.x, ev.z, radius * P.shockwave, punch * P.shockwave);
+    // the flash lights the smoke from inside, then the burning cloud glows on for a moment
+    if (P.flash > 0) {
+      airLight.flash(ev.x, 2.2, ev.z, radius * 4.5, 0.4 * k * P.flash, variant === 'thermo' ? 0.9 : 0.4, GLOW_BLAST);
+      airLight.flash(ev.x, 1.6, ev.z, radius * 3.6, 1.3 * k * P.flash, variant === 'thermo' ? 4.5 : variant === 'grenade' ? 1 : 3, GLOW_FIRE, true);
     }
 
     // 2. volumetric fireball + smoke column + ground skirt (noise-displaced spheres that cool into smoke)
@@ -2252,15 +2283,7 @@ export class DroneRenderer {
       });
     }
 
-    // 7. shockwave ring + scorch (thermobaric: a long-burning heat pool that cools over a minute)
-    // (a thin, faint, fast ring: the old bright donut read as a flat UI decal)
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.68, side: THREE.DoubleSide, depthWrite: false });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.93, 1.0, 48), mat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(ev.x, 0.12, ev.z);
-    this.scene.add(ring);
-    if (P.shockwave > 0) this.shockRings.push({ mesh: ring, mat, life: 0.18, maxLife: 0.18, startScale: radius * 0.3 * P.shockwave, endScale: radius * 1.6 * k * P.shockwave });
-    else this.scene.remove(ring);
+    // 7. scorch (thermobaric: a long-burning heat pool that cools over a minute)
     if (P.scorch > 0) this.spawnCoolingDecal(ev.x, ev.z, radius * (variant === 'grenade' ? 0.35 : 0.45) * P.scorch, 0.7, 0.2, 30, this.craterTex, Math.random() * Math.PI * 2, 0x14130f);
     if (variant === 'thermo' && P.scorch > 0) {
       this.spawnCoolingDecal(ev.x, ev.z, radius * 0.55 * P.scorch, 0.95, 0.3, 45, this.craterTex, Math.random() * Math.PI * 2, 0x24301f);
@@ -2282,12 +2305,13 @@ export class DroneRenderer {
         cap
       );
     const ring = (count: number, spd: [number, number], r1: number, heat: number, life: number, pal = dust, delay = 0) => {
-      const n = Math.max(0, Math.round(count * P.dust));
+      // wide, thin and overlapping, thrown to uneven distances: one bank, not a ring of balls
+      const n = Math.max(0, Math.round(count * 1.4 * P.dust));
       for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + rnd(-0.3, 0.3);
-        const v = rnd(spd[0], spd[1]);
+        const a = (i / n) * Math.PI * 2 + rnd(-0.5, 0.5);
+        const v = rnd(spd[0], spd[1]) * rnd(0.35, 1);
         add({ x: x + Math.cos(a) * R * 0.15, y: 0.35, z: z + Math.sin(a) * R * 0.15, vx: Math.cos(a) * v, vy: rnd(0.2, 0.8), vz: Math.sin(a) * v,
-          r0: R * 0.08, r1: r1 * rnd(0.8, 1.15), grow: 0.35, spread: 0.25, heat, life: life * rnd(0.85, 1.2), opacity: 0.8, sy: 0.55, delay }, pal);
+          r0: R * 0.1, r1: r1 * rnd(0.9, 1.55), grow: rnd(0.35, 0.6), spread: 0.35, heat, life: life * rnd(0.75, 1.3), opacity: 0.8, sy: rnd(0.45, 0.72), delay, low: true }, pal);
       }
     };
     const column = (n: number, r1: number, vy: [number, number], life: number, heat: number) => {
@@ -2317,7 +2341,7 @@ export class DroneRenderer {
         const pz = z + Math.sin(a) * d;
         const delay = 0.12 + i * rnd(0.06, 0.11);
         add({ x: px, y: 0.5, z: pz, vx: 0, vy: 1.4, vz: 0, r0: 0.2, r1: R * rnd(0.16, 0.22), grow: 0.08, spread: 0.25, heat: 0.3, life: rnd(3, 4.5), opacity: 0.95, buoy: 1.2, delay });
-        if (i % 2 === 0) add({ x: px, y: 0.4, z: pz, vx: rnd(-1, 1), vy: 0.4, vz: rnd(-1, 1), r0: 0.2, r1: R * 0.24, grow: 0.4, spread: 0.3, heat: 0, life: 5, opacity: 0.7, sy: 0.6, delay: delay + 0.05 }, dust);
+        if (i % 2 === 0) add({ x: px, y: 0.4, z: pz, vx: rnd(-1, 1), vy: 0.4, vz: rnd(-1, 1), r0: 0.2, r1: R * 0.24, grow: 0.4, spread: 0.3, heat: 0, life: 5, opacity: 0.7, sy: 0.55, delay: delay + 0.05, low: true }, dust);
       }
       column(lite ? 1 : 2, R * 0.3, [2, 4], 6, 0.2);
       return;
@@ -2344,6 +2368,7 @@ export class DroneRenderer {
   }
 
   private spawnMuzzlePointLight(x: number, y: number, z: number, intensity: number, life: number) {
+    if (intensity < 60) airLight.flash(x, y, z, 6, 0.5, Math.max(0.05, life), GLOW_MUZZLE);
     if (intensity < 60) this.pushThermalFlash(x, y + 0.4, z, Math.min(0.55, intensity / 40), Math.max(0.06, life));
     if (this.currentOptic !== 'nvg') return;
     let slot = this.muzzleLightPool.find((p) => p.life <= 0);
@@ -2389,7 +2414,7 @@ export class DroneRenderer {
       sprite.rotation.set(-Math.PI / 2, 0, opts.rot ?? 0);
       sprite.scale.set(startScale * (opts.aspect ?? 1), startScale, 1);
     } else {
-      mat = new THREE.SpriteMaterial({ map: opts.map, color: colorHex, transparent: true, opacity: baseOpacity, depthWrite: false, rotation: opts?.rot ?? 0 });
+      mat = new PuffMaterial({ map: opts.map, color: colorHex, transparent: true, opacity: baseOpacity, depthWrite: false, rotation: opts?.rot ?? 0 });
       sprite = new THREE.Sprite(mat);
       sprite.scale.set(startScale, startScale, 1);
     }
@@ -2411,6 +2436,7 @@ export class DroneRenderer {
       spin: opts?.spin,
       windX: opts?.windX,
       windZ: opts?.windZ,
+      rise: Math.max(0, Math.min(1.6, vy * 0.4)),
     });
   }
 
@@ -3427,9 +3453,13 @@ export class DroneRenderer {
   }
 
   private syncParticlesAndDecals(dt: number) {
+    windField.update(dt);
+    airLight.begin(dt);
     this.updateBlastLight(dt);
     this.syncFlares(dt);
     this.syncFires(dt);
+    airLight.end(this.currentOptic !== 'nvg');
+    this.blastFronts.update(dt, this.currentOptic === 'nvg' ? 0xd8cfc0 : 0xffffff);
     this.fireballs.update(dt);
     this.smokeTrails.update(dt, this.camera, this.currentOptic === 'nvg');
     this.updateThermalFlash(dt);
@@ -3504,27 +3534,31 @@ export class DroneRenderer {
       s.sprite.position.x += s.vx * dt;
       s.sprite.position.y += s.vy * dt;
       s.sprite.position.z += s.vz * dt;
-      s.vx *= Math.pow(0.95, dt * 60);
-      s.vy *= Math.pow(0.97, dt * 60);
-      s.vz *= Math.pow(0.95, dt * 60);
+      // drag pulls smoke toward the speed of the air round it (fx/windField.ts): breeze, eddies, rotor, blasts
+      const at = s.sprite.position;
+      const w = windField.sample(at.x, at.y, at.z, this.washTmp);
+      const drag = 1 - Math.pow(0.95, dt * 60);
+      s.vx += (w.x - s.vx) * drag;
+      s.vy += (w.y + s.rise * (1 - t) - s.vy) * (1 - Math.pow(0.97, dt * 60));
+      s.vz += (w.z - s.vz) * drag;
+      if (at.y < 0.15 && !s.flat) at.y = 0.15;
+      if (s.flat) at.y = THREE.MathUtils.clamp(at.y, 0.08, 0.6);
       if (s.windX) s.vx += s.windX * dt;
       if (s.windZ) s.vz += s.windZ * dt;
       if (s.spin) {
-        if (s.flat) s.sprite.rotation.z += s.spin * dt;
-        else (s.mat as THREE.SpriteMaterial).rotation += s.spin * dt;
+        // it turns while it is young and swirling, then only drifts
+        const turn = s.spin * (1 - t) * (1 - t) * dt;
+        if (s.flat) s.sprite.rotation.z += turn;
+        else (s.mat as THREE.SpriteMaterial).rotation += turn;
       }
-      // a helicopter's downwash pushes smoke, dust and flare smoke about (fx/rotorWash.ts)
-      if (rotorWash.active) {
-        const w = rotorWash.sample(s.sprite.position.x, s.sprite.position.y, s.sprite.position.z, this.washTmp);
-        const k = Math.min(1, 2.6 * dt);
-        s.vx += (w.x - s.vx) * k * 0.8;
-        s.vy += w.y * k * 0.5;
-        s.vz += (w.z - s.vz) * k * 0.8;
-        if (s.sprite.position.y < 0.15) s.sprite.position.y = 0.15;
-        if (s.flat) s.sprite.position.y = Math.min(s.sprite.position.y, 0.6);
+      if (s.mat instanceof PuffMaterial) {
+        s.mat.puff.x = t;
+        s.mat.puff.y = s.maxLife - s.life;
       }
       const curScale = THREE.MathUtils.lerp(s.startScale, s.endScale, Math.pow(t, 0.72));
-      s.sprite.scale.set(curScale * (s.aspect ?? 1), curScale, 1);
+      // it breathes a little, each puff in its own time
+      const breath = s.mat instanceof PuffMaterial ? 1 + 0.13 * t * Math.sin(s.mat.puff.y * 1.7 + s.mat.puff.z) : 1;
+      s.sprite.scale.set(curScale * (s.aspect ?? 1) * breath, curScale / breath, 1);
       s.mat.opacity = s.baseOpacity * (1 - t * t);
       if (s.life <= 0) {
         this.scene.remove(s.sprite);
@@ -3557,23 +3591,7 @@ export class DroneRenderer {
       }
     }
 
-    // 4. Fast blast shockwave rings
-    for (let i = this.shockRings.length - 1; i >= 0; i--) {
-      const r = this.shockRings[i];
-      r.life -= dt;
-      const t = 1 - Math.max(0, r.life / r.maxLife);
-      const sc = THREE.MathUtils.lerp(r.startScale, r.endScale, Math.pow(t, 0.55));
-      r.mesh.scale.set(sc, sc, 1);
-      r.mat.opacity = 0.32 * (1 - t);
-      if (r.life <= 0) {
-        this.scene.remove(r.mesh);
-        r.mesh.geometry.dispose();
-        r.mat.dispose();
-        this.shockRings.splice(i, 1);
-      }
-    }
-
-    // 5. Decay pooled NVG lights
+    // 4. Decay pooled NVG lights
     for (const slot of this.muzzleLightPool) {
       if (slot.life > 0) {
         slot.life -= dt;
@@ -3890,6 +3908,10 @@ export class DroneRenderer {
     window.removeEventListener('keyup', this.onKeyUpBound);
     dom.removeEventListener('webglcontextlost', this.onContextLostBound);
     for (const t of this.wispTex) t.dispose();
+    for (const p of [this.thermalAir, this.nvgAir]) p.dispose();
+    this.blastFronts.dispose();
+    windField.clear();
+    airLight.clear();
     this.bloodSplatterTextures.forEach((t) => t.dispose());
     this.craterTex.dispose();
     this.footprintTex.dispose();

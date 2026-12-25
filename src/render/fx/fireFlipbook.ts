@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { NOISE_GLSL } from './noiseGlsl';
+import { windField } from './windField';
 
 /**
  * Round 27 (Tawan): real filmed fire. Each atlas is 32 frames (8x4) cut from Tawan's fire clips and
@@ -11,6 +13,8 @@ const VERT = /* glsl */ `
 attribute vec3 iPos;
 attribute vec2 iSize;
 attribute vec3 iAnim; // phase, rate (frames/s), alpha
+attribute vec3 iLean; // m the tip is blown over (x, z), wind strength 0..1
+varying vec3 vWind; // phase, wind strength, height of the flame
 varying vec2 vUv;
 varying float vFrame;
 varying float vAlpha;
@@ -22,6 +26,9 @@ void main() {
   // upright flames, leaned part-way toward the camera so they still read from a high drone angle
   vec3 up = normalize(mix(vec3(0.0, 1.0, 0.0), camUp, 0.45));
   vec3 world = iPos + right * position.x * iSize.x + up * position.y * iSize.y;
+  world.xz += iLean.xy * position.y * position.y; // the foot stays, the tip goes with the wind
+  world.y -= length(iLean.xy) * 0.35 * position.y * position.y;
+  vWind = vec3(iAnim.x, iLean.z, iSize.y);
   vUv = vec2(iSize.x < 0.0 ? 1.0 - uv.x : uv.x, uv.y);
   vFrame = mod(uTime * iAnim.y + iAnim.x * uFrames, uFrames);
   vAlpha = iAnim.z;
@@ -38,13 +45,20 @@ uniform float uGain;
 varying vec2 vUv;
 varying float vFrame;
 varying float vAlpha;
+varying vec3 vWind;
+uniform float uTime;
+${NOISE_GLSL}
+vec2 lick;
 vec3 cell(float f) {
   float c = mod(f, uGrid.x);
   float r = floor(f / uGrid.x);
-  vec2 uv = (vec2(c, uGrid.y - 1.0 - r) + clamp(vUv, 0.004, 0.996)) / uGrid;
+  vec2 uv = (vec2(c, uGrid.y - 1.0 - r) + clamp(lick, 0.004, 0.996)) / uGrid;
   return texture2D(uMap, uv).rgb;
 }
 void main() {
+  // curl noise climbs through the filmed flame, so no loop plays the same way twice; wind makes it tear more
+  vec3 q = vec3(vUv.x * 2.2, vUv.y * 2.4 - uTime * (1.5 + vWind.y * 2.0), vWind.x * 23.0 + uTime * 0.5);
+  lick = vUv + (wfCurl(q).xy * 0.07 + wfCurl(q * 2.3).xy * 0.025) * (0.6 + 1.6 * vWind.y) * smoothstep(0.02, 0.6, vUv.y);
   float f0 = floor(vFrame);
   float f1 = mod(f0 + 1.0, uFrames);
   vec3 col = mix(cell(f0), cell(f1), fract(vFrame));
@@ -64,6 +78,8 @@ export class FireFlipbook {
   private pos: Float32Array;
   private size: Float32Array;
   private anim: Float32Array;
+  private lean: Float32Array;
+  private air = new THREE.Vector3();
   private n = 0;
 
   constructor(scene: THREE.Scene, url: string, private max = 64) {
@@ -76,9 +92,11 @@ export class FireFlipbook {
     this.pos = new Float32Array(max * 3);
     this.size = new Float32Array(max * 2);
     this.anim = new Float32Array(max * 3);
+    this.lean = new Float32Array(max * 3);
     this.geo.setAttribute('iPos', new THREE.InstancedBufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('iSize', new THREE.InstancedBufferAttribute(this.size, 2).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('iAnim', new THREE.InstancedBufferAttribute(this.anim, 3).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('iLean', new THREE.InstancedBufferAttribute(this.lean, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.instanceCount = 0;
     const tex = new THREE.TextureLoader().load(url);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -115,12 +133,18 @@ export class FireFlipbook {
     const i = this.n++;
     this.pos.set([x, y, z], i * 3);
     this.size.set([w, h], i * 2);
-    this.anim.set([phase, rate, alpha], i * 3);
+    // hot gas climbs at a few m/s, the wind pushes it sideways meanwhile: that ratio is how far it leans.
+    // The pressure of a blast lays it flat and all but blows it out for a moment
+    const wind = windField.sample(x, y + h * 0.6, z, this.air);
+    const v = Math.hypot(wind.x, wind.z);
+    const tip = Math.min(h * 1.1, (h * v) / (2.2 + v * 0.35)) / Math.max(v, 0.01);
+    this.lean.set([wind.x * tip, wind.z * tip, Math.min(1, v / 6)], i * 3);
+    this.anim.set([phase, rate, alpha * (1 - 0.6 * THREE.MathUtils.smoothstep(v, 5, 14))], i * 3);
   }
 
   end(time: number, mode: 0 | 1 | 2, gain: number) {
     this.geo.instanceCount = this.n;
-    for (const k of ['iPos', 'iSize', 'iAnim']) (this.geo.getAttribute(k) as THREE.InstancedBufferAttribute).needsUpdate = true;
+    for (const k of ['iPos', 'iSize', 'iAnim', 'iLean']) (this.geo.getAttribute(k) as THREE.InstancedBufferAttribute).needsUpdate = true;
     this.mat.uniforms.uTime.value = time;
     this.mat.uniforms.uMode.value = mode;
     this.mat.uniforms.uGain.value = gain;

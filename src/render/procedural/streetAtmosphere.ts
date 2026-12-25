@@ -3,6 +3,7 @@
 // and wraps round it, so a 200 m map has the same density as a small one at the same cost.
 import * as THREE from 'three';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
+import { windField } from '../fx/windField';
 import { fogBankTexture } from './mission0Decor';
 
 /** the smoke puffs a dressed map may ask the renderer for (looks in DroneRenderer.spawnDecorPuff) */
@@ -73,6 +74,7 @@ export function createAtmosphere(reg: MaterialRegistry, opts: AtmosphereOptions,
   const flyMesh = mk(new THREE.PlaneGeometry(0.21, 0.297), flyPair, FLY);
   const sheets = Array.from({ length: FLY }, (_, i) => ({ x: R() * FLY_W, y: 0.05, z: R() * FLY_W, vx: 0, vy: 0, vz: 0, rx: R() * 3, ry: R() * 3, phase: i * 1.7 }));
   const d = new THREE.Object3D();
+  const air = new THREE.Vector3();
   let columnT = 0;
   let wreckT = 0;
   let steamT = 0;
@@ -91,6 +93,12 @@ export function createAtmosphere(reg: MaterialRegistry, opts: AtmosphereOptions,
         const b = banks[i];
         b.x = wrap(b.x + b.v * dt, f.x, FOG_W);
         b.z = wrap(b.z - b.v * 0.35 * dt, f.z - 12, FOG_D);
+        if (windField.pushed) {
+          // a blast or a rotor shoves the mist aside
+          windField.push(b.x, 0.6, b.z, air);
+          b.x += air.x * 0.4 * dt;
+          b.z += air.z * 0.4 * dt;
+        }
         b.rot += b.spin * dt;
         // shrink to nothing at the edge of the patch, so a bank never pops in or out on screen
         const ex = 1 - Math.abs(b.x - f.x) / (FOG_W / 2);
@@ -104,23 +112,26 @@ export function createAtmosphere(reg: MaterialRegistry, opts: AtmosphereOptions,
       }
       fogMesh.instanceMatrix.needsUpdate = true;
 
-      const gust = Math.max(0, Math.sin(elapsed * 0.45) * 1.4 + Math.sin(elapsed * 1.3) * 0.5);
       for (let i = 0; i < FLY; i++) {
         const p = sheets[i];
-        p.vx += (0.9 * gust - p.vx) * dt * 1.5;
-        p.vz += (-0.7 * gust - p.vz) * dt * 1.5;
-        p.vy += (gust > 0.9 ? 0.5 : -1.2) * dt + Math.sin(elapsed * 3 + p.phase) * 0.4 * dt;
+        // paper lies still in a lull, slides in a gust and flies when a blast or a rotor gets under it
+        windField.sample(p.x, p.y + 0.3, p.z, air);
+        const v = Math.hypot(air.x, air.z);
+        const grip = p.y > 0.05 ? 1 : THREE.MathUtils.smoothstep(v, 0.35, 0.8);
+        p.vx += (air.x * grip - p.vx) * Math.min(1, dt * 2.2);
+        p.vz += (air.z * grip - p.vz) * Math.min(1, dt * 2.2);
+        p.vy += (Math.min(9, (v - 0.75) * 1.6) + air.y - p.vy * 0.6) * dt + Math.sin(elapsed * 3 + p.phase) * 0.4 * dt;
         p.x = wrap(p.x + p.vx * dt, f.x, FLY_W);
         p.z = wrap(p.z + p.vz * dt, f.z, FLY_W);
-        p.y = Math.max(0.03, Math.min(1.8, p.y + p.vy * dt));
+        p.y = Math.max(0.03, Math.min(4, p.y + p.vy * dt));
         if (p.y <= 0.031) p.vy = Math.max(0, p.vy);
-        const air = p.y > 0.05;
-        if (air) {
+        const flying = p.y > 0.05;
+        if (flying) {
           p.rx += dt * (3 + (i % 3));
           p.ry += dt * 2.1;
         }
         d.position.set(p.x, p.y, p.z);
-        d.rotation.set(air ? p.rx : -Math.PI / 2, p.ry, air ? p.rx * 0.5 : 0);
+        d.rotation.set(flying ? p.rx : -Math.PI / 2, p.ry, flying ? p.rx * 0.5 : 0);
         d.scale.setScalar(opts.open(p.x, p.z) ? 1 : 0);
         d.updateMatrix();
         flyMesh.setMatrixAt(i, d.matrix);
