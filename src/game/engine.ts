@@ -62,6 +62,7 @@ import {
   type TurretId,
 } from '../config/fob';
 import { LITE_RENDER } from './device';
+import { CoverGrid } from './cover';
 import { BIG_NAV_R, CAR_NAV_R, NavField, NavGrid, bodyFits, buildCarNav, pushOutOfBoxes, type Alley } from './nav';
 import { SoundEngine } from './audio';
 import {
@@ -1054,6 +1055,8 @@ export class GameEngine {
   // ---------------------------------------------------------------- round 28: horde navigation
   /** scenery footprints baked by the renderer once the GLB world is in (empty = nothing to avoid) */
   public readonly nav = new NavGrid();
+  /** the FOB map's scenery that stops rounds (filled by the renderer, empty headless) */
+  public readonly cover = new CoverGrid();
   /** side alleys the horde pours out of (main map) */
   public alleys: Alley[] = [];
 
@@ -1062,6 +1065,22 @@ export class GameEngine {
     for (const q of quads) this.nav.stampQuad(q, 0.45);
     this.alleys = alleys;
     this.wireField = this.nav.active ? this.buildWireField() : null;
+  }
+
+  /** nobody on the wall (soldier with a gun, turret) has a line of fire to this body */
+  private outOfFire(e: { x: number; z: number }) {
+    let guns = 0;
+    for (const o of this.operators) {
+      if (!o.weapon || o.resting || (o.wounded && !this.sideOp)) continue;
+      if (!this.sightBlocked(o.x, o.z, e.x, e.z)) return false;
+      guns++;
+    }
+    if (!this.sideOp)
+      for (const t of this.turrets) {
+        if (!this.sightBlocked(t.x, t.z, e.x, e.z)) return false;
+        guns++;
+      }
+    return guns > 0;
   }
 
   /** main map: walking distance to the wire round all the scenery (null until the GLB world is in) */
@@ -1193,10 +1212,15 @@ export class GameEngine {
     return first;
   }
 
-  /** side ops: a building stands between these two (whoever is at arm's length can always be shot) */
+  /** where scenery first stops a round on this line (0..1), or null: side-op footprints, or the FOB map's cover */
+  private roundStop(x0: number, z0: number, x1: number, z1: number) {
+    if (this.mission0) return null;
+    return this.sideOp ? this.wallHit(x0, z0, x1, z1) : this.cover.hit(x0, z0, x1, z1);
+  }
+
+  /** something big stands between these two (whoever is at arm's length can always be shot) */
   private sightBlocked(x0: number, z0: number, x1: number, z1: number) {
-    if (!this.sideOp || this.mission0 || Math.hypot(x1 - x0, z1 - z0) < 4) return false;
-    return this.wallHit(x0, z0, x1, z1) !== null;
+    return Math.hypot(x1 - x0, z1 - z0) >= 4 && this.roundStop(x0, z0, x1, z1) !== null;
   }
 
   private navGridFor(e: EnemyEntity) {
@@ -2909,7 +2933,7 @@ export class GameEngine {
 
       // a fuel drum the player points at comes before anything around it
       const drum = this.markedDrum();
-      if (drum && Math.hypot(drum.x - op.x, drum.z - op.z) <= rangeCap) {
+      if (drum && Math.hypot(drum.x - op.x, drum.z - op.z) <= rangeCap && !this.sightBlocked(op.x, op.z, drum.x, drum.z)) {
         this.shootDrum(op, stats, drum, dt);
         continue;
       }
@@ -3190,8 +3214,8 @@ export class GameEngine {
       b.z += b.vz * dt;
       b.traveled += b.speed * dt;
 
-      // side ops: a round stops at the wall it meets
-      const wall = this.sideOp && !this.mission0 ? this.wallHit(prevX, prevZ, b.x, b.z) : null;
+      // a round stops at the wall, container or lorry it meets
+      const wall = this.roundStop(prevX, prevZ, b.x, b.z);
       if (wall !== null) {
         b.x = prevX + (b.x - prevX) * wall;
         b.z = prevZ + (b.z - prevZ) * wall;
@@ -3678,7 +3702,7 @@ export class GameEngine {
 
       // Spitter ranged acid attack at <= 28m
       const spitDist = this.sideOp ? this.nearestTeamDist(e.x, e.z) : Math.abs(e.z - lineZ);
-      if (e.type === 'SPIT' && spitDist <= (def.spitRange ?? 28) && !(this.sideOp && ((e.route && e.route.length) || this.operators.every((o) => this.sightBlocked(e.x, e.z, o.x, o.z))))) {
+      if (e.type === 'SPIT' && spitDist <= (def.spitRange ?? 28) && !(this.sideOp && ((e.route && e.route.length) || this.operators.every((o) => this.sightBlocked(e.x, e.z, o.x, o.z)))) && (this.sideOp || !this.outOfFire(e))) {
         e.spitCd -= dt;
         if (e.spitCd <= 0) {
           e.spitCd = def.spitInterval ?? 3.0;
@@ -3720,7 +3744,8 @@ export class GameEngine {
       const stopDist = e.rear
         ? lineZ + 1.3 + e.radius + (e.type === 'SPIT' ? spitStand * 0.5 : 0)
         : e.type === 'SPIT'
-        ? lineZ - spitStand
+        ? // behind a container it can neither spit nor be shot: it comes on until it is in the open
+          lineZ - (e.z > lineZ - spitStand - 1 && this.outOfFire(e) ? spitStand * 0.4 : spitStand)
         : stopZ - e.radius;
       const stillClosing = e.rear ? e.z > stopDist : e.z < stopDist;
 
@@ -4260,7 +4285,7 @@ export class GameEngine {
         if (d > def.range) continue;
         // heavy turrets prefer the big ones, the sentry takes whatever is closest
         const score = t.type === 'SENTRY' ? d : d - e.maxHp * 0.05;
-        if (score < best) {
+        if (score < best && !this.sightBlocked(t.x, t.z, e.x, e.z)) {
           best = score;
           target = e;
         }

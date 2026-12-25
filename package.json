@@ -13,6 +13,7 @@
     "tauri": "tauri",
     "check:maps": "tsx scripts/check-citygen.ts",
     "check:nav": "tsx scripts/check-zombie-nav.ts",
+    "check:cover": "tsx scripts/check-cover.ts",
     "check:sideops": "tsx scripts/check-sideops.ts",
     "check:medic": "tsx scripts/check-medic.ts",
     "check:throw": "tsx scripts/check-throw.ts",
