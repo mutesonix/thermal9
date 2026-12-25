@@ -21,4 +21,4 @@ Mission 0 on `main` does not use the district kit, so it has no new signs yet. P
 trial merge of both, the signs show up there without further code. The mall names in `mission0Mall.ts` are still
 canvas drawings and could become `S.put('sg_...')`.
 
-Tested: see the pull request.
+Tested: PR #100 lists what was run.
