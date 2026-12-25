@@ -3,6 +3,7 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { glbLoader, loadOptionalGlb, pairWithOriginal } from '../glbWorld';
+import { bakedPair } from '../glbSoldier';
 import { MISSION0_MODELS } from '../../game/mission0';
 
 // ============================================================================
@@ -53,6 +54,8 @@ interface CharacterTemplate {
   template: THREE.Group;
   clips: Partial<Record<PsxClipName, THREE.AnimationClip>>;
   stdMat: THREE.MeshStandardMaterial;
+  /** our own sculpt (tools/soldiers): its material carries a baked heat picture */
+  baked: boolean;
 }
 
 const TARGET_HEIGHT = 1.72;
@@ -187,17 +190,8 @@ function loadThrowLibrary(): Promise<UalLibrary | null> {
     gltf.scene.traverse((o) => {
       if ((o as THREE.Bone).isBone) names.set(mixamoKey(o.name), o.name);
     });
-    // the file's own node transforms are the bind pose
-    const rest: [THREE.Object3D, THREE.Vector3, THREE.Quaternion, THREE.Vector3][] = [];
-    gltf.scene.traverse((o) => rest.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]));
     return {
-      toRest: () => {
-        for (const [o, p, q, s] of rest) {
-          o.position.copy(p);
-          o.quaternion.copy(q);
-          o.scale.copy(s);
-        }
-      },
+      toRest: restPose(gltf.scene),
       scene: gltf.scene,
       mixer: new THREE.AnimationMixer(gltf.scene),
       tPose: null,
@@ -206,6 +200,19 @@ function loadThrowLibrary(): Promise<UalLibrary | null> {
     };
   });
   return throwPromise;
+}
+
+/** the file's own node transforms are the bind pose: remembers them and puts them back */
+function restPose(root: THREE.Object3D) {
+  const rest: [THREE.Object3D, THREE.Vector3, THREE.Quaternion, THREE.Vector3][] = [];
+  root.traverse((o) => rest.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]));
+  return () => {
+    for (const [o, p, q, s] of rest) {
+      o.position.copy(p);
+      o.quaternion.copy(q);
+      o.scale.copy(s);
+    }
+  };
 }
 
 /** pose the UAL source rig with `clip` at time `t` (null = T-pose) */
@@ -239,11 +246,13 @@ function facingYaw(left: THREE.Object3D, right: THREE.Object3D) {
 /**
  * Bake the UAL clips onto the Mixamo-rigged `wrapper` (its first child is the FBX root). Turns the
  * wrapper so the model faces +Z like the source rig, and returns clips keyed on the target bone names.
+ * `toRest`: how to put the model back in its bind pose (a compressed GLB can't use Skeleton.pose()).
  */
-function bakeClips(wrapper: THREE.Group, ual: UalLibrary): Partial<Record<PsxClipName, THREE.AnimationClip>> {
+function bakeClips(wrapper: THREE.Group, ual: UalLibrary, toRest?: () => void): Partial<Record<PsxClipName, THREE.AnimationClip>> {
   const skinned = findSkinned(wrapper);
   if (!skinned) return {};
-  skinned.skeleton.pose();
+  const pose = toRest ?? (() => skinned.skeleton.pose());
+  pose();
 
   // --- match facing: the UAL mannequin looks down +Z
   poseSource(ual, null, 0);
@@ -370,7 +379,7 @@ function bakeClips(wrapper: THREE.Group, ual: UalLibrary): Partial<Record<PsxCli
       hipsWorld[f].y -= dy;
       hipsWorld[f].applyMatrix4(hipsParentInv).toArray(hv, f * 3);
     }
-    skinned.skeleton.pose();
+    pose();
     for (const b of ordered) b.quaternion.copy(restLocal.get(b)!);
     const tracks: THREE.KeyframeTrack[] = [];
     for (const b of ordered) tracks.push(new THREE.QuaternionKeyframeTrack(`${b.name}.quaternion`, times, qv.get(b)!));
@@ -378,14 +387,46 @@ function bakeClips(wrapper: THREE.Group, ual: UalLibrary): Partial<Record<PsxCli
     out[key] = new THREE.AnimationClip(`psx_${key}`, clip.duration, tracks);
   }
   ual.mixer.stopAllAction();
-  skinned.skeleton.pose();
+  pose();
   return out;
+}
+
+/** stands the model on the floor at TARGET_HEIGHT */
+function fitTemplate(wrapper: THREE.Group) {
+  wrapper.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(wrapper, true);
+  const size = box.getSize(new THREE.Vector3());
+  const scale = TARGET_HEIGHT / Math.max(0.01, size.y);
+  const center = box.getCenter(new THREE.Vector3());
+  const template = new THREE.Group();
+  const scaler = new THREE.Group();
+  scaler.scale.setScalar(scale);
+  scaler.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+  scaler.add(wrapper);
+  template.add(scaler);
+  return template;
+}
+
+/** One of our own sculpts from models/src (Dao); without the file the closest PSX model stands in */
+async function loadSculpt(file: string): Promise<CharacterTemplate | null> {
+  const [ual, gltf] = await Promise.all([loadUalLibrary(), loadOptionalGlb(file)]);
+  const skinned = gltf && findSkinned(gltf.scene);
+  if (!skinned) return loadCharacterTemplate('Character_Female_08.fbx', 'Character_Female_08.png');
+  const wrapper = new THREE.Group();
+  wrapper.add(gltf.scene);
+  const clips = ual ? bakeClips(wrapper, ual, restPose(gltf.scene)) : {};
+  return { template: fitTemplate(wrapper), clips, stdMat: skinned.material as THREE.MeshStandardMaterial, baked: true };
 }
 
 function loadCharacterTemplate(fbxFile: string, texFile: string): Promise<CharacterTemplate | null> {
   const cacheKey = `${fbxFile}|${texFile}`;
   const existing = templatePromises.get(cacheKey);
   if (existing) return existing;
+  if (fbxFile.endsWith('.glb')) {
+    const own = loadSculpt(fbxFile);
+    templatePromises.set(cacheKey, own);
+    return own;
+  }
 
   const p = Promise.all([
     loadUalLibrary(),
@@ -413,19 +454,7 @@ function loadCharacterTemplate(fbxFile: string, texFile: string): Promise<Charac
     wrapper.add(fbx);
     const clips = { ...(ual ? bakeClips(wrapper, ual) : {}), ...(toss ? bakeClips(wrapper, toss) : {}) };
     const stdMat = new THREE.MeshStandardMaterial({ map: tex ?? undefined, color: tex ? 0xffffff : 0xc8c0b8, roughness: 0.72, metalness: 0.04 });
-
-    wrapper.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(wrapper, true);
-    const size = box.getSize(new THREE.Vector3());
-    const scale = TARGET_HEIGHT / Math.max(0.01, size.y);
-    const center = box.getCenter(new THREE.Vector3());
-    const template = new THREE.Group();
-    const scaler = new THREE.Group();
-    scaler.scale.setScalar(scale);
-    scaler.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
-    scaler.add(wrapper);
-    template.add(scaler);
-    return { template, clips, stdMat };
+    return { template: fitTemplate(wrapper), clips, stdMat, baked: false };
   });
 
   templatePromises.set(cacheKey, p);
@@ -556,13 +585,14 @@ export function spawnPsxHuman(
       armR: b('rightarm'), foreR: b('rightforearm'), handR: b('righthand'),
     };
     if (Object.values(parts).every(Boolean)) rig = parts as NonNullable<typeof rig>;
+    const own = tpl.baked ? bakedPair(reg, tpl.stdMat) : null;
     instance.traverse((obj) => {
       const m = obj as THREE.Mesh;
       if (!m.isMesh) return;
       m.frustumCulled = false;
       m.castShadow = true;
       m.receiveShadow = true;
-      reg.bind(m, pairWithOriginal(dualPair, tpl.stdMat, 0.28));
+      reg.bind(m, own ?? pairWithOriginal(dualPair, tpl.stdMat, 0.28));
       boundMeshes.push(m);
     });
     root.add(instance);

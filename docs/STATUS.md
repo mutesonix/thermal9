@@ -105,3 +105,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-vuytk1 (2) | claude | — | PC app uses the real models and maps (it was drawing old stand-ins); release check requires every model to load | open |
 | claude/project-thread-k2pz7p | claude | — | Large "next" button in the tutorial and dialogue, skip button for the cutscene after Mission 0 | open |
 | claude/project-thread-9u82e4 | claude | — | Rounds stop at containers, lorries, crane legs and buildings on every FOB map | open |
+| claude/project-thread-g02bkx | claude | — | New sculpted soldiers with kit by class, guns in their hands, and Dao | open |
