@@ -2305,12 +2305,13 @@ export class DroneRenderer {
         cap
       );
     const ring = (count: number, spd: [number, number], r1: number, heat: number, life: number, pal = dust, delay = 0) => {
-      const n = Math.max(0, Math.round(count * P.dust));
+      // wide, thin and overlapping, thrown to uneven distances: one bank, not a ring of balls
+      const n = Math.max(0, Math.round(count * 1.4 * P.dust));
       for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + rnd(-0.3, 0.3);
-        const v = rnd(spd[0], spd[1]);
+        const a = (i / n) * Math.PI * 2 + rnd(-0.5, 0.5);
+        const v = rnd(spd[0], spd[1]) * rnd(0.35, 1);
         add({ x: x + Math.cos(a) * R * 0.15, y: 0.35, z: z + Math.sin(a) * R * 0.15, vx: Math.cos(a) * v, vy: rnd(0.2, 0.8), vz: Math.sin(a) * v,
-          r0: R * 0.08, r1: r1 * rnd(0.8, 1.15), grow: 0.35, spread: 0.25, heat, life: life * rnd(0.85, 1.2), opacity: 0.8, sy: 0.55, delay }, pal);
+          r0: R * 0.1, r1: r1 * rnd(0.9, 1.55), grow: rnd(0.35, 0.6), spread: 0.35, heat, life: life * rnd(0.75, 1.3), opacity: 0.8, sy: rnd(0.45, 0.72), delay, low: true }, pal);
       }
     };
     const column = (n: number, r1: number, vy: [number, number], life: number, heat: number) => {
@@ -2340,7 +2341,7 @@ export class DroneRenderer {
         const pz = z + Math.sin(a) * d;
         const delay = 0.12 + i * rnd(0.06, 0.11);
         add({ x: px, y: 0.5, z: pz, vx: 0, vy: 1.4, vz: 0, r0: 0.2, r1: R * rnd(0.16, 0.22), grow: 0.08, spread: 0.25, heat: 0.3, life: rnd(3, 4.5), opacity: 0.95, buoy: 1.2, delay });
-        if (i % 2 === 0) add({ x: px, y: 0.4, z: pz, vx: rnd(-1, 1), vy: 0.4, vz: rnd(-1, 1), r0: 0.2, r1: R * 0.24, grow: 0.4, spread: 0.3, heat: 0, life: 5, opacity: 0.7, sy: 0.6, delay: delay + 0.05 }, dust);
+        if (i % 2 === 0) add({ x: px, y: 0.4, z: pz, vx: rnd(-1, 1), vy: 0.4, vz: rnd(-1, 1), r0: 0.2, r1: R * 0.24, grow: 0.4, spread: 0.3, heat: 0, life: 5, opacity: 0.7, sy: 0.55, delay: delay + 0.05, low: true }, dust);
       }
       column(lite ? 1 : 2, R * 0.3, [2, 4], 6, 0.2);
       return;
@@ -3545,15 +3546,19 @@ export class DroneRenderer {
       if (s.windX) s.vx += s.windX * dt;
       if (s.windZ) s.vz += s.windZ * dt;
       if (s.spin) {
-        if (s.flat) s.sprite.rotation.z += s.spin * dt;
-        else (s.mat as THREE.SpriteMaterial).rotation += s.spin * dt;
+        // it turns while it is young and swirling, then only drifts
+        const turn = s.spin * (1 - t) * (1 - t) * dt;
+        if (s.flat) s.sprite.rotation.z += turn;
+        else (s.mat as THREE.SpriteMaterial).rotation += turn;
       }
       if (s.mat instanceof PuffMaterial) {
         s.mat.puff.x = t;
         s.mat.puff.y = s.maxLife - s.life;
       }
       const curScale = THREE.MathUtils.lerp(s.startScale, s.endScale, Math.pow(t, 0.72));
-      s.sprite.scale.set(curScale * (s.aspect ?? 1), curScale, 1);
+      // it breathes a little, each puff in its own time
+      const breath = s.mat instanceof PuffMaterial ? 1 + 0.13 * t * Math.sin(s.mat.puff.y * 1.7 + s.mat.puff.z) : 1;
+      s.sprite.scale.set(curScale * (s.aspect ?? 1) * breath, curScale / breath, 1);
       s.mat.opacity = s.baseOpacity * (1 - t * t);
       if (s.life <= 0) {
         this.scene.remove(s.sprite);
