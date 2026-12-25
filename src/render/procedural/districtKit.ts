@@ -6,11 +6,12 @@ import * as THREE from 'three';
 import { rng, type MapTheme } from '../../game/arena';
 import { loadOptionalGlb } from '../glbWorld';
 import { addRoofDetail, skin } from './streetDetail';
+import { hoarding, signBuilding } from './signs';
 import type { DressingBuilder, Roof } from './streetDressing';
 import { bakePiece, getStreetKit, type StreetPiece, type StreetPlacement } from './streetKit';
 import { getVillageKit, weather, type HouseId, type PropId } from './villageKit';
 
-const SETS = ['modules', 'roofs', 'vehicles', 'market', 'industrial', 'harbor', 'hospital', 'downtown', 'hive'];
+const SETS = ['modules', 'roofs', 'vehicles', 'market', 'industrial', 'harbor', 'hospital', 'downtown', 'hive', 'river'];
 
 let kit: Map<string, StreetPiece> | null = null;
 let loading: Promise<Map<string, StreetPiece> | null> | null = null;
@@ -19,7 +20,7 @@ export const getDistrictKit = () => kit;
 
 export function loadDistrictKit(): Promise<Map<string, StreetPiece> | null> {
   loading ??= (async () => {
-    const files = await Promise.all(SETS.map((s) => loadOptionalGlb(`districts/${s}.glb`)));
+    const files = await Promise.all([...SETS, 'signs'].map((s) => loadOptionalGlb(`districts/${s}.glb`)));
     const out = new Map<string, StreetPiece>();
     for (const g of files) for (const o of g ? [...g.scene.children] : []) out.set(o.name, weather(bakePiece(o, new THREE.Matrix4())));
     if (out.has('shop_a') && out.has('r_slope')) kit = out;
@@ -36,6 +37,8 @@ export function districtPiece(name: string): StreetPiece | undefined {
 
 /** how strongly the painted textures show in the thermal picture, and their middle grey */
 export const DETAIL = { detail: 0.95, detailMid: 0.12 };
+/** printed signs: more contrast, or the lettering drowns in the sensor picture */
+const PRINT = { detail: 1.15, detailMid: 0.1 };
 
 export interface PutOpts {
   y?: number;
@@ -58,11 +61,13 @@ export class Stage {
     return districtPiece(name);
   }
   put(name: string, x: number, z: number, yaw = 0, o: PutOpts = {}): StreetPiece | null {
+    // every hoarding on a roof advertises something else
+    if (name === 'billboard' && this.piece('sg_bb_sky')) name = hoarding(x, z);
     const piece = this.piece(name);
     if (!piece) return null;
     // the scanned cars and lamps carry ordinary photo textures, everything modelled for Thailand the painted ones
     const own = !name.endsWith('.glb');
-    this.placed.push({ piece, x, z, yaw, temp: 0.22, ...(own ? DETAIL : { nvg: 0x454a4d }), ...o });
+    this.placed.push({ piece, x, z, yaw, temp: 0.22, ...(name.startsWith('sg_') ? PRINT : own ? DETAIL : { nvg: 0x454a4d }), ...o });
     return piece;
   }
   /** plain stretched box: [x, y centre, z, yaw, w, h, d] in one of the shared surfaces */
@@ -182,6 +187,7 @@ export function putBuilding(S: Stage, b: Building, style: Style, r: Rand, temp =
   const gable = b.roof ? b.roof === 'gable' : style === 'warehouse' || (style === 'shop' && small && r() < 0.5);
   if (gable) putGable(S, b, style === 'warehouse', r);
   else putDeck(S, b, style, r);
+  signBuilding(S, b, style, !gable);
 }
 
 /** corrugated gable roof(s): one span, or several side by side over a deep building */

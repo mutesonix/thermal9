@@ -12,6 +12,7 @@ import { ARENA_X, type Block } from '../../game/arena';
 import { M0, buildMission0Arena, mission0Furniture, pushOutOfMission0Obstacles } from '../../game/mission0';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { surfaceTexture } from './cityKit';
+import { getDistrictKit } from './districtKit';
 
 const X = ARENA_X;
 
@@ -214,7 +215,9 @@ export function createMission0Dressing(reg: MaterialRegistry, root: THREE.Object
   const dishes: [number, number, number, number][] = [];
   const signs: [number, number, number, number, number, number][] = [];
   const awnings: [number, number, number, number, number][] = [];
-  for (const b of blds) {
+  // with the district kit the blocks are Thai buildings (mission0Mall.ts) that carry their own roofs and shopfronts
+  const thai = !!getDistrictKit();
+  for (const b of thai ? [] : blds) {
     const area = b.w * b.d;
     for (let i = 0; i < Math.min(4, Math.ceil(area / 260)); i++) {
       const x = b.x + (R() - 0.5) * (b.w - 4);

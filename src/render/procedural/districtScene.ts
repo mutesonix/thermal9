@@ -227,6 +227,13 @@ export function buildNarrowStreet(seed: number, alleys: readonly Alley[], reg: M
     for (const g of wires) g.dispose();
   }
 
+  // ---- shop signs over the porches, flags on the poles, the food festival's banner over the lane
+  const board = ['sg_gold', 'sg_kitchen', 'sg_maethong', 'sg_yaowarat', 'sg_cafe', 'sg_goldshop', 'sg_massage', 'sg_pharmacy'];
+  let bi = seed % board.length;
+  for (const h of eaves) if (h.side < 0 && h.y > 3) S.put(board[bi++ % board.length], -(ROAD + 0.1), h.z, Math.PI / 2, { y: 2.95, temp: 0.27 });
+  poles['-1'].forEach((p, i) => S.put(i % 2 ? 'sg_teabanner' : 'sg_noodleflag', p.x + (i % 2 ? 0 : 1), p.z + 0.25, i % 2 ? Math.PI / 2 : 0, { y: i % 2 ? 4.4 : 4.2, temp: 0.26 }));
+  S.put('sg_festival', 0, -17, 0.08, { y: 6.6, temp: 0.26, scale: ROAD > 9 ? 1.5 : 1 });
+
   // ---- what stands along the house fronts
   const PROPS: [string, number, number, number][] = [
     ['tuktuk', 2, 1.45, 0.66],

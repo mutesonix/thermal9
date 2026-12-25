@@ -1279,6 +1279,149 @@ def growth():
     return k
 
 
+# ====================================================================== the river (Mission 0's Chao Phraya-style stretch)
+def _hull(k, L, B, st, rise, paints, bottom=-0.3):
+    """open hull, waterline y = 0, bow to +z. st: (z, top width, bottom width) as fractions of B; rise(z) = sheer
+    height. paints: (below the chine, above it). Both faces of each side, like the ship: it is open on top."""
+    for s in (-1, 1):
+        P, pat = [], []
+        for z, top, bot in st:
+            for y, w in ((bottom, bot), (0.18, bot + (top - bot) * 0.55), (rise(z), top)):
+                P.append((s * B / 2 * w, y, z))
+                pat.append((z, y))
+        for lo, paint in ((0, paints[0]), (1, paints[1])):
+            F = [(i * 3 + lo, (i + 1) * 3 + lo, (i + 1) * 3 + lo + 1, i * 3 + lo + 1) for i in range(len(st) - 1)]
+            k.quads(paint, P, F, pat, var=0.5)
+            k.quads(paint, P, [f[::-1] for f in F], pat, var=0.5)
+    # transom and the bottom boards
+    z, top, bot = st[0]
+    T = [(-B / 2 * bot, bottom, z), (B / 2 * bot, bottom, z), (B / 2 * top, rise(z), z), (-B / 2 * top, rise(z), z)]
+    k.quads(paints[1], T, [(0, 1, 2, 3), (3, 2, 1, 0)], [(p[0], p[1]) for p in T])
+    P = []
+    for z, _, bot in st[:-1]:
+        P += [(-B / 2 * bot * 1.05, bottom + 0.16, z), (B / 2 * bot * 1.05, bottom + 0.16, z)]
+    k.quads('planks_light', P, [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(len(st) - 2)], [(p[0], p[2]) for p in P])
+    # gunwale capping along the sheer
+    for s in (-1, 1):
+        for a, b in zip(st[:-1], st[1:]):
+            k.bar('wood_dark', 0.045, (s * B / 2 * a[1], rise(a[0]) + 0.03, a[0]), (s * B / 2 * b[1], rise(b[0]) + 0.03, b[0]), 5)
+
+
+def longtail(name='longtail', seed=61, canopy=True):
+    """เรือหางยาว: narrow plank hull with a swept-up bow hung with garlands, a car engine on a pivot at the stern and
+    the long shaft trailing to the propeller"""
+    k = House(name, seed)
+    L, B = 9.0, 1.45
+    st = [(-L / 2, 0.82, 0.45), (-L / 2 + 0.8, 0.95, 0.58), (-1.5, 1, 0.62), (1.2, 0.98, 0.58), (L / 2 - 2.2, 0.72, 0.3), (L / 2 - 0.9, 0.32, 0.08), (L / 2, 0.03, 0.02)]
+    rise = lambda z: 0.5 + (max(0.0, z - (L / 2 - 3.2)) / 3.2) ** 2 * 0.95
+    _hull(k, L, B, st, rise, ('wood_dark', 'planks'))
+    # a painted stripe under the gunwale
+    for s in (-1, 1):
+        for a, b in zip(st[1:-2], st[2:-1]):
+            k.bar('red', 0.03, (s * (B / 2 * a[1] + 0.01), rise(a[0]) - 0.1, a[0]), (s * (B / 2 * b[1] + 0.01), rise(b[0]) - 0.1, b[0]), 4)
+    # bow post with cloth garlands
+    k.bar('wood', 0.05, (0, rise(L / 2) - 0.05, L / 2 - 0.02), (0, rise(L / 2) + 0.42, L / 2 + 0.12), 6)
+    for i, paint in enumerate(('red', 'yellow', 'cloth_a', 'red')):
+        with k.at(0, rise(L / 2) + 0.05 + i * 0.09, L / 2 - 0.05 - i * 0.02, roll=k.rng.uniform(-0.3, 0.3)):
+            k.box(paint, 0.22, 0.05, 0.06)
+    # thwarts, floorboards
+    for z in (-2.6, -1.2, 0.3, 1.8):
+        k.box('planks_light', B * 0.9, 0.05, 0.28, 0, 0.36, z)
+    k.box('planks_light', B * 0.55, 0.03, 5.2, 0, -0.1, -0.3)
+    # the engine on its post, the shaft and propeller
+    k.cyl('wood_dark', 0.08, 0.2, 0.75, x=0, z=-L / 2 + 0.45, n=8)
+    with k.at(0, 0.95, -L / 2 + 0.45, pitch=0.22):
+        k.box('metal', 0.42, 0.42, 0.75)
+        k.box('dark', 0.36, 0.12, 0.5, 0, 0.27, 0)
+        k.box('steel', 0.3, 0.22, 0.16, 0.0, 0.08, 0.45)
+        k.cyl('rubber', 0.1, -0.12, 0.12, 'x', 0.27, 0.05, -0.1, n=10)
+        k.bar('steel', 0.03, (0, 0.05, 0.38), (0, 0.55, 1.3), 6)  # the tiller
+    k.bar('steel', 0.035, (0, 0.82, -L / 2 + 0.1), (0, -0.25, -L / 2 - 3.3), 8)
+    with k.at(0, -0.28, -L / 2 - 3.35):
+        for a in (0.0, 2.1, 4.2):
+            with k.at(roll=a):
+                k.box('steel', 0.05, 0.22, 0.04, 0, 0.1, 0)
+    if canopy:
+        for z in (-2.2, 1.3):
+            for s in (-1, 1):
+                k.bar('steel', 0.02, (s * 0.62, 0.45, z), (s * 0.6, 1.55, z), 5)
+        k.box('canvas', 1.4, 0.03, 3.9, 0, 1.56, -0.45)
+    return k
+
+
+def longtail_open():
+    return longtail('longtail_open', 62, canopy=False)
+
+
+def riverbus():
+    """เรือด่วน: long low hull, an open-sided cabin on posts under a flat roof, rows of benches, a flag at the stern"""
+    k = House('riverbus', 63)
+    L, B = 15.0, 3.3
+    st = [(-L / 2, 0.86, 0.6), (-L / 2 + 1.2, 0.98, 0.76), (-2, 1, 0.8), (L / 2 - 4.5, 0.97, 0.72), (L / 2 - 2.2, 0.7, 0.36), (L / 2 - 0.8, 0.3, 0.08), (L / 2, 0.03, 0.02)]
+    rise = lambda z: 0.85 + (max(0.0, z - (L / 2 - 4)) / 4) ** 2 * 0.55
+    _hull(k, L, B, st, rise, ('hull', 'white'))
+    for s in (-1, 1):
+        for a, b in zip(st[:-2], st[1:-1]):
+            k.bar('red', 0.07, (s * (B / 2 * a[1] + 0.02), rise(a[0]) - 0.25, a[0]), (s * (B / 2 * b[1] + 0.02), rise(b[0]) - 0.25, b[0]), 4)
+        # rubbing strake of old tyres along the side
+        for z in (-5.2, -2.6, 0.0, 2.6):
+            with k.at(s * (B / 2 + 0.06), 0.5, z, PI / 2):
+                k.pipe('rubber', 0.3, 0.2, -0.09, 0.09, 'z', n=12)
+    zc, lc = -1.2, 9.6
+    k.box('planks_light', B * 0.92, 0.06, lc + 1.5, 0, 0.55, zc)
+    # cabin: posts, a low wall, the roof with a lip
+    for i in range(7):
+        z = zc - lc / 2 + i * lc / 6
+        for s in (-1, 1):
+            k.box('steel', 0.08, 1.75, 0.08, s * (B / 2 - 0.2), 0.58, z)
+    for s in (-1, 1):
+        k.box('white', 0.05, 0.55, lc, s * (B / 2 - 0.18), 0.6, zc)
+    k.box('paint_a', B - 0.02, 0.14, lc + 0.7, 0, 2.2, zc)
+    k.box('white', B - 0.2, 0.1, lc + 0.5, 0, 2.34, zc)
+    k.box('white', B - 0.6, 0.35, 1.6, 0, 2.45, zc + lc / 2 - 1.2)  # wheelhouse top
+    with k.at(0, 1.25, zc + lc / 2 + 0.02):
+        k.box('glass', B - 0.5, 0.75, 0.03)
+    for i in range(6):
+        for s in (-1, 1):
+            k.box('plastic', 1.05, 0.08, 0.42, s * 0.7, 1.0, zc - lc / 2 + 1.4 + i * 1.3)
+            k.box('plastic', 1.05, 0.45, 0.06, s * 0.7, 1.25, zc - lc / 2 + 1.2 + i * 1.3)
+    k.bar('steel', 0.025, (0, 0.9, -L / 2 + 0.3), (0, 2.6, -L / 2 + 0.2), 6)
+    k.box('cloth_b', 0.02, 0.4, 0.6, 0, 2.35, -L / 2 - 0.1)
+    return k
+
+
+def pier():
+    """ท่าเรือ: a plank deck on piles out from the embankment (x from 0 to 8.5, front to -z), with a Thai sala at the
+    end, tyre fenders and a rail on the river sides"""
+    k = House('pier', 64)
+    W, D = 8.5, 4.2
+    k.box('planks_light', W, 0.14, D, W / 2, 0.36, 0)
+    for x in [0.4 + i * 1.9 for i in range(5)]:
+        for z in (-D / 2 + 0.2, D / 2 - 0.2):
+            k.cyl('wood_dark', 0.13, -1.2, 0.36, x=x, z=z, n=8)
+    k.box('wood_dark', W, 0.2, 0.16, W / 2, 0.2, -D / 2 + 0.08)
+    k.box('wood_dark', W, 0.2, 0.16, W / 2, 0.2, D / 2 - 0.08)
+    for z in (-D / 2, D / 2):
+        for x in (2.2, 4.6, 7.0):
+            with k.at(x, 0.15, z):
+                k.pipe('rubber', 0.32, 0.2, -0.1, 0.1, 'z', n=12)
+    with k.at(W / 2 + 0.4, 0.43, -D / 2 + 0.05):
+        k.rail(W - 1.6, 0.9, 'metal', 0.3)
+    # the sala: four posts, a two-tier Thai gable
+    sx = W - 1.9
+    with k.at(sx, 0, D / 2 - 0.3):
+        for x in (-1.5, 1.5):
+            for z in (-0.3, -3.3):
+                k.box('wood', 0.16, 2.6, 0.16, x, 0.43, z)
+        k.box('planks_light', 3.4, 0.08, 3.4, 0, 0.47, -1.8)
+        k.gable(3.6, 3.6, 3.0, 1.3, over=0.5, ridge='z', wall='planks_gray', paint='tin')
+        for s in (-1, 1):
+            k.box('planks', 0.08, 0.4, 3.0, s * 1.5, 0.85, -1.8)  # bench backs
+            k.box('planks_light', 0.4, 0.06, 3.0, s * 1.3, 0.9, -1.8)
+        k.box('sign', 2.6, 0.6, 0.06, 0, 2.55, -0.18)
+    return k
+
+
 SETS = {
     'modules': {
         'shop_g1': lambda: m_shop_ground('shop_g1', 101, 'ร้านขายยา', 0.0, 'canvas'),
@@ -1326,5 +1469,6 @@ SETS = {
     'harbor': {'rtg': rtg, 'sts': quay_crane, 'ship': ship, 'lightmast': light_mast, 'quay': quay_edge},
     'hospital': {'hospsign': hospital_sign, 'hosproof': roof_sign, 'portico': porte_cochere, 'booth': booth, 'walkway': walkway, 'hedge': hedge, 'flagcircle': flag_circle},
     'downtown': {'viaduct': viaduct, 'station': station, 'train': train, 'footbridge': footbridge, 'median': median},
+    'river': {'longtail': longtail, 'longtail_open': longtail_open, 'riverbus': riverbus, 'pier': pier},
     'hive': {'twall': twall, 'watchtower': watchtower, 'bunker': radar_bunker, 'radiomast': radio_mast, 'hangar': hangar, 'growth': growth},
 }

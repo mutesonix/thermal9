@@ -2847,8 +2847,9 @@ export class GameEngine {
         continue;
       }
 
-      // no weapon, or back from a side op badly hurt (sits this main wave out)
-      if (!op.weapon || op.resting || (op.wounded && !this.sideOp)) {
+      // no weapon, or back from a side op badly hurt (sits this main wave out); in Mission 0 nobody fires once
+      // they are aboard the Huey and it goes down (Tawan, round 9: the police kept shooting through the crash)
+      if (!op.weapon || op.resting || (op.wounded && !this.sideOp) || this.mission0?.stage === 'done') {
         op.currentHitPct = 0;
         op.currentTargetId = null;
         continue;

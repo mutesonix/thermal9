@@ -5,9 +5,11 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
 | claude/project-thread-98hb6k | claude | #97 | Realistic grenade throw: full animation, grenade leaves the hand, Sak throws in Mission 0 | open |
+| claude/project-thread-hato5l | claude | #98 | Minimal loading screen: the logo is the progress bar | open |
 | claude/project-thread-l6qk9s (3) | claude | #95 | SMG and shotgun stats raised to match the other guns | open |
 | claude/project-thread-l6qk9s (2) | claude | #94 | Mission conditions, optional second one, pick 1 of 3 rewards | merged |
-| claude/project-thread-tforlh | claude | #93 | Each district gets its own Thai road, cars, fences and buildings, on the FOB maps and the side ops (#92 again, into main) | open |
+| claude/project-thread-tforlh | claude | #93 | Each district gets its own Thai road, cars, fences and buildings, on the FOB maps and the side ops | merged |
+| claude/project-thread-tforlh (2) | claude | #100 | Thai signs modelled from Tawan's texture sheets, on every map built from the district kit | open |
 | claude/project-thread-78fvkt | claude | #87 | Narrow alley as an old Thai neighbourhood instead of containers (on top of #86) | open |
 | claude/project-thread-l6qk9s | claude | #86 | District rules, signature infected, next-day forecast (on top of #84) | merged |
 | claude/project-thread-cbbxm2 | claude | #84 | Alpha playtest fixes: owed class/perk picks, line of sight in side ops, intel, Hive core, mission rewards, Mission 0 lessons | open |
@@ -63,7 +65,8 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-jbpjrp (r5) | claude | #44 | Mission 0 visual pass toward Tawan's target frame: spiked ribbed tentacles, glowing craters, cracks, power lines, sandbags, rooftop clutter, signs, elevated rail | merged |
 | claude/project-thread-jbpjrp (r5+r6) | claude | #48 | Mission 0 rounds 5–6: generated textures, hospital doors, police at cars, real sandbags, Huey landing + rotor wash, grounded feet, placement clean-up | merged |
 | claude/project-thread-jbpjrp (r7) | claude | #54 | Mission 0 round 7: power lines, no hop in runs, civilians steer round cars, plain infected only, nobody falls, script, no radio ambience | merged |
-| claude/project-thread-jbpjrp (r8) | claude | — | Mission 0 round 8: thinner power lines, darker road, wispy smoke (shared fx/wispSmoke.ts) instead of round puffs | open |
+| claude/project-thread-jbpjrp (r8) | claude | #61 | Mission 0 round 8: thinner power lines, darker road, wispy smoke (shared fx/wispSmoke.ts) instead of round puffs | merged |
+| claude/project-thread-jbpjrp (r9) | claude | — | Mission 0 round 9: Thai shopping-district map (mission0Mall.ts), helicopter crash with breaking rotor and flying blades, flat rotor-wash dust, police hold fire in the crash, Dao smaller than Thana | open |
 | claude/project-thread-w70x8p | claude | #38 | Standalone FX Editor (explosion / fire / smoke) + shared presets JSON the game loads | open |
 | claude/project-thread-754sa9 | claude | #36 | Player picks only WHOT/BHOT; NVG/CCTV forced by special nights (BLACKOUT, new JAMMED) | open |
 | claude/project-thread-8wht5s | claude | #47 | Story script rewrite (film-style) + between-day conversations | merged |
@@ -94,3 +97,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-e4rd35 (radar) | claude | #79 | Loading screen: radar sweep ends on the outer ring | open |
 | claude/project-thread-bdi5he | claude | — | Dialogue: Thana's name shows without "(THERMAL)" | open |
 | claude/project-thread-fjo95c | claude | #85 | Ending: real river-pollution facts as film-style text cards after the post-credit scene | open |
+| claude/project-thread-0jyjtt | claude | — | Version number goes up by itself with every merge to main | open |

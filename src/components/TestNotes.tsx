@@ -8,10 +8,12 @@ import { AMBER, HAIR, TacAlt, TacBar, TacBlock, TacFrame, TacGo, TacPick, useEsc
 
 /** the version whose welcome the player asked not to see again */
 const HIDE_KEY = 'thermal9.betaWelcomeHidden.v1';
+/** 0.34.7 -> 0.34: the last number goes up with every update, and that alone must not bring the welcome back */
+const series = (v: string) => v.split('.').slice(0, 2).join('.');
 
 export function testWelcomeWanted(): boolean {
   try {
-    return localStorage.getItem(HIDE_KEY) !== APP_BUILD.version;
+    return series(localStorage.getItem(HIDE_KEY) ?? '') !== series(APP_BUILD.version);
   } catch {
     return true;
   }
