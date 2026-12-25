@@ -28,7 +28,7 @@
 ### วิธี A: กดผ่านหน้าเว็บ GitHub (แนะนำ)
 1. รวม (merge) งานทั้งหมดเข้า `main` ก่อน เพราะตัวติดตั้งสร้างจากโค้ดล่าสุดใน `main` ตอนที่กด
 2. เปิด [Release PC Build (Windows)](https://github.com/mutesonix/thermal9/actions/workflows/release-pc.yml) → **Run workflow** → ปล่อย branch เป็น `main`
-3. ช่อง **Version** ปล่อยว่างได้ ระบบใช้เลขถัดไปให้เอง (ถ้าจะขึ้นเลขใหญ่ เช่น 0.35.0 ให้พิมพ์เอง หรือแก้ `version` ใน `package.json`)
+3. ช่อง **Version** ปล่อยว่างได้ ระบบใช้เลขเดียวกับเว็บให้เอง (ถ้าจะขึ้นเลขใหญ่ ดูหัวข้อ "เลขเวอร์ชัน" ด้านล่าง)
 4. ช่อง **What is new** ใส่ข้อความที่อยากให้ผู้เล่นเห็นในหน้าต่างอัปเดต (ไม่ใส่ก็ได้)
 5. กด **Run workflow** ระบบจะ build → ติดตั้งจริงบน Windows → เปิดเกมเช็กว่าเลขเวอร์ชันกับ commit ตรง → **publish ให้เอง**
 
@@ -43,7 +43,10 @@ git push origin v0.35.0
 ```
 
 ### เลขเวอร์ชัน
-- แหล่งเดียวคือ `version` ใน `package.json` (`tauri.conf.json` อ่านจากไฟล์นี้) workflow ใส่เลขของรอบนั้นให้ตอน build โดยไม่ commit กลับ
+- เลขขึ้นเองทุกครั้งที่ merge เข้า `main` (0.34.1, 0.34.2, …) ทั้งเว็บและ PC ใช้เลขเดียวกัน **ไม่ต้องแก้ไฟล์ไหน และ PR ไม่ควรแก้เลขเอง**
+- ที่มา: `scripts/app-version.ts` เอา `version` ใน `package.json` บวกจำนวนครั้งที่ merge เข้า `main` หลัง commit ใน `versionFrom` ดูเลขปัจจุบันได้ด้วย `bun scripts/app-version.ts`
+- ขึ้นเลขใหญ่ (เช่น 0.35.0): แก้ `version` เป็น `0.35.0` และ `versionFrom` เป็น commit ล่าสุดของ `main` (`git rev-parse origin/main`) ใน PR เดียวกัน พอ merge จะได้ 0.35.1
+- ถ้าสร้างตัว PC ซ้ำจาก commit เดิม workflow จะใช้เลขว่างถัดไป เพราะเลขซ้ำไม่ได้
 - workflow ไม่ยอมใช้เลขซ้ำ หรือเลขที่ไม่สูงกว่าตัวที่ publish แล้ว เพราะผู้เล่นจะไม่ได้อัปเดต
 
 ### ถ้ารันแล้วแดง

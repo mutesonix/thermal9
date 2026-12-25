@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version, e.g. 0.34.1. Leave empty for the next number'
+        description: 'Version, e.g. 0.34.1. Leave empty to use the web game number'
         required: false
         type: string
       notes:
@@ -28,6 +28,7 @@ on:
       - '.github/workflows/release-pc.yml'
       - 'src-tauri/**'
       - 'scripts/pc-*.ts'
+      - 'scripts/app-version.ts'
       - 'src/updater.ts'
       - 'package.json'
       - 'bun.lock'

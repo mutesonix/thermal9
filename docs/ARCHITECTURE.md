@@ -83,7 +83,7 @@ drone goes back to `engine.playerOptic`, which is also what the save keeps.
 | `src/frameCap.ts` | Browser build held to 60 fps; the PC app follows the monitor. Any new `requestAnimationFrame` draw loop should skip the frame when `frameDue(ts)` is false |
 | `src/updater.ts`, `src/components/UpdateButton.tsx` | Unified auto-updater client & desktop floating update widget (Tauri GitHub Releases + Web `/version.json`) |
 | `src-tauri/`, `.github/workflows/release-pc.yml` | Tauri v2 Windows `.exe` wrapper + release workflow: `scripts/pc-release-prepare.ts` picks the version, `scripts/pc-smoke-test.ts` starts the installed game, then the release is published. Version lives in `package.json` only (see `docs/DESKTOP_RELEASE.md`) |
-| `src/version.ts` | Version label (package.json version + build stamp + commit), injected by `vite.config.ts` |
+| `src/version.ts` | Version label (version + build stamp + commit), injected by `vite.config.ts`. The version comes from `scripts/app-version.ts`: `version` in `package.json` plus the number of merges to `main` since `versionFrom` |
 | `worker/index.ts` | `/api/login`, `/api/logout`, `/api/me`, `/api/save`, `/api/admin/*`, `/api/health`; D1 `thermal9-db` |
 | `src/render/turrets.ts` + `tools/turrets/` | Engineer turrets: Blender-built models (base / head / gun), recoil, flash, barrel heat. See `docs/TURRETS.md` |
 | `src/render/procedural/villageKit.ts` + `tools/village/` | Blender-built Thai houses, stalls, motorbikes and power poles of the narrow-alley district, placed by `districtScene.ts`. See "Narrow alley" in `MAPS.md` |
