@@ -2921,15 +2921,17 @@ export class DroneRenderer {
       }
       let rig = this.operatorRigs.get(op.id);
       // the skinned soldier arrives after boot: swap procedural rigs once it is loaded
-      if (rig && !rig.skin && this.soldierKit.ready) {
+      // (and a soldier promoted into another class changes kit)
+      if (rig && this.soldierKit.ready && rig.skin?.cls !== op.unitClass) {
         this.scene.remove(rig.root);
+        rig.root.traverse((o) => this.reg.unbind(o as THREE.Mesh));
         this.operatorRigs.delete(op.id);
         rig = undefined;
       }
       if (!rig) {
         if (this.soldierKit.ready) {
           rig = createSkinnedOperatorShell(this.modelMats, this.reg);
-          rig.skin = this.soldierKit.create(rig.root, this.modelMats, this.reg) ?? undefined;
+          rig.skin = this.soldierKit.create(rig.root, this.reg, op.unitClass) ?? undefined;
         } else rig = createOperatorRigV2(this.modelMats, this.reg);
         rig.currentYaw = op.yaw;
         this.scene.add(rig.root);
@@ -3192,7 +3194,7 @@ export class DroneRenderer {
     if (withCiv) {
       if (arena.kind === 'mission0') {
         const daoPair = this.reg.createDualMaterial({ temp: 0.9, nvgColor: 0xd0c2b4, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
-        const handle = spawnPsxHuman('Character_Female_08.fbx', 'Character_Female_08.png', this.reg, daoPair, 'idle', 0);
+        const handle = spawnPsxHuman('dao.glb', '', this.reg, daoPair, 'idle', 0);
         handle.root.scale.setScalar(0.84); // well under Thana (1.1): round 9, Tawan still read her as the bigger one
         this.scene.add(handle.root);
         civ = { kind: 'psx', handle, dispose: () => handle.dispose() };

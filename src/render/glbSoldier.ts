@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { loadOptionalGlb } from './glbWorld';
-import { createBeveledPlate, createFastHelmetGeo, type SharedModelMaterials } from './models';
+import { loadGuns } from './glbWeapons';
+import type { SoldierClassId } from '../config/balance';
 import type { DualMaterialPair, MaterialRegistry } from './thermalShaders';
 import { throwClipTime, throwGunShift } from '../game/throwTiming';
 
 // ============================================================================
-// Skinned soldiers (Tawan's Mixamo "Basic Shooter Pack": X Bot + rifle clips).
-// public/models/src/soldier.glb is built by scripts/build-soldier-glb.py. The mannequin body gets
-// procedural kit (helmet, plate carrier, pack) on its bones; the weapon is placed every frame between
-// the two hands so it follows every clip. Falls back to the procedural rig if the GLB is missing.
+// Skinned soldiers: our own sculpted model (tools/soldiers, docs/SOLDIER_MODELS.md) on the skeleton and rifle
+// clips of Tawan's Mixamo "Basic Shooter Pack". public/models/src/soldier.glb holds a body in uniform and plate
+// carrier plus separate headgear and packs; KIT says which class wears what. The weapon is placed every frame
+// between the two hands so it follows every clip. Falls back to the procedural rig if the GLB is missing.
 // ============================================================================
 
 export type SoldierClip =
@@ -67,6 +68,8 @@ interface ThrowGrip {
 }
 
 export interface SoldierBody {
+  /** whose kit he wears: a promotion to another class needs a new body */
+  cls: SoldierClassId;
   body: THREE.Object3D;
   mixer: THREE.AnimationMixer;
   /** legs + hips: follow the direction of travel */
@@ -116,24 +119,41 @@ function findBone(root: THREE.Object3D, suffix: string): THREE.Object3D | null {
   return hit;
 }
 
+/** which kit meshes of soldier.glb each class wears over the body (just the helmet unless it says otherwise) */
+const KIT: Partial<Record<SoldierClassId, string[]>> = {
+  MARKSMAN: ['boonie'],
+  GUNNER: ['helmet', 'pack'],
+  ENGINEER: ['helmet', 'pack'],
+  DEMO: ['helmet', 'pack'],
+  MEDIC: ['helmet', 'medbag'],
+};
+const KIT_MESH = /^(helmet|boonie|pack|medbag)$/;
 /**
- * Child of `bone` with world scale 1 (the Mixamo skeleton lives in centimetres) whose axes match the
- * character's (+Y up, +Z forward) in the bind pose, so kit can be placed in plain body coordinates.
- * Call before any clip has posed the skeleton.
+ * How the baked heat picture becomes a temperature: `mid` in the picture reads as `temp`, `amp` spreads the rest.
+ * PLAIN takes it as it is (guns). BODY keeps faces and hands hot and pulls cloth and gear down, because at drone
+ * height the sensor's gain washes a whole warm body out to one white shape.
  */
-function holderOn(bone: THREE.Object3D, top: THREE.Object3D) {
-  top.updateMatrixWorld(true);
-  const ws = new THREE.Vector3();
-  const bq = new THREE.Quaternion();
-  const tq = new THREE.Quaternion();
-  bone.getWorldScale(ws);
-  bone.getWorldQuaternion(bq);
-  top.getWorldQuaternion(tq);
-  const h = new THREE.Group();
-  h.scale.set(1 / ws.x, 1 / ws.y, 1 / ws.z);
-  h.quaternion.copy(bq.invert().multiply(tq));
-  bone.add(h);
-  return h;
+export const PLAIN = { temp: 0.5, mid: 0.5, amp: 1 };
+export const BODY = { temp: 0.84, mid: 0.86, amp: 1.2 };
+
+/**
+ * Sensor pair for a model from tools/soldiers: its colour texture is what a camera sees (NVG, CCTV) and its
+ * emissive slot carries the baked heat picture, which the thermal shader reads as the temperature.
+ */
+export function bakedPair(reg: MaterialRegistry, original: THREE.Material, read = BODY): DualMaterialPair {
+  const src = original as THREE.MeshStandardMaterial;
+  const heat = src.emissiveMap;
+  for (const t of [src.map, src.normalMap, heat]) if (t) t.anisotropy = 4;
+  const pair = reg.createDualMaterial({ temp: read.temp, nvgColor: 0xffffff, noiseAmp: 0.02, solar: 0.09 });
+  pair.thermal.uniforms.uDetailMap.value = heat;
+  pair.thermal.uniforms.uDetailAmp.value = read.amp;
+  pair.thermal.uniforms.uDetailMid.value = read.mid;
+  pair.nvg.dispose();
+  pair.nvg = src.clone();
+  pair.nvg.emissiveMap = null;
+  pair.nvg.emissive.set(0x000000);
+  pair.nvg.envMapIntensity = 0.35;
+  return pair;
 }
 
 export class GlbSoldierKit {
@@ -144,9 +164,11 @@ export class GlbSoldierKit {
   private chestFwd = new THREE.Vector3(0, 0, 1);
   private throwChest: number[] = [];
   private throwGrip: ThrowGrip | null = null;
+  /** one material for the whole squad */
+  private pair: DualMaterialPair | null = null;
 
   async load() {
-    const gltf = await loadOptionalGlb('soldier.glb');
+    const [gltf] = await Promise.all([loadOptionalGlb('soldier.glb'), loadGuns()]);
     if (!gltf) return;
     gltf.scene.updateMatrixWorld(true);
     for (const clip of gltf.animations) {
@@ -284,7 +306,8 @@ export class GlbSoldierKit {
       mx.update(0.01);
     }
     probe.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(probe, true);
+    // the man himself: headgear and the pack's antenna don't count as height
+    const box = new THREE.Box3().setFromObject(probe.getObjectByName('body') ?? probe, true);
     const size = box.getSize(new THREE.Vector3());
     const s = HEIGHT / Math.max(0.001, size.y);
     const centre = box.getCenter(new THREE.Vector3());
@@ -301,22 +324,26 @@ export class GlbSoldierKit {
   }
 
   /** Builds one soldier into `root` (already a rig root): body + kit, returns the animation state */
-  create(root: THREE.Group, mats: SharedModelMaterials, reg: MaterialRegistry): SoldierBody | null {
+  create(root: THREE.Group, reg: MaterialRegistry, cls: SoldierClassId): SoldierBody | null {
     if (!this.template) return null;
     const body = SkeletonUtils.clone(this.template);
     root.add(body);
-    const bind = (m: THREE.Mesh, pair: DualMaterialPair) => {
-      m.material = pair.thermal;
-      m.castShadow = true;
-      m.receiveShadow = true;
-      reg.bind(m, pair);
-    };
+    const wears = KIT[cls] ?? ['helmet'];
+    const spare: THREE.Object3D[] = [];
     body.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
+      if (KIT_MESH.test(m.name) && !wears.includes(m.name)) {
+        spare.push(m);
+        return;
+      }
       m.frustumCulled = false;
-      bind(m, /joint/i.test(m.name) ? mats.soldierGear : mats.soldierTorso);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      this.pair ??= bakedPair(reg, m.material as THREE.Material);
+      reg.bind(m, this.pair);
     });
+    for (const m of spare) m.removeFromParent();
 
     // two layers on one mixer: each clip is split into an upper (spine up) and a lower (hips + legs) half,
     // so the legs can walk one way while the torso aims, fires or reloads another
@@ -335,53 +362,16 @@ export class GlbSoldierKit {
     };
     const up = mkLayer('up', (b) => UPPER_BONE.test(b));
     const lo = mkLayer('lo', (b) => !UPPER_BONE.test(b));
-    const head = findBone(body, 'Head');
-    const spine = findBone(body, 'Spine2');
     const rHand = findBone(body, 'RightHand') ?? body;
     const lHand = findBone(body, 'LeftHand') ?? body;
     root.updateMatrixWorld(true);
-
-    const add = (parent: THREE.Object3D, geo: THREE.BufferGeometry, pair: DualMaterialPair) => {
-      const m = new THREE.Mesh(geo, pair.thermal);
-      bind(m, pair);
-      parent.add(m);
-      return m;
-    };
-    if (head) {
-      const h = holderOn(head, root);
-      const helmet = add(h, createFastHelmetGeo(), mats.soldierGear);
-      helmet.position.set(0, 0.06, -0.005);
-      helmet.scale.setScalar(0.86);
-      const cup = new THREE.CylinderGeometry(0.05, 0.05, 0.04, 8);
-      for (const x of [-0.095, 0.095]) {
-        const c = add(h, cup, mats.soldierDarkGear);
-        c.rotation.z = Math.PI / 2;
-        c.position.set(x, 0.08, 0.0);
-      }
-      const nvg = add(h, createBeveledPlate(0.09, 0.06, 0.07, 0.012), mats.soldierDarkGear);
-      nvg.position.set(0, 0.17, 0.12);
-    }
-    if (spine) {
-      const h = holderOn(spine, root);
-      const front = add(h, createBeveledPlate(0.32, 0.34, 0.08, 0.025), mats.soldierGear);
-      front.position.set(0, 0.0, 0.1);
-      const back = add(h, createBeveledPlate(0.32, 0.34, 0.08, 0.025), mats.soldierGear);
-      back.position.set(0, 0.0, -0.1);
-      for (const px of [-0.1, 0, 0.1]) {
-        const p = add(h, createBeveledPlate(0.075, 0.14, 0.07, 0.012), mats.soldierDarkGear);
-        p.position.set(px, -0.12, 0.14);
-      }
-      const pack = add(h, createBeveledPlate(0.25, 0.3, 0.12, 0.03), mats.soldierGear);
-      pack.position.set(0, 0.0, -0.18);
-      const ant = add(h, new THREE.CylinderGeometry(0.007, 0.01, 0.5, 5), mats.weaponBody);
-      ant.position.set(-0.1, 0.26, -0.19);
-    }
 
     up.actions.get('idle')!.play();
     lo.actions.get('idle')!.play();
     mixer.setTime(Math.random() * 2);
     const spineBones = ['Spine', 'Spine1', 'Spine2'].map((n) => findBone(body, n)).filter((b): b is THREE.Object3D => !!b);
     return {
+      cls,
       body,
       mixer,
       lo,

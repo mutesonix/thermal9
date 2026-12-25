@@ -277,7 +277,7 @@ export class MaterialRegistry {
   }
 
   public bind(mesh: THREE.Mesh, pair: DualMaterialPair) {
-    mesh.material = this.currentMode === 'nvg' ? pair.nvg : pair.thermal;
+    mesh.material = this.currentMode === 'nvg' || this.currentMode === 'cctv' ? pair.nvg : pair.thermal;
     this.entries.push({ mesh, pair });
   }
 

@@ -5,6 +5,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { ENEMIES, type EnemyTypeId, type WeaponCategory } from '../config/balance';
 import type { EnemyEntity, WeaponInstance } from '../game/types';
+import { addGun } from './glbWeapons';
 import type { DualMaterialPair, MaterialRegistry } from './thermalShaders';
 
 // ============================================================================
@@ -213,6 +214,9 @@ function addBoundMesh(
   return m;
 }
 
+/** where the shot leaves the sculpted guns (glbWeapons.ts); the same places as on the box guns */
+const GUN_MUZZLE_Z: Record<string, number> = { AR: 1.44, SMG: 0.9, SHOTGUN: 1.4, SNIPER: 2.06, LMG: 1.78, M2: 1.78 * 1.35, LAUNCHER: 1.02, HANDGUN: 0.5 };
+
 export function buildWeaponMeshV2(
   category: WeaponCategory,
   weaponInst: WeaponInstance,
@@ -220,7 +224,7 @@ export function buildWeaponMeshV2(
   reg: MaterialRegistry
 ): { group: THREE.Group; barrelPair: DualMaterialPair; muzzleZ: number } {
   const grp = new THREE.Group();
-  const barrelPair = reg.createDualMaterial({
+  const boxBarrel = reg.createDualMaterial({
     temp: 0.30,
     nvgColor: 0x242a26,
     roughness: 0.30,
@@ -234,7 +238,17 @@ export function buildWeaponMeshV2(
   const hasPeq = weaponInst.attachments.includes('peq15');
   let muzzleZ = 1.25;
 
-  if (category === 'HANDGUN') {
+  const model = category === 'LMG' && weaponInst.baseId === 'M2' ? 'M2' : category;
+  const sculpted = addGun(model, grp, reg, 0.30);
+  const barrelPair = sculpted ?? boxBarrel;
+  if (sculpted) {
+    muzzleZ = GUN_MUZZLE_Z[model] ?? GUN_MUZZLE_Z.AR;
+    if (hasDrum && category === 'AR') {
+      const drum = addBoundMesh(grp, new THREE.CylinderGeometry(0.11, 0.11, 0.12, 20), mats.weaponBody, reg);
+      drum.rotation.x = Math.PI / 2;
+      drum.position.set(0, -0.15, 0.42);
+    }
+  } else if (category === 'HANDGUN') {
     const slide = addBoundMesh(grp, createBeveledPlate(0.075, 0.105, 0.38, 0.014), mats.weaponBody, reg);
     slide.position.set(0, 0.05, 0.24);
     const grip = addBoundMesh(grp, createBeveledPlate(0.068, 0.22, 0.11, 0.014), mats.soldierDarkGear, reg);
