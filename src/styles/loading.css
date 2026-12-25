@@ -44,25 +44,44 @@
 }
 
 /* below the logo, whose half height is a twelfth of its width */
-.ld-pct,
-.ld-stall { position: absolute; left: 0; right: 0; text-align: center; }
 .ld-pct {
+  position: absolute;
+  left: 0;
+  right: 0;
   top: calc(50% + min(560px, 68vw, 90vh) / 12 + 28px);
+  text-align: center;
   font-size: 15px;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: #9a9a97;
 }
-.ld-stall {
-  bottom: max(6vh, env(safe-area-inset-bottom));
+.ld-foot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: max(4.5vh, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
   padding: 0 24px;
+  text-align: center;
   font-size: 14px;
   line-height: 1.6;
   color: #cfcfcc;
 }
-.ld-stall p { margin: 0; }
-.ld-stall button { margin-top: 10px; padding: 9px 16px; border: 1px solid rgba(255, 255, 255, 0.5); color: #fff; background: transparent; cursor: pointer; }
-.ld-stall button:hover, .ld-stall button:focus-visible { background: #fff; color: #050606; }
+.ld-foot p { margin: 0; }
+.ld-about { font-size: 13px; text-wrap: balance; color: #9a9a97; }
+.ld-about span { display: block; font-variant-numeric: tabular-nums; }
+.ld-pc,
+.ld-stall button { display: inline-block; padding: 9px 16px; border: 1px solid rgba(255, 255, 255, 0.5); color: #fff; background: transparent; text-decoration: none; cursor: pointer; }
+.ld-stall button { margin-top: 10px; }
+.ld-pc:hover, .ld-pc:focus-visible, .ld-stall button:hover, .ld-stall button:focus-visible { background: #fff; color: #050606; }
+/* a phone held sideways: the way in matters more than the blurb */
+@media (max-height: 480px) {
+  .ld-foot { gap: 8px; bottom: max(12px, env(safe-area-inset-bottom)); }
+  .ld-stall ~ .ld-about { display: none; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .ld-sweep { display: none; }

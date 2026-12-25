@@ -5,6 +5,7 @@
  *   POST /api/login   {username, password}      -> sets the session cookie
  *   POST /api/logout
  *   GET  /api/me                                -> {user} | 401
+ *   GET  /api/pc-build                          -> {version, url} of the newest published Windows installer | 404
  *   GET  /api/save                              -> {data, updatedAt} (this user's cloud save)
  *   PUT  /api/save    {data, updatedAt}         -> stores it (last write wins)
  *   GET  /api/admin/users                        (admin) list accounts + progress
@@ -161,6 +162,17 @@ async function readSession(env: Env, req: Request): Promise<Session | null> {
 }
 const cookie = (value: string, maxAge: number) => `t9s=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 
+// ---------------------------------------------------------------- newest PC installer
+const RELEASES = 'https://github.com/mutesonix/thermal9/releases';
+/** Reads the same feed as the in-game updater, so the web button and the updater always agree. Browsers can't (no CORS). */
+async function pcBuild(): Promise<Response> {
+  const init = { cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': 300, '400-599': 30 } } };
+  const feed = await fetch(`${RELEASES}/latest/download/latest.json`, init as RequestInit);
+  const version = feed.ok ? ((await feed.json()) as { version?: string }).version?.replace(/^v/, '') : undefined;
+  if (!version || !/^\d+\.\d+\.\d+$/.test(version)) return json({ error: 'no_release' }, 404);
+  return json({ version, url: `${RELEASES}/download/v${version}/THERMAL-9_${version}_x64-setup.exe` });
+}
+
 // ---------------------------------------------------------------- routes
 async function api(req: Request, env: Env, url: URL): Promise<Response> {
   await init(env);
@@ -257,6 +269,8 @@ export default {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/api/')) {
       try {
+        // public and needs no database
+        if (url.pathname === '/api/pc-build') return await pcBuild();
         return await api(req, env, url);
       } catch (e) {
         return json({ error: 'server', detail: String(e) }, 500);

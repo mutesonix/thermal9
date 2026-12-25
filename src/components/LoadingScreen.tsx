@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AssetState } from '../preload';
-import { VERSION_LABEL } from '../version';
+import { TEST_STAGE } from '../game/credits';
+import { IS_TOUCH } from '../game/device';
+import { isTauriDesktop } from '../updater';
+import { APP_BUILD, VERSION_LABEL } from '../version';
 import '../styles/loading.css';
 
 /**
  * Loading screen: stays up until every file is downloaded, the battlefield and Mission 0 are built and all
  * shaders are linked (see src/preload.ts and DroneRenderer.warmUp). Deliberately bare (Tawan, 2026-12-25): the logo
- * heats up from cold to white-hot as the game loads, and one number. No file lists, tips or version here
- * (the version is only an attribute, read by scripts/pc-smoke-test.ts).
+ * heats up from cold to white-hot as the game loads, one number, and at the bottom one line on the game, its version
+ * and the PC installer. No file lists or tips. `data-build` is read by scripts/pc-smoke-test.ts.
  * What moves is animated by CSS transforms only, so it keeps moving while the main thread builds the scene.
  */
 export interface LoadState {
@@ -31,6 +34,23 @@ export const INITIAL_LOAD: LoadState = {
 
 const frac = (p: { done: number; total: number }) => (p.total ? Math.min(1, p.done / p.total) : 0);
 
+/** Newest published Windows installer; null in the PC app, on touch devices and while no release is out */
+function usePcBuild() {
+  const [build, setBuild] = useState<{ version: string; url: string } | null>(null);
+  useEffect(() => {
+    if (IS_TOUCH || isTauriDesktop()) return;
+    let alive = true;
+    fetch('/api/pc-build')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b) => alive && b?.url && setBuild(b))
+      .catch(() => undefined); // offline or the dev server: no button
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return build;
+}
+
 export function LoadingScreen({ state, onSkip }: { state: LoadState; onSkip: () => void }) {
   const { assets, world, warm, maps, ready } = state;
   const bytes = {
@@ -42,6 +62,8 @@ export function LoadingScreen({ state, onSkip }: { state: LoadState; onSkip: () 
   const raw = ready ? 1 : Math.min(0.99, frac(bytes) * 0.55 + frac(world) * 0.15 + frac(warm) * 0.25 + frac(maps) * 0.05);
   best.current = Math.max(best.current, raw);
   const pct = Math.floor(best.current * 100);
+
+  const pc = usePcBuild();
 
   // a dead connection must not lock the player out: after 45 s without progress offer to go in anyway
   const [stalled, setStalled] = useState(false);
@@ -58,14 +80,27 @@ export function LoadingScreen({ state, onSkip }: { state: LoadState; onSkip: () 
         <i className="ld-heat" style={{ transform: `translateX(${(best.current - 1) * 100}%)` }} />
       </div>
       <span className="ld-pct">{pct}</span>
-      {stalled && !ready && (
-        <div className="ld-stall">
-          <p>โหลดนานกว่าปกติ อินเทอร์เน็ตอาจช้าหรือหลุด</p>
-          <button type="button" onClick={onSkip}>
-            เข้าเกมเลย (อาจกระตุก)
-          </button>
-        </div>
-      )}
+      <div className="ld-foot">
+        {stalled && !ready && (
+          <div className="ld-stall">
+            <p>โหลดนานกว่าปกติ อินเทอร์เน็ตอาจช้าหรือหลุด</p>
+            <button type="button" onClick={onSkip}>
+              เข้าเกมเลย (อาจกระตุก)
+            </button>
+          </div>
+        )}
+        {pc && (
+          <a className="ld-pc" href={pc.url}>
+            ดาวน์โหลดเกมสำหรับ Windows
+          </a>
+        )}
+        <p className="ld-about">
+          เกมวางแผนป้องกันกรุงเทพฯ จากผู้ติดเชื้อ ผ่านกล้องความร้อนของโดรน
+          <span>
+            {TEST_STAGE} · v{APP_BUILD.version}
+          </span>
+        </p>
+      </div>
     </div>
   );
 }
