@@ -80,17 +80,23 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 /** the shared meshopt-aware GLTF loader, for models outside /models/src (e.g. /models/mission0) */
 export const glbLoader = loader;
 
-/** HEAD check first: the Vite dev server answers unknown paths with index.html (200), which would crash GLTFLoader. */
+/**
+ * Does the file start like a model (binary glTF / FBX)? A server may answer an unknown path with index.html (200), which
+ * would crash the loaders. Never decide by content-type: the Windows app (Tauri) sends every .glb and .fbx as text/html.
+ */
+const MODEL_MAGIC = ['glTF', 'Kaydara'];
+const isModelFile = (head: Uint8Array) => MODEL_MAGIC.some((m) => [...m].every((c, i) => head[i] === c.charCodeAt(0)));
+
 export async function loadOptionalGlb(file: string): Promise<GLTF | null> {
   const url = MODEL_BASE + file;
   try {
-    const head = await fetch(url, { method: 'HEAD' });
-    const type = head.headers.get('content-type') || '';
-    if (!head.ok || type.includes('text/html')) {
+    const res = await fetch(url);
+    const data = res.ok ? await res.arrayBuffer() : null;
+    if (!data || !isModelFile(new Uint8Array(data, 0, Math.min(16, data.byteLength)))) {
       console.info(`[GLB] ${file} not found, keeping procedural fallback`);
       return null;
     }
-    const gltf = await loader.loadAsync(url);
+    const gltf = await loader.parseAsync(data, THREE.LoaderUtils.extractUrlBase(url));
     console.info(`[GLB] loaded ${file}`);
     return gltf;
   } catch (err) {
@@ -1210,9 +1216,11 @@ const BUILDING_UNIT = 0.09;
 
 let buildingsPresent: Promise<boolean> | null = null;
 function hasBuildings() {
-  buildingsPresent ??= fetch(MODEL_BASE + 'buildings/buildings.fbx', { method: 'HEAD' })
-    .then((r) => r.ok && !(r.headers.get('content-type') || '').includes('text/html'))
-    .catch(() => false);
+  buildingsPresent ??= (async () => {
+    const res = await fetch(MODEL_BASE + 'buildings/buildings.fbx');
+    if (!res.ok) return false;
+    return isModelFile(new Uint8Array(await (await res.blob()).slice(0, 16).arrayBuffer()));
+  })().catch(() => false);
   return buildingsPresent;
 }
 

@@ -51,6 +51,7 @@ git push origin v0.35.0
 
 ### ถ้ารันแล้วแดง
 - ดูบรรทัด error ในรอบนั้น ถ้าเกมเปิดไม่ขึ้นหรือเลขไม่ตรง จะไม่ถูก publish ผู้เล่นยังอยู่เวอร์ชันเดิม
+- ถ้าขึ้นว่า `does not use … models` แปลว่ามีโมเดลใน `public/models/src` ที่เกมบน PC โหลดไม่ได้ (Tauri ส่ง `.glb` / `.fbx` มาเป็น `text/html` ห้ามเช็กไฟล์จาก content-type)
 - ภาพหน้าจอเกมที่เปิดบนเครื่อง build อยู่ใน **Artifacts** ของรอบนั้น (`pc-smoke-test.png`)
 - PR ที่แตะ `src-tauri/`, `package.json`, `bun.lock` หรือ workflow นี้ จะ build และเปิดเกมทดสอบให้อัตโนมัติ โดยไม่ออก release
 

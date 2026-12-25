@@ -30,6 +30,8 @@ on:
       - 'scripts/pc-*.ts'
       - 'scripts/app-version.ts'
       - 'src/updater.ts'
+      - 'src/render/glbWorld.ts'
+      - 'public/models/src/**'
       - 'package.json'
       - 'bun.lock'
 
