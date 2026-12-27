@@ -18,6 +18,8 @@ export interface WeaponInstance {
   tier?: 1 | 2 | 3;
   /** Vault uid if this is a permanently owned recovered weapon */
   vaultUid?: string;
+  /** one-of-a-kind guns: who carried it, what they killed with it, and who did not come back */
+  record?: { name: string; kills: number; fell?: boolean }[];
 }
 
 export interface OperatorEntity {
@@ -412,7 +414,7 @@ export interface UISnapshot {
   /** Mission 0 tutorial mission (S5) when running, else null */
   mission0: import('./mission0').Mission0View | null;
   /** OPERATION RECLAIM: the district op in progress (null = endless mode) */
-  campaign: (import('./campaign').CampaignOp & { waveIndex: number; waveCount: number; missionDue: boolean; nextMissionWave: number | null }) | null;
+  campaign: (import('./campaign').CampaignOp & { waveIndex: number; waveCount: number; missionDue: boolean; /** optional missions that can be played right now */ optionalOpen: import('./campaign').ZoneMission[]; nextMissionWave: number | null }) | null;
   campaignReport: import('./campaign').OpReport | null;
   salvageRunsLeft: number;
   sideOpUsedThisBreak: boolean;
@@ -421,6 +423,8 @@ export interface UISnapshot {
   operators: OperatorEntity[];
   selectedOperatorId: number;
   inventoryWeapons: WeaponInstance[];
+  /** a one-of-a-kind gun that just came in (guns.ts) */
+  gunReveal: import('./guns').GunReveal | null;
   inventoryAttachments: { uid: string; baseId: string }[];
   activeBoss: {
     name: string;

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ATTACHMENTS, ATTACHMENT_BY_ID, ATTACHMENT_TIERS, MK_TIERS, SLOT_LABELS, TIER_ORDER, WEAPON_BY_ID, attachmentSellValue, type AttachmentDef, type AttachmentSlot } from '../../config/balance';
+import { ATTACHMENTS, ATTACHMENT_BY_ID, ATTACHMENT_TIERS, MK_TIERS, SLOT_LABELS, TIER_ORDER, WEAPON_BY_ID, attachmentPartsValue, attachmentSellValue, type AttachmentDef, type AttachmentSlot } from '../../config/balance';
 import type { GameEngine } from '../../game/engine';
 import type { UISnapshot } from '../../game/types';
 import { ClassIcon } from '../../art/classIcon';
@@ -13,10 +13,10 @@ const SLOTS: (AttachmentSlot | 'ALL')[] = ['ALL', 'optic', 'muzzle', 'rail', 'un
 /** where a tier comes from, in the player's words */
 const SOURCE_TH: Record<AttachmentDef['tier'], string> = {
   basic: 'ซื้อที่ฐาน',
-  tactical: 'ผู้ติดเชื้อทั่วไป',
+  tactical: 'ผู้ติดเชื้อ (หายาก)',
   spec: 'ตัวพิเศษ / มินิบอส',
-  elite: 'มินิบอส / บอส',
-  proto: 'บอส',
+  elite: 'บอส / รางวัลภารกิจ',
+  proto: 'บอส / ภารกิจเจาะรัง',
 };
 
 /** mode "shop": basic parts for Parts, plus the drops that exist · mode "owned": the parts in storage */
@@ -169,9 +169,14 @@ export function PartPane({ snap, engine, def, uid, onMounted }: { snap: UISnapsh
       )}
       {uid && (
         <TacBlock>
-          <TacAlt icon="dismantle" onClick={() => engine.sellAttachment(uid)} className="w-full">
-            ขาย ได้ {attachmentSellValue(def.id)} Salvage
-          </TacAlt>
+          <div className="flex flex-col gap-1.5">
+            <TacAlt icon="parts" onClick={() => engine.breakAttachment(uid)} className="w-full">
+              แยกชิ้นส่วน ได้ {attachmentPartsValue(def.id)} Parts
+            </TacAlt>
+            <TacAlt icon="salvage" onClick={() => engine.sellAttachment(uid)} className="w-full">
+              ขาย ได้ {attachmentSellValue(def.id)} Salvage
+            </TacAlt>
+          </div>
         </TacBlock>
       )}
     </div>

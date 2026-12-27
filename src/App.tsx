@@ -8,6 +8,8 @@ import { IS_TOUCH } from './game/device';
 import { LoadingScreen, INITIAL_LOAD, type LoadState } from './components/LoadingScreen';
 import { startServiceWorker } from './pwa';
 import { LootFeed } from './components/LootFeed';
+import { SearchMarks } from './components/SearchMarks';
+import { SearchPanel } from './components/SearchPanel';
 import { SideOpHud } from './components/SideOps';
 import { SideOpBoard } from './components/SideOpBoard';
 import { warmOpMap } from './components/OpMap';
@@ -15,6 +17,7 @@ import { TutorialModal } from './components/Tutorial';
 import { ZombieIndex } from './components/ZombieIndex';
 import { EnemyIntelSvg } from './art/tacticalSvg';
 import { Icon } from './art/uiIcons';
+import { GunReveal } from './components/GunReveal';
 import { ArmoryModal } from './components/ArmoryModal';
 import { FlirHud } from './components/FlirHud';
 import { MainMenu } from './components/MainMenu';
@@ -28,7 +31,7 @@ import { TargetDesignator } from './components/TargetDesignator';
 import { StoryPortrait, StorySceneOverlay } from './components/StoryScene';
 import { EndingSequence } from './components/EndingSequence';
 import { ChapterCard, Mission0Hud } from './components/Mission0Hud';
-import { getCampaign, newCampaign, nextCampaignSeed } from './game/campaign';
+import { SAK_CALLSIGN, getCampaign, newCampaign, nextCampaignSeed } from './game/campaign';
 import { slotCampaign } from './game/slots';
 import { warmCityMaps } from './components/CityMap3D';
 import { campaignFobState } from './game/fobState';
@@ -341,8 +344,8 @@ function GameApp() {
   const [guidePause, setGuidePause] = useState(false);
   const [storyTick, setStoryTick] = useState(0);
   const prepStory: StoryScene | null =
-    snap.campaign && snap.phase === 'PREP' && !snap.sideOp && !snap.mission0 && !menuMode && !previewStory && !snap.pendingDebrief && !snap.pendingAirdrop && !snap.pendingPromotionModal && !showArmory && !showSideOps && !showBriefing
-      ? prepScene(snap.campaign)
+    snap.campaign && snap.phase === 'PREP' && !snap.sideOp && !snap.mission0 && !menuMode && !previewStory && !snap.pendingDebrief && !snap.pendingAirdrop && !snap.pendingPromotionModal && !snap.lastSideOpResult && !showArmory && !showSideOps && !showBriefing
+      ? prepScene(snap.campaign, undefined, snap.operators.some((o) => o.callsign === SAK_CALLSIGN))
       : null;
   void storyTick;
 
@@ -653,8 +656,10 @@ function GameApp() {
           }
         />
       )}
+      {!snap.mission0 && menuMode === null && <SearchPanel snap={snap} engine={engine} />}
       {showSideOps && <SideOpBoard snap={snap} engine={engine} onClose={() => setShowSideOps(false)} />}
       <SideOpResultModal snap={snap} engine={engine} />
+      {snap.gunReveal && menuMode === null && !prepStory && <GunReveal key={snap.gunReveal.id} reveal={snap.gunReveal} optic={snap.optic} doctrines={snap.doctrines} onDone={() => engine.dismissGunReveal()} />}
       {showTutorial && <TutorialModal onClose={() => setShowTutorial(false)} />}
       {showIntel && <ZombieIndex optic={snap.optic} onClose={() => setShowIntel(false)} />}
       {showDev && devAllowed && <DevPanel engine={engine} snap={snap} onClose={() => setShowDev(false)} />}
@@ -695,6 +700,7 @@ function GameApp() {
         hidden={!!menuMode || showArmory || showBriefing || !!snap.mission0}
         leader={!compact || drawer === 'squad'}
       />
+      <SearchMarks engine={engine} rendererRef={rendererRef} hidden={!!menuMode || showArmory || showBriefing || !!snap.mission0} />
       <TargetDesignator engine={engine} rendererRef={rendererRef} hidden={!!menuMode || showArmory || showBriefing} />
       {!booted && <LoadingScreen state={load} onSkip={() => {
         rendererRef.current?.skipWarmUp();

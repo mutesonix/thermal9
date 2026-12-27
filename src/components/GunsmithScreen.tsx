@@ -288,7 +288,7 @@ export function GunsmithScreen({
             return (
               <PartCard key={a.uid} id={a.baseId} state="storage" {...hover(a.baseId)}>
                 <TacBuy quiet get={mounted ? 'เปลี่ยนเป็นชิ้นนี้' : 'ติดตั้ง'} why={check.ok ? null : check.reason} disabled={!check.ok || locked} onClick={() => engine.mountAttachmentOnWeapon(a.uid, weapon.uid)} className="flex-1" />
-                <TacAlt icon="dismantle" disabled={locked} onClick={() => engine.sellAttachment(a.uid)}>
+                <TacAlt icon="salvage" disabled={locked} onClick={() => engine.sellAttachment(a.uid)}>
                   {attachmentSellValue(a.baseId)}
                 </TacAlt>
               </PartCard>

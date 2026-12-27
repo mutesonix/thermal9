@@ -5,7 +5,7 @@ import type { GameEngine } from '../game/engine';
 import { SIDE_OPS, SIDE_OP_RULES, type SideOpDef, type SideOpId } from '../game/sideops';
 import { HAZARDS, MISSIONS, CAMPAIGN_RULES, type ZoneMission } from '../game/campaign';
 
-export const allMissions = (c: NonNullable<UISnapshot['campaign']>): ZoneMission[] => [...c.missions, ...c.missionsDone, ...(c.missionsFailed ?? [])];
+export const allMissions = (c: NonNullable<UISnapshot['campaign']>): ZoneMission[] => [...c.missions, ...c.missionsDone, ...(c.missionsFailed ?? []), ...(c.optional ?? []), ...(c.optionalDone ?? [])];
 
 /** campaign: a side-op ruleset shown as the district mission it is played for (with its flood / fire clock) */
 export function opView(snap: UISnapshot, id: SideOpId): SideOpDef {
@@ -16,9 +16,10 @@ export function opView(snap: UISnapshot, id: SideOpId): SideOpDef {
   const M = MISSIONS[m];
   const secs = c.hazard ? CAMPAIGN_RULES.HAZARD_SECONDS[id] : undefined;
   const hz = c.hazard && secs ? ` · ${HAZARDS[c.hazard].th}: ต้องจบและออกให้ทันใน ${secs} วินาที ไม่ทันเสียของทั้งหมด` : '';
-  return { ...def, code: M.code, name: M.name, th: M.th, brief: M.brief, objective: `${def.objective}${hz}`, reward: `${M.reward} + XP ยศ` };
+  return { ...def, code: M.code, name: M.name, th: M.th, brief: M.brief, objective: `${def.objective}${hz}`, reward: M.risk ? `${M.reward} + XP ยศ` : M.reward };
 }
 import { useReact } from './motion';
+import { SearchLine } from './SearchPanel';
 import { OpIcon } from '../art/opGlyphs';
 import { CONDITIONS } from '../game/conditions';
 import type { UISnapshot } from '../game/types';
@@ -35,10 +36,10 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
   const vip = useReact<HTMLDivElement, number>(s?.convoyHp ?? 0, (was, now) => now < was && 'hit');
   if (!s) return null;
   const def = opView(snap, s.id);
-  // alley ops are won by lasting the clock, so the bar fills with time (it used to show metres walked)
-  const total = SIDE_OPS[s.id].duration;
-  const held = s.timeLeft !== null && total ? 1 - s.timeLeft / total : null;
-  const bar = held ?? s.progress;
+  const bar = s.progress;
+  // on a phone the panel must not cover the alley: its finds take one line, and none while the question is up
+  const slim = compact && !!s.search;
+  const holding = s.search?.stage === 'hold' ? s.search.hold : null;
   const counts = TIER_ORDER.map((t) => [t, s.haul.filter((h) => h.tier === t).length] as const).filter(([, n]) => n > 0);
   const conditions = s.conditions.length > 0 && (
     <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[12px]" style={{ color: 'var(--signal-amber)' }}>
@@ -60,7 +61,14 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
           {/* a phone has no room for both lines */}
           {compact && conditions ? conditions : <div className="text-[11.5px] leading-[1.5] truncate" style={{ color: 'var(--text-muted)' }}>{def.objective}</div>}
         </div>
-        {s.timeLeft !== null ? (
+        {holding !== null ? (
+          <div className="text-right">
+            <div className="tp-num text-[26px] leading-none" style={{ color: 'var(--signal-amber)' }}>
+              0:{pad(Math.ceil(holding))}
+            </div>
+            <div className="hud-label">คุมหน้าบ้านไว้</div>
+          </div>
+        ) : s.timeLeft !== null ? (
           <div className="text-right">
             <div ref={clock} className="tp-num text-[26px] leading-none origin-right" style={{ color: s.timeLeft < 15 ? 'var(--accent-crimson)' : undefined }}>
               {Math.floor(s.timeLeft / 60)}:{pad(Math.ceil(s.timeLeft) % 60)}
@@ -85,8 +93,8 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
       {!compact && s.conditions.length > 0 && <div className="px-3 pt-2">{conditions}</div>}
       {bar !== null && (
         <div className="px-3 pt-2">
-          <div className="flex justify-between hud-label">
-            <span>{held !== null ? 'เต็มหลอด = สำเร็จ' : 'ระยะถึงจุดรับ'}</span>
+          <div className={slim ? 'hidden' : 'flex justify-between hud-label'}>
+            <span>{s.id === 'home' ? 'ระยะถึงบ้านจ่า' : s.search ? 'ระยะถึงท้ายซอย' : 'ระยะถึงจุดรับ'}</span>
             <span>{Math.round(bar * 100)}%</span>
           </div>
           <div className="h-[5px] mt-1" style={{ background: 'rgba(255,255,255,0.13)' }}>
@@ -94,6 +102,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
           </div>
         </div>
       )}
+      {s.search && !slim && <SearchLine s={s.search} />}
       {s.convoyHp !== null && (
         <div ref={vip} className="px-3 pt-2">
           <div className="flex justify-between hud-label">
@@ -106,7 +115,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
         </div>
       )}
       {/* on a PC the roster panel already shows the team's health */}
-      {(compact || s.kia.length > 0) && (
+      {((compact && s.search?.stage !== 'ask') || s.kia.length > 0) && (
       <div className="px-3 py-2 grid grid-cols-3 gap-2">
         {compact && s.team.map((t) => (
           <div key={t.id} className="min-w-0">
@@ -123,9 +132,9 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
         ))}
       </div>
       )}
-      <div className="px-3 py-2 border-t flex items-center gap-2 flex-wrap" style={{ borderColor: 'var(--border-hair)' }}>
-        <span className="hud-label">ของที่เก็บได้</span>
-        {counts.length === 0 && <span className="text-[11px]" style={{ color: 'var(--text-dim)' }}>—</span>}
+      <div className={`px-3 border-t flex items-center gap-2 ${slim ? 'py-1' : 'py-2 flex-wrap'} ${slim && s.search?.stage === 'ask' ? 'hidden' : ''}`} style={{ borderColor: 'var(--border-hair)' }}>
+        {slim ? <SearchLine s={s.search!} slim /> : <span className="hud-label">ของที่เก็บได้</span>}
+        {!slim && counts.length === 0 && <span className="text-[11px]" style={{ color: 'var(--text-dim)' }}>—</span>}
         {counts.map(([t, n]) => (
           <span key={`${t}-${n}`} className="tac-lock inline-block text-[11px] tracking-[0.08em]" style={{ color: ATTACHMENT_TIERS[t].color }}>
             {ATTACHMENT_TIERS[t].label} ×{n}
@@ -137,7 +146,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
           onClick={() => (confirm ? engine.withdrawSideOp() : setConfirm(true))}
           onMouseLeave={() => setConfirm(false)}
         >
-          {confirm ? (snap.sideOp?.mission ? 'ยืนยัน · นับว่าภารกิจล้มเหลว' : 'ยืนยัน · เก็บได้ครึ่งเดียว') : 'ถอนตัว'}
+          {confirm ? (snap.sideOp?.mission ? (s.mission === 'scavenge' ? 'ยืนยัน · เก็บได้ครึ่งเดียว' : 'ยืนยัน · นับว่าภารกิจล้มเหลว') : 'ยืนยัน · เก็บได้ครึ่งเดียว') : 'ถอนตัว'}
         </button>
       </div>
     </div>

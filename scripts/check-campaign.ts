@@ -68,7 +68,7 @@ for (let i = 1; i <= N; i++) {
     const pick = open.find((z) => c.zones[z.id].status === 'contested') ?? open.sort((a, b) => a.tier - b.tier)[0];
     if (!pick) break;
     C.beginOp(C.buildOp(pick.id));
-    C.finishOp(true, { scrap: 100 });
+    C.finishOp(true, { scrap: 100, operators: [], inventoryWeapons: [], inventoryAttachments: [], uidCounter: 1 });
     t++;
   }
   if (!C.getCampaign()!.won) stuck++;

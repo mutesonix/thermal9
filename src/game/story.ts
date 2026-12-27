@@ -60,7 +60,10 @@ export type StoryTrigger =
   | { kind: 'hive'; phase: 'pre' | 'recon' | 'boss' | 'end' }
   /** Between-day conversation, shown in the prep break before campaign day `n` (counted across districts),
    *  once the commander has reached `minRank` and found `minIntel` intel files, so it never spoils a reveal. */
-  | { kind: 'day'; n: number; minRank?: number; minIntel?: number };
+  | { kind: 'day'; n: number; minRank?: number; minIntel?: number }
+  /** Sgt. Sak's house in the market district: `ask` when the way there is open, `after` once the team has been in.
+   *  `alone` = Sak is dead and Thana sends the team without him. */
+  | { kind: 'home'; phase: 'ask' | 'after'; alone?: boolean };
 
 export interface StoryScene {
   id: string;
@@ -82,6 +85,7 @@ export function defaultDelivery(trigger: StoryTrigger): StoryDelivery {
       return 'mail';
     case 'firstCapture':
     case 'day':
+    case 'home':
       return 'radio';
     case 'mission0':
       return trigger.beat === 'hospital_start' || trigger.beat === 'heli_crash' ? 'cutscene' : 'radio';
@@ -144,6 +148,8 @@ export function matchesTrigger(a: StoryTrigger, b: StoryTrigger): boolean {
       return b.kind === 'hive' && a.phase === b.phase;
     case 'day':
       return b.kind === 'day' && a.n === b.n;
+    case 'home':
+      return b.kind === 'home' && a.phase === b.phase && !a.alone === !b.alone;
   }
 }
 
@@ -209,6 +215,7 @@ function isHubSceneEligible(scene: StoryScene, c: CampaignState): boolean {
       return scene.id === 'hive_end_podium' && c.won === true && !c.endingOutcome;
     case 'mission0':
     case 'day':
+    case 'home':
       return false;
   }
 }
@@ -227,9 +234,14 @@ export function pendingScenes(campaign?: CampaignState | null): StoryScene[] {
 /**
  * The story scene to play in a campaign prep break (before the player deploys the next day), or null.
  * Hive: the pre-assault scene on its first break, the recon report once the recon mission is done.
- * Elsewhere: at most one between-day conversation, the earliest unlocked one not seen yet.
+ * Elsewhere: Sgt. Sak's house first (the way there is open, or the team is back from it), then at most one
+ * between-day conversation, the earliest unlocked one not seen yet.
  */
-export function prepScene(op: { archetype: Archetype; missionsDone: readonly string[] }, campaign?: CampaignState | null): StoryScene | null {
+export function prepScene(
+  op: { archetype: Archetype; missionsDone: readonly string[]; optionalOpen?: readonly string[] },
+  campaign?: CampaignState | null,
+  sakAlive = true
+): StoryScene | null {
   const c = campaign ?? getCampaign();
   if (!c) return null;
   const seen = new Set(seenList(c));
@@ -239,6 +251,12 @@ export function prepScene(op: { archetype: Archetype; missionsDone: readonly str
     const recon = sceneById('hive_recon');
     if (recon && !seen.has(recon.id) && op.missionsDone.includes('recon')) return recon;
     return null;
+  }
+  const phase = c.homeVisited ? 'after' : op.optionalOpen?.includes('home') ? 'ask' : null;
+  if (phase) {
+    // one telling of it: whoever was alive when it was first told decides which
+    const told = scenesFor({ kind: 'home', phase }).concat(scenesFor({ kind: 'home', phase, alone: true })).some((s) => seen.has(s.id));
+    if (!told) return scenesFor({ kind: 'home', phase, alone: !sakAlive })[0] ?? null;
   }
   const day = (c.daysStarted ?? 0) + 1;
   const rank = Math.max(c.rankPaid, rankIndex(c.xp));

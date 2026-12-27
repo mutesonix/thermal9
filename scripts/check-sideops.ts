@@ -20,21 +20,29 @@ Math.random = () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 const { GameEngine } = await import('../src/game/engine');
-const { SIDE_OPS, SIDE_OP_ORDER } = await import('../src/game/sideops');
+const { SIDE_OPS, ALL_SIDE_OPS: SIDE_OP_ORDER } = await import('../src/game/sideops');
 
 // the campaign plays them earlier than Endless offers them
 for (const o of SIDE_OP_ORDER) SIDE_OPS[o].unlockWave = 1;
 const DT = 1 / 30;
 const what = process.argv[2] ?? 'all';
 const N = Number(process.argv[3] ?? 6);
+/** `none` as the fifth word: the team walks past everything it finds */
+const OPEN = process.argv[5] !== 'none';
 const OPS = process.argv[4] ? SIDE_OP_ORDER.filter((o) => o === process.argv[4]) : SIDE_OP_ORDER;
 const errors: string[] = [];
 const TALL = new Set(['bldg', 'shed', 'container', 'fence', 'wall']);
 const LOW = new Set(['car', 'dumpster', 'crate', 'barrel', 'planter', 'jersey', 'fountain']);
 
-function start(id: string, day: number, guns: string[], level = 1, mk = 1) {
+/** a careful player at the finds: the healthiest soldier opens it, unless the team is hurt */
+const openIt = (e: any) => () => {
+  const best = [...e.operators].sort((a: any, b: any) => b.hp - a.hp)[0];
+  return best.hp > 55 ? best.id : null;
+};
+function start(id: string, day: number, guns: string[], level = 1, mk = 1, search = true) {
   const e: any = new GameEngine();
   e.wave = day;
+  if (id === 'scavenge' || id === 'home') e.sideOpBlock = () => null; // campaign only
   store['thermal9.blacksite.day'] = '';
   e.operators = guns.map((g, i) => e.createOperator(i + 1, `T-${i}`, g, i * 7 + 3));
   for (const o of e.operators) {
@@ -42,6 +50,7 @@ function start(id: string, day: number, guns: string[], level = 1, mk = 1) {
     o.weapon.mk = mk;
   }
   e.ammoStock = 60;
+  e.autoSearch = search ? openIt(e) : () => null;
   if (!e.startSideOp(id, e.operators.map((o: any) => o.id))) throw new Error(`${id} day ${day}: ${e.sideOpBlock(id)}`);
   return e;
 }
@@ -52,7 +61,7 @@ if (what !== 'balance')
     let bodies = 0, inTall = 0, inLow = 0, seenSpawn = 0, jumps = 0, worst = 0, far = 0, secs = 0;
     const stuck = new Set<string>();
     for (let s = 0; s < N; s++) {
-      const e = start(id, 6, ['G19', 'G19', 'M9A4']);
+      const e = start(id, 6, ['G19', 'G19', 'M9A4'], 1, 1, false); // whoever sits in a cupboard is meant to be seen
       const L = e.sideOp.arena;
       const solid = L.blocks.filter((b: any) => TALL.has(b.kind) || LOW.has(b.kind));
       const last = new Map<number, { x: number; z: number; ax: number; az: number; t: number }>();
@@ -114,10 +123,11 @@ if (what !== 'move') {
   console.log('\nwon / team left / seconds, nobody helping the squad');
   for (const id of OPS)
     for (const [day, guns, level, mk] of KIT) {
-      let won = 0, alive = 0, secs = 0, kills = 0, hurt = 0;
+      let won = 0, alive = 0, secs = 0, kills = 0, hurt = 0, salvage = 0, parts = 0, bits = 0;
       const n = N * 4;
       for (let s = 0; s < n; s++) {
-        const e = start(id, day, guns, level, mk);
+        const e = start(id, day, guns, level, mk, OPEN);
+        const parts0 = e.parts;
         let t = 0;
         let low = 100;
         for (; t < 300 && e.sideOp; t += DT) {
@@ -130,8 +140,11 @@ if (what !== 'move') {
         alive += guns.length - (r?.kia.length ?? 3);
         secs += t;
         kills += e.kills;
+        salvage += r?.salvage ?? 0;
+        parts += e.parts - parts0;
+        bits += r?.gained.length ?? 0;
       }
-      console.log(`${id.padEnd(10)} day ${String(day).padStart(2)} ${guns.join('+').padEnd(18)} ${String(Math.round((won / n) * 100)).padStart(3)}% won, ${(alive / n).toFixed(1)}/3 alive, worst hurt ${(hurt / n).toFixed(0)} HP, ${(secs / n).toFixed(0)} s, ${(kills / n).toFixed(0)} kills`);
+      console.log(`${id.padEnd(10)} day ${String(day).padStart(2)} ${guns.join('+').padEnd(18)} ${String(Math.round((won / n) * 100)).padStart(3)}% won, ${(alive / n).toFixed(1)}/3 alive, worst hurt ${(hurt / n).toFixed(0)} HP, ${(secs / n).toFixed(0)} s, ${(kills / n).toFixed(0)} kills, brought ${(salvage / n).toFixed(0)} Salvage ${(parts / n).toFixed(1)} Parts ${(bits / n).toFixed(1)} attachments`);
     }
 }
 if (errors.length) {

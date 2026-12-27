@@ -39,6 +39,7 @@ interface GunSpec {
 const SPECS: Record<string, GunSpec> = {
   G19: { L: 0.19, stock: 'none', stockLen: 0, recv: [0, 0.185], recvH: 0.034, grip: 0.028, mag: 'pistol', magX: 0.03, magLen: 0.1, hg: null, hgH: 0, barrelD: 0.012, muzzle: 'none', rail: [0.11, 0.16], slide: true },
   M9A4: { L: 0.22, stock: 'none', stockLen: 0, recv: [0, 0.205], recvH: 0.036, grip: 0.03, mag: 'pistol', magX: 0.032, magLen: 0.11, hg: null, hgH: 0, barrelD: 0.013, muzzle: 'thread', rail: [0.12, 0.18], slide: true },
+  SAK357: { L: 0.28, stock: 'none', stockLen: 0, recv: [0, 0.14], recvH: 0.05, grip: 0.03, mag: 'none', magX: 0.03, magLen: 0, hg: null, hgH: 0, barrelD: 0.016, muzzle: 'none', rail: [0.03, 0.1], ironSights: true },
   MP5: { L: 0.7, stock: 'collapsible', stockLen: 0.2, recv: [0.2, 0.47], recvH: 0.06, grip: 0.27, mag: 'smg', magX: 0.4, magLen: 0.17, hg: [0.47, 0.6], hgH: 0.05, barrelD: 0.018, muzzle: 'thread', rail: [0.24, 0.44], ironSights: true },
   VEC: { L: 0.62, stock: 'folding', stockLen: 0.18, recv: [0.18, 0.48], recvH: 0.085, grip: 0.24, mag: 'vector', magX: 0.27, magLen: 0.16, hg: [0.48, 0.56], hgH: 0.05, barrelD: 0.018, muzzle: 'thread', rail: [0.2, 0.47] },
   M4: { L: 0.84, stock: 'collapsible', stockLen: 0.26, recv: [0.26, 0.5], recvH: 0.055, grip: 0.31, mag: 'stanag', magX: 0.4, magLen: 0.18, hg: [0.5, 0.72], hgH: 0.05, barrelD: 0.016, muzzle: 'birdcage', rail: [0.27, 0.71] },

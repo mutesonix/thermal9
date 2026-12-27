@@ -29,6 +29,9 @@ Antigravity can start S3–S7 with placeholder lines; S2 drops the real text int
 - After Mission 0 Thana is the commander: he talks over the radio and is never a squad member who can be deployed, promoted or killed (Tawan, 2026-12-22).
 - 23 miscarried fetuses from project "ต้นน้ำ" (Headwater). Nest bosses = siblings tagged ต้นน้ำ-01..23; Nam = ต้นน้ำ-17.
 - All real-world names are fictional: river "แม่น้ำกาง", agency "ศบฟ.", unnamed PM. Credits carry a fiction disclaimer.
+- Why guns are scarce (2026-12-27): ศบฟ. orders every gun in the city into a central store. Told in day scenes `depot_1_order`
+  (day 2), `depot_2_driver` (day 6, CPT: the supply truck sells what fell off the books) and `depot_3_ledger` (day 9, MAJ: the store is full and stamped "งดจ่ายหน่วยธนา").
+- Sak's house is in the market district: his wife and child got on a boat on day one and left his revolver behind (`home_ask`, `home_after`, and `_alone` versions when Sak is dead). Trigger `{kind:'home'}` in `prepScene`.
 - Music: intro/ending = Neon Elegy (`elegy`), boss = existing boss tracks (`SoundEngine.playMusic`).
 
 ## Briefs for Antigravity

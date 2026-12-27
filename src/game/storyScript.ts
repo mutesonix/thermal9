@@ -342,6 +342,19 @@ export const STORY_SCENES: readonly StoryScene[] = [
       T('neutral', 'กินให้เสร็จ อีกสิบนาทีออก'),
     ],
   },
+  // the central store: why guns are scarce (rare-guns plan). Told in three steps, each once the rank allows it
+  {
+    id: 'depot_1_order',
+    trigger: { kind: 'day', n: 2 },
+    subject: 'สาย ศบฟ.',
+    lines: [
+      P('kind', 'ท่านพันครับ ตั้งแต่วันนี้ปืนทุกกระบอกในเมืองต้องส่งเข้าคลังกลางของ ศบฟ. หน่วยของท่านเบิกได้ตามที่จัดสรร'),
+      T('neutral', 'จัดสรรให้เท่าไหร่'),
+      P('neutral', 'ปืนพื้นฐานครับ ส่วนที่เหลือคลังกำลังตรวจนับ'),
+      S('worried', 'โรงพักผมโดนเก็บปืนไปตั้งแต่เช้า ให้เซ็นใบเดียว ไม่มีเขียนจำนวน'),
+      T('neutral', 'เจอปืนที่ไหน เก็บไว้เอง ไม่ต้องส่ง'),
+    ],
+  },
   {
     id: 'day_02_water',
     trigger: { kind: 'day', n: 2 },
@@ -401,6 +414,18 @@ export const STORY_SCENES: readonly StoryScene[] = [
     ],
   },
   {
+    id: 'depot_2_driver',
+    trigger: { kind: 'day', n: 6, minRank: 2 },
+    subject: 'FOB · ลานจอดรถ',
+    lines: [
+      S('neutral', 'คนขับรถเสบียงเล่าให้ฟังว่า เมื่อคืนขนลังปืนเข้าคลังกลางไปสิบสองคัน'),
+      T('neutral', 'ขนออกกี่คัน'),
+      S('worried', 'ไม่มีเลยผู้พัน ที่เขาเอามาขายเราได้ คือลังที่ตกบัญชี'),
+      S('laugh', 'เขาว่าคิดราคาคนกันเอง ผมดูแล้วไม่เห็นจะกันเองตรงไหน'),
+      T('neutral', 'ซื้อ แล้วอย่าให้ชื่อเขาหลุดไปถึง ศบฟ.'),
+    ],
+  },
+  {
     id: 'day_07_home',
     trigger: { kind: 'day', n: 7 },
     subject: 'FOB · ศูนย์พักพิง',
@@ -433,6 +458,20 @@ export const STORY_SCENES: readonly StoryScene[] = [
     ],
   },
   {
+    id: 'depot_3_ledger',
+    trigger: { kind: 'day', n: 9, minRank: 3 },
+    subject: 'FOB · บัญชีคลังกลาง',
+    lines: [
+      S('neutral', 'ได้บัญชีคลังกลางมาแล้วผู้พัน ฉบับจริง ไม่ใช่ที่เขาส่งให้เรา'),
+      T('neutral', 'เหลือเท่าไหร่'),
+      S('worried', 'เต็มคลังครับ ปืนกลกับปืนซุ่มยิงยังไม่แกะลังเลย'),
+      S('worried', 'หน้าสุดท้ายประทับตราไว้ งดจ่ายหน่วยธนา'),
+      T('rage', 'เขาอยากให้เราไปถึงรัง แต่ไม่อยากให้เรากลับมา'),
+      S('worried', 'ผู้พันจะถามเขาไหม'),
+      T('neutral', 'ยัง ถ้าถาม เขาจะรู้ว่าเรารู้'),
+    ],
+  },
+  {
     id: 'day_10_credit',
     trigger: { kind: 'day', n: 10 },
     subject: 'FOB · วิทยุสาธารณะ',
@@ -461,6 +500,50 @@ export const STORY_SCENES: readonly StoryScene[] = [
       S('neutral', 'ผู้พัน ถ้ารอบหน้าผมไม่รอด ฝากบอกลูกผมด้วยว่าพ่อไม่ได้หนี'),
       T('neutral', 'จ่าต้องกลับไปบอกเอง'),
       S('neutral', 'ครับผู้พัน'),
+    ],
+  },
+
+  // ---- Sgt. Sak's house (market district, optional mission)
+  {
+    id: 'home_ask',
+    trigger: { kind: 'home', phase: 'ask' },
+    subject: 'ย่านตลาด · ก่อนออกงาน',
+    lines: [
+      S('worried', 'ผู้พัน บ้านผมอยู่ซอยนี้ ขอสิบนาทีได้ไหมครับ'),
+      T('neutral', 'ใครอยู่บ้าน'),
+      S('worried', 'เมียกับลูกครับ คืนนั้นผมทิ้งปืนไว้ให้ แล้วก็ไปเข้าเวร'),
+      T('neutral', 'ไป ทีมจะคุมซอยให้'),
+    ],
+  },
+  {
+    id: 'home_ask_alone',
+    trigger: { kind: 'home', phase: 'ask', alone: true },
+    subject: 'ย่านตลาด · ก่อนออกงาน',
+    lines: [
+      T('neutral', 'ซอยนี้บ้านจ่าศักดิ์ เขาทิ้งปืนไว้ให้เมียกับลูกตั้งแต่คืนแรก'),
+      T('grief', 'เขาไม่ได้กลับไปดู เราไปดูแทนเขา'),
+    ],
+  },
+  {
+    id: 'home_after',
+    trigger: { kind: 'home', phase: 'after' },
+    subject: 'บ้านจ่าศักดิ์',
+    lines: [
+      S('neutral', 'ไม่มีใครอยู่ครับ ปืนยิงไปสองนัด'),
+      S('worried', 'ลูกเขียนทิ้งไว้ว่า พ่อเอาปืนไปเถอะ ผมกับแม่ขึ้นเรือแล้ว'),
+      T('neutral', 'ลงวันที่เท่าไหร่'),
+      S('worried', 'วันแรกเลยครับ ผมมาช้าไปตั้งนาน'),
+      T('neutral', 'เขาขึ้นเรือทัน จ่าไม่ได้มาช้า'),
+    ],
+  },
+  {
+    id: 'home_after_alone',
+    trigger: { kind: 'home', phase: 'after', alone: true },
+    subject: 'บ้านจ่าศักดิ์',
+    lines: [
+      T('neutral', 'ไม่มีใครอยู่ ปืนยิงไปสองนัด มีจดหมายวางทับไว้'),
+      T('neutral', 'ลูกเขาเขียนว่า พ่อเอาปืนไปเถอะ ผมกับแม่ขึ้นเรือแล้ว ลงไว้ตั้งแต่วันแรก'),
+      T('grief', 'เก็บจดหมายไว้ ผมจะเอาไปให้ลูกเขาเอง'),
     ],
   },
 

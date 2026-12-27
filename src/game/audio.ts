@@ -29,6 +29,7 @@ const SAMPLE_FILES = {
   gameOver: ['ui/sting_lost.mp3'],
   upgrade: ['ui/sting_upgrade.mp3'],
   merge: ['ui/sting_merge.mp3'],
+  gunReveal: ['ui/sting_gun.mp3'],
   uiPress: ['ui/key_press_1.wav', 'ui/key_press_2.wav'],
   uiTap: ['ui/key_tap_1.wav', 'ui/key_tap_2.wav', 'ui/key_tap_3.wav'],
   uiTab: ['ui/key_tab_1.wav', 'ui/key_tab_2.wav'],
@@ -41,7 +42,7 @@ const SAMPLE_FILES = {
 } as const satisfies Record<string, readonly string[]>;
 type SampleKey = keyof typeof SAMPLE_FILES;
 /** Interface stingers and menu music stay clean; everything else is heard through the camera feed */
-const UI_KEYS = new Set<SampleKey>(['waveStart', 'gameOver', 'upgrade', 'merge', 'uiPress', 'uiTap', 'uiTab', 'uiGo', 'uiBack', 'uiDeny', 'uiNotch', 'uiHover']);
+const UI_KEYS = new Set<SampleKey>(['waveStart', 'gameOver', 'upgrade', 'merge', 'gunReveal', 'uiPress', 'uiTap', 'uiTab', 'uiGo', 'uiBack', 'uiDeny', 'uiNotch', 'uiHover']);
 /** button feedback, played by src/uiFeel.ts */
 export type UiSound = 'press' | 'tap' | 'tab' | 'go' | 'back' | 'deny' | 'notch' | 'hover';
 const UI_SOUND: Record<UiSound, { key: SampleKey; vol: number }> = {
@@ -78,6 +79,7 @@ const CATEGORY_VOICE: Record<WeaponCategory, GunVoice> = {
 /** Per-weapon overrides (weapon ids from src/config/balance.ts) */
 const WEAPON_VOICE: Record<string, Partial<GunVoice>> = {
   M9A4: { rate: 0.8 },
+  SAK357: { key: 'gun762', rate: 0.82, vol: 0.92, echo: 0.55, reload: 'reloadBreach', reloadRate: 1.1 }, // .357 from a long barrel
   VEC: { rate: 0.74, vol: 0.86 }, // .45 ACP: lower, thicker
   H416: { rate: 0.98 },
   AK74: { key: 'gun762', rate: 1.07, reload: 'reloadAK' },
@@ -593,6 +595,10 @@ class SoundEngineImpl {
   public playUi(sound: UiSound) {
     const s = UI_SOUND[sound];
     this.playSample(s.key, s.vol);
+  }
+  /** a one-of-a-kind gun came in (GunReveal.tsx): timed to its light sweep at 0.8 s and its name at 1.5 s */
+  public playGunReveal() {
+    this.playSample('gunReveal', 0.9);
   }
   public playUpgrade(merge = false) {
     this.playSample(merge ? 'merge' : 'upgrade', merge ? 0.9 : 0.6);

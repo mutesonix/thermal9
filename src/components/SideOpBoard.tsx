@@ -9,7 +9,7 @@ import { CAMPAIGN_RULES, HAZARDS, MISSIONS, type ZoneMission } from '../game/cam
 import { MEDKIT } from '../config/fob';
 import { CONDITIONS, CONDITION_RULES, cardTier, type ConditionId } from '../game/conditions';
 import type { GameEngine } from '../game/engine';
-import { SIDE_OP_ORDER, SIDE_OP_RULES, buildSideOpQueue, sideOpSalvage, type SideOpId } from '../game/sideops';
+import { ALL_SIDE_OPS, SIDE_OP_ORDER, SIDE_OP_RULES, buildSideOpQueue, sideOpSalvage, type SideOpId } from '../game/sideops';
 import type { UISnapshot } from '../game/types';
 import { Count, GlideMark, Roll } from './motion';
 import { OpMap, type OpPin } from './OpMap';
@@ -48,17 +48,48 @@ const BASE: Record<SideOpId, Visual> = {
   salvage: {
     steps: [
       { icon: 'insert', label: 'เข้าซอย' },
-      { icon: 'crate', label: 'ฆ่า + เก็บของ' },
-      { icon: 'clock', label: 'รอดครบ 75 วิ' },
+      { icon: 'crate', label: 'เจอของ เลือกค้นหรือข้าม' },
+      { icon: 'exfil', label: 'ถึงท้ายซอย' },
     ],
     pins: [
       START_PIN,
       { key: 'l1', at: 0.55, icon: 'crate', label: 'ยิ่งลึก ของยิ่งดี', tone: 'amber' },
-      { key: 'end', at: 'end', icon: 'clock', label: '75 วิ = สำเร็จ', tone: 'amber' },
+      { key: 'end', at: 'end', icon: 'exfil', label: 'ท้ายซอย', tone: 'amber' },
     ],
     win: [
-      { icon: 'crate', big: 'ทุกชิ้น', label: 'ของแต่งที่ดรอป' },
+      { icon: 'crate', big: 'ทุกชิ้น', label: 'ของที่ค้นเจอ' },
     ],
+  },
+  scavenge: {
+    steps: [
+      { icon: 'insert', label: 'เข้าซอย' },
+      { icon: 'crate', label: 'เจอของ เลือกค้นหรือข้าม' },
+      { icon: 'exfil', label: 'ถึงท้ายซอย' },
+    ],
+    pins: [
+      START_PIN,
+      { key: 'l1', at: 0.55, icon: 'crate', label: 'ยิ่งลึก ของยิ่งดี', tone: 'amber' },
+      { key: 'end', at: 'end', icon: 'exfil', label: 'ท้ายซอย', tone: 'amber' },
+    ],
+    win: [
+      { icon: 'crate', big: 'ทุกชิ้น', label: 'ของที่ค้นเจอ' },
+    ],
+  },
+  home: {
+    steps: [
+      { icon: 'insert', label: 'เข้าซอย' },
+      { icon: 'walk', label: 'พาจ่าไปถึงบ้าน' },
+      { icon: 'guard', label: 'คุมหน้าบ้าน 40 วิ' },
+    ],
+    pins: [
+      START_PIN,
+      { key: 'l1', at: 0.55, icon: 'crate', label: 'เจอของ เลือกค้นได้', tone: 'amber' },
+      { key: 'end', at: 'end', icon: 'home', label: 'บ้านของจ่าศักดิ์', tone: 'amber' },
+    ],
+    win: [
+      { icon: 'star', big: 'ลูกโม่', label: 'ของจ่าศักดิ์ มีกระบอกเดียว' },
+    ],
+    lose: { icon: 'gunLost', big: '2,500', label: 'ต้องซื้อจากรถเสบียงแทน' },
   },
   convoy: {
     steps: [
@@ -95,6 +126,8 @@ const BASE: Record<SideOpId, Visual> = {
 
 /** campaign missions: same rules underneath, their own story, reward and penalty */
 const MISSION: Record<ZoneMission, Partial<Visual>> = {
+  scavenge: {},
+  home: {},
   rescue: {
     win: [
       { icon: 'recruit', big: '+1 นาย', label: 'ทหารใหม่ฟรี' },
@@ -105,12 +138,12 @@ const MISSION: Record<ZoneMission, Partial<Visual>> = {
     steps: [
       { icon: 'insert', label: 'เข้าซอย' },
       { icon: 'doc', label: 'กวาดหาเอกสาร' },
-      { icon: 'clock', label: 'รอดครบ 75 วิ' },
+      { icon: 'exfil', label: 'ถึงท้ายซอย' },
     ],
     pins: [
       START_PIN,
       { key: 'l1', at: 0.55, icon: 'doc', label: 'ข่าวกรอง', tone: 'amber' },
-      { key: 'end', at: 'end', icon: 'clock', label: '75 วิ = สำเร็จ', tone: 'amber' },
+      { key: 'end', at: 'end', icon: 'exfil', label: 'ท้ายซอย', tone: 'amber' },
     ],
     win: [
       { icon: 'dayMinus', big: '−1 วัน', label: 'ยึดเขตเร็วขึ้น' },
@@ -130,7 +163,13 @@ const MISSION: Record<ZoneMission, Partial<Visual>> = {
     ],
     lose: { icon: 'more', big: '+20%', label: 'ศัตรูวันบอส' },
   },
-  recon: { lose: { icon: 'none', big: '0', label: 'ไม่ได้รางวัล ELITE' } },
+  recon: {
+    win: [
+      { icon: 'vault', big: 'Carl Gustaf', label: 'ปืนของทีมที่ลงไปก่อนเรา' },
+      { icon: 'star', big: 'XM157', label: 'กล้องต้นแบบ' },
+    ],
+    lose: { icon: 'none', big: '0', label: 'ไม่ได้ปืนและกล้องต้นแบบ' },
+  },
 };
 
 /** infected this op can send on this day, heaviest last, and roughly how many (it is rolled at launch) */
@@ -150,7 +189,7 @@ function contacts(id: SideOpId, wave: number) {
 export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engine: GameEngine; onClose: () => void }) {
   const c = snap.campaign;
   // campaign: only the district's own missions are on the board
-  const order = c ? SIDE_OP_ORDER.filter((id) => allMissions(c).some((m) => MISSIONS[m].base === id)) : SIDE_OP_ORDER;
+  const order = c ? ALL_SIDE_OPS.filter((id) => allMissions(c).some((m) => MISSIONS[m].base === id)) : SIDE_OP_ORDER;
   const [sel, setSel] = useState<SideOpId>(() => order.find((id) => !engine.sideOpBlock(id)) ?? order[0] ?? 'salvage');
   const def = opView(snap, sel);
   const missionOf = (id: SideOpId) => (c ? allMissions(c).find((m) => MISSIONS[m].base === id) ?? null : null);
@@ -163,18 +202,21 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
   const cond = engine.sideOpConditions(sel);
   // the extra condition is an offer per mission; walking away from the board drops it
   const [extraFor, setExtraFor] = useState<SideOpId | null>(null);
-  const extra = !!cond && extraFor === sel;
+  // Sgt. Sak's street always has both
+  const both = sel === 'home';
+  const extra = !!cond && (both || extraFor === sel);
   const pct = cond ? Math.round(CONDITION_RULES.BONUS[extra ? 2 : 1] * 100) : 0;
   const tier = ATTACHMENT_TIERS[cardTier(sel, extra)];
   const salvage = sideOpSalvage(sel, snap.wave);
   const win: Tile[] = [
-    { icon: 'crate', big: '1 ใน 3', label: `เลือกรางวัล · ${tier.th}` },
+    ...(sel === 'scavenge' || sel === 'home' ? [] : [{ icon: 'crate', big: '1 ใน 3', label: `เลือกรางวัล · ${tier.th}` } as Tile]),
     // intel right before the boss day: no day is left to skip, the boss day gets lighter instead
     ...vis.win.map((t): Tile => (t.icon === 'dayMinus' && c && c.finalWave <= snap.wave ? { icon: 'less', big: `−${Math.round((1 - CAMPAIGN_RULES.LATE_INTEL_BOSS_MULT) * 100)}%`, label: 'ศัตรูวันบอส' } : t)),
     ...(salvage ? [{ icon: 'coin', big: `+${salvage}`, label: 'Salvage' } as Tile] : []),
-    ...(c ? [{ icon: 'star', big: '+XP', label: 'ยศผู้บัญชาการ' } as Tile] : []),
+    ...(c && sel !== 'scavenge' ? [{ icon: 'star', big: '+XP', label: 'ยศผู้บัญชาการ' } as Tile] : []),
   ];
   const block = engine.sideOpBlock(sel);
+  const optional = !!c && (sel === 'scavenge' || sel === 'home');
   const threat = useMemo(() => contacts(sel, snap.wave), [sel, snap.wave]);
   const clearAll = sel === 'hunt' || sel === 'blacksite';
   const hazardSecs = c?.hazard ? CAMPAIGN_RULES.HAZARD_SECONDS[sel] : undefined;
@@ -215,8 +257,8 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
           </div>
           <div className="flex-1" />
           <span className="flex items-center gap-1.5 text-[12px] whitespace-nowrap" style={{ color: c?.missionDue ? AMBER : 'var(--text-muted)' }}>
-            <Icon name={c ? 'lock' : 'task'} size={15} />
-            {c ? (c.missionDue ? 'ต้องออกภารกิจก่อนเริ่มวันถัดไป' : 'ภารกิจบังคับของเขต') : sel === 'salvage' ? `ไม่บังคับ · ออกได้อีก ${snap.salvageRunsLeft} ครั้งในเกมนี้` : 'ไม่บังคับ · 1 ครั้งต่อช่วงพัก'}
+            <Icon name={c && !optional ? 'lock' : 'task'} size={15} />
+            {c ? (c.missionDue ? 'ต้องออกภารกิจก่อนเริ่มวันถัดไป' : optional ? 'ไม่บังคับ จะไปหรือไม่ไปก็ได้' : 'ภารกิจบังคับของเขต') : sel === 'salvage' ? `ไม่บังคับ · ออกได้อีก ${snap.salvageRunsLeft} ครั้งในเกมนี้` : 'ไม่บังคับ · 1 ครั้งต่อช่วงพัก'}
           </span>
         </header>
 
@@ -232,7 +274,7 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                 {order.map((id, i) => {
                   const d = opView(snap, id);
                   const m = missionOf(id);
-                  const state = m && c ? (c.missionsDone.includes(m) ? 'done' : c.missionsFailed?.includes(m) ? 'lost' : null) : null;
+                  const state = m && c ? (c.missionsDone.includes(m) || c.optionalDone?.includes(m) ? 'done' : c.missionsFailed?.includes(m) ? 'lost' : null) : null;
                   const locked = !!engine.sideOpBlock(id);
                   const on = sel === id;
                   return (
@@ -323,7 +365,11 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                 {cond && (
                   <Block title="เงื่อนไขคืนนี้" right={`รางวัล +${pct}%`} color={AMBER}>
                     <Condition key={`${sel}-f`} id={cond.forced} />
-                    <button
+                    {both ? (
+                      <div className="mt-3">
+                        <Condition id={cond.extra} />
+                      </div>
+                    ) : <button
                       type="button"
                       data-feel="tick"
                       aria-pressed={extra}
@@ -340,9 +386,9 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                       </span>
                       <Condition id={cond.extra} dim={!extra} />
                       <span className="block mt-1.5 text-[12px]" style={{ color: 'var(--signal-ok)' }}>
-                        Salvage{c ? ' และ XP' : ''} +{Math.round((CONDITION_RULES.BONUS[2] - CONDITION_RULES.BONUS[1]) * 100)}% · การ์ดรางวัลดีขึ้น 1 ขั้น
+                        Salvage{c ? ' และ XP' : ''} +{Math.round((CONDITION_RULES.BONUS[2] - CONDITION_RULES.BONUS[1]) * 100)}%{sel === 'scavenge' ? '' : ' · การ์ดรางวัลดีขึ้น 1 ขั้น'}
                       </span>
-                    </button>
+                    </button>}
                   </Block>
                 )}
                 {hazardSecs && c?.hazard && (
@@ -522,7 +568,7 @@ function Condition({ id, dim }: { id: ConditionId; dim?: boolean }) {
   );
 }
 
-const SHORT: Record<SideOpId, string> = { salvage: 'เก็บของในซอย', convoy: 'คุ้มกันพลเรือน', hunt: 'ล่า Juggernaut', blacksite: 'บุกฐานลับ' };
+const SHORT: Record<SideOpId, string> = { salvage: 'เก็บของในซอย', convoy: 'คุ้มกันพลเรือน', hunt: 'ล่า Juggernaut', blacksite: 'บุกฐานลับ', scavenge: 'ค้นของในซอย', home: 'กลับบ้านจ่า' };
 const ENEMY_TH: Partial<Record<EnemyTypeId, string>> = { SHAM: 'เดินช้า', RUN: 'วิ่งเร็ว', SPIT: 'พ่นพิษ', BOMB: 'ระเบิดตัว', ARMR: 'เกราะหนา', JUG: 'มินิบอส' };
 
 function Threat({ n }: { n: number }) {

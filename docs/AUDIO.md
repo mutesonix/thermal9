@@ -50,6 +50,7 @@ pitch (gunfire: ±4%). On touch only the click sounds, not the press, so scrolli
 | key_notch | slider notches |
 | sting_upgrade | bought / upgraded |
 | sting_merge | big reward, mission success |
+| sting_gun | a rare or named gun joins the armory (`playGunReveal`) |
 | sting_start | the day's attack begins |
 | sting_lost | defeat |
 

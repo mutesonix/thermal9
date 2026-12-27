@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ATTACHMENT_BY_ID, CAPS, DOCTRINE_BY_ID, ECONOMY, WEAPONS, WEAPON_BY_ID } from '../config/balance';
 import { SPECIALIST_ORDER, specialistUnlock } from '../config/fob';
 import type { GameEngine } from '../game/engine';
+import { gunGroup } from '../game/guns';
 import type { UISnapshot, WeaponInstance } from '../game/types';
 import { isWeaponProficient } from '../game/combat';
 import { ClassIcon } from '../art/classIcon';
@@ -12,6 +13,7 @@ import { GunsmithScreen } from './GunsmithScreen';
 import { LoadoutBoard } from './LoadoutBoard';
 import { FobUpgradeBoard } from './FobUpgradeBoard';
 import { SpecialistPanel, SupplyBoard } from './FobPanels';
+import { GunWall } from './armory/GunWall';
 import { GunShop, ShopGunPane } from './armory/GunShop';
 import { PartPane, PartStore } from './armory/PartStore';
 import { WeaponPane } from './armory/WeaponPane';
@@ -23,6 +25,7 @@ import { HAIR, TacAlt, TacBar, TacEmpty, TacFrame, TacHead, TacRail, TacRes, typ
  *   squad  : soldiers + gun rack (drag / tap)      | right: the picked gun
  *   guns   : gun shop, for a soldier or storage    | right: that gun against the one the soldier holds
  *   parts  : part shop and the drops that exist    | right: the picked part
+ *   wall   : the named guns, found and not (campaign)      | right: the picked gun
  *   store  : parts you own                         | right: the picked part, mount or sell
  *   fob    : base hologram, upgrades, supplies
  *   spec   : medic / engineer / bomb planter
@@ -35,7 +38,7 @@ interface ArmoryModalProps {
   onViewBase?: () => void;
 }
 
-type Page = 'squad' | 'guns' | 'parts' | 'store' | 'fob' | 'spec';
+type Page = 'squad' | 'guns' | 'wall' | 'parts' | 'store' | 'fob' | 'spec';
 
 export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose, onViewBase }) => {
   const [page, setPage] = useState<Page>('squad');
@@ -70,7 +73,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose,
   const recruitCost = ECONOMY.recruitCost(snap.operators.length);
   const full = snap.operators.length >= snap.squadCap;
   const unarmed = snap.operators.filter((o) => !o.weapon).length;
-  const unlocked = WEAPONS.filter((w) => !w.lootOnly && engine.weaponUnlocked(w.unlockWave)).length;
+  const unlocked = WEAPONS.filter((w) => engine.gunOnSale(w)).length;
   const specLocked = SPECIALIST_ORDER.every((cls) => snap.wave < specialistUnlock(cls));
 
   const buyGun = (id: string) => {
@@ -88,6 +91,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose,
   const rail: RailItem<Page>[] = [
     { id: 'squad', icon: 'squad', th: 'ทีม', en: 'Squad', badge: unarmed || `${snap.operators.length}/${snap.squadCap}`, alert: unarmed > 0 },
     { id: 'guns', icon: 'gun', th: 'ซื้อปืน', en: 'Weapons', badge: unlocked },
+    ...(engine.campaign ? [{ id: 'wall' as const, icon: 'range' as const, th: 'ปืนมีชื่อ', en: 'Named guns' }] : []),
     { id: 'parts', icon: 'mods', th: 'ซื้อของแต่ง', en: 'Parts shop' },
     { id: 'store', icon: 'storage', th: 'ของแต่งที่มี', en: 'Storage', badge: snap.inventoryAttachments.length },
     { id: 'fob', icon: 'fob', th: 'ฐานและเสบียง', en: 'FOB' },
@@ -170,6 +174,16 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose,
               </>
             )}
 
+            {page === 'wall' && (
+              <GunWall
+                snap={snap}
+                sel={gunUid}
+                onSel={(uid) => {
+                  setGunUid(uid);
+                  showPane();
+                }}
+              />
+            )}
             {page === 'parts' && (
               <PartStore
                 mode="shop"
@@ -210,8 +224,8 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose,
 
           {hasPane && (
             <aside ref={paneRef} className="shrink-0 lg:w-[340px] short:w-[250px] border-t lg:border-t-0 short:border-t-0 lg:border-l short:border-l lg:overflow-y-auto short:overflow-y-auto aaa-scroll" style={HAIR}>
-              {page === 'squad' &&
-                (gun ? (
+              {(page === 'squad' || page === 'wall') &&
+                (gun && (page === 'squad' || gunGroup(gun.baseId) === 'named') ? (
                   <WeaponPane key={gun.uid} snap={snap} engine={engine} weapon={gun} onGunsmith={() => setGunsmithUid(gun.uid)} onCleared={() => setGunUid(null)} />
                 ) : (
                   <div className="p-4">

@@ -42,6 +42,24 @@ const G: Record<SideOpId | ZoneMission, ReactNode> = {
       <path d="M17 33 H20 M28 33 H31" />
     </>
   ),
+  // a hand in the cupboard, something in there with it
+  scavenge: (
+    <>
+      <path d="M8 5 H40 V43 H8 Z M24 5 V43 M20 23 V28" />
+      <path d="M24 9 L36 13 V39 L24 43" />
+      <path d="M45 26 H31 M31 26 L35 21 M31 26 L35 31" />
+      <path d="M13 13 H18 M13 34 H18" />
+    </>
+  ),
+  // a house with the revolver's cylinder for a window
+  home: (
+    <>
+      <path d="M4 23 L24 6 L44 23 M9 19 V42 H39 V19" />
+      <circle cx="24" cy="28" r="8.5" />
+      <circle cx="24" cy="28" r="1.4" fill="currentColor" />
+      <path d="M24 22 V22.6 M29.2 25 L28.7 25.3 M29.2 31 L28.7 30.7 M24 34 V33.4 M18.8 31 L19.3 30.7 M18.8 25 L19.3 25.3" strokeWidth="3.2" strokeLinecap="round" />
+    </>
+  ),
   // arms up, led out
   rescue: (
     <>
