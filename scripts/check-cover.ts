@@ -37,6 +37,7 @@ const duel = (e: any, x: number, z: number, seconds = 12) => {
   e.enemies = [];
   e.operators.length = 1;
   e.operators[0].x = 0;
+  e.operators[0].weapon = e.createWeapon('M4', 1); // a pistol no longer reaches this far
   e.spawnEnemy('SHAM', x, z);
   const body = e.enemies[0];
   body.hp = body.maxHp = 1e6;

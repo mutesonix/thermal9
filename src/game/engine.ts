@@ -5198,6 +5198,11 @@ export class GameEngine {
     spot.state = 'done';
     q.noise += FINDS[spot.kind].noise;
     for (const k of ['salvage', 'parts', 'mags', 'medkits'] as const) q.found[k] += r[k];
+    if (s.mags !== null && r.mags) {
+      // short of magazines tonight: what is found goes straight into the pouches
+      s.mags += r.mags;
+      q.found.mags -= r.mags;
+    }
     const pool = r.tier ? ATTACHMENTS.filter((a) => a.tier === r.tier && !this.inventoryAttachments.some((i) => i.baseId === a.id)) : [];
     const att = pool[Math.floor(Math.random() * pool.length)];
     if (att) {
@@ -5540,7 +5545,8 @@ export class GameEngine {
       haul: [...s.haul],
       team: this.operators.map((o) => ({ id: o.id, callsign: o.callsign, hp: Math.round(o.hp ?? 100) })),
       kia: [...s.kia],
-      hostiles: this.enemies.length + this.spawnQueue.length,
+      // the alley queue is longer than anybody takes: only those on the street count there
+      hostiles: s.search ? this.enemies.length : this.enemies.length + this.spawnQueue.length,
       progress: s.arena.routeLen > 0 ? Math.min(1, s.progress / (s.search?.end ?? s.arena.routeLen)) : null,
       hazard: s.hazardLeft !== null ? this.campaign?.hazard ?? null : null,
       hazardLeft: s.hazardLeft,

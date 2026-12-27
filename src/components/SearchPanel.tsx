@@ -36,7 +36,7 @@ export function SearchPanel({ snap, engine }: { snap: UISnapshot; engine: GameEn
   if (q.stage === 'open' && spot) {
     const op = snap.operators.find((o) => o.id === q.opener);
     return (
-      <div className="fixed left-1/2 -translate-x-1/2 bottom-[132px] short:bottom-[92px] z-30 w-[min(320px,88vw)] hud-panel px-3 py-2.5 pointer-events-none">
+      <div className="fixed left-1/2 -translate-x-1/2 bottom-[205px] short:bottom-[92px] z-30 w-[min(320px,88vw)] hud-panel px-3 py-2.5 pointer-events-none">
         <div className="flex justify-between text-[13px]">
           <span>
             {op ? soldierName(op.callsign).short : ''} กำลังค้น{FINDS[spot.kind].th}
@@ -89,7 +89,7 @@ export function SearchPanel({ snap, engine }: { snap: UISnapshot; engine: GameEn
               const hp = Math.round(op.hp ?? 100);
               const deadly = bite && hp <= SEARCH_RULES.BITE;
               return (
-                <button key={op.id} type="button" onClick={() => engine.chooseSearch(op.id)} className="tp-item flex-1 min-w-[150px] px-3 py-2 flex items-center gap-2.5 text-left">
+                <button key={op.id} type="button" onClick={() => engine.chooseSearch(op.id)} className="tp-item flex-1 min-w-[118px] px-3 py-2 flex items-center gap-2.5 text-left">
                   <span className="tp-num text-[17px] hidden sm:block short:hidden" style={{ color: 'var(--text-dim)' }}>
                     {i + 1}
                   </span>
@@ -114,9 +114,15 @@ export function SearchPanel({ snap, engine }: { snap: UISnapshot; engine: GameEn
 }
 
 /** the op panel's line about the finds: what is in the bags, how loud it has been, what the last one brought */
-export function SearchLine({ s }: { s: SearchState }) {
+export function SearchLine({ s, slim = false }: { s: SearchState; slim?: boolean }) {
   const left = s.spots.filter((p) => p.state === 'waiting').length;
   const loud = s.noise >= 3 ? 3 : s.noise >= 1.5 ? 2 : s.noise > 0 ? 1 : 0;
+  if (slim)
+    return (
+      <span key={s.last?.seq ?? 0} className="min-w-0 flex-1 truncate text-[12px]" style={{ color: !s.last ? 'var(--text-muted)' : s.last.bad ? 'var(--signal-danger)' : loud >= 2 ? 'var(--signal-amber)' : 'var(--signal-ok)' }}>
+        {s.last?.text ?? `มีของให้ค้น ${left} จุด`}
+      </span>
+    );
   return (
     <div className="px-3 pt-2 text-[12px] leading-[1.6]">
       <div className="flex justify-between gap-3">

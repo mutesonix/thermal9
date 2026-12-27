@@ -42,7 +42,7 @@ export function SearchMarks({ engine, rendererRef, hidden }: { engine: GameEngin
     return () => cancelAnimationFrame(raf);
   }, [engine, rendererRef]);
   return (
-    <svg className="fixed inset-0 w-screen h-screen pointer-events-none z-[24]" style={{ display: hidden ? 'none' : undefined, color: 'var(--signal-amber)' }} aria-hidden>
+    <svg className="fixed inset-0 w-screen h-screen pointer-events-none z-[15]" style={{ display: hidden ? 'none' : undefined, color: 'var(--signal-amber)' }} aria-hidden>
       {Array.from({ length: MAX }, (_, i) => (
         <g key={i} ref={(el) => void (refs.current[i] = el)} style={{ display: 'none', filter: 'drop-shadow(0 0 2px #000)', fontFamily: 'var(--font-ui)' }}>
           <path d="M0 0 V-16" stroke="currentColor" strokeWidth={1.2} />

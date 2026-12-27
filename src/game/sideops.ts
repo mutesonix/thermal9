@@ -114,7 +114,7 @@ export const SIDE_OPS: Record<SideOpId, SideOpDef> = {
 };
 /** the ones Endless offers */
 export const SIDE_OP_ORDER: SideOpId[] = ['salvage', 'convoy', 'hunt', 'blacksite'];
-export const ALL_SIDE_OPS: SideOpId[] = [...SIDE_OP_ORDER, 'scavenge', 'home'];
+export const ALL_SIDE_OPS: SideOpId[] = [...SIDE_OP_ORDER, 'home', 'scavenge'];
 /** which procedural map each op is fought on (arena.ts) */
 export const SIDE_OP_ARENA = { salvage: 'alley', convoy: 'street', hunt: 'plaza', blacksite: 'compound', scavenge: 'alley', home: 'alley' } as const satisfies Record<SideOpId, string>;
 

@@ -164,9 +164,9 @@ export function openFind(kind: FindKind, wave: number, noise: number, rnd = Math
     if (rnd() < 0.45) out.medkits = 1;
     else out.salvage = some(14, 28) + wave * 2;
   } else if (kind === 'shop') {
-    out.parts = some(1.5, 3);
-    if (rnd() < 0.2 + noise * 0.03) out.tier = 'tactical';
-  } else if (rnd() < 0.55) out.tier = rnd() < 0.15 + 0.2 * Math.min(1, T) + noise * 0.05 ? 'spec' : 'tactical';
+    out.parts = some(1, 2.4);
+    if (rnd() < 0.12 + noise * 0.03) out.tier = 'tactical';
+  } else if (rnd() < 0.42) out.tier = rnd() < 0.15 + 0.2 * Math.min(1, T) + noise * 0.05 ? 'spec' : 'tactical';
   else out.mags = 5 + Math.floor(rnd() * 4);
   if (rnd() < troubleChance(kind, noise)) {
     if (kind === 'cupboard') out.trouble = 'bite';
