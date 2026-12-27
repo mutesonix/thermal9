@@ -18,6 +18,8 @@ export interface WeaponInstance {
   tier?: 1 | 2 | 3;
   /** Vault uid if this is a permanently owned recovered weapon */
   vaultUid?: string;
+  /** one-of-a-kind guns: who carried it, what they killed with it, and who did not come back */
+  record?: { name: string; kills: number; fell?: boolean }[];
 }
 
 export interface OperatorEntity {
@@ -421,6 +423,8 @@ export interface UISnapshot {
   operators: OperatorEntity[];
   selectedOperatorId: number;
   inventoryWeapons: WeaponInstance[];
+  /** a one-of-a-kind gun that just came in (guns.ts) */
+  gunReveal: import('./guns').GunReveal | null;
   inventoryAttachments: { uid: string; baseId: string }[];
   activeBoss: {
     name: string;

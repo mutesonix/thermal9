@@ -2,6 +2,8 @@ import { touchActiveSlot } from './slots';
 import { THROW_RELEASE, THROW_ROLL, THROW_TOTAL, throwFlight } from './throwTiming';
 import {
   AIRDROP_WEIGHTS,
+  type WeaponDef,
+  attachmentPartsValue,
   attachmentSellValue,
   ATTACHMENTS,
   ATTACHMENT_BY_ID,
@@ -119,7 +121,6 @@ import {
   beginOp,
   campaignSquadBonus,
   campaignBaseEffects,
-  campaignWeaponWave,
   checkpointOp,
   SAK_CALLSIGN,
   fixSquadNames,
@@ -169,6 +170,7 @@ import {
   type HiveBossView,
 } from './bossStory';
 import { markSeen } from './story';
+import { GUN_LORE, GUN_RULES, SAK_GUN, districtGun, gunGroup, noteHolder, noteKill, oneOfAKind, ownsGun, recoverGun, withoutFallen, type GunReveal } from './guns';
 import {
   MISSION0_EXTRACT_SECONDS,
   MISSION0_INTERSECTION_ALONG,
@@ -718,6 +720,23 @@ export class GameEngine {
     };
   }
 
+  /** one-of-a-kind guns that just came in, shown full screen one after the other (guns.ts) */
+  private gunReveals: GunReveal[] = [];
+  /** does the squad (at the FOB or out on an op) have this gun */
+  public ownsGun(id: string) {
+    return ownsGun({ operators: [...this.operators, ...this.reserveOps], inventoryWeapons: this.inventoryWeapons }, id);
+  }
+  /** may this gun still turn up: ordinary ones always, the others only while the squad has none */
+  private gunFree = (id: string) => !oneOfAKind(id) || !this.ownsGun(id);
+  private gainGun(w: WeaponInstance, from: string) {
+    this.inventoryWeapons.push(w);
+    if (oneOfAKind(w.baseId)) this.gunReveals.push({ id: w.baseId, from });
+  }
+  public dismissGunReveal() {
+    this.gunReveals.shift();
+    this.notifyUI(true);
+  }
+
   public createAttachment(baseId: string) {
     return {
       uid: this.nextUid('A'),
@@ -819,7 +838,10 @@ export class GameEngine {
     this.repositionOperators();
 
     // Small starter kit in storage + every permanently recovered (vault) weapon is re-issued
-    this.inventoryWeapons = getMeta().vault.map((v) => ({ ...this.createWeapon(v.baseId, 1), tier: v.tier, vaultUid: v.uid }));
+    this.gunReveals = [];
+    this.inventoryWeapons = getMeta()
+      .vault.filter((v, i, all) => !oneOfAKind(v.baseId) || all.every((o, j) => o.baseId !== v.baseId || o.tier < v.tier || (o.tier === v.tier && j >= i))) // the best of each
+      .map((v) => ({ ...this.createWeapon(v.baseId, 1), tier: v.tier, vaultUid: v.uid }));
     this.inventoryAttachments = [this.createAttachment('peq15')];
 
     this.showRadio('Corridor-B fortified (130m). Squad standing by.');
@@ -2055,7 +2077,7 @@ export class GameEngine {
     const w = this.wave + this.hpWaveBonus;
     let hp = def.hp;
     if (type === 'JUG') {
-      hp = Math.round(def.hp * WAVE_CONFIG.juggernautHpMult(w) * (this.mission0 ? 0.25 : 1));
+      hp = Math.round(def.hp * WAVE_CONFIG.juggernautHpMult(w) * (this.mission0 ? 0.25 : this.campaign?.first && !this.sideOp ? CAMPAIGN_RULES.FIRST_BOSS_HP : 1));
     } else if (type === 'TYR') {
       hp = Math.round(def.hp * WAVE_CONFIG.tyrantHpMult(w));
     } else {
@@ -3186,7 +3208,7 @@ export class GameEngine {
         maxRange: stats.range * CAPS.MAX_OVER_RANGE_MULT,
         missDist,
         isIntentionalMiss,
-        dmg: stats.dmgPerPellet,
+        dmg: stats.dmgPerPellet * (op.ammo === 1 ? wDef?.lastRoundMult ?? 1 : 1),
         pen: stats.pen,
         critChance: stats.critPct / 100 + (hasClassSkill(op, 'overwatch') ? 0.2 : 0),
         ownerId: op.id,
@@ -3481,6 +3503,7 @@ export class GameEngine {
 
       if (owner) {
         owner.kills++;
+        if (owner.weapon) noteKill(owner.weapon, owner.callsign);
         if (hasClassSkill(owner, 'adrenaline')) owner.adrenaline = Math.min(10, (owner.adrenaline ?? 0) + 1);
         if (hasClassSkill(owner, 'scavenger') && Math.hypot(e.x - owner.x, e.z - owner.z) <= 14) {
           this.ammoStock = Math.min(this.ammoCap(), this.ammoStock + 0.25);
@@ -3534,14 +3557,14 @@ export class GameEngine {
   private lootSeq = 0;
   /** Launchers are never sold: a mini-boss / boss (or a good side op) may leave one behind */
   private rollLauncher(chance: number, source: string) {
-    if (Math.random() >= chance) return;
-    const pool = WEAPONS.filter((w) => w.category === 'LAUNCHER' && w.unlockWave <= this.wave + 2);
+    if (this.campaign || Math.random() >= chance) return; // the campaign's launchers are named guns: districtGun()
+    const pool = WEAPONS.filter((w) => w.category === 'LAUNCHER' && w.unlockWave <= this.wave + 2 && this.gunFree(w.id));
     if (!pool.length) return;
     // the heavier the launcher, the rarer
     const weights = pool.map((w) => (w.rarity === 'proto' ? 1 : w.rarity === 'tier1' ? 2.5 : 5));
     let r = Math.random() * weights.reduce((s, v) => s + v, 0);
     const def = pool.find((_, i) => (r -= weights[i]) <= 0) ?? pool[0];
-    this.inventoryWeapons.push(this.createWeapon(def.id, 1));
+    this.gainGun(this.createWeapon(def.id, 1), 'เก็บได้จากสนามรบ');
     SoundEngine.playUpgrade(true);
     this.showRadio(`RARE WEAPON RECOVERED // ${def.name} — FROM ${source}`);
   }
@@ -3561,7 +3584,8 @@ export class GameEngine {
     }
     if (Math.random() >= chance) return;
     for (let i = 0; i < t.rolls; i++) {
-      const tier = rollLootTier(useTable);
+      const rolled = rollLootTier(useTable);
+      const tier = rolled === 'proto' && this.campaign ? 'elite' : rolled; // the campaign's one prototype is in the Hive recon
       const pool = ATTACHMENTS.filter((a) => a.tier === tier);
       const att = pool[Math.floor(Math.random() * pool.length)];
       if (!att) continue;
@@ -4468,10 +4492,11 @@ export class GameEngine {
     // Recovered weapons: ONLY on clearing waves 5 and 10 — tiered, permanent (vault, across runs)
     const odds = TIER_DROP_ODDS[this.wave];
     this.lastTierDrop = null;
-    if (odds) {
+    if (odds && !this.campaign) {
+      // the vault belongs to endless: a campaign finds its own guns
       const r = Math.random();
       const tier: 1 | 2 | 3 = r < odds[0] ? 1 : r < odds[0] + odds[1] ? 2 : 3;
-      const pool = WEAPONS.filter((w) => !w.isEmplacement && w.unlockWave <= this.wave + 6);
+      const pool = WEAPONS.filter((w) => !w.isEmplacement && w.id !== SAK_GUN && w.unlockWave <= this.wave + 6 && this.gunFree(w.id));
       const def = pool[Math.floor(Math.random() * pool.length)];
       const v = addToVault(def.id, tier, this.wave);
       this.inventoryWeapons.push({ ...this.createWeapon(def.id, 1), tier, vaultUid: v.uid });
@@ -4712,8 +4737,10 @@ export class GameEngine {
       this.showRadio(`${saver.callsign.split(' ')[0]}: GOT ${op.callsign.split(' ')[0]} STABILIZED — STILL WITH US!`);
       return;
     }
-    // KIA — permanent. The weapon (and everything mounted on it) is lost with them.
+    // KIA — permanent. The weapon (and everything mounted on it) is lost with them, unless it is a named one.
     this.operators = this.operators.filter((o) => o !== op);
+    const saved = recoverGun(op.weapon, op.callsign);
+    if (saved) this.inventoryWeapons.push(saved);
     this.sideOp.kia.push(op.callsign);
     if (this.campaign) {
       (this.campaign.kia ??= []).push(op.id);
@@ -5113,9 +5140,13 @@ export class GameEngine {
       bonusSalvage = Math.round((s.earned + salvage) * bonus);
       salvage += bonusSalvage;
       if (s.id === 'convoy') this.rollLauncher(0.1, 'CONVOY');
-      if (s.id === 'blacksite' && Math.random() < 0.35) {
+      if (s.mission === 'recon') {
+        // what the team before us carried, and the campaign's one prototype
+        if (!this.ownsGun('CG84')) this.gainGun(this.createWeapon('CG84', 1), 'ภารกิจเจาะรัง');
+        gained.push({ attachmentId: 'xm157', tier: 'proto' });
+      } else if (s.id === 'blacksite' && Math.random() < 0.35) {
         const tier: 1 | 2 | 3 = Math.random() < 0.6 ? 2 : 3;
-        const pool = WEAPONS.filter((w) => !w.isEmplacement && w.unlockWave <= this.wave + 8);
+        const pool = WEAPONS.filter((w) => !w.isEmplacement && w.id !== SAK_GUN && w.unlockWave <= this.wave + 8 && this.gunFree(w.id));
         const wdef = pool[Math.floor(Math.random() * pool.length)];
         const v = addToVault(wdef.id, tier, this.wave);
         this.inventoryWeapons.push({ ...this.createWeapon(wdef.id, 1), tier, vaultUid: v.uid });
@@ -5563,9 +5594,8 @@ export class GameEngine {
     this.resetGame();
     if (c.roster) {
       const r = c.roster as SaveData;
-      const kia = op.kia ?? [];
-      this.applySaveData(kia.length ? { ...r, operators: r.operators.filter((o) => !kia.includes(o.id)) } : r);
-    }
+      this.applySaveData(withoutFallen(r, op.kia ?? []));
+    } else this.inventoryWeapons = []; // no vault guns: a campaign starts from nothing
     this.campaign = op;
     if (!c.roster && c.sakRecruited && this.operators.length >= 2) {
       // Thana commands from the FOB; only Sak fights in the squad
@@ -5616,7 +5646,7 @@ export class GameEngine {
     const kia = a.op.kia ?? [];
     const data = a.checkpoint as SaveData;
     // the fallen stay fallen, even if they died after this checkpoint was taken
-    this.applySaveData({ ...data, operators: data.operators.filter((o) => !kia.includes(o.id)) });
+    this.applySaveData(withoutFallen(data, kia));
     this.campaign = { ...a.op, missions: [...a.op.missions], missionsDone: [...a.op.missionsDone], kia: [...kia] };
     if (!this.operators.length) this.addCampaignRecruit();
     if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
@@ -5839,30 +5869,19 @@ export class GameEngine {
     this.notifyUI(true);
   }
 
-  /** a gun is on sale once its wave is reached, or earlier in the campaign through commander rank */
-  public weaponUnlocked(unlockWave: number) {
-    return this.wave >= unlockWave || (!!this.campaign && campaignWeaponWave() >= unlockWave);
+  /** a gun is on sale once its day is reached; the campaign's shop only has the standard issue */
+  public gunOnSale(def: WeaponDef) {
+    return !def.lootOnly && (this.campaign ? !oneOfAKind(def.id) : this.wave >= def.unlockWave);
   }
 
   public buyWeapon(weaponId: string) {
     if (this.shopLockedBySideOp()) return;
     const def = WEAPON_BY_ID[weaponId];
-    if (!def || def.lootOnly) return;
-    if (!this.weaponUnlocked(def.unlockWave)) return;
+    if (!def || !this.gunOnSale(def) || !this.gunFree(def.id)) return;
     if (this.scrap < def.cost) return;
 
-    if (def.isEmplacement) {
-      const alreadyOwned =
-        this.inventoryWeapons.some((w) => w.baseId === 'M2') ||
-        this.operators.some((o) => o.weapon?.baseId === 'M2');
-      if (alreadyOwned) {
-        this.showRadio('M2HB EMPLACEMENT LIMITED TO 1 PER FOB.');
-        return;
-      }
-    }
-
     this.scrap -= def.cost;
-    this.inventoryWeapons.push(this.createWeapon(def.id, 1));
+    this.gainGun(this.createWeapon(def.id, 1), 'ซื้อจากร้าน');
     SoundEngine.playClick(880);
     this.showRadio(`REQUISITIONED: ${def.name} Mk.I`);
     this.notifyUI(true);
@@ -5928,6 +5947,7 @@ export class GameEngine {
     const [weapon] = this.inventoryWeapons.splice(invIdx, 1);
     if (op.weapon) this.inventoryWeapons.push(op.weapon);
     op.weapon = weapon;
+    noteHolder(weapon, op.callsign);
     op.reloading = 0;
     const st = computeEffectiveWeaponStats(weapon, op, this.doctrines, false);
     op.ammo = st.mag;
@@ -5959,6 +5979,7 @@ export class GameEngine {
     for (const op of [a, b]) {
       op.reloading = 0;
       if (!op.weapon) continue;
+      noteHolder(op.weapon, op.callsign);
       const st = computeEffectiveWeaponStats(op.weapon, op, this.doctrines, false);
       op.ammo = st.mag;
       op.burstRemaining = st.burst;
@@ -6005,6 +6026,19 @@ export class GameEngine {
     }
     SoundEngine.playClick(1060);
     this.showRadio(`MERGED ${WEAPON_BY_ID[target.baseId]?.name} → Mk.${MK_TIERS[target.mk].roman}`);
+    this.notifyUI(true);
+  }
+
+  /** a one-of-a-kind gun has no twin to merge with: the workshop brings it to the next Mk. for Parts */
+  public upgradeGun(weaponUid: string) {
+    const w = this.inventoryWeapons.find((x) => x.uid === weaponUid) ?? this.operators.find((o) => o.weapon?.uid === weaponUid)?.weapon;
+    if (!w || w.mk >= CAPS.MAX_MK || !oneOfAKind(w.baseId) || this.shopLockedBySideOp()) return;
+    const next = (w.mk + 1) as 2 | 3;
+    if (this.parts < GUN_RULES.MK_PARTS[next]) return;
+    this.parts -= GUN_RULES.MK_PARTS[next];
+    w.mk = next;
+    SoundEngine.playUpgrade();
+    this.showRadio(`UPGRADED ${WEAPON_BY_ID[w.baseId]?.name} → Mk.${MK_TIERS[next].roman}`);
     this.notifyUI(true);
   }
 
@@ -6085,7 +6119,7 @@ export class GameEngine {
 
   public dismantleWeapon(weaponUid: string) {
     const idx = this.inventoryWeapons.findIndex((w) => w.uid === weaponUid);
-    if (idx === -1) return;
+    if (idx === -1 || (this.campaign && gunGroup(this.inventoryWeapons[idx].baseId) === 'named')) return; // there is no second one
     const [w] = this.inventoryWeapons.splice(idx, 1);
     const def = WEAPON_BY_ID[w.baseId];
     for (const aid of w.attachments) {
@@ -6108,6 +6142,18 @@ export class GameEngine {
     this.scrap += v;
     SoundEngine.playClick(720);
     this.showRadio(`SOLD ${ATTACHMENT_BY_ID[a.baseId]?.name ?? 'ATTACHMENT'}: +${v} SALVAGE`);
+    this.notifyUI(true);
+  }
+
+  /** Break a loose attachment up for Parts (duplicates feed the Mk. upgrades of one-of-a-kind guns) */
+  public breakAttachment(uid: string) {
+    const idx = this.inventoryAttachments.findIndex((a) => a.uid === uid);
+    if (idx === -1) return;
+    const [a] = this.inventoryAttachments.splice(idx, 1);
+    const v = attachmentPartsValue(a.baseId);
+    this.parts += v;
+    SoundEngine.playClick(560);
+    this.showRadio(`BROKE DOWN ${ATTACHMENT_BY_ID[a.baseId]?.name ?? 'ATTACHMENT'}: +${v} PARTS`);
     this.notifyUI(true);
   }
 
@@ -6150,10 +6196,14 @@ export class GameEngine {
   private openBossAirdrop(isMajorBoss: boolean) {
     const choices: AirdropChoice[] = [];
     const usedIds = new Set<string>();
+    // the campaign: the district's own named gun lies with its boss, and is the only gun on offer
+    const city = this.campaign && getCity();
+    const own = city ? districtGun(city, this.campaign!.zoneId) : null;
+    const prize = !this.campaign ? null : own && own !== SAK_GUN && this.gunFree(own) ? own : this.campaign.tier >= 3 && this.campaign.kind === 'capture' && this.gunFree('SPEAR') ? 'SPEAR' : null;
 
     const pickCategory = (): 'PROTOTYPE_GEAR' | 'DOCTRINE' | 'ATTACHMENT' => {
       const canDoctrine = this.doctrines.length < CAPS.MAX_DOCTRINES && DOCTRINES.some((d) => !this.doctrines.includes(d.id));
-      const wGear = AIRDROP_WEIGHTS.PROTOTYPE_GEAR;
+      const wGear = this.campaign ? 0 : AIRDROP_WEIGHTS.PROTOTYPE_GEAR;
       const wDoc = canDoctrine ? AIRDROP_WEIGHTS.DOCTRINE : 0;
       const wAtt = AIRDROP_WEIGHTS.ATTACHMENT;
       const total = wGear + wDoc + wAtt;
@@ -6165,6 +6215,21 @@ export class GameEngine {
 
     for (let i = 0; i < 3; i++) {
       // Ensure variety across the 3 cards while honoring weights
+      if (i === 0 && prize) {
+        const w = WEAPON_BY_ID[prize];
+        choices.push({
+          id: `drop_w_${w.id}`,
+          category: 'PROTOTYPE_GEAR',
+          tag: 'NAMED GUN',
+          title: w.name,
+          subtitle: `${w.caliber} · DMG ${w.dmg} · PEN ${w.pen}`,
+          desc: `${GUN_LORE[w.id].story} มีกระบอกเดียวในแคมเปญ`,
+          svgKey: `weapon:${w.id}`,
+          weaponId: w.id,
+          weaponMk: 1,
+        });
+        continue;
+      }
       let cat = pickCategory();
       if (i === 1 && !choices.some((c) => c.category === 'DOCTRINE') && this.doctrines.length < CAPS.MAX_DOCTRINES) {
         cat = 'DOCTRINE';
@@ -6187,7 +6252,7 @@ export class GameEngine {
           });
           continue;
         }
-        cat = 'PROTOTYPE_GEAR';
+        cat = this.campaign ? 'ATTACHMENT' : 'PROTOTYPE_GEAR';
       }
 
       if (cat === 'PROTOTYPE_GEAR') {
@@ -6209,10 +6274,12 @@ export class GameEngine {
           const pool = WEAPONS.filter(
             (w) =>
               !w.isEmplacement &&
+              w.id !== SAK_GUN &&
+              this.gunFree(w.id) &&
               !usedIds.has(w.id) &&
               (isMajorBoss ? w.rarity === 'tier1' || w.rarity === 'proto' : w.rarity === 'custom' || w.rarity === 'tier1')
           );
-          const w = pool[Math.floor(Math.random() * pool.length)] ?? WEAPON_BY_ID.H416;
+          const w = pool[Math.floor(Math.random() * pool.length)] ?? WEAPON_BY_ID.M4;
           usedIds.add(w.id);
           const mk: 1 | 2 | 3 = 2;
           choices.push({
@@ -6228,8 +6295,8 @@ export class GameEngine {
           });
         }
       } else {
-        // Airdrop kit is SPEC-OPS or better (ELITE on the major boss)
-        const pool = ATTACHMENTS.filter((a) => (isMajorBoss ? a.tier === 'elite' : a.tier === 'spec' || a.tier === 'elite') && !usedIds.has(a.id));
+        // Airdrop kit is SPEC-OPS, ELITE on the major boss
+        const pool = ATTACHMENTS.filter((a) => (isMajorBoss ? a.tier === 'elite' : a.tier === 'spec') && !usedIds.has(a.id));
         const att = pool[Math.floor(Math.random() * pool.length)] ?? ATTACHMENTS[0];
         usedIds.add(att.id);
         const bonusSalvage = isMajorBoss ? 220 : 120;
@@ -6257,7 +6324,7 @@ export class GameEngine {
     if (!choice) return;
 
     if (choice.weaponId) {
-      this.inventoryWeapons.push(this.createWeapon(choice.weaponId, choice.weaponMk ?? 2));
+      this.gainGun(this.createWeapon(choice.weaponId, choice.weaponMk ?? 2), 'รางวัลล้มบอส');
     }
     if (choice.attachmentId) {
       this.inventoryAttachments.push(this.createAttachment(choice.attachmentId));
@@ -6419,6 +6486,7 @@ export class GameEngine {
             activeSceneId: this.hiveBoss.activeSceneId,
           }
         : null,
+      gunReveal: this.phase !== 'COMBAT' && !this.sideOp && !this.lastSideOpResult && !this.pendingAirdrop ? this.gunReveals[0] ?? null : null,
       pendingAirdrop: this.pendingAirdrop,
       pendingPromotionModal: this.pendingPromotionModal,
       pendingDebrief: this.pendingDebrief,

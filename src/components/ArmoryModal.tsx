@@ -70,7 +70,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({ snap, engine, onClose,
   const recruitCost = ECONOMY.recruitCost(snap.operators.length);
   const full = snap.operators.length >= snap.squadCap;
   const unarmed = snap.operators.filter((o) => !o.weapon).length;
-  const unlocked = WEAPONS.filter((w) => !w.lootOnly && engine.weaponUnlocked(w.unlockWave)).length;
+  const unlocked = WEAPONS.filter((w) => engine.gunOnSale(w)).length;
   const specLocked = SPECIALIST_ORDER.every((cls) => snap.wave < specialistUnlock(cls));
 
   const buyGun = (id: string) => {

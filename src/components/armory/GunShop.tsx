@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CLASS_STYLE, MK_TIERS, WEAPONS, WEAPON_BY_ID, categoryColor, type WeaponCategory, type WeaponDef } from '../../config/balance';
 import { computeEffectiveWeaponStats, isWeaponProficient } from '../../game/combat';
 import type { GameEngine } from '../../game/engine';
+import { SAK_GUN, gunGroup, oneOfAKind } from '../../game/guns';
 import type { UISnapshot } from '../../game/types';
 import { ClassIcon } from '../../art/classIcon';
 import { OperatorPortraitSvg, WeaponCardSvg } from '../../art/tacticalSvg';
@@ -18,8 +19,9 @@ const countOwned = (snap: UISnapshot, id: string) => snap.inventoryWeapons.filte
 /** why this gun can't be bought right now; null = it can */
 function gunBlock(snap: UISnapshot, engine: GameEngine, w: WeaponDef): string | null {
   if (w.lootOnly) return 'หาได้จากบอสและภารกิจ';
-  if (!engine.weaponUnlocked(w.unlockWave)) return `ปลดวันที่ ${Number(engine.dayLabel(w.unlockWave))}`;
-  if (w.isEmplacement && countOwned(snap, w.id) > 0) return 'มีได้กระบอกเดียว';
+  if (engine.campaign && oneOfAKind(w.id)) return 'หลังยึดเขต จากรถเสบียง';
+  if (!engine.gunOnSale(w)) return `ปลดวันที่ ${Number(engine.dayLabel(w.unlockWave))}`;
+  if (oneOfAKind(w.id) && countOwned(snap, w.id) > 0) return 'มีได้กระบอกเดียว';
   if (engine.sideOp) return 'ซื้อไม่ได้ระหว่างภารกิจ';
   return snap.scrap < w.cost ? `Salvage ขาด ${w.cost - snap.scrap}` : null;
 }
@@ -43,8 +45,9 @@ export function GunShop({
 }) {
   const [cat, setCat] = useState<WeaponCategory | 'ALL'>('ALL');
   // what you can buy comes first, locked guns after it
-  const list = WEAPONS.filter((w) => cat === 'ALL' || w.category === cat);
-  const open = (w: WeaponDef) => !w.lootOnly && engine.weaponUnlocked(w.unlockWave);
+  // (named guns are not a shop matter in the campaign: they have their own wall)
+  const list = WEAPONS.filter((w) => (cat === 'ALL' || w.category === cat) && (engine.campaign ? gunGroup(w.id) !== 'named' : w.id !== SAK_GUN));
+  const open = (w: WeaponDef) => engine.gunOnSale(w);
   const ordered = [...list.filter(open), ...list.filter((w) => !open(w))];
   return (
     <>

@@ -23,7 +23,8 @@ Math.random = () => {
 };
 const { GameEngine } = await import('../src/game/engine');
 const C = await import('../src/game/campaign');
-const { WEAPONS, WEAPON_BY_ID } = await import('../src/config/balance');
+const { ATTACHMENT_BY_ID, WEAPONS, WEAPON_BY_ID } = await import('../src/config/balance');
+const { oneOfAKind } = await import('../src/game/guns');
 const DT = 1 / 30;
 const [campaigns, firstSeed, skill, hiveTries] = [2, 3, 4, 5].map((i, k) => Number(process.argv[i] ?? [6, 1, 1, 3][k]));
 
@@ -45,10 +46,11 @@ const days: Day[] = [];
 
 const dps = (id: string, mk = 1) => {
   const w = WEAPON_BY_ID[id];
-  if (!w || w.category === 'LAUNCHER' || w.isEmplacement) return 0;
+  if (!w || w.isEmplacement) return 0;
+  if (w.category === 'LAUNCHER') return id === 'M79' ? 70 : id === 'M32' ? 110 : 60; // splash is not in the formula below
   const burst = w.burst * (60 / w.rpm) + w.pause;
   const cycle = (w.mag / w.burst) * burst + w.reload;
-  return ((w.dmg * w.pellets * w.mag) / cycle) * (w.acc / 60) * Math.min(1, w.range / 45) * (0.7 + w.pen / 130) * (1 + 0.2 * (mk - 1));
+  return ((w.dmg * w.pellets * w.mag) / cycle) * (w.acc / 60) * Math.min(1, w.range / 45) * (0.7 + w.pen / 130) * (1 + ((w.lastRoundMult ?? 1) - 1) / w.mag) * (1 + 0.2 * (mk - 1));
 };
 
 /** answer whatever window is open */
@@ -77,12 +79,14 @@ function shop(e: any) {
       if (best && dps(best.baseId, best.mk) > (op.weapon ? dps(op.weapon.baseId, op.weapon.mk) : 0) && e.canEquipWeapon(op.id, best.uid).ok) e.equipWeapon(op.id, best.uid);
     }
     for (const op of e.operators) if (op.weapon) for (let i = 0; i < 2; i++) e.mergeWeapon(op.weapon.uid);
-    for (const w of [...e.inventoryWeapons]) if (!w.vaultUid) e.dismantleWeapon(w.uid);
+    for (const w of [...e.inventoryWeapons]) if (!w.vaultUid && !oneOfAKind(w.baseId)) e.dismantleWeapon(w.uid);
     for (const a of [...e.inventoryAttachments]) for (const op of e.operators) if (op.weapon && e.canMountAttachment(op.weapon, a.baseId).ok && op.weapon.attachments.length < 5) {
       const before = op.weapon.attachments.length;
       e.mountAttachmentOnWeapon(a.uid, op.weapon.uid);
       if (op.weapon.attachments.length > before) break;
     }
+    for (const a of [...e.inventoryAttachments]) if (e.inventoryAttachments.length > 4) e.breakAttachment(a.uid);
+    for (const op of [...e.operators].sort((a: any, b: any) => (b.weapon ? dps(b.weapon.baseId) : 0) - (a.weapon ? dps(a.weapon.baseId) : 0))) if (op.weapon) e.upgradeGun(op.weapon.uid);
   };
   arm();
   while (e.baseHp < e.baseMaxHp - 150 && e.repairsThisWave < 2) {
@@ -96,7 +100,7 @@ function shop(e: any) {
     const reserve = 120;
     const weak = [...e.operators].filter((o: any) => o.weapon).sort((a: any, b: any) => dps(a.weapon.baseId, a.weapon.mk) - dps(b.weapon.baseId, b.weapon.mk))[0];
     const now = weak ? dps(weak.weapon.baseId, weak.weapon.mk) : 0;
-    const gun = WEAPONS.filter((w: any) => !w.lootOnly && e.weaponUnlocked(w.unlockWave) && w.cost <= e.scrap - reserve / 2 && dps(w.id) > now * 1.25).sort((a: any, b: any) => (dps(b.id) - now) / b.cost - (dps(a.id) - now) / a.cost)[0];
+    const gun = WEAPONS.filter((w: any) => e.gunOnSale(w) && w.cost <= e.scrap - reserve / 2 && dps(w.id) > now * 1.25).sort((a: any, b: any) => (dps(b.id) - now) / b.cost - (dps(a.id) - now) / a.cost)[0];
     if (gun) {
       e.buyWeapon(gun.id);
       arm();
@@ -182,10 +186,30 @@ function mission(e: any) {
   if (e.sideOp) e.withdrawSideOp();
 }
 
+/** attachments found before the Hive, by class and source */
+const found: Record<string, number> = {};
+function countParts(e: any) {
+  const add = (src: string, tier: string) => (found[`${tier} ${src}`] = (found[`${tier} ${src}`] ?? 0) + 1);
+  const loot = e.rollLoot.bind(e);
+  e.rollLoot = (q: any) => {
+    const [bag, haul] = [e.inventoryAttachments.length, e.sideOp?.haul.length ?? 0];
+    loot(q);
+    for (const a of e.inventoryAttachments.slice(bag)) add('kill', ATTACHMENT_BY_ID[a.baseId].tier);
+    for (const h of e.sideOp?.haul.slice(haul) ?? []) add('mission kill', h.tier);
+  };
+  const claim = e.claimAirdrop.bind(e);
+  e.claimAirdrop = (id: string) => {
+    const c = e.pendingAirdrop?.choices.find((x: any) => x.id === id);
+    if (c?.attachmentId) add(e.pendingAirdrop.mission ? 'reward' : 'boss crate', ATTACHMENT_BY_ID[c.attachmentId].tier);
+    claim(id);
+  };
+}
+
 /** one district from start to end; false = lost */
 function runOp(zoneId: number, label?: string): boolean {
   const e: any = new GameEngine();
   const op = C.buildOp(zoneId);
+  if (!label) countParts(e);
   e.startCampaignOp(op);
   const where = label ?? (op.kind === 'defend' ? 'defence' : `tier ${op.tier}`);
   while (!e.campaignReport) {
@@ -209,6 +233,16 @@ function runOp(zoneId: number, label?: string): boolean {
   return !!e.campaignReport?.won;
 }
 
+/** what a player looks at on the city map: the truck's best gun */
+const trucks = { came: 0, bought: 0 };
+function visitTruck() {
+  const g = C.campaignGuns();
+  while (g.reveals.length) C.dismissGunReveal();
+  const offers = (g.truck?.offers ?? []).filter((o) => !C.truckBlock(o.id)).sort((a, b) => dps(b.id) - dps(a.id));
+  if (g.truck) trucks.came++;
+  if (offers[0] && C.buyFromTruck(offers[0].id)) trucks.bought++;
+}
+
 const ops: Record<string, { won: number; n: number }> = {};
 const tally = (k: string, won: boolean) => {
   const o = (ops[k] ??= { won: 0, n: 0 });
@@ -223,6 +257,7 @@ for (let i = 0; i < campaigns; i++) {
   const city = C.getCity()!;
   let tries = 0;
   for (let turn = 0; turn < 40; turn++) {
+    visitTruck();
     const c = C.getCampaign()!;
     const open = city.zones.filter((z) => !C.zoneBlock(z.id));
     const pick = open.find((z) => c.zones[z.id].status === 'contested') ?? open.sort((a, b) => a.tier - b.tier)[0];
@@ -239,6 +274,7 @@ for (let i = 0; i < campaigns; i++) {
   const saved = JSON.stringify(C.getCampaign());
   const r = C.getCampaign()!.roster as any;
   console.log(`campaign ${firstSeed + i}: Hive on turn ${C.getCampaign()!.turn}, ${r.operators.length} soldiers (levels ${r.operators.map((o: any) => o.level).join(',')}), ${r.operators.map((o: any) => `${o.weapon?.baseId}${o.weapon?.mk}`).join(' ')}, ${r.scrap} salvage`);
+  if (process.env.ARSENAL) console.log(`  storage: ${r.inventoryWeapons.map((w: any) => w.baseId + w.mk).join(' ')} · parts ${r.parts}`);
   // the same squad tries every start being compared
   for (const first of hiveStarts.length ? hiveStarts : [null])
     for (let k = 0; k < hiveTries; k++) {
@@ -259,5 +295,7 @@ for (const where of ['tier 1', 'tier 2', 'tier 3', 'tier 4', 'defence', ...new S
   }
 const lostHive = days.filter((d) => !d.won && d.where.startsWith('Hive'));
 if (lostHive.length) console.log('\nHive days lost: ' + lostHive.map((d) => `${d.where} wave ${d.wave} (${d.kind})`).join(' · '));
+console.log('\nattachments found: ' + Object.entries(found).sort().map(([k, n]) => `${k} ${n}`).join(' · '));
+console.log(`supply truck: came ${trucks.came} times, bought from ${trucks.bought}`);
 console.log('\noperations won: ' + Object.entries(ops).map(([k, o]) => `${k} ${o.won}/${o.n}`).join(' · '));
 export {};

@@ -81,7 +81,7 @@ export function isWeaponProficient(unitClass: SoldierClassId, weaponId: string):
 
 export function computeEffectiveWeaponStats(
   weaponInst: WeaponInstance,
-  op: Pick<OperatorEntity, 'level' | 'unitClass' | 'perks' | 'acidDebuffTimer'> | null,
+  op: (Pick<OperatorEntity, 'level' | 'unitClass' | 'perks' | 'acidDebuffTimer'> & { callsign?: string }) | null,
   doctrines: readonly DoctrineId[] = [],
   fireDisciplineActive = false
 ): ComputedWeaponStats {
@@ -160,6 +160,8 @@ export function computeEffectiveWeaponStats(
   const range = Math.round(base.range * (1 + cappedRangeBonusPct / 100));
 
   const reloadModSum =
+    (op ? rank.reloadModPct : 0) +
+    (base.bond && op?.callsign === base.bond.callsign ? base.bond.reloadModPct : 0) +
     (isOptimal ? cls.reloadModPct : 0) +
     (isPenalty ? OFF_CLASS_PENALTY.reloadModPct : 0) +
     perkReloadModPct +

@@ -3,6 +3,7 @@ import { isOldCallsign, nameForOldSoldier } from './names';
 import { advanceBase, baseEffects, newBase, type BaseState } from './fobBase';
 import type { SideOpId } from './sideops';
 import { DISTRICTS, type DistrictRule } from './districts';
+import { districtGun, newGunState, ownsGun, rollTruck, withoutFallen, type GunHolders, type GunState } from './guns';
 import { rollConditions, type ConditionId, type MissionConditions } from './conditions';
 
 // ============================================================================
@@ -18,7 +19,9 @@ import { rollConditions, type ConditionId, type MissionConditions } from './cond
 //    wave 1, one in the break before the boss wave (the Hive: recon after wave 2); deploy is locked until played.
 //    Losing one costs its reward plus a boss-side penalty (MISSION_FAIL). Endless keeps optional side ops.
 //    flood and fire districts put a hazard clock on them (exfil before it runs out or lose the haul).
-//  • Commander RANK (campaign XP) unlocks guns early, attachment crates and extra squad slots, and gates the Hive.
+//  • Commander RANK (campaign XP) brings attachment crates, recruits and extra squad slots, and gates the Hive.
+//  • Good guns are one of a kind (guns.ts): a district's boss or mission holds its named gun, and the supply truck
+//    comes to FOB Anchor after every captured district.
 //  • The squad, its guns, loot, salvage and FOB upgrades carry from district to district (roster snapshot).
 //
 // Pure data + rules: the engine runs the fights, campaign.ts decides what they mean.
@@ -135,6 +138,8 @@ export interface CampaignOp {
   missionsDone: ZoneMission[];
   /** enemy count multiplier for main waves (demolition success) */
   countMult: number;
+  /** the first district of the campaign: a lighter boss */
+  first?: boolean;
   /** forced missions that were attempted and lost (withdrawn / wiped / failed): no reward, see MISSION_FAIL */
   missionsFailed?: ZoneMission[];
   /** nest-boss wave contact multiplier (a failed demolition leaves the dump to the boss: 1.2) */
@@ -172,6 +177,8 @@ export interface CampaignState {
   calm?: number;
   /** FOB Anchor rooms (fobBase.ts); created on first look */
   base?: BaseState;
+  /** the supply truck, named guns left behind, guns to show on the map (guns.ts); created on first look */
+  guns?: GunState;
   /** forced condition of the last mission played: the next one gets another */
   lastCondition?: ConditionId | null;
   /** Story scene ids already seen in this campaign (migrated to [] for old saves) */
@@ -199,8 +206,6 @@ export interface CommanderRank {
   name: string;
   th: string;
   xp: number;
-  /** weapons with unlockWave ≤ this can be bought regardless of the current wave */
-  weaponWave: number;
   /** extra squad slots on top of the barracks */
   squadBonus: number;
   rewards: RankReward[];
@@ -208,13 +213,13 @@ export interface CommanderRank {
 }
 
 export const COMMANDER_RANKS: CommanderRank[] = [
-  { code: '2LT', name: 'Second Lieutenant', th: 'ร้อยตรี', xp: 0, weaponWave: 0, squadBonus: 0, rewards: [], unlockText: 'เริ่มต้น' },
-  { code: '1LT', name: 'First Lieutenant', th: 'ร้อยโท', xp: 150, weaponWave: 4, squadBonus: 0, rewards: [{ kind: 'attachment', tier: 'tactical' }], unlockText: 'ปืนระดับ 4 · ของแต่ง TACTICAL' },
-  { code: 'CPT', name: 'Captain', th: 'ร้อยเอก', xp: 400, weaponWave: 6, squadBonus: 1, rewards: [{ kind: 'recruit' }], unlockText: 'ปืนระดับ 6 · ทีม +1 ที่ · ทหารใหม่ 1 นาย' },
-  { code: 'MAJ', name: 'Major', th: 'พันตรี', xp: 750, weaponWave: 8, squadBonus: 1, rewards: [{ kind: 'attachment', tier: 'spec' }], unlockText: 'ปืนระดับ 8 · ของแต่ง SPEC-OPS' },
-  { code: 'LTC', name: 'Lieutenant Colonel', th: 'พันโท', xp: 1150, weaponWave: 10, squadBonus: 2, rewards: [{ kind: 'recruit' }], unlockText: 'ปืนระดับ 10 · ทีม +1 ที่ · ทหารใหม่ 1 นาย · บุก HIVE ได้' },
-  { code: 'COL', name: 'Colonel', th: 'พันเอก', xp: 1700, weaponWave: 14, squadBonus: 2, rewards: [{ kind: 'attachment', tier: 'elite' }], unlockText: 'ปืนระดับ 14 · ของแต่ง ELITE' },
-  { code: 'MG', name: 'Major General', th: 'พลตรี', xp: 2600, weaponWave: 99, squadBonus: 2, rewards: [{ kind: 'attachment', tier: 'proto' }], unlockText: 'ปืนทุกกระบอก · ของแต่ง PROTOTYPE' },
+  { code: '2LT', name: 'Second Lieutenant', th: 'ร้อยตรี', xp: 0, squadBonus: 0, rewards: [], unlockText: 'เริ่มต้น' },
+  { code: '1LT', name: 'First Lieutenant', th: 'ร้อยโท', xp: 150, squadBonus: 0, rewards: [{ kind: 'attachment', tier: 'tactical' }], unlockText: 'ของแต่ง TACTICAL' },
+  { code: 'CPT', name: 'Captain', th: 'ร้อยเอก', xp: 400, squadBonus: 1, rewards: [{ kind: 'recruit' }], unlockText: 'ทีม +1 ที่ · ทหารใหม่ 1 นาย' },
+  { code: 'MAJ', name: 'Major', th: 'พันตรี', xp: 750, squadBonus: 1, rewards: [{ kind: 'attachment', tier: 'spec' }], unlockText: 'ของแต่ง SPEC-OPS' },
+  { code: 'LTC', name: 'Lieutenant Colonel', th: 'พันโท', xp: 1150, squadBonus: 2, rewards: [{ kind: 'recruit' }], unlockText: 'ทีม +1 ที่ · ทหารใหม่ 1 นาย · บุก HIVE ได้' },
+  { code: 'COL', name: 'Colonel', th: 'พันเอก', xp: 1700, squadBonus: 2, rewards: [{ kind: 'attachment', tier: 'elite' }], unlockText: 'ของแต่ง ELITE' },
+  { code: 'MG', name: 'Major General', th: 'พลตรี', xp: 2600, squadBonus: 2, rewards: [{ kind: 'attachment', tier: 'elite' }], unlockText: 'ของแต่ง ELITE' },
 ];
 
 /** rank index (0-based) needed to assault the Hive */
@@ -244,6 +249,8 @@ export const CAMPAIGN_RULES = {
   /** size of the Hive's horde by day: day 3 comes right after the recon, with soldiers hurt or lost, and day 4 is a
    *  wave 15, which is a small one everywhere; this keeps every day a little heavier than the one before */
   HIVE_HORDE: [1, 1, 0.88, 1.25, 1],
+  /** the first district's Juggernaut meets pistols and SMGs, as early as day 2 when the intel was found */
+  FIRST_BOSS_HP: 0.7,
   WEAK_POINT_MULT: 1.25,
   FAILED_DEMO_BOSS_MULT: 1.2,
   /** intel found right before the boss day (no day left to skip): fewer contacts on it instead */
@@ -637,7 +644,6 @@ export function abandonCampaign() {
 }
 
 export const currentRank = () => rankIndex(getCampaign()?.xp ?? 0);
-export const campaignWeaponWave = () => COMMANDER_RANKS[currentRank()].weaponWave;
 export const campaignSquadBonus = () => COMMANDER_RANKS[currentRank()].squadBonus + baseEffects(getCampaign()?.base).squad;
 
 // ---------------------------------------------------------------- FOB base (rooms in fobBase.ts)
@@ -667,6 +673,68 @@ export function spendCampaignSalvage(cost: number) {
 }
 /** effects of the base for the engine at op start */
 export const campaignBaseEffects = () => baseEffects(getCampaign()?.base);
+
+// ---------------------------------------------------------------- guns: supply truck and one-of-a-kind guns (guns.ts)
+export function campaignGuns(): GunState {
+  const c = getCampaign();
+  return c ? (c.guns ??= newGunState()) : newGunState();
+}
+/** the squad and its storage between ops */
+const rosterGuns = () => getCampaign()?.roster as (GunHolders & { scrap: number; uidCounter: number }) | null | undefined;
+/** does the squad own this gun between ops */
+export function campaignOwns(id: string) {
+  const r = rosterGuns();
+  return !!r && ownsGun(r, id);
+}
+/** put a gun into the squad's storage between ops and show it on the map */
+function deliverGun(id: string, from: string) {
+  const r = rosterGuns();
+  if (!r) return false;
+  r.inventoryWeapons.push({ uid: `W_${r.uidCounter++}`, baseId: id, mk: 1, attachments: [] });
+  campaignGuns().reveals.push({ id, from });
+  return true;
+}
+/** why this offer on the truck can't be bought (null = it can) */
+export function truckBlock(id: string): string | null {
+  const offer = campaignGuns().truck?.offers.find((o) => o.id === id);
+  if (!offer) return 'รถออกไปแล้ว';
+  if (getCampaign()?.active) return 'จบภารกิจที่ค้างอยู่ก่อน';
+  const have = campaignSalvage() ?? 0;
+  return have < offer.price ? `Salvage ขาด ${offer.price - have}` : null;
+}
+/** one gun a truck: buying it sends the rest away */
+export function buyFromTruck(id: string) {
+  const g = campaignGuns();
+  const offer = g.truck?.offers.find((o) => o.id === id);
+  if (!offer || truckBlock(id) || !spendCampaignSalvage(offer.price)) return false;
+  if (!offer.missed) g.bought.push(id);
+  g.truck = null;
+  deliverGun(id, offer.missed ? 'ตามกลับมาได้จากรถเสบียง' : 'ซื้อจากรถเสบียง');
+  saveCampaign();
+  return true;
+}
+export function dismissGunReveal() {
+  campaignGuns().reveals.shift();
+  saveCampaign();
+}
+/** the district is ours: what was left in it turns up on the truck once, and the truck comes in */
+function settleGuns(c: CampaignState, op: CampaignOp, lines: string[]) {
+  const g = campaignGuns();
+  if (op.kind === 'defend') {
+    if (!g.m2 && !campaignOwns('M2') && deliverGun('M2', 'ป้องกันเขตที่ถูกตีกลับสำเร็จ')) {
+      g.m2 = true;
+      lines.push('ได้ปืนกล M2 ติดตั้งฐาน');
+    }
+    return;
+  }
+  if (op.archetype === 'hive') return;
+  // the last truck has gone, and what it carried of the ones left behind is gone for good
+  for (const o of g.truck?.offers ?? []) if (o.missed) g.missed = g.missed.filter((id) => id !== o.id);
+  const gun = districtGun(getCity()!, op.zoneId);
+  if (gun && !campaignOwns(gun) && !g.missed.includes(gun)) g.missed.push(gun);
+  g.truck = rollTruck(g, campaignOwns);
+  if (g.truck) lines.push('รถเสบียงเข้าฐานแล้ว ดูปืนได้ที่แผนที่เมือง');
+}
 
 /** why a zone can't be launched right now (null = it can) */
 export function zoneBlock(zoneId: number): string | null {
@@ -744,6 +812,7 @@ export function buildOp(zoneId: number): CampaignOp {
     missions,
     missionsDone: [],
     countMult: 1,
+    first: kind === 'capture' && isFirstDistrict(),
     rule: zoneRule(zoneId),
     signature: DISTRICTS[z.archetype]?.signature ?? null,
     conditions: opConditions(z, missions),
@@ -852,18 +921,19 @@ export function finishOp(won: boolean, roster: unknown | null, live?: CampaignOp
     xp = z.archetype === 'hive' ? CAMPAIGN_RULES.XP_HIVE : op.kind === 'defend' ? CAMPAIGN_RULES.XP_DEFEND : z.tier * CAMPAIGN_RULES.XP_CAPTURE_PER_TIER;
     lines.push(op.kind === 'defend' ? `${z.name} — ตีโต้กลับสำเร็จ เขตยังเป็นของเรา` : `${z.name} — ยึดได้แล้ว ตั้ง FOB ใหม่`);
     if (roster) c.roster = roster;
+    settleGuns(c, op, lines);
     if (z.archetype === 'hive') {
       c.won = true;
       markCampaignCompleted();
     }
   } else {
     lines.push(`${z.name} — ถอยกลับ ทีมกลับสู่สภาพก่อนออกรบ เสีย Salvage ${Math.round(CAMPAIGN_RULES.DEFEAT_SALVAGE_LOSS * 100)}%`);
-    const r = c.roster as { scrap?: number; operators?: { id: number; callsign?: string }[] } | null;
+    const r = c.roster as (GunHolders & { scrap?: number }) | null;
     if (r && typeof r.scrap === 'number') r.scrap = Math.round(r.scrap * (1 - CAMPAIGN_RULES.DEFEAT_SALVAGE_LOSS));
-    // permadeath: the fallen (and the guns they carried) do not come back with the retreat
+    // permadeath: the fallen (and the guns they carried, unless it is a named one) do not come back with the retreat
     if (r?.operators && op.kia?.length) {
       const dead = r.operators.filter((o) => op.kia!.includes(o.id));
-      r.operators = r.operators.filter((o) => !op.kia!.includes(o.id));
+      Object.assign(r, withoutFallen(r, op.kia));
       if (dead.length) lines.push(`KIA: ${dead.map((o) => o.callsign ?? `#${o.id}`).join(', ')}`);
     }
   }

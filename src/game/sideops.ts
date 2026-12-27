@@ -140,6 +140,8 @@ export function sideOpJuggernaut(wave: number) {
 export function buildSideOpQueue(id: SideOpId, wave: number): { type: EnemyTypeId; delay: number }[] {
   const q: { type: EnemyTypeId; delay: number }[] = [];
   const T = sideOpThreat(wave);
+  /** the first missions are fought by privates with pistols (slow on the magazine, 25 m of reach): packs come further apart */
+  const green = 1 + 0.35 * Math.max(0, 1 - T / 0.2);
   /** weight of a type that first shows up on day `from` (a few) and is at full strength 12 days later */
   const by = (from: number, w: number) => (wave < from ? 0 : w * Math.min(1, (wave - from + 2) / 14));
   const pick = (w: [EnemyTypeId, number][]) => {
@@ -154,7 +156,7 @@ export function buildSideOpQueue(id: SideOpId, wave: number): { type: EnemyTypeI
     while (t < dur - 4) {
       const frac = t / dur;
       q.push({ type: pick([['SHAM', 6], ['RUN', by(2, 4 + frac * 6)], ['SPIT', by(5, 1)], ['BOMB', by(6, frac * 1.5)]]), delay: t });
-      t += lerp(1.7, 1.25, T) * (1.3 - frac * 0.7) * (0.8 + Math.random() * 0.4);
+      t += green * lerp(1.7, 1.25, T) * (1.3 - frac * 0.7) * (0.8 + Math.random() * 0.4);
     }
   } else if (id === 'convoy') {
     // a steady stream for the whole walk, in small packs out of the cross streets
@@ -162,14 +164,14 @@ export function buildSideOpQueue(id: SideOpId, wave: number): { type: EnemyTypeI
     const pack = Math.round(lerp(4, 5, T));
     for (let i = 0; t < 200; i++) {
       q.push({ type: pick([['SHAM', 6], ['RUN', by(2, 3)], ['SPIT', by(5, 0.7)], ['BOMB', by(6, 0.4)], ['ARMR', by(9, 0.3)]]), delay: t });
-      t += i % pack === pack - 1 ? lerp(9, 8.5, T) + Math.random() * 2 : 0.4 + Math.random() * 0.6;
+      t += i % pack === pack - 1 ? green * (lerp(9, 8.5, T) + Math.random() * 2) : 0.4 + Math.random() * 0.6;
     }
   } else if (id === 'hunt') {
     const guard = Math.round(lerp(16, 24, T));
-    for (let i = 0; i < guard; i++) q.push({ type: pick([['SHAM', 6], ['RUN', by(2, 3)], ['SPIT', by(5, 1)]]), delay: 0.8 + i * lerp(1.2, 1.0, T) });
-    q.push({ type: 'JUG', delay: 12 });
+    for (let i = 0; i < guard; i++) q.push({ type: pick([['SHAM', 6], ['RUN', by(2, 3)], ['SPIT', by(5, 1)]]), delay: 0.8 + i * green * lerp(1.2, 1.0, T) });
+    q.push({ type: 'JUG', delay: 12 * green });
     const second = Math.round(lerp(10, 14, T));
-    for (let i = 0; i < second; i++) q.push({ type: pick([['SHAM', 5], ['RUN', by(2, 3)]]), delay: 26 + i * 1.2 });
+    for (let i = 0; i < second; i++) q.push({ type: pick([['SHAM', 5], ['RUN', by(2, 3)]]), delay: (26 + i * 1.2) * green });
     // a second one only turns up once the squad is far enough along to expect it
     if (wave >= 16 && Math.random() < 0.3) q.push({ type: 'JUG', delay: 40 });
   } else {
