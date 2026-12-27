@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CLASS_STYLE, ECONOMY, MK_TIERS, SOLDIER_PERKS, WEAPON_BY_ID, categoryColor, classSkillsFor } from '../config/balance';
 import { computeEffectiveWeaponStats, findTwin, getRankDef, getXpProgress } from '../game/combat';
+import { gunGroup } from '../game/guns';
 import type { GameEngine } from '../game/engine';
 import { WEAPON_TIERS } from '../game/meta';
 import type { UISnapshot, WeaponInstance } from '../game/types';
@@ -67,6 +68,8 @@ export function LoadoutBoard({
 
   const allWeapons: WeaponInstance[] = [...snap.inventoryWeapons, ...snap.operators.map((o) => o.weapon).filter((w): w is WeaponInstance => !!w)];
   const armed = snap.inventoryWeapons.find((w) => w.uid === selectedUid) ?? null; // tap-to-equip
+  /** a named gun is never taken apart in the campaign: there is no second one */
+  const keeps = (uid: string) => !!engine.campaign && gunGroup(allWeapons.find((w) => w.uid === uid)?.baseId ?? 'G19') === 'named';
   const scrapW = scrap ? allWeapons.find((w) => w.uid === scrap) ?? null : null;
   const scrapDef = scrapW ? WEAPON_BY_ID[scrapW.baseId] : null;
 
@@ -339,7 +342,7 @@ export function LoadoutBoard({
         </div>
         {/* the bin only shows while a gun is in hand; a stored gun also has the button in its panel */}
         {drag && <div
-          {...zone('scrap', (d) => setScrap(d.uid))}
+          {...zone('scrap', (d) => (keeps(d.uid) ? engine.showRadio('ปืนมีชื่อ มีกระบอกเดียว แยกชิ้นส่วนไม่ได้') : setScrap(d.uid)))}
           className="p-3 border border-dashed flex md:flex-col items-center justify-center text-center gap-2 min-h-[72px] text-[12.5px] transition-[outline,background]"
           style={{ borderColor: 'var(--signal-danger)', color: 'var(--signal-danger)', ...hot('scrap') }}
         >

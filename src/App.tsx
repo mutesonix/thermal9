@@ -15,6 +15,7 @@ import { TutorialModal } from './components/Tutorial';
 import { ZombieIndex } from './components/ZombieIndex';
 import { EnemyIntelSvg } from './art/tacticalSvg';
 import { Icon } from './art/uiIcons';
+import { GunReveal } from './components/GunReveal';
 import { ArmoryModal } from './components/ArmoryModal';
 import { FlirHud } from './components/FlirHud';
 import { MainMenu } from './components/MainMenu';
@@ -655,6 +656,7 @@ function GameApp() {
       )}
       {showSideOps && <SideOpBoard snap={snap} engine={engine} onClose={() => setShowSideOps(false)} />}
       <SideOpResultModal snap={snap} engine={engine} />
+      {snap.gunReveal && menuMode === null && <GunReveal key={snap.gunReveal.id} reveal={snap.gunReveal} optic={snap.optic} doctrines={snap.doctrines} onDone={() => engine.dismissGunReveal()} />}
       {showTutorial && <TutorialModal onClose={() => setShowTutorial(false)} />}
       {showIntel && <ZombieIndex optic={snap.optic} onClose={() => setShowIntel(false)} />}
       {showDev && devAllowed && <DevPanel engine={engine} snap={snap} onClose={() => setShowDev(false)} />}

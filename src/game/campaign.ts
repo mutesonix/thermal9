@@ -85,7 +85,7 @@ export const MISSIONS: Record<ZoneMission, { code: string; name: string; th: str
     th: 'เจาะรัง',
     base: 'blacksite',
     brief: 'บุกฐานวิจัยที่อยู่ใต้รังใหญ่ หมอกหนา ศัตรูเกราะหนา',
-    reward: 'เลือกรางวัล 1 ใน 3 (ของแต่ง ELITE) + โอกาสได้ปืนเข้า Vault',
+    reward: 'เลือกรางวัล 1 ใน 3 (ของแต่ง ELITE) + ปืน Carl Gustaf และกล้องต้นแบบ XM157',
     risk: 4,
   },
 };
@@ -686,6 +686,12 @@ export function campaignOwns(id: string) {
   const r = rosterGuns();
   return !!r && ownsGun(r, id);
 }
+/** the named gun still lying in a district they hold (null = none, or ours already) */
+export function gunLeft(city: City, camp: CampaignState, id: number): string | null {
+  const gun = camp.zones[id].status === 'enemy' ? districtGun(city, id) : null;
+  return gun && !campaignOwns(gun) ? gun : null;
+}
+
 /** put a gun into the squad's storage between ops and show it on the map */
 function deliverGun(id: string, from: string) {
   const r = rosterGuns();

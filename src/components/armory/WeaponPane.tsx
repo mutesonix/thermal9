@@ -1,13 +1,14 @@
 import { ATTACHMENT_BY_ID, ATTACHMENT_TIERS, CAPS, ECONOMY, MK_TIERS, SLOT_LABELS, WEAPON_BY_ID, WEAPON_SLOTS } from '../../config/balance';
 import { computeEffectiveWeaponStats, findTwin } from '../../game/combat';
 import type { GameEngine } from '../../game/engine';
+import { GUN_LORE, GUN_RULES, gunGroup, oneOfAKind } from '../../game/guns';
 import { WEAPON_TIERS } from '../../game/meta';
 import type { UISnapshot, WeaponInstance } from '../../game/types';
 import { ClassIcon } from '../../art/classIcon';
 import { WeaponCardSvg } from '../../art/tacticalSvg';
 import { Icon } from '../../art/uiIcons';
 import { soldierName } from '../hud/soldierName';
-import { TacAlt, TacBlock, TacGo } from '../Tac';
+import { TacAlt, TacBlock, TacBuy, TacGo } from '../Tac';
 import { CAT_TH, FIT, StatBars } from './gunStats';
 
 /** a gun you own: photo, bars, fitted parts, and what can be done with it */
@@ -17,6 +18,10 @@ export function WeaponPane({ snap, engine, weapon, onGunsmith, onCleared }: { sn
   const st = computeEffectiveWeaponStats(weapon, owner, snap.doctrines, false);
   const twin = findTwin(weapon, snap.inventoryWeapons);
   const max = weapon.mk >= CAPS.MAX_MK;
+  /** no twin will ever come: Parts bring it to the next Mk. */
+  const unique = oneOfAKind(weapon.baseId);
+  const next = (weapon.mk + 1) as 2 | 3;
+  const keep = !!engine.campaign && gunGroup(weapon.baseId) === 'named';
   const cap = MK_TIERS[weapon.mk].attachmentSlots;
 
   return (
@@ -85,15 +90,47 @@ export function WeaponPane({ snap, engine, weapon, onGunsmith, onCleared }: { sn
           </div>
         </TacBlock>
       )}
-      {(!owner || twin) && (
-        <TacBlock title={max ? 'ระดับสูงสุดแล้ว' : 'รวมปืนซ้ำ 2 กระบอก ได้ระดับสูงขึ้น'}>
+      {unique && !!weapon.record?.length && (
+        <TacBlock title="ใครเคยถือ">
+          <ul className="flex flex-col gap-1.5 text-[13px]">
+            {weapon.record.map((r, i) => (
+              <li key={i} className="flex justify-between gap-2" style={{ color: r.fell ? 'var(--text-muted)' : undefined }}>
+                <span className="truncate">
+                  {soldierName(r.name).name}
+                  {r.fell && <span style={{ color: 'var(--signal-danger)' }}> เสียชีวิต</span>}
+                </span>
+                <span className="shrink-0 tabular-nums">{r.kills} ศพ</span>
+              </li>
+            ))}
+          </ul>
+        </TacBlock>
+      )}
+      {unique && GUN_LORE[weapon.baseId] && (
+        <TacBlock>
+          <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+            {GUN_LORE[weapon.baseId].story}
+          </p>
+        </TacBlock>
+      )}
+      {(!owner || twin || unique) && !(max && keep) && (
+        <TacBlock title={max ? 'ระดับสูงสุดแล้ว' : unique ? `อัปเกรดเป็น Mk.${MK_TIERS[next].roman}` : 'รวมปืนซ้ำ 2 กระบอก ได้ระดับสูงขึ้น'}>
           <div className="flex flex-col gap-1.5">
-            {!max && (
+            {!max && unique && (
+              <TacBuy
+                get="อัปเกรด"
+                price={GUN_RULES.MK_PARTS[next]}
+                unit="parts"
+                why={engine.sideOp ? 'อัปเกรดไม่ได้ระหว่างภารกิจ' : snap.parts < GUN_RULES.MK_PARTS[next] ? `ใช้ ${GUN_RULES.MK_PARTS[next]} Parts ขาดอีก ${GUN_RULES.MK_PARTS[next] - snap.parts}` : null}
+                disabled={!!engine.sideOp || snap.parts < GUN_RULES.MK_PARTS[next]}
+                onClick={() => engine.upgradeGun(weapon.uid)}
+              />
+            )}
+            {!max && !unique && (
               <TacAlt icon="gun" onClick={() => engine.mergeWeapon(weapon.uid)} disabled={!twin} color={twin ? 'var(--signal-amber)' : undefined}>
                 {twin ? `รวมเป็น Mk.${MK_TIERS[(weapon.mk + 1) as 2 | 3].roman}` : `ต้องมี ${def.name.split(' ')[0]} Mk.${MK_TIERS[weapon.mk].roman} อีกกระบอก`}
               </TacAlt>
             )}
-            <TacAlt
+            {!keep && !(unique && owner) && <TacAlt
               icon="dismantle"
               color="var(--signal-danger)"
               onClick={() => {
@@ -102,7 +139,7 @@ export function WeaponPane({ snap, engine, weapon, onGunsmith, onCleared }: { sn
               }}
             >
               แยกชิ้นส่วน ได้ {ECONOMY.dismantleWeaponSalvage(def.cost, weapon.mk)} Salvage + 1 Part
-            </TacAlt>
+            </TacAlt>}
           </div>
         </TacBlock>
       )}

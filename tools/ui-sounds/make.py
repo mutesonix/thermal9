@@ -203,6 +203,16 @@ def stingers(glass):
     if glass:
         return s
 
+    # a one-of-a-kind gun: steel laid on a table in the dark, air rising as the light goes over it, the slide, the chord
+    steel = lambda f, sec=0.9: ring([(f, 0.2, 0.5), (f * 2.76, 0.13, 0.3), (f * 5.4, 0.07, 0.16), (f * 8.9, 0.03, 0.08)], sec, 0.001)
+    m = mix(4.4,
+        (body(95, 40, 0.05, 0.3), 0.12, 0.9), (steel(410), 0.13, 0.3), (tick(300, 4000, 0.01), 0.12, 0.45),
+        (air(400, 5000, 0.62, 0.1, 1.0), 0.75, 0.3), (tone(D3, 3.0, 0.5, 0.9, 0.3), 0.7, 0.3),
+        (tick(1400, 9000, 0.006), 1.30, 0.6), (steel(980, 0.4), 1.30, 0.16), (tick(900, 7000, 0.009), 1.44, 0.9), (body(210, 70, 0.02, 0.09), 1.44, 0.8), (steel(640, 0.6), 1.44, 0.24),
+        (body(120, 38, 0.05, 0.4), 1.5, 0.9), (tone(D3, 2.8, 0.02, 0.9, b), 1.5, 0.42), (tone(A3, 2.8, 0.02, 0.9, b), 1.5, 0.32),
+        (tone(D4, 2.7, 0.03, 0.8, b), 1.52, 0.32), (tone(A4, 2.5, 0.05, 0.8, b), 1.6, 0.2), (tone(D5, 2.4, 0.08, 0.7, b), 1.7, 0.1))
+    s['gun'] = room(m, 2.2, 0.5, 4200)
+
     # the day begins: sub hit and two low swells, the second a semitone tenser, like a distant klaxon through concrete
     def swell(f, sec, rise, fall):
         t = np.arange(int(SR * sec)) / SR

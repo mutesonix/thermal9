@@ -26,6 +26,12 @@ import {
   type CampaignState,
   type Zone,
 } from '../game/campaign';
+import { campaignGuns, dismissGunReveal, gunLeft } from '../game/campaign';
+import { SAK_GUN } from '../game/guns';
+import { WeaponCardSvg } from '../art/tacticalSvg';
+import { Icon } from '../art/uiIcons';
+import { GunReveal } from './GunReveal';
+import { SupplyTruck } from './SupplyTruck';
 import { DISTRICTS, DISTRICT_RULES, SHORT_TH } from '../game/districts';
 
 /**
@@ -68,10 +74,13 @@ export function CampaignScreen({
   onStartMission0: () => void;
 }) {
   const [showUpgrades, setShowUpgrades] = useState(false);
+  const [showTruck, setShowTruck] = useState(false);
   const [, setTick] = useState(0);
   const refresh = () => setTick((t) => t + 1);
   const camp = getCampaign();
   const city = getCity();
+  const reveal = camp ? campaignGuns().reveals[0] : undefined;
+  const truck = camp ? campaignGuns().truck : null;
   const [sel, setSel] = useState<number | null>(() => focusZone ?? firstActionable());
   const [showLog, setShowLog] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
@@ -84,6 +93,7 @@ export function CampaignScreen({
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if (showTruck || reveal) return; // they take the keys
       if (showUpgrades) {
         if (e.key === 'Escape') setShowUpgrades(false);
         return;
@@ -226,6 +236,49 @@ export function CampaignScreen({
         </button>
       </div>
 
+      {/* right side: the supply truck is in */}
+      {truck && (
+        <button
+          onClick={() => setShowTruck(true)}
+          className="tac-right absolute right-4 top-20 sm:right-6 sm:top-24 w-[210px] border px-3 py-2.5 text-left hover:bg-[rgba(30,24,12,0.95)]"
+          style={{ borderColor: 'var(--signal-amber)', background: 'rgba(5,5,5,0.88)', marginRight: 'env(safe-area-inset-right)' }}
+        >
+          <span className="flex items-center gap-2 text-[14px]" style={{ color: 'var(--signal-amber)' }}>
+            <Icon name="shop" size={18} /> รถเสบียงมาถึงแล้ว
+          </span>
+          <span className="flex gap-1.5 mt-2">
+            {truck.offers.map((o) => (
+              <WeaponCardSvg key={o.id} weaponId={o.id} optic={snap.optic} className="flex-1 min-w-0 h-[26px]" />
+            ))}
+          </span>
+          <span className="block text-[12px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
+            เลือกซื้อได้ 1 กระบอก
+          </span>
+        </button>
+      )}
+      {showTruck && (
+        <SupplyTruck
+          optic={snap.optic}
+          onClose={() => setShowTruck(false)}
+          onBought={() => {
+            setShowTruck(false);
+            refresh();
+          }}
+        />
+      )}
+      {reveal && (
+        <GunReveal
+          key={reveal.id}
+          reveal={reveal}
+          optic={snap.optic}
+          z={95}
+          onDone={() => {
+            dismissGunReveal();
+            refresh();
+          }}
+        />
+      )}
+
       {/* bottom-left: log drawer toggle */}
       <button
         className="tac-left absolute left-4 bottom-4 sm:left-6 sm:bottom-5 px-3 py-2 border text-[13px] bg-[rgba(5,5,5,0.7)] hover:bg-white hover:text-black"
@@ -268,7 +321,7 @@ export function CampaignScreen({
       )}
 
       {/* bottom-centre: the selected district, and the one decision it offers */}
-      {sel !== null && !showLog && <DistrictCard zone={city.zones[sel]} camp={camp} onLaunch={() => launch(sel)} onClose={() => setSel(null)} />}
+      {sel !== null && !showLog && <DistrictCard zone={city.zones[sel]} gun={gunLeft(city, camp, sel)} optic={snap.optic} camp={camp} onLaunch={() => launch(sel)} onClose={() => setSel(null)} />}
     </Shell>
   );
 }
@@ -439,7 +492,7 @@ function Marker({ z, camp, on, onClick }: { z: Zone; camp: CampaignState; on: bo
 }
 
 // ------------------------------------------------------------------------------------------------ district card
-function DistrictCard({ zone, camp, onLaunch, onClose }: { zone: Zone; camp: CampaignState; onLaunch: () => void; onClose: () => void }) {
+function DistrictCard({ zone, gun, optic, camp, onLaunch, onClose }: { zone: Zone; gun: string | null; optic: UISnapshot['optic']; camp: CampaignState; onLaunch: () => void; onClose: () => void }) {
   const s = camp.zones[zone.id];
   const block = zoneBlock(zone.id);
   const defend = s.status === 'contested';
@@ -483,6 +536,16 @@ function DistrictCard({ zone, camp, onLaunch, onClose }: { zone: Zone; camp: Cam
               <div style={{ color: 'var(--text-muted)' }}>
                 ชุกชุม: <span style={{ color: 'var(--text-main)' }}>{SHORT_TH[DISTRICTS[zone.archetype]!.signature]}</span> · ปืนที่เหมาะ: {DISTRICTS[zone.archetype]!.guns}
               </div>
+            </div>
+          )}
+          {gun && (
+            <div className="mt-2.5 flex items-center gap-3 text-[13px]" style={{ color: 'var(--text-muted)' }}>
+              <span className="gun-shade shrink-0">
+                <WeaponCardSvg weaponId={gun} optic={optic} className="w-[96px] h-[32px]" />
+              </span>
+              <span>
+                <span style={{ color: 'var(--signal-amber)' }}>มีปืนอยู่ในเขตนี้หนึ่งกระบอก</span> · {gun === SAK_GUN ? 'ภารกิจกลับบ้านจ่า' : zone.archetype === 'hive' ? 'ภารกิจเจาะรัง' : 'บอสของเขตเฝ้าอยู่'}
+              </span>
             </div>
           )}
           {missions.length > 0 && (

@@ -130,7 +130,13 @@ const MISSION: Record<ZoneMission, Partial<Visual>> = {
     ],
     lose: { icon: 'more', big: '+20%', label: 'ศัตรูวันบอส' },
   },
-  recon: { lose: { icon: 'none', big: '0', label: 'ไม่ได้รางวัล ELITE' } },
+  recon: {
+    win: [
+      { icon: 'vault', big: 'Carl Gustaf', label: 'ปืนของทีมที่ลงไปก่อนเรา' },
+      { icon: 'star', big: 'XM157', label: 'กล้องต้นแบบ' },
+    ],
+    lose: { icon: 'none', big: '0', label: 'ไม่ได้ปืนและกล้องต้นแบบ' },
+  },
 };
 
 /** infected this op can send on this day, heaviest last, and roughly how many (it is rolled at launch) */
