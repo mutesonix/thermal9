@@ -80,7 +80,7 @@ export interface GunHolders {
   operators: { id: number; callsign?: string; weapon: WeaponInstance | null }[];
   inventoryWeapons: WeaponInstance[];
 }
-export const ownsGun = (s: GunHolders, id: string) => s.inventoryWeapons.some((w) => w.baseId === id) || s.operators.some((o) => o.weapon?.baseId === id);
+export const ownsGun = (s: GunHolders, id: string) => !!s.inventoryWeapons?.some((w) => w.baseId === id) || !!s.operators?.some((o) => o.weapon?.baseId === id);
 
 /** a one-of-a-kind gun changed hands: it remembers who carried it */
 export function noteHolder(w: WeaponInstance, name: string) {

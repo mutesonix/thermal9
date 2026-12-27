@@ -414,7 +414,7 @@ export interface UISnapshot {
   /** Mission 0 tutorial mission (S5) when running, else null */
   mission0: import('./mission0').Mission0View | null;
   /** OPERATION RECLAIM: the district op in progress (null = endless mode) */
-  campaign: (import('./campaign').CampaignOp & { waveIndex: number; waveCount: number; missionDue: boolean; nextMissionWave: number | null }) | null;
+  campaign: (import('./campaign').CampaignOp & { waveIndex: number; waveCount: number; missionDue: boolean; /** optional missions that can be played right now */ optionalOpen: import('./campaign').ZoneMission[]; nextMissionWave: number | null }) | null;
   campaignReport: import('./campaign').OpReport | null;
   salvageRunsLeft: number;
   sideOpUsedThisBreak: boolean;

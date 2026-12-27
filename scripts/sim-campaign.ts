@@ -172,12 +172,21 @@ function fight(e: any, where: string): boolean {
   return won;
 }
 
-function mission(e: any) {
+function mission(e: any, optional?: string) {
   // played for real by the four best soldiers; the result only matters for what it hands the main fight
-  const m = e.campaign.missions[0];
+  const m = optional ?? e.campaign.missions[0];
   const id = C.MISSIONS[m as keyof typeof C.MISSIONS].base;
   const team = [...e.operators].filter((o: any) => o.weapon && !o.wounded).sort((a: any, b: any) => b.level - a.level).slice(0, 4).map((o: any) => o.id);
+  // at a find: the healthiest soldier opens it, unless the whole team is hurt
+  e.autoSearch = () => {
+    const best = [...e.operators].sort((a: any, b: any) => b.hp - a.hp)[0];
+    return best.hp > 55 ? best.id : null;
+  };
   if (!e.startSideOp(id, team)) {
+    if (optional) {
+      e.campaign.optional = e.campaign.optional.filter((x: string) => x !== m);
+      return;
+    }
     e.campaign.missions.shift();
     (e.campaign.missionsFailed ??= []).push(m);
     return;
@@ -197,6 +206,12 @@ function countParts(e: any) {
     for (const a of e.inventoryAttachments.slice(bag)) add('kill', ATTACHMENT_BY_ID[a.baseId].tier);
     for (const h of e.sideOp?.haul.slice(haul) ?? []) add('mission kill', h.tier);
   };
+  const open = e.openSpot.bind(e);
+  e.openSpot = (...a: any[]) => {
+    const n = e.sideOp.haul.length;
+    open(...a);
+    for (const h of e.sideOp?.haul.slice(n) ?? []) add('search', h.tier);
+  };
   const claim = e.claimAirdrop.bind(e);
   e.claimAirdrop = (id: string) => {
     const c = e.pendingAirdrop?.choices.find((x: any) => x.id === id);
@@ -204,6 +219,8 @@ function countParts(e: any) {
     claim(id);
   };
 }
+
+const extras: Record<string, { won: number; n: number }> = {};
 
 /** one district from start to end; false = lost */
 function runOp(zoneId: number, label?: string): boolean {
@@ -221,6 +238,15 @@ function runOp(zoneId: number, label?: string): boolean {
     if (e.phase === 'GAMEOVER') break;
     while (e.campaignMissionDue()) {
       mission(e);
+      windows(e);
+    }
+    // what is optional goes when the squad is fit for it
+    for (const m of [...(e.campaign.optional ?? [])]) {
+      if (e.sideOpBlock(C.MISSIONS[m as keyof typeof C.MISSIONS].base) || e.operators.filter((o: any) => o.weapon && !o.wounded).length < 4) continue;
+      mission(e, m);
+      const r = (extras[m] ??= { won: 0, n: 0 });
+      r.n++;
+      if (e.lastSideOpResult?.outcome === 'success') r.won++;
       windows(e);
     }
     shop(e);
@@ -296,6 +322,7 @@ for (const where of ['tier 1', 'tier 2', 'tier 3', 'tier 4', 'defence', ...new S
 const lostHive = days.filter((d) => !d.won && d.where.startsWith('Hive'));
 if (lostHive.length) console.log('\nHive days lost: ' + lostHive.map((d) => `${d.where} wave ${d.wave} (${d.kind})`).join(' · '));
 console.log('\nattachments found: ' + Object.entries(found).sort().map(([k, n]) => `${k} ${n}`).join(' · '));
+console.log('optional missions won: ' + Object.entries(extras).map(([k, o]) => `${k} ${o.won}/${o.n}`).join(' · '));
 console.log(`supply truck: came ${trucks.came} times, bought from ${trucks.bought}`);
 console.log('\noperations won: ' + Object.entries(ops).map(([k, o]) => `${k} ${o.won}/${o.n}`).join(' · '));
 export {};

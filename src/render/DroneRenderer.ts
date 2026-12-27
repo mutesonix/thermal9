@@ -328,8 +328,8 @@ const SHARP_BAND = 0.17;
 const SHARP_BAND_SIDE_OP = 0.09;
 /** side ops look down steeply into the alleys */
 const SIDE_OP_PITCH_DEG = 68;
-/** Intel mission (Tawan): the lane is only 6 m wide, so the lens goes in this much tighter than on the other side ops */
-const INTEL_FOV_MULT = 0.6;
+/** back alleys (Tawan, for Intel; every op that is played in one since): the lane is only 6 m wide, so the lens goes in this much tighter than on the other side ops */
+const ALLEY_FOV_MULT = 0.6;
 const DEFAULT_ZOOM_MULT = 0.7;
 const ZOOM_MIN = 0.58;
 const ZOOM_MAX = 0.84;
@@ -3770,7 +3770,7 @@ export class DroneRenderer {
 
     const isM0Cam = so?.arena.kind === 'mission0';
     const baseFov = isM0Cam ? 22.0 : this.currentFovMode === 'NFOV' ? 18.0 : 34.0;
-    const closeUp = so?.mission === 'intel' ? INTEL_FOV_MULT : 1;
+    const closeUp = so?.search ? ALLEY_FOV_MULT : 1;
     const targetFov = isM0Cam ? 22.0 :
       THREE.MathUtils.clamp(baseFov * this.zoomMult * closeUp, closeUp < 1 ? 10.0 : 12.0, 44.0);
     this.currentFov = cut ? targetFov : THREE.MathUtils.damp(this.currentFov, targetFov, 8, dt);

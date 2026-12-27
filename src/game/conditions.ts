@@ -105,7 +105,7 @@ export const conditionBonus = (count: number) => R.BONUS[Math.min(count, R.BONUS
 
 /** loot class of the attachment card, one class up when the extra condition was taken */
 const TIERS: AttachmentTier[] = ['basic', 'tactical', 'spec', 'elite', 'proto'];
-const CARD_TIER: Record<SideOpId, AttachmentTier> = { salvage: 'tactical', convoy: 'spec', hunt: 'spec', blacksite: 'elite' };
+const CARD_TIER: Record<SideOpId, AttachmentTier> = { salvage: 'tactical', scavenge: 'tactical', home: 'tactical', convoy: 'spec', hunt: 'spec', blacksite: 'elite' };
 export const cardTier = (op: SideOpId, extra: boolean): AttachmentTier => TIERS[TIERS.indexOf(CARD_TIER[op]) + (extra ? 1 : 0)];
 
 /** the supply card and the personnel card at this day */

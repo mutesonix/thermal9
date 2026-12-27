@@ -5,7 +5,7 @@ import type { GameEngine } from '../game/engine';
 import { SIDE_OPS, SIDE_OP_RULES, type SideOpDef, type SideOpId } from '../game/sideops';
 import { HAZARDS, MISSIONS, CAMPAIGN_RULES, type ZoneMission } from '../game/campaign';
 
-export const allMissions = (c: NonNullable<UISnapshot['campaign']>): ZoneMission[] => [...c.missions, ...c.missionsDone, ...(c.missionsFailed ?? [])];
+export const allMissions = (c: NonNullable<UISnapshot['campaign']>): ZoneMission[] => [...c.missions, ...c.missionsDone, ...(c.missionsFailed ?? []), ...(c.optional ?? []), ...(c.optionalDone ?? [])];
 
 /** campaign: a side-op ruleset shown as the district mission it is played for (with its flood / fire clock) */
 export function opView(snap: UISnapshot, id: SideOpId): SideOpDef {
@@ -16,9 +16,10 @@ export function opView(snap: UISnapshot, id: SideOpId): SideOpDef {
   const M = MISSIONS[m];
   const secs = c.hazard ? CAMPAIGN_RULES.HAZARD_SECONDS[id] : undefined;
   const hz = c.hazard && secs ? ` · ${HAZARDS[c.hazard].th}: ต้องจบและออกให้ทันใน ${secs} วินาที ไม่ทันเสียของทั้งหมด` : '';
-  return { ...def, code: M.code, name: M.name, th: M.th, brief: M.brief, objective: `${def.objective}${hz}`, reward: `${M.reward} + XP ยศ` };
+  return { ...def, code: M.code, name: M.name, th: M.th, brief: M.brief, objective: `${def.objective}${hz}`, reward: M.risk ? `${M.reward} + XP ยศ` : M.reward };
 }
 import { useReact } from './motion';
+import { SearchLine } from './SearchPanel';
 import { OpIcon } from '../art/opGlyphs';
 import { CONDITIONS } from '../game/conditions';
 import type { UISnapshot } from '../game/types';
@@ -35,10 +36,8 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
   const vip = useReact<HTMLDivElement, number>(s?.convoyHp ?? 0, (was, now) => now < was && 'hit');
   if (!s) return null;
   const def = opView(snap, s.id);
-  // alley ops are won by lasting the clock, so the bar fills with time (it used to show metres walked)
-  const total = SIDE_OPS[s.id].duration;
-  const held = s.timeLeft !== null && total ? 1 - s.timeLeft / total : null;
-  const bar = held ?? s.progress;
+  const bar = s.progress;
+  const holding = s.search?.stage === 'hold' ? s.search.hold : null;
   const counts = TIER_ORDER.map((t) => [t, s.haul.filter((h) => h.tier === t).length] as const).filter(([, n]) => n > 0);
   const conditions = s.conditions.length > 0 && (
     <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[12px]" style={{ color: 'var(--signal-amber)' }}>
@@ -60,7 +59,14 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
           {/* a phone has no room for both lines */}
           {compact && conditions ? conditions : <div className="text-[11.5px] leading-[1.5] truncate" style={{ color: 'var(--text-muted)' }}>{def.objective}</div>}
         </div>
-        {s.timeLeft !== null ? (
+        {holding !== null ? (
+          <div className="text-right">
+            <div className="tp-num text-[26px] leading-none" style={{ color: 'var(--signal-amber)' }}>
+              0:{pad(Math.ceil(holding))}
+            </div>
+            <div className="hud-label">จ่าอยู่ในบ้าน</div>
+          </div>
+        ) : s.timeLeft !== null ? (
           <div className="text-right">
             <div ref={clock} className="tp-num text-[26px] leading-none origin-right" style={{ color: s.timeLeft < 15 ? 'var(--accent-crimson)' : undefined }}>
               {Math.floor(s.timeLeft / 60)}:{pad(Math.ceil(s.timeLeft) % 60)}
@@ -86,7 +92,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
       {bar !== null && (
         <div className="px-3 pt-2">
           <div className="flex justify-between hud-label">
-            <span>{held !== null ? 'เต็มหลอด = สำเร็จ' : 'ระยะถึงจุดรับ'}</span>
+            <span>{s.id === 'home' ? 'ระยะถึงบ้านจ่า' : s.search ? 'ระยะถึงท้ายซอย' : 'ระยะถึงจุดรับ'}</span>
             <span>{Math.round(bar * 100)}%</span>
           </div>
           <div className="h-[5px] mt-1" style={{ background: 'rgba(255,255,255,0.13)' }}>
@@ -94,6 +100,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
           </div>
         </div>
       )}
+      {s.search && <SearchLine s={s.search} />}
       {s.convoyHp !== null && (
         <div ref={vip} className="px-3 pt-2">
           <div className="flex justify-between hud-label">
@@ -137,7 +144,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
           onClick={() => (confirm ? engine.withdrawSideOp() : setConfirm(true))}
           onMouseLeave={() => setConfirm(false)}
         >
-          {confirm ? (snap.sideOp?.mission ? 'ยืนยัน · นับว่าภารกิจล้มเหลว' : 'ยืนยัน · เก็บได้ครึ่งเดียว') : 'ถอนตัว'}
+          {confirm ? (snap.sideOp?.mission ? (s.mission === 'scavenge' ? 'ยืนยัน · เก็บได้ครึ่งเดียว' : 'ยืนยัน · นับว่าภารกิจล้มเหลว') : 'ยืนยัน · เก็บได้ครึ่งเดียว') : 'ถอนตัว'}
         </button>
       </div>
     </div>

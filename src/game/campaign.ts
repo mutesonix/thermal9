@@ -3,7 +3,7 @@ import { isOldCallsign, nameForOldSoldier } from './names';
 import { advanceBase, baseEffects, newBase, type BaseState } from './fobBase';
 import type { SideOpId } from './sideops';
 import { DISTRICTS, type DistrictRule } from './districts';
-import { districtGun, newGunState, ownsGun, rollTruck, withoutFallen, type GunHolders, type GunState } from './guns';
+import { SAK_GUN, districtGun, newGunState, ownsGun, rollTruck, withoutFallen, type GunHolders, type GunState } from './guns';
 import { rollConditions, type ConditionId, type MissionConditions } from './conditions';
 
 // ============================================================================
@@ -30,7 +30,7 @@ import { rollConditions, type ConditionId, type MissionConditions } from './cond
 
 export type Archetype = 'residential' | 'market' | 'industrial' | 'harbor' | 'hospital' | 'downtown' | 'hive' | 'lz';
 export type Hazard = 'flood' | 'fire' | null;
-export type ZoneMission = 'rescue' | 'intel' | 'demo' | 'recon';
+export type ZoneMission = 'rescue' | 'intel' | 'demo' | 'recon' | 'scavenge' | 'home';
 export type ZoneStatus = 'player' | 'enemy' | 'contested';
 export type OpKind = 'capture' | 'defend';
 
@@ -66,7 +66,7 @@ export const MISSIONS: Record<ZoneMission, { code: string; name: string; th: str
     name: 'Intel',
     th: 'เก็บข่าวกรอง',
     base: 'salvage',
-    brief: 'กวาดซอยหลังเมืองหาเอกสารและฮาร์ดไดรฟ์ที่บอกทางเข้ารัง อยู่รอดจนครบเวลา',
+    brief: 'กวาดซอยหลังเมืองหาเอกสารและฮาร์ดไดรฟ์ที่บอกทางเข้ารัง ไปให้ถึงท้ายซอย ระหว่างทางเจอของก็เลือกค้นได้',
     reward: 'รู้ทางเข้ารัง: เขตนี้ใช้วันน้อยลง 1 (ถ้าถึงวันบอสแล้ว: ศัตรูวันบอส -20%) + เห็นจุดอ่อนบอส (ดาเมจใส่บอส +25%)',
     risk: 2,
   },
@@ -87,6 +87,24 @@ export const MISSIONS: Record<ZoneMission, { code: string; name: string; th: str
     brief: 'บุกฐานวิจัยที่อยู่ใต้รังใหญ่ หมอกหนา ศัตรูเกราะหนา',
     reward: 'เลือกรางวัล 1 ใน 3 (ของแต่ง ELITE) + ปืน Carl Gustaf และกล้องต้นแบบ XM157',
     risk: 4,
+  },
+  scavenge: {
+    code: 'SC',
+    name: 'Scavenge',
+    th: 'ค้นของในซอย',
+    base: 'scavenge',
+    brief: 'ซอยหนึ่งในเขตนี้ยังไม่มีใครค้น เจอของแล้วหยุด เลือกเองว่าจะค้นหรือเดินต่อ',
+    reward: 'ของที่ค้นเจอทั้งหมด',
+    risk: 0,
+  },
+  home: {
+    code: 'HM',
+    name: 'Going Home',
+    th: 'กลับบ้านจ่า',
+    base: 'home',
+    brief: 'บ้านของจ่าศักดิ์อยู่ในซอยนี้ ปืนที่เขาทิ้งไว้ให้ครอบครัวอาจยังอยู่ ทีมต้องคุมหน้าบ้านไว้ระหว่างที่มีคนเข้าไปหา',
+    reward: 'ลูกโม่ของจ่าศักดิ์',
+    risk: 2,
   },
 };
 
@@ -136,6 +154,9 @@ export interface CampaignOp {
   /** mission ids still available in this op */
   missions: ZoneMission[];
   missionsDone: ZoneMission[];
+  /** missions the player may take on top (scavenge, home), and the ones already played, won or lost; missing = older save */
+  optional?: ZoneMission[];
+  optionalDone?: ZoneMission[];
   /** enemy count multiplier for main waves (demolition success) */
   countMult: number;
   /** the first district of the campaign: a lighter boss */
@@ -185,6 +206,8 @@ export interface CampaignState {
   storySeen: string[];
   /** Number of intel missions succeeded (drives intel story triggers & ending check) */
   intelFound: number;
+  /** จ่าศักดิ์ has been home (the scene plays, and later lines may refer to it) */
+  homeVisited?: boolean;
   /** Campaign days fought so far, across all districts (drives the 'day' story conversations) */
   daysStarted?: number;
   /** Whether Mission 0 tutorial has been completed or skipped on this campaign */
@@ -266,6 +289,8 @@ export const MISSION_FAIL: Record<ZoneMission, string> = {
   intel: 'ไม่รู้ทางลัด และไม่เห็นจุดอ่อนบอส',
   demo: 'วันบอสศัตรูเพิ่ม +20%',
   recon: 'ไม่ได้รางวัล ELITE',
+  scavenge: 'ไม่ได้ของที่ค้นไว้',
+  home: 'ลูกโม่จะไปโผล่บนรถเสบียงในราคาแพง',
 };
 
 /**
@@ -804,6 +829,8 @@ export function buildOp(zoneId: number): CampaignOp {
   // defending: the counterattack comes in at the strength of the district's last waves
   const firstWave = kind === 'defend' ? first + CAMPAIGN_RULES.TIER_WAVES[z.tier] - 1 : first;
   const missions = kind === 'capture' ? z.missions.filter((m) => !s.missionsDone.includes(m)) : [];
+  // on top of those, if the player wants to: one alley to search, and in the market the way to Sgt. Sak's door
+  const optional: ZoneMission[] = kind === 'capture' && z.archetype !== 'hive' ? [...(z.archetype === 'market' && !campaignOwns(SAK_GUN) ? (['home'] as const) : []), 'scavenge'] : [];
   return {
     zoneId,
     kind,
@@ -817,11 +844,13 @@ export function buildOp(zoneId: number): CampaignOp {
     boss: z.tier >= 4 ? 'major' : 'mini',
     missions,
     missionsDone: [],
+    optional,
+    optionalDone: [],
     countMult: 1,
     first: kind === 'capture' && isFirstDistrict(),
     rule: zoneRule(zoneId),
     signature: DISTRICTS[z.archetype]?.signature ?? null,
-    conditions: opConditions(z, missions),
+    conditions: opConditions(z, [...missions, ...optional]),
   };
 }
 
@@ -835,7 +864,7 @@ export function checkpointOp(op: CampaignOp, data: unknown) {
   const c = getCampaign();
   if (!c?.active) return;
   c.active = {
-    op: { ...op, missions: [...op.missions], missionsDone: [...op.missionsDone], missionsFailed: [...(op.missionsFailed ?? [])] },
+    op: { ...op, missions: [...op.missions], missionsDone: [...op.missionsDone], missionsFailed: [...(op.missionsFailed ?? [])], optional: [...(op.optional ?? [])], optionalDone: [...(op.optionalDone ?? [])] },
     checkpoint: data,
   };
   saveCampaign();
@@ -886,6 +915,14 @@ export function recordMission(zoneId: number, mission: ZoneMission, bonus = 0) {
   if (mission === 'intel') c.intelFound = (c.intelFound ?? 0) + 1;
   c.log.unshift(`T${c.turn} · ${getCity()!.zones[zoneId].name}: ${MISSIONS[mission].th} สำเร็จ`);
   return grantXp(missionXp(mission, bonus));
+}
+
+/** the team held the street while Sgt. Sak went into his house */
+export function noteHome() {
+  const c = getCampaign();
+  if (!c) return;
+  c.homeVisited = true;
+  saveCampaign();
 }
 
 /** a forced district mission was lost: no XP, logged; it stays open on the district for a later op */

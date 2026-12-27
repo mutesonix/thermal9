@@ -48,6 +48,11 @@ function start(id: Op, day: number, conds: Cond[], guns: string[], level = 1, mk
     o.weapon.mk = mk;
   }
   e.ammoStock = 60;
+  // at a find: the healthiest soldier opens it, unless the whole team is hurt
+  e.autoSearch = () => {
+    const best = [...e.operators].sort((a: any, b: any) => b.hp - a.hp)[0];
+    return best.hp > 55 ? best.id : null;
+  };
   e.sideOpConditions = () => (conds.length ? { forced: conds[0], extra: conds[1] ?? conds[0] } : null);
   if (!e.startSideOp(id, e.operators.map((o: any) => o.id), conds.length > 1)) throw new Error(`${id} day ${day}: ${e.sideOpBlock(id)}`);
   return e;

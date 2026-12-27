@@ -283,6 +283,17 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
           </button>
         )}
 
+        {/* campaign: missions nobody has to go on, once the compulsory one is out of the way */}
+        {snap.phase === 'PREP' && !snap.campaign?.missionDue && !!snap.campaign?.optionalOpen.length && (
+          <button onClick={onOpenSideOps} data-guide="deck-optional" className="hud-tile !min-w-0" style={snap.campaign.optionalOpen.includes('home') ? { background: 'var(--signal-amber-bg)', color: 'var(--signal-amber)' } : undefined}>
+            <span className="flex items-center gap-2 text-[12px]">
+              <Icon name="task" size={18} />
+              {snap.campaign.optionalOpen.includes('home') ? 'กลับบ้านจ่า' : 'ค้นของในซอย'}
+            </span>
+            <span className="text-[10.5px]">ไม่บังคับ</span>
+          </button>
+        )}
+
         {snap.phase === 'PREP' ? (
           snap.campaign?.missionDue ? (
             <button
