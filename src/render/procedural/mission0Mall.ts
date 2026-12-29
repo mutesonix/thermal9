@@ -7,6 +7,7 @@
 //     the front (shared Thai sign set), a glass ground floor, an entrance canopy, cladding fins and an LED screen, and a second one
 //     across the junction by the LZ, the one the crash is framed against
 // The elevated rail, power lines and street clutter stay in mission0Dressing.ts.
+import { M0 } from '../../game/mission0';
 import * as THREE from 'three';
 import type { ArenaLayout, Block } from '../../game/arena';
 import { putBuilding, Stage, type Look, type Style } from './districtKit';
@@ -110,8 +111,10 @@ export function buildMission0Thai(B: DressingBuilder, L: ArenaLayout) {
       box('concrete', 0, 4.5, 0.1, span, 0.5, 0.7);
       // the entrance: a deep canopy on posts over the doors
       if (span >= 10) {
-        box(canopyBoxes, 0, 4.9, 2.2, Math.min(14, span * 0.45), 0.35, 4.6);
-        for (const e of [-1, 1]) box('concrete', e * Math.min(6.6, span * 0.21), 2.4, 4.2, 0.35, 4.8, 0.35);
+        // over the landing zone it is a shallow one without posts: the rotor disc and the Hive's tentacles need the street
+        const lz = f.nx !== 0 && Math.abs(fz - M0.padZ) < 14;
+        box(canopyBoxes, 0, 4.9, lz ? 0.7 : 2.2, Math.min(14, span * 0.45), 0.35, lz ? 1.6 : 4.6);
+        if (!lz) for (const e of [-1, 1]) box('concrete', e * Math.min(6.6, span * 0.21), 2.4, 4.2, 0.35, 4.8, 0.35);
       }
       // cladding fins up the blank wall above
       for (let s = -span / 2 + 1.2; s < span / 2 - 0.8; s += 2.4) box(r() < 0.5 ? 'concrete' : 'white', s, (k.h + 5) / 2, 0.18, 0.35, k.h - 5, 0.45);

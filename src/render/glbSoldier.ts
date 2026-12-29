@@ -5,6 +5,7 @@ import { loadGuns } from './glbWeapons';
 import type { SoldierClassId } from '../config/balance';
 import type { DualMaterialPair, MaterialRegistry } from './thermalShaders';
 import { throwClipTime, throwGunShift } from '../game/throwTiming';
+import { cutBody, type Gib } from './fx/gore';
 
 // ============================================================================
 // Skinned soldiers: our own sculpted model (tools/soldiers, docs/SOLDIER_MODELS.md) on the skeleton and rifle
@@ -166,6 +167,20 @@ export class GlbSoldierKit {
   private throwGrip: ThrowGrip | null = null;
   /** one material for the whole squad */
   private pair: DualMaterialPair | null = null;
+  private original: THREE.Material | null = null;
+  private cut: Gib[] | null = null;
+
+  /** the body and every piece of kit, cut at the joints */
+  public gibs(): Gib[] {
+    return (this.cut ??= this.template ? cutBody(this.template) : []);
+  }
+  public get look(): DualMaterialPair | null {
+    return this.pair;
+  }
+  /** the same look, able to cool on its own: for one who died */
+  public ownLook(reg: MaterialRegistry): DualMaterialPair | null {
+    return this.original && bakedPair(reg, this.original);
+  }
 
   async load() {
     const [gltf] = await Promise.all([loadOptionalGlb('soldier.glb'), loadGuns()]);
@@ -340,7 +355,8 @@ export class GlbSoldierKit {
       m.frustumCulled = false;
       m.castShadow = true;
       m.receiveShadow = true;
-      this.pair ??= bakedPair(reg, m.material as THREE.Material);
+      this.original ??= m.material as THREE.Material;
+      this.pair ??= bakedPair(reg, this.original);
       reg.bind(m, this.pair);
     });
     for (const m of spare) m.removeFromParent();

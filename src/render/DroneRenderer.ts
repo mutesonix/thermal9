@@ -87,6 +87,10 @@ import {
 } from './models';
 import { IS_PHONE, LITE_RENDER } from '../game/device';
 import { GlbSoldierKit, driveSoldier } from './glbSoldier';
+import { FallenBodies } from './fallen';
+import { BloodField } from './fx/blood';
+import { tearApart, type Tear } from './fx/gore';
+import { Ragdoll } from './fx/ragdoll';
 import { MaterialRegistry, NvgPostShader, SUN_OFFSET, THERMAL_FLASH, THERMAL_HAZE, ThermalPostShader, type DualMaterialPair } from './thermalShaders';
 import { frameDue } from '../frameCap';
 import { TurretField } from './turrets';
@@ -194,7 +198,7 @@ const GLOW_MUZZLE = [1, 0.78, 0.45] as const;
 // ============================================================================
 // PROCEDURAL CANVAS ALPHA TEXTURES (Organic Blood, Smoke, Craters, Footprints)
 // ============================================================================
-function createBloodSplatterTexture(seed: number): THREE.CanvasTexture {
+function createSplatterTexture(seed: number): THREE.CanvasTexture {
   const size = 128;
   const c = document.createElement('canvas');
   c.width = size;
@@ -409,7 +413,13 @@ export class DroneRenderer {
   /** torn, uneven puffs for smoke that should curl and drift (fx/wispSmoke.ts) */
   private wispTex: THREE.CanvasTexture[];
   private flatPuffGeo = new THREE.PlaneGeometry(1, 1);
-  private bloodSplatterTextures: THREE.CanvasTexture[];
+  private acidSplatTex: THREE.CanvasTexture;
+  private blood: BloodField;
+  private fallen: FallenBodies;
+  /** raw flesh at the torn ends of a body */
+  private fleshPair: DualMaterialPair;
+  /** bodies torn apart this frame: a barrage would otherwise fill the street with pieces at once */
+  private torn = 0;
   private craterTex: THREE.CanvasTexture;
   private footprintTex: THREE.CanvasTexture;
 
@@ -496,11 +506,7 @@ export class DroneRenderer {
 
     // Procedural alpha-masked textures for organic splatters, billowing smoke & blast craters
     this.wispTex = createWispySmokeTextures();
-    this.bloodSplatterTextures = [
-      createBloodSplatterTexture(11),
-      createBloodSplatterTexture(37),
-      createBloodSplatterTexture(73),
-    ];
+    this.acidSplatTex = createSplatterTexture(11);
     this.craterTex = createCraterTexture();
     this.footprintTex = createFootprintTexture();
 
@@ -535,7 +541,7 @@ export class DroneRenderer {
       depthWrite: false,
     });
 
-    // Velocity-aligned elongated blood droplet
+    // Velocity-aligned drop of acid (blood has its own field: fx/blood.ts)
     this.bloodDropGeo = new THREE.ConeGeometry(0.038, 0.36, 5);
     this.bloodDropMat = new THREE.MeshBasicMaterial({
       color: 0xe6e6e6,
@@ -718,10 +724,17 @@ export class DroneRenderer {
     // GLB drop-in assets (zombies / city / vehicles / forest); each falls back silently
     this.glbZombies = new GlbZombieHorde(this.reg);
     this.scene.add(this.glbZombies.group);
+    const small = this.isSoftwareGl || IS_PHONE;
+    this.blood = new BloodField(small ? { air: 260, drops: 160, marks: 60 } : { air: 1100, drops: 620, marks: 200 }, (x, y, z, vx, vy, vz, size, alpha) =>
+      this.spawnSmokePuff(x, y, z, vx, vy, vz, size * 0.3, size * 1.15, 0.5 + size * 0.22, this.currentOptic === 'nvg' ? 0x4a1512 : 0xf4f4f4, alpha)
+    );
+    this.scene.add(this.blood.group);
+    this.fallen = new FallenBodies(this.blood, small ? 10 : 36);
+    this.fleshPair = this.reg.createDualMaterial({ temp: 0.93, nvgColor: 0x7a120d, roughness: 0.62, noiseScale: 14, noiseAmp: 0.3, side: THREE.DoubleSide });
     this.debris = new DebrisField(
-      (m) => this.reg.bind(m, m.userData.pair as DualMaterialPair),
-      (m) => this.reg.unbind(m),
-      this.isSoftwareGl || IS_PHONE ? 70 : 220,
+      (m) => m.traverse((o) => this.reg.bind(o as THREE.Mesh, o.userData.pair as DualMaterialPair)),
+      (m) => m.traverse((o) => this.reg.unbind(o as THREE.Mesh)),
+      small ? 70 : 320,
       (x, z, speed) => {
         if (speed > 4 && Math.random() < 0.25) this.dust(x, z, 0.25);
       }
@@ -1240,7 +1253,7 @@ export class DroneRenderer {
       });
       await step('fob field', async () => {
         this.syncOperators(0);
-        this.glbZombies.fillPool(this.isSoftwareGl || IS_PHONE ? 30 : 90, this.isSoftwareGl || IS_PHONE ? 2 : 8);
+        this.glbZombies.fillPool(this.isSoftwareGl || IS_PHONE ? 40 : 126, this.isSoftwareGl || IS_PHONE ? 2 : 8);
         this.heavies.fillPool(this.isSoftwareGl || IS_PHONE ? { TYR: 1, JUG: 1, ARMR: 2 } : { TYR: 1, JUG: 3, ARMR: 10 });
         for (const m of this.heavies.swatches()) bench.add(m);
         // things the game only builds when they first appear
@@ -1263,12 +1276,14 @@ export class DroneRenderer {
           this.applyOpticState(o);
           for (const variant of ['grenade', 'he', 'cluster', 'thermo'] as const)
             this.spawnExplosionFx({ type: 'explosion', x: 0, y: 0.3, z: -25, radius: 5, heavy: true, variant }, o === 'nvg');
+          this.blood.burst(0, 1, -25, 0, 1, 1);
           for (let i = 0; i < 3; i++) this.syncParticlesAndDecals(0.03);
           await this.warmFrame(o);
         }
         // let them burn out (at 20 fps of game time) so nothing is left on the field
         for (let i = 0; i < 400; i++) this.syncParticlesAndDecals(0.05);
         this.blastFronts.clear();
+        this.blood.clear();
         windField.clear();
         airLight.clear();
       });
@@ -1792,6 +1807,7 @@ export class DroneRenderer {
   }
 
   private processThermalEvents() {
+    this.torn = 0;
     while (this.engine.thermalEvents.length > 0) {
       const ev = this.engine.thermalEvents.shift()!;
       this.handleThermalEvent(ev);
@@ -2142,6 +2158,7 @@ export class DroneRenderer {
   private spawnExplosionFx(ev: ThermalEvent, isNvg: boolean) {
     const baseRadius = ev.radius ?? 5.0;
     this.debris.blast(ev.x, 0, ev.z, baseRadius);
+    this.fallen.blast(ev.x, ev.z, baseRadius);
     const heavy = !!ev.heavy;
     const variant = ev.variant ?? (baseRadius < 4.5 ? 'grenade' : heavy ? (Math.random() < 0.5 ? 'cluster' : 'he') : Math.random() < 0.3 ? 'cluster' : 'he');
     // FX presets (public/fx/presets.json, tuned in the FX Editor): multipliers, 1 = shipped look
@@ -2427,6 +2444,7 @@ export class DroneRenderer {
       sprite.scale.set(startScale, startScale, 1);
     }
     sprite.position.set(x, y, z);
+    sprite.renderOrder = 3; // over the marks on the road
     this.scene.add(sprite);
     this.smokePuffs.push({
       sprite,
@@ -2556,62 +2574,7 @@ export class DroneRenderer {
       });
     } else if (ev.type === 'blood') {
       this.heavies.hit(ev.x, ev.z, ev.dirX ?? 0, ev.dirZ ?? 0);
-      const dx = ev.dirX ?? 0;
-      const dz = ev.dirZ ?? -1;
-      const dropCount = ev.isCrit ? 10 : 5;
-      // 1. High-velocity exit blood droplets aligned along flight vector
-      for (let i = 0; i < dropCount; i++) {
-        if (this.particles.length > 210) break;
-        const m = new THREE.Mesh(this.bloodDropGeo, this.bloodDropMat);
-        m.position.set(ev.x + dx * 0.18, ev.y + (Math.random() - 0.5) * 0.25, ev.z + dz * 0.18);
-        const s = (ev.isCrit ? 1.25 : 0.85) * (0.65 + Math.random() * 0.75);
-        m.scale.set(s, s * 1.4, s);
-        this.scene.add(m);
-        const speed = 4.2 + Math.random() * 6.5;
-        this.particles.push({
-          mesh: m,
-          vx: dx * speed + (Math.random() - 0.5) * 3.4,
-          vy: 1.6 + Math.random() * 3.2,
-          vz: dz * speed + (Math.random() - 0.5) * 3.4,
-          gravity: 16,
-          drag: 0.95,
-          rx: 0,
-          rz: 0,
-          life: 0.36 + Math.random() * 0.22,
-          maxLife: 0.58,
-          alignToVelocity: true,
-        });
-      }
-
-      // 2. Warm arterial blood mist cloud (bright thermal puff in FLIR, dark aerosol in NVG)
-      this.spawnSmokePuff(
-        ev.x + dx * 0.35,
-        ev.y,
-        ev.z + dz * 0.35,
-        dx * 2.2,
-        0.35,
-        dz * 2.2,
-        ev.isCrit ? 0.55 : 0.35,
-        ev.isCrit ? 1.95 : 1.15,
-        ev.isCrit ? 0.52 : 0.36,
-        isNvg ? 0x1d2b1e : 0xf4f4f4,
-        ev.isCrit ? 0.62 : 0.42
-      );
-
-      // 3. Organic jagged directional blood splatter decal behind exit wound
-      const splatTex = this.bloodSplatterTextures[Math.floor(Math.random() * this.bloodSplatterTextures.length)];
-      const exitAngle = Math.atan2(dx, dz);
-      this.spawnCoolingDecal(
-        ev.x + dx * (0.55 + Math.random() * 0.65),
-        ev.z + dz * (0.55 + Math.random() * 0.65),
-        ev.isCrit ? 2.15 : 1.35,
-        0.90,
-        0.31,
-        26.0,
-        splatTex,
-        exitAngle,
-        0x161d17
-      );
+      this.blood.hit(ev.x, ev.y, ev.z, ev.dirX ?? 0, ev.dirZ ?? -1, ev.power ?? (ev.isCrit ? 0.8 : 0.3));
     } else if (ev.type === 'miss_spark') {
       this.spawnGroundImpact(ev, isNvg);
     } else if (ev.type === 'footprint') {
@@ -2629,13 +2592,23 @@ export class DroneRenderer {
         0x101411
       );
     } else if (ev.type === 'corpse') {
-      this.glbZombies.dropGear(ev.enemyId, ev.dirX ?? 0, ev.dirZ ?? -1, this.debris);
-      if (this.heavies.die(ev.enemyId, ev.dirX ?? 0, ev.dirZ ?? -1)) {
-        this.spawnBloodPool(ev.x, ev.z, ev.enemyType === 'TYR' ? 2.6 : ev.enemyType === 'JUG' ? 1.5 : 1.1, ev.dirX ?? 0, ev.dirZ ?? -1);
+      const l = Math.hypot(ev.dirX ?? 0, ev.dirZ ?? 0);
+      const dx = l ? ev.dirX! / l : 0;
+      const dz = l ? ev.dirZ! / l : 0;
+      if (ev.operatorId !== undefined) return this.fellOperator(ev, dx, dz);
+      this.glbZombies.dropGear(ev.enemyId, dx, dz, this.debris);
+      if (this.heavies.die(ev.enemyId, dx, dz)) {
+        // it takes a while to come down: the pool waits for it
+        const big = ev.enemyType === 'TYR' ? 2.4 : ev.enemyType === 'JUG' ? 1.5 : 1.05;
+        for (let i = 0; i < 3; i++) this.blood.hit(ev.x, 1.25 * big, ev.z, dx + (Math.random() - 0.5) * 1.6, dz + (Math.random() - 0.5) * 1.6, 1);
+        if (big > 1.2) this.blood.burst(ev.x, 1.3 * big, ev.z, dx, dz, 0.75 * big);
+        this.blood.pool(ev.x, ev.z + 0.9 * big, 2.5 * big, 1.7);
         return;
       }
+      const gib = !!ev.gib && this.torn < 6;
+      if (this.glbZombies.die(ev.enemyId, dx, dz, ev.gib ? 6.5 : ev.isCrit ? 3.6 : 2.3, ev.gib ? 3.4 : 0, this.fallen, gib ? this.tear(ev, dx, dz) : undefined)) return;
       const scale = ev.enemyType === 'TYR' ? 2.35 : ev.enemyType === 'JUG' ? 1.52 : 1.0;
-      this.spawnCoolingCorpse(ev.x, ev.z, scale, ev.dirX ?? 0, ev.dirZ ?? -1, !!ev.isCrit);
+      this.spawnCoolingCorpse(ev.x, ev.z, scale, dx, dz, !!ev.isCrit);
     } else if (ev.type === 'explosion') {
       this.spawnExplosionFx(ev, isNvg);
     } else if (ev.type === 'acid_splash') {
@@ -2663,7 +2636,7 @@ export class DroneRenderer {
         0.92,
         0.35,
         14.0,
-        this.bloodSplatterTextures[0],
+        this.acidSplatTex,
         Math.random() * Math.PI * 2,
         0x366939
       );
@@ -2737,14 +2710,107 @@ export class DroneRenderer {
       deathRig,
     });
 
-    this.spawnBloodPool(x, z, scale, dirX, dirZ);
+    this.blood.pool(x + dirX * 0.35, z + dirZ * 0.35, 2 * scale, 0.5);
   }
 
-  /** Organic dark blood pool spreading under a collapsed body */
-  private spawnBloodPool(x: number, z: number, scale: number, dirX: number, dirZ: number) {
-    const splatTex = this.bloodSplatterTextures[Math.floor(Math.random() * this.bloodSplatterTextures.length)];
-    const poolAngle = Math.atan2(dirX, dirZ);
-    this.spawnCoolingDecal(x + dirX * 0.35, z + dirZ * 0.35, 1.55 * scale, 0.86, 0.30, 32, splatTex, poolAngle, 0x141a15);
+  /** a body comes apart at ev.x, ev.z: blood everywhere, and how its pieces fly */
+  private tear(ev: ThermalEvent, dx: number, dz: number): Omit<Tear, 'look'> {
+    this.torn++;
+    this.blood.burst(ev.x, 1.05, ev.z, dx, dz, 1);
+    this.blood.pool(ev.x, ev.z, 2.2, 0.3);
+    return {
+      field: this.debris,
+      flesh: this.fleshPair,
+      dx,
+      dz,
+      force: 4.6,
+      wet: (p, vel, dt, hit) => {
+        const speed = vel.length();
+        // it trails blood through the air and leaves a mark wherever it lands
+        if (speed > 1.2 && Math.random() < dt * 34) this.blood.drop(p.x, p.y, p.z, vel.x * 0.55, vel.y * 0.55, vel.z * 0.55, 0.05 + Math.random() * 0.06);
+        if (hit && speed > 0.7) this.blood.smear(p.x, p.z, vel.x, vel.z, 0.13 + Math.random() * 0.12);
+      },
+    };
+  }
+
+  /** one of ours is dead: he falls with his kit on, the gun drops out of his hands */
+  private fellOperator(ev: ThermalEvent, dx: number, dz: number) {
+    const id = ev.operatorId!;
+    const rig = this.operatorRigs.get(id);
+    const doll = rig?.skin ? Ragdoll.from(rig.skin.body) : null;
+    if (!rig?.skin || !doll) {
+      this.spawnCoolingCorpse(ev.x, ev.z, 1, dx, dz, true);
+      return;
+    }
+    this.operatorRigs.delete(id); // no longer one of the living: the body belongs to the fallen now
+    const { skin } = rig;
+    rig.flashGroup.visible = rig.tripodGroup.visible = false;
+    rig.root.updateMatrixWorld(true);
+    if (rig.weaponGroup) {
+      this.dropGun(rig.weaponGroup, dx, dz);
+      rig.weaponGroup.visible = false;
+    }
+    const gone = () => {
+      this.scene.remove(rig.root);
+      rig.root.traverse((o) => this.reg.unbind(o as THREE.Mesh));
+    };
+    const look = this.soldierKit.look;
+    if (ev.gib && look) {
+      tearApart(skin.body, this.soldierKit.gibs(), { ...this.tear(ev, dx, dz), look: () => look });
+      gone();
+      return;
+    }
+    const own = this.soldierKit.ownLook(this.reg);
+    if (own) skin.body.traverse((o) => (o as THREE.Mesh).isMesh && this.reg.rebind(o as THREE.Mesh, own));
+    doll.push(skin.vx, skin.vz, dx, dz, 2.9);
+    this.fallen.add(
+      {
+        root: rig.root,
+        doll,
+        size: 1,
+        life: 90,
+        cool: (heat) => own?.setTemperature(0.6 + 0.24 * heat),
+        release: () => {
+          gone();
+          own?.thermal.dispose();
+          own?.nvg.dispose();
+        },
+      },
+      dx,
+      dz
+    );
+  }
+
+  /** a gun on its own: it tumbles like any other rigid piece */
+  private dropGun(gun: THREE.Group, dx: number, dz: number) {
+    const frame = gun.matrixWorld.clone();
+    const inv = frame.clone().invert();
+    const piece = new THREE.Mesh(new THREE.BufferGeometry());
+    piece.userData.pair = this.fleshPair; // an empty holder: nothing of it is drawn
+    const box = new THREE.Box3();
+    const parts: THREE.Mesh[] = [];
+    gun.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.visible) parts.push(m);
+    });
+    for (const m of parts) {
+      m.geometry.computeBoundingBox();
+      box.union(m.geometry.boundingBox!.clone().applyMatrix4(inv.clone().multiply(m.matrixWorld)));
+    }
+    if (box.isEmpty()) return;
+    const centre = box.getCenter(new THREE.Vector3());
+    for (const m of parts) {
+      const pair = this.reg.pairOf(m);
+      if (!pair) continue;
+      const c = new THREE.Mesh(m.geometry);
+      inv.clone().multiply(m.matrixWorld).decompose(c.position, c.quaternion, c.scale);
+      c.position.sub(centre);
+      c.userData.pair = pair;
+      c.castShadow = true;
+      piece.add(c);
+    }
+    const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    this.debris.add({ geometry: piece.geometry, centre, half }, piece, frame, new THREE.Vector3(dx * 1.3 + (Math.random() - 0.5), 1.1, dz * 1.3 + (Math.random() - 0.5)), new THREE.Vector3((Math.random() - 0.5) * 7, (Math.random() - 0.5) * 7, (Math.random() - 0.5) * 7));
   }
 
   /** a low puff of road dust */
@@ -3324,6 +3390,8 @@ export class DroneRenderer {
     const glbIds = this.glbZombies.sync(this.engine.enemies, animDt, glbCap);
     this.heavies.sync(this.engine.enemies, animDt, glbIds);
     this.debris.update(animDt);
+    this.fallen.update(animDt);
+    this.blood.update(animDt, this.currentOptic === 'nvg');
     this.zombieHorde.sync(this.engine.enemies, glbIds);
     this.glbAircraft.update(this.lastRealDt);
 
@@ -3922,7 +3990,8 @@ export class DroneRenderer {
     this.blastFronts.dispose();
     windField.clear();
     airLight.clear();
-    this.bloodSplatterTextures.forEach((t) => t.dispose());
+    this.acidSplatTex.dispose();
+    this.blood.dispose();
     this.craterTex.dispose();
     this.footprintTex.dispose();
     this.reg.disposeAll();
