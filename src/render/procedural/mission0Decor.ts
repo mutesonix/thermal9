@@ -933,13 +933,16 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
   const spikeGeo = new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0);
   const spikePair = reg.createDualMaterial({ temp: 0.5, nvgColor: 0x2c2420, noiseScale: 2, noiseAmp: 0.06, roughness: 0.35 });
   const pad = { x: X, z: M0.padZ };
+  /** from the middle of the LZ street to the awnings on either side */
+  const STREET_HALF = 7.2;
   const tentBases: [number, number, number, number][] = [
-    // around the LZ (cutscene): x, z, length, thickness
-    [pad.x - 5.5, pad.z + 2.5, 16, 1.2],
-    [pad.x + 9.5, pad.z + 4.0, 18, 1.35],
-    [pad.x + 1.5, pad.z - 6.8, 17, 1.25],
-    [pad.x - 4.0, pad.z - 5.5, 13, 0.95],
-    [pad.x + 6.0, pad.z + 7.5, 12, 0.9],
+    // around the LZ (cutscene): x, z, length, thickness. All of them come up in the street, clear of the
+    // fronts, the parked cars and the lamps: one used to stand in the building on the right (Tawan, 2026-12-29)
+    [pad.x - 5.4, pad.z + 2.5, 16, 1.2],
+    [pad.x + 4.9, pad.z - 0.2, 18, 1.3],
+    [pad.x + 4.6, pad.z - 12.2, 17, 1.2],
+    [pad.x - 5.2, pad.z - 11.6, 13, 0.95],
+    [pad.x + 1.0, pad.z + 11.4, 12, 0.9],
     // foreshadowing (wave 3): far down the cross street and behind the LZ
     [X - 41, M0.junctionZ - 2, 11, 0.7],
     [X + 42, M0.junctionZ + 3, 12, 0.75],
@@ -1150,6 +1153,13 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
         const w = Math.sin(s * 7 - time * 4.2 + t.phase) * 0.55 * s * (t.target ? 0.45 : 1);
         p.addScaledVector(side, w);
         p.y += Math.cos(s * 5 - time * 3.1 + t.phase) * 0.25 * s;
+        // it bends along the house fronts instead of through them
+        if (ti < 5) {
+          const room = STREET_HALF - t.r0 * (1 - s * 0.86) * 1.3;
+          const off = p.x - pad.x;
+          const soft = room * 0.72;
+          if (Math.abs(off) > soft) p.x = pad.x + Math.sign(off) * (soft + (room - soft) * Math.tanh((Math.abs(off) - soft) / (room - soft)));
+        }
       }
       // centre of the curl: spikes point away from it (the outside of the arch)
       curveMid.set(0, 0, 0);

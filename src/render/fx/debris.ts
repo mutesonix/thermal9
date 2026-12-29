@@ -38,6 +38,9 @@ interface Body {
   asleep: boolean;
   age: number;
   scale: number;
+  /** told every frame it moves, and whether it hit the ground */
+  onMove?: (pos: THREE.Vector3, vel: THREE.Vector3, dt: number, hit: boolean) => void;
+  struck: boolean;
 }
 
 const r = new THREE.Vector3();
@@ -83,7 +86,7 @@ export class DebrisField {
    * Throw a shard. `frame` takes bind-pose coordinates to the world (the bone it was attached to), `material` is
    * swapped by `bind` for the current sensor.
    */
-  public add(shape: ShardShape, mesh: THREE.Mesh, frame: THREE.Matrix4, vel: THREE.Vector3, spin: THREE.Vector3) {
+  public add(shape: ShardShape, mesh: THREE.Mesh, frame: THREE.Matrix4, vel: THREE.Vector3, spin: THREE.Vector3, onMove?: Body['onMove']) {
     if (this.bodies.length >= this.cap) this.removeAt(this.oldest());
     frame.decompose(pos, quat, scl);
     const s = scl.x;
@@ -104,6 +107,8 @@ export class DebrisField {
       asleep: false,
       age: 0,
       scale: s,
+      onMove,
+      struck: false,
     };
     mesh.position.copy(b.pos);
     mesh.quaternion.copy(b.rot);
@@ -144,6 +149,10 @@ export class DebrisField {
         continue;
       }
       if (b.asleep && fade <= 0) continue;
+      if (b.onMove && fade <= 0) {
+        b.onMove(b.pos, b.vel, dt, b.struck);
+        b.struck = false;
+      }
       b.mesh.position.copy(b.pos);
       b.mesh.quaternion.copy(b.rot);
       if (fade > 0) b.mesh.position.y -= fade * fade * (b.half.length() + 0.05); // sinks out of sight
@@ -208,6 +217,7 @@ export class DebrisField {
       }
       b.pos.y += deepest * 0.35;
     }
+    if (hit > 1.2) b.struck = true;
     if (hit > 2.4) this.onImpact?.(b.pos.x, b.pos.z, hit);
 
     b.pos.addScaledVector(b.vel, STEP);

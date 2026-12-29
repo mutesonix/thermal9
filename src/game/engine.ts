@@ -2616,7 +2616,7 @@ export class GameEngine {
       if (Math.random() < 0.25) this.showRadio('THE VIP IS TAKING HITS — GET THEM OFF HIM!');
     } else if (near) {
       const hit = Math.min(SIDE_OP_RULES.MAUL_CAP, def.fobDps * SIDE_OP_RULES.MAUL_MULT);
-      this.hurtOperator(near, e.type === 'JUG' && !this.mission0 ? hit * sideOpJuggernaut(this.wave).damage : hit);
+      this.hurtOperator(near, e.type === 'JUG' && !this.mission0 ? hit * sideOpJuggernaut(this.wave).damage : hit, e, e.type === 'JUG' || e.type === 'TYR');
     }
   }
 
@@ -2799,7 +2799,7 @@ export class GameEngine {
             const rawDmg = Math.min(totalStripDmg, roundsHit * SUPPORTS.A10.damagePerRound) * this.skillStats().a10DmgMult;
             const effArmor = ENEMIES[e.type].topExplosiveArmor ?? e.armor;
             const armorFactor = computeArmorFactor(effArmor, SUPPORTS.A10.pen);
-            this.damageEnemy(e, rawDmg * armorFactor, null, false, 0, -1);
+            this.damageEnemy(e, rawDmg * armorFactor, null, false, 0, -1, true);
           }
         }
         for (const d of this.drums) if (Math.abs(d.x - s.x) <= halfWid && Math.abs(d.z - s.z) <= halfLen) d.fuse ??= 0.2;
@@ -2831,7 +2831,7 @@ export class GameEngine {
         owner.shotsHit++;
         owner.damageDealt += dmg;
       }
-      this.damageEnemy(e, dmg, owner, false, e.x - x, e.z - z);
+      this.damageEnemy(e, dmg, owner, false, e.x - x, e.z - z, true);
     }
   }
 
@@ -2845,7 +2845,7 @@ export class GameEngine {
         // Riot shield is frontal only; explosives hit from above with armor 25
         const effArmor = ENEMIES[e.type].topExplosiveArmor ?? e.armor;
         const armorFactor = computeArmorFactor(effArmor, pen);
-        this.damageEnemy(e, damage * mult * armorFactor * explosiveMult(e.type), null, false, 0, -1);
+        this.damageEnemy(e, damage * mult * armorFactor * explosiveMult(e.type), null, false, e.x - x, e.z - z, true);
       }
     }
   }
@@ -3427,7 +3427,9 @@ export class GameEngine {
     owner: OperatorEntity | null,
     isCrit: boolean,
     dirX: number,
-    dirZ: number
+    dirZ: number,
+    /** by an explosion or a cannon: a body that takes far more than it had is torn apart */
+    blast = false
   ) {
     if (this.mission0 && owner && !e.isBoss && !e.isMiniBoss) dmg = Math.max(dmg, e.hp + 1);
     // campaign intel: the nest boss's weak point is known
@@ -3454,15 +3456,18 @@ export class GameEngine {
 
     e.hp -= dmg;
     e.hitFlinch = 0.25;
-    this.thermalEvents.push({
-      type: 'blood',
-      x: e.x,
-      y: e.isBoss ? 2.4 : 1.35,
-      z: e.z,
-      dirX,
-      dirZ,
-      isCrit,
-    });
+    // fire cooks, it does not make anyone bleed
+    if (dirX || dirZ)
+      this.thermalEvents.push({
+        type: 'blood',
+        x: e.x,
+        y: e.isBoss ? 2.4 : 1.35,
+        z: e.z,
+        dirX,
+        dirZ,
+        isCrit,
+        power: Math.min(1, 0.15 + (dmg / Math.max(80, e.maxHp)) * 0.5 + (isCrit ? 0.3 : 0)),
+      });
 
     // Hive phase 1 -> 2 transition (rage -> weeping)
     if (hb && e.id === hb.bossId && hb.phase === 'rage' && e.hp > 0 && e.hp <= e.maxHp * 0.66) {
@@ -3543,6 +3548,7 @@ export class GameEngine {
         isCrit,
         enemyType: e.type,
         enemyId: e.id,
+        gib: e.type === 'BOMB' || !!ENEMIES[e.type].burstInto || (blast && -e.hp > e.maxHp * 0.3),
       });
 
       if (e.type === 'BOMB') this.detonateBomber(e, false);
@@ -3566,9 +3572,9 @@ export class GameEngine {
 
       if (e.isBoss || e.isMiniBoss) {
         this.bossesKilled++;
+        // no fireball (Tawan, 2026-12-29: whoever dies falls down): the armour bursts off and the body comes down
         SoundEngine.playExplosion(true);
-        this.agcWhiteoutPulse = 0.85;
-        this.thermalEvents.push({ type: 'explosion', x: e.x, y: 0.4, z: e.z, radius: 5.5, heavy: true });
+        this.agcWhiteoutPulse = Math.max(this.agcWhiteoutPulse, 0.2);
         if (!this.sideOp) this.openBossAirdrop(e.isBoss);
       }
     }
@@ -3629,7 +3635,7 @@ export class GameEngine {
     this.agcWhiteoutPulse = Math.max(this.agcWhiteoutPulse, 0.35);
     if (atWire && this.sideOp) {
       // no wire out there: the blast catches whoever it reached
-      for (const op of [...this.operators]) if (Math.hypot(op.x - e.x, op.z - e.z) < r * 1.3) this.hurtOperator(op, 40);
+      for (const op of [...this.operators]) if (Math.hypot(op.x - e.x, op.z - e.z) < r * 1.3) this.hurtOperator(op, 40, e, true);
       const civ = this.sideOp.civ;
       if (civ && this.sideOp.convoyHp !== null && Math.hypot(civ.x - e.x, civ.z - e.z) < r * 1.3) this.sideOp.convoyHp = Math.max(0, this.sideOp.convoyHp - 60);
       this.showRadio('BLOATER DETONATED ON THE TEAM!');
@@ -3642,7 +3648,7 @@ export class GameEngine {
       if (!this.enemies.includes(o)) continue;
       const d = Math.hypot(o.x - e.x, o.z - e.z);
       const fall = 1 - 0.5 * (d / r);
-      this.damageEnemy(o, (def.blastDamage ?? 260) * fall * computeArmorFactor(o.armor, 40) * explosiveMult(o.type), null, false, o.x - e.x, o.z - e.z);
+      this.damageEnemy(o, (def.blastDamage ?? 260) * fall * computeArmorFactor(o.armor, 40) * explosiveMult(o.type), null, false, o.x - e.x, o.z - e.z, true);
     }
     if (this.baseHp <= 0) this.triggerGameOver();
   }
@@ -4464,7 +4470,7 @@ export class GameEngine {
         if (d > def.radius) continue;
         const falloff = 1 - (d / def.radius) * 0.55;
         const dmg = def.dmg * shaped * falloff * computeArmorFactor(e.armor, def.pen) * explosiveMult(e.type);
-        this.damageEnemy(e, dmg, null, false, (e.x - mine.x) / (d || 1), (e.z - mine.z) / (d || 1));
+        this.damageEnemy(e, dmg, null, false, (e.x - mine.x) / (d || 1), (e.z - mine.z) / (d || 1), true);
         if (chain && e.hp > 0 && !e.isBoss) e.stunTimer = Math.max(e.stunTimer ?? 0, 1.5);
       }
       this.showRadio(`${def.name.toUpperCase()} DETONATED!`);
@@ -4750,7 +4756,8 @@ export class GameEngine {
     if (this.sideOp) this.finishSideOp('withdraw');
   }
 
-  private hurtOperator(op: OperatorEntity, dmg: number) {
+  /** `from`: where it came from. `tears`: strong enough to tear a man apart */
+  private hurtOperator(op: OperatorEntity, dmg: number, from?: { x: number; z: number }, tears = false) {
     if (!this.sideOp || !this.operators.includes(op)) return;
     if (this.mission0) {
       // No permadeath in Mission 0 tutorial
@@ -4780,7 +4787,14 @@ export class GameEngine {
       (this.campaign.kia ??= []).push(op.id);
       markFallen(op.id);
     }
-    this.thermalEvents.push({ type: 'explosion', x: op.x, y: 0.3, z: op.z, radius: 1.2, heavy: false });
+    // the body falls where it stood, or what is left of it (Tawan, 2026-12-29)
+    const dx = from ? op.x - from.x : -Math.sin(op.yaw);
+    const dz = from ? op.z - from.z : -Math.cos(op.yaw);
+    const d = Math.hypot(dx, dz) || 1;
+    this.thermalEvents.push(
+      { type: 'blood', x: op.x, y: 1.3, z: op.z, dirX: dx / d, dirZ: dz / d, isCrit: true, power: 0.9 },
+      { type: 'corpse', x: op.x, y: 0.15, z: op.z, dirX: dx / d, dirZ: dz / d, operatorId: op.id, gib: tears }
+    );
     this.showRadio(`MAN DOWN — ${op.callsign} KIA. ${this.operators.length} REMAINING.`);
     if (this.operators.length && !this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
   }

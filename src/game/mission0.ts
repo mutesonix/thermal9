@@ -648,6 +648,6 @@ export const MISSION0_CRASH = {
   impact: 6.2,
   /** tentacles have sunk back; the screen goes dark (Thana blacks out), then narration + intro */
   beat: 9.6,
-  /** where the wreck ends up, relative to the pad */
-  wreck: { dx: 4.5, dz: -7 },
+  /** where the wreck ends up, relative to the pad: the middle of the street, or the tail goes through a house front */
+  wreck: { dx: 0.6, dz: -7 },
 } as const;

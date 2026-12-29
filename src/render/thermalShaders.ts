@@ -290,6 +290,10 @@ export class MaterialRegistry {
     mesh.material = useNvg ? pair.nvg : pair.thermal;
   }
 
+  public pairOf(mesh: THREE.Mesh): DualMaterialPair | undefined {
+    return this.entries.find((e) => e.mesh === mesh)?.pair;
+  }
+
   public unbind(mesh: THREE.Mesh) {
     const idx = this.entries.findIndex((e) => e.mesh === mesh);
     if (idx !== -1) this.entries.splice(idx, 1);

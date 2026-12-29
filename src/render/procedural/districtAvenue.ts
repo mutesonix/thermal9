@@ -69,6 +69,13 @@ class Avenue {
     const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
     this.quads.push([[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([a, b]) => [x + (a * w * c) / 2 + (b * d * s) / 2, z - (a * w * s) / 2 + (b * d * c) / 2]));
   }
+  /** nothing solid stands there yet */
+  clear(x: number, z: number, w: number, d: number) {
+    return !this.quads.some((q) => {
+      const [xs, zs] = [q.filter((_, i) => i % 2 === 0), q.filter((_, i) => i % 2 === 1)];
+      return x + w / 2 > Math.min(...xs) && x - w / 2 < Math.max(...xs) && z + d / 2 > Math.min(...zs) && z - d / 2 < Math.max(...zs);
+    });
+  }
   /** nobody walks behind the frontage: that would take him out of sight */
   shut(side: number, x0 = EDGE) {
     for (const g of this.segs(side)) this.block((side * (x0 + FAR)) / 2, (g.z0 + g.z1) / 2, FAR - x0, g.z1 - g.z0);
@@ -161,7 +168,7 @@ class Avenue {
       const name = names[k++ % names.length];
       const p = this.S.piece(name);
       const l = p ? p.size.z : 4;
-      if (p && !this.mouth(side, z - l, z, 1.2)) this.vehicle(name, side * x, z - l / 2, (R.chance(0.5) ? Math.PI : 0) + R.range(-0.09, 0.09));
+      if (p && !this.mouth(side, z - l, z, 1.2) && this.clear(side * x, z - l / 2, p.size.x, l)) this.vehicle(name, side * x, z - l / 2, (R.chance(0.5) ? Math.PI : 0) + R.range(-0.09, 0.09));
       z -= l + R.range(every[0], every[1]);
     }
   }
@@ -297,13 +304,14 @@ function industrial(A: Avenue) {
   A.row(1, EDGE + 17, 20, 'warehouse', [6, 7], [18, 26], { gap: 4 });
   for (const [name, x, z, t] of [['process', -48, -46, 0.3], ['chimney', -42, -14, 0.24], ['chimney', -46, -72, 0.26], ['silo', -47, -104, 0.22], ['process', 43, -92, 0.32], ['chimney', 44, -58, 0.24]] as const)
     if (!A.mouth(Math.sign(x), z - 4, z + 4) && !A.taken(x - 4, x + 4, z - 4, z + 4)) S.put(name, x, z, R.range(0, 6), { temp: t });
-  A.park(['truck6', '2006_isuzu_elf.glb', 'pickup_rack', 'daf_trailer.glb'], -1, 11.2, [9, 18]);
-  A.park(['daf_trailer.glb', 'forklift', 'truck6', 'pickup'], 1, 11.2, [13, 24], { from: -14 });
+  // the booth and the containers first: a lorry is not parked through them
   for (const [x, z, yaw] of [[-11.8, -34, 0.06], [11.7, -29, 1.5], [-11.6, -83, 0.1], [11.8, -96, -0.08]] as const) {
     if (A.mouth(Math.sign(x), z - 4, z + 4)) continue;
     A.prop('container', x, z, yaw, { temp: 0.17 }, [2.5, 6.1]);
   }
   A.prop('booth', -EDGE + 1.2, -12, HALF_PI, { temp: 0.25 }, [2.6, 2.6]);
+  A.park(['truck6', '2006_isuzu_elf.glb', 'pickup_rack', 'daf_trailer.glb'], -1, 11.2, [9, 18]);
+  A.park(['daf_trailer.glb', 'forklift', 'truck6', 'pickup'], 1, 11.2, [13, 24], { from: -14 });
   A.hoarding('sg_bb_noodles', -EDGE - 1.7, -21, HALF_PI - 0.42, 4.2);
   A.hoarding('sg_bb_net5g', -EDGE - 1.6, -92, HALF_PI - 0.5);
 }
