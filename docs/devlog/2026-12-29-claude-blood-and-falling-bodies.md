@@ -1,7 +1,7 @@
 # New blood, bodies that fall, and bodies torn apart
 - Date: 2026-12-29
 - Agent: claude
-- Branch / PR: claude/project-thread-6v3rka / (see STATUS.md)
+- Branch / PR: claude/project-thread-6v3rka / #110
 - สรุป: ทำเลือดใหม่ทั้งหมด คนตายไม่ระเบิดแล้ว ล้มลงจริงตามแรงที่โดน หรือตัวแตกเป็นชิ้นถ้าโดนระเบิดหรือโดนตัวใหญ่ บอสตายก็ไม่มีลูกไฟแล้ว และแก้หนวดกับรถที่ทะลุฉาก
 
 ## What changed
