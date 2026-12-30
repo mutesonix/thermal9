@@ -283,10 +283,19 @@ export function placeFinds(arena: ArenaLayout, id: SideOpId): SearchState | null
   const out: SearchState = { spots, at: 0, stage: 'walk', timer: 0, work: 0, opener: null, noise: 0, found: nothingFound(), end, hold: plan.hold ?? null, last: null };
   if (id === 'dock') out.gun = false;
   if (id === 'riot') {
-    // the truck stands across the end of the way, and the team holds this side of it
-    const at = pointAlong(arena.route, end + 4.5);
+    // the truck stands against a wall at the end of the way, with no passage behind it; the team holds this side of it
+    let at = { x: 0, z: 0, side: 1, open: Infinity };
+    for (const ahead of [4.5, 6, 7.5, 9])
+      for (const side of [1, -1]) {
+        const mid = pointAlong(arena.route, end + ahead);
+        const x = clampToWalk(arena.walk, mid.x + side * 6, mid.z, 1.2).x;
+        const near = arena.spawns.filter((q) => Math.abs(q.mouth.z - mid.z) < 6 && Math.sign(q.mouth.x - mid.x) === side && Math.abs(q.mouth.x - mid.x) > 0.5).length;
+        // the wider the alley here, the better they get round it
+        const open = near * 20 - Math.min(clampToWalk(arena.walk, x, mid.z - 3, 1.2).x * side, x * side, clampToWalk(arena.walk, x, mid.z + 3, 1.2).x * side) + mid.x * side;
+        if (open < at.open) at = { x: Math.min(clampToWalk(arena.walk, x, mid.z - 3, 1.2).x * side, x * side, clampToWalk(arena.walk, x, mid.z + 3, 1.2).x * side) * side, z: mid.z, side, open };
+      }
     arena.blocks = arena.blocks.filter((b) => !(CLUTTER.has(b.kind) && Math.abs(b.z - at.z) < 6));
-    arena.blocks.push({ kind: 'car', x: at.x + 0.4, z: at.z, w: 2.3, d: 5.6, h: 2.3, rot: 0.12, variant: 1 });
+    arena.blocks.push({ kind: 'car', x: at.x, z: at.z, w: 2.2, d: 5.6, h: 2.3, variant: 1 });
     out.goal = { x: at.x, z: at.z + 2 };
   } else if (id === 'roof') {
     const door = spots[spots.length - 1];
