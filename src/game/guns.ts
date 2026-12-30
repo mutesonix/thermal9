@@ -56,7 +56,7 @@ export const GUN_LORE: Record<string, GunLore> = {
   PKM: { story: 'ยามของบริษัทเหมืองใช้เฝ้าถังสารเคมี', hint: 'นิคมอุตสาหกรรม ลานถังสารเคมี' },
   M82: { story: 'พลซุ่มยิงทิ้งไว้บนดาดฟ้า ข้างคำสั่งให้ยิงคนที่ข้ามแนวกั้น', hint: 'ใจกลางเมือง ดาดฟ้าตึกสำนักข่าว' },
   CG84: { story: 'ของทีมที่ลงไปในรังก่อนเรา แล้วไม่ได้กลับขึ้นมา', hint: 'ใต้รังใหญ่' },
-  SPEAR: { story: 'เลขเครื่องไม่อยู่ในบัญชีคลังกลางเล่มไหนเลย', hint: 'เขตชั้นในใกล้รัง' },
+  SPEAR: { story: 'เลขเครื่องไม่อยู่ในบัญชีคลังกลางเล่มไหนเลย', hint: 'ศบฟ. จ่ายให้ตอนอนุมัติบุกรัง' },
   M2: { story: 'กู้มาจากแนวป้องกันเก่า แบกกันสี่คนกว่าจะถึงกำแพง', hint: 'ป้องกันเขตที่ถูกตีกลับให้สำเร็จ' },
 };
 
@@ -132,6 +132,8 @@ export interface GunState {
   missed: string[];
   /** the emplacement for the first counterattack beaten back */
   m2?: boolean;
+  /** ศบฟ. has handed over the SPEAR (the scene plays before the gun is shown) */
+  spear?: boolean;
   /** guns to be shown on the city map */
   reveals: GunReveal[];
 }

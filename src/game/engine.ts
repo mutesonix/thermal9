@@ -118,7 +118,6 @@ import { mission0LayoutVersion } from './mission0Layout';
 import { MAP_THEMES, buildArena, clampToWalk, navPath, pointAlong, segmentClear, type ArenaLayout } from './arena';
 import {
   CAMPAIGN_RULES,
-  MISSIONS,
   MISSION_FAIL,
   HAZARDS,
   beginOp,
@@ -178,7 +177,7 @@ import {
 import { markSeen } from './story';
 import { FINDS, SEARCH_RULES, TRUCK_CRATES, foundText, nothingFound, opArena, opHold, openFind, placeFinds, yardDrums, type SearchSpot, type SearchState } from './search';
 import { GUN_MISSIONS } from './gunMissions';
-import { GUN_LORE, GUN_RULES, SAK_GUN, districtGun, gunGroup, noteHolder, noteKill, oneOfAKind, ownsGun, recoverGun, withoutFallen, type GunReveal } from './guns';
+import { GUN_RULES, SAK_GUN, gunGroup, noteHolder, noteKill, oneOfAKind, ownsGun, recoverGun, withoutFallen, type GunReveal } from './guns';
 import {
   MISSION0_EXTRACT_SECONDS,
   MISSION0_INTERSECTION_ALONG,
@@ -6491,8 +6490,6 @@ export class GameEngine {
   private openBossAirdrop(isMajorBoss: boolean) {
     const choices: AirdropChoice[] = [];
     const usedIds = new Set<string>();
-    // the campaign: named guns have missions of their own
-    const prize = !this.campaign ? null : this.campaign.tier >= 3 && this.campaign.kind === 'capture' && this.gunFree('SPEAR') ? 'SPEAR' : null;
 
     const pickCategory = (): 'PROTOTYPE_GEAR' | 'DOCTRINE' | 'ATTACHMENT' => {
       const canDoctrine = this.doctrines.length < CAPS.MAX_DOCTRINES && DOCTRINES.some((d) => !this.doctrines.includes(d.id));
@@ -6508,21 +6505,6 @@ export class GameEngine {
 
     for (let i = 0; i < 3; i++) {
       // Ensure variety across the 3 cards while honoring weights
-      if (i === 0 && prize) {
-        const w = WEAPON_BY_ID[prize];
-        choices.push({
-          id: `drop_w_${w.id}`,
-          category: 'PROTOTYPE_GEAR',
-          tag: 'NAMED GUN',
-          title: w.name,
-          subtitle: `${w.caliber} · DMG ${w.dmg} · PEN ${w.pen}`,
-          desc: `${GUN_LORE[w.id].story} มีกระบอกเดียวในแคมเปญ`,
-          svgKey: `weapon:${w.id}`,
-          weaponId: w.id,
-          weaponMk: 1,
-        });
-        continue;
-      }
       let cat = pickCategory();
       if (i === 1 && !choices.some((c) => c.category === 'DOCTRINE') && this.doctrines.length < CAPS.MAX_DOCTRINES) {
         cat = 'DOCTRINE';

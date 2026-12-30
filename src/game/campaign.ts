@@ -227,8 +227,10 @@ export interface CampaignState {
   intelFound: number;
   /** จ่าศักดิ์ has been home (the scene plays, and later lines may refer to it) */
   homeVisited?: boolean;
-  /** named guns brought home through the district's own mission (`cache`) */
+  /** named guns brought home by the districts' `cache` missions (their scenes play) */
   gunMissionsDone?: string[];
+  /** campaign day of the last conversation in a prep break: small talk waits for the next one */
+  talkDay?: number;
   /** Campaign days fought so far, across all districts (drives the 'day' story conversations) */
   daysStarted?: number;
   /** Whether Mission 0 tutorial has been completed or skipped on this campaign */
@@ -766,6 +768,19 @@ export function buyFromTruck(id: string) {
   saveCampaign();
   return true;
 }
+/**
+ * ศบฟ. sends its best rifle once the Hive assault is approved: it wants Thana to get to the core. Paid between ops
+ * only, because a running op brings its own roster home.
+ */
+export function issueSpear() {
+  const c = getCampaign();
+  if (!c || c.won || c.active || currentRank() < HIVE_RANK) return false;
+  const g = campaignGuns();
+  if (g.spear || campaignOwns('SPEAR') || !deliverGun('SPEAR', 'ศบฟ. ส่งให้ก่อนบุกรัง')) return false;
+  g.spear = true;
+  saveCampaign();
+  return true;
+}
 export function dismissGunReveal() {
   campaignGuns().reveals.shift();
   saveCampaign();
@@ -1061,6 +1076,7 @@ export function finishOp(won: boolean, roster: unknown | null, live?: CampaignOp
     lines.push('THE HIVE IS DOWN — เมืองถูกยึดคืนแล้ว');
   }
   c.active = null;
+  if (issueSpear()) lines.push('ศบฟ. ส่งปืนมาให้ก่อนบุกรัง');
   c.log.unshift(...lines.map((l) => `T${c.turn - (c.won ? 0 : 1)} · ${l}`));
   c.log = c.log.slice(0, 40);
   saveCampaign();

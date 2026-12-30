@@ -1,5 +1,5 @@
 import type { MusicKey } from './audio';
-import { getCampaign, getCity, rankIndex, saveCampaign, type Archetype, type CampaignState } from './campaign';
+import { HIVE_RANK, getCampaign, getCity, rankIndex, saveCampaign, type Archetype, type CampaignState } from './campaign';
 import { STORY_SCENES } from './storyScript';
 
 // ============================================================================
@@ -63,7 +63,11 @@ export type StoryTrigger =
   | { kind: 'day'; n: number; minRank?: number; minIntel?: number }
   /** Sgt. Sak's house in the market district: `ask` when the way there is open, `after` once the team has been in.
    *  `alone` = Sak is dead and Thana sends the team without him. */
-  | { kind: 'home'; phase: 'ask' | 'after'; alone?: boolean };
+  | { kind: 'home'; phase: 'ask' | 'after'; alone?: boolean }
+  /** A district's named gun (guns.ts): `ask` when its mission is open, `after` once the gun is home. */
+  | { kind: 'gun'; gun: string; phase: 'ask' | 'after'; alone?: boolean }
+  /** ศบฟ. hands over the SPEAR; played on the city map, right before the gun is shown. */
+  | { kind: 'spear' };
 
 export interface StoryScene {
   id: string;
@@ -82,10 +86,12 @@ export function defaultDelivery(trigger: StoryTrigger): StoryDelivery {
   switch (trigger.kind) {
     case 'rank':
     case 'intel':
+    case 'spear':
       return 'mail';
     case 'firstCapture':
     case 'day':
     case 'home':
+    case 'gun':
       return 'radio';
     case 'mission0':
       return trigger.beat === 'hospital_start' || trigger.beat === 'heli_crash' ? 'cutscene' : 'radio';
@@ -150,6 +156,10 @@ export function matchesTrigger(a: StoryTrigger, b: StoryTrigger): boolean {
       return b.kind === 'day' && a.n === b.n;
     case 'home':
       return b.kind === 'home' && a.phase === b.phase && !a.alone === !b.alone;
+    case 'gun':
+      return b.kind === 'gun' && a.gun === b.gun && a.phase === b.phase && !a.alone === !b.alone;
+    case 'spear':
+      return b.kind === 'spear';
   }
 }
 
@@ -188,6 +198,8 @@ export function markSeen(id: string, campaign?: CampaignState | null): void {
   if (!Array.isArray(target.storySeen)) target.storySeen = [];
   if (!target.storySeen.includes(id)) {
     target.storySeen.push(id);
+    const kind = sceneById(id)?.trigger.kind;
+    if (kind === 'day' || kind === 'home' || kind === 'gun') target.talkDay = (target.daysStarted ?? 0) + 1;
     if (!campaign || campaign === active) saveCampaign();
   }
 }
@@ -213,11 +225,19 @@ function isHubSceneEligible(scene: StoryScene, c: CampaignState): boolean {
     case 'hive':
       // only the podium: it opens the ending (EndingSequence), which plays the epilogue the player earned
       return scene.id === 'hive_end_podium' && c.won === true && !c.endingOutcome;
+    case 'spear':
+      return c.guns?.spear === true;
     case 'mission0':
     case 'day':
     case 'home':
+    case 'gun':
       return false;
   }
+}
+
+/** What has to be read before the SPEAR is shown: the Hive approval, then the letter that comes with the gun. */
+export function spearScenes(): StoryScene[] {
+  return pendingScenes().filter((s) => s.trigger.kind === 'spear' || (s.trigger.kind === 'rank' && s.trigger.index === HIVE_RANK));
 }
 
 /**
@@ -234,11 +254,11 @@ export function pendingScenes(campaign?: CampaignState | null): StoryScene[] {
 /**
  * The story scene to play in a campaign prep break (before the player deploys the next day), or null.
  * Hive: the pre-assault scene on its first break, the recon report once the recon mission is done.
- * Elsewhere: Sgt. Sak's house first (the way there is open, or the team is back from it), then at most one
- * between-day conversation, the earliest unlocked one not seen yet.
+ * Elsewhere: Sgt. Sak's house and the district's named gun first (the way there is open, or the team is back from it).
+ * Then a between-day conversation, the earliest unlocked one not seen yet, unless something was already said this break.
  */
 export function prepScene(
-  op: { archetype: Archetype; missionsDone: readonly string[]; optionalOpen?: readonly string[] },
+  op: { archetype: Archetype; missionsDone: readonly string[]; optionalOpen?: readonly string[]; gun?: string | null },
   campaign?: CampaignState | null,
   sakAlive = true
 ): StoryScene | null {
@@ -252,13 +272,23 @@ export function prepScene(
     if (recon && !seen.has(recon.id) && op.missionsDone.includes('recon')) return recon;
     return null;
   }
-  const phase = c.homeVisited ? 'after' : op.optionalOpen?.includes('home') ? 'ask' : null;
-  if (phase) {
-    // one telling of it: whoever was alive when it was first told decides which
-    const told = scenesFor({ kind: 'home', phase }).concat(scenesFor({ kind: 'home', phase, alone: true })).some((s) => seen.has(s.id));
-    if (!told) return scenesFor({ kind: 'home', phase, alone: !sakAlive })[0] ?? null;
+  // one telling of each: whoever was alive when it was first told decides which
+  const once = (t: Extract<StoryTrigger, { kind: 'home' | 'gun' }>): StoryScene | null => {
+    const both = [...scenesFor({ ...t, alone: false }), ...scenesFor({ ...t, alone: true })];
+    return both.some((s) => seen.has(s.id)) ? null : scenesFor({ ...t, alone: !sakAlive })[0] ?? null;
+  };
+  const home = c.homeVisited ? once({ kind: 'home', phase: 'after' }) : op.optionalOpen?.includes('home') ? once({ kind: 'home', phase: 'ask' }) : null;
+  if (home) return home;
+  for (const gun of c.gunMissionsDone ?? []) {
+    const back = once({ kind: 'gun', gun, phase: 'after' });
+    if (back) return back;
+  }
+  if (op.gun && op.optionalOpen?.includes('cache') && !c.gunMissionsDone?.includes(op.gun)) {
+    const ask = once({ kind: 'gun', gun: op.gun, phase: 'ask' });
+    if (ask) return ask;
   }
   const day = (c.daysStarted ?? 0) + 1;
+  if (c.talkDay === day) return null;
   const rank = Math.max(c.rankPaid, rankIndex(c.xp));
   const intel = c.intelFound ?? 0;
   let best: StoryScene | null = null;
