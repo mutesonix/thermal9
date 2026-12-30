@@ -11,6 +11,7 @@ import { MEDKIT } from '../config/fob';
 import { CONDITIONS, CONDITION_RULES, cardTier, type ConditionId } from '../game/conditions';
 import type { GameEngine } from '../game/engine';
 import { ALL_SIDE_OPS, SIDE_OP_ORDER, SIDE_OP_RULES, buildSideOpQueue, isGunRun, isOptionalOp, sideOpSalvage, type SideOpId } from '../game/sideops';
+import { TIRED_TH, isTired, restedFirst } from '../game/tired';
 import type { UISnapshot } from '../game/types';
 import { Count, GlideMark, Roll } from './motion';
 import { OpMap, type OpPin } from './OpMap';
@@ -259,7 +260,8 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
   const vis: Visual = { ...BASE[sel], ...(mission ? MISSION[mission] : null) };
   const fit = (o: UISnapshot['operators'][number]) => !!o.weapon && !o.wounded && !heavyLauncher(o.weapon.baseId);
   const ready = snap.operators.filter(fit);
-  const [team, setTeam] = useState<number[]>(() => ready.slice(0, def.maxTeam).map((o) => o.id));
+  const unit = snap.operators.length;
+  const [team, setTeam] = useState<number[]>(() => restedFirst(ready, unit).slice(0, def.maxTeam).map((o) => o.id));
   const [mapFailed, setMapFailed] = useState(false);
   const cond = engine.sideOpConditions(sel);
   // the extra condition is an offer per mission; walking away from the board drops it
@@ -520,13 +522,15 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                 </span>
               </div>
               <div className="flex-1 min-w-0 flex gap-2 overflow-x-auto aaa-scroll px-3 lg:px-0 py-2.5">
-                {snap.operators.map((op) => {
+                {/* rested first, so the team that is picked for you is in view */}
+                {restedFirst(snap.operators, unit).map((op) => {
                   const slot = team.indexOf(op.id);
                   const on = slot >= 0;
                   const heavy = !!op.weapon && heavyLauncher(op.weapon.baseId);
                   const can = fit(op);
                   const patch = !engine.medkitBlock(op.id);
                   const full = !on && team.length >= def.maxTeam;
+                  const tired = can && isTired(op, unit);
                   const why = op.wounded ? (patch ? `แตะ: ใช้ medkit (${snap.medkits})` : 'บาดเจ็บ พัก 1 วัน') : !op.weapon ? 'ไม่มีปืน' : heavy ? 'เปลี่ยนปืนก่อน' : null;
                   return (
                     <button
@@ -550,6 +554,11 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                         <span className="text-[12.5px] truncate">{op.callsign}</span>
                         <span className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
                           <ClassIcon cls={op.unitClass} size={14} /> LV {op.level}
+                          {tired && (
+                            <span className="ml-auto flex items-center gap-1" style={{ color: AMBER }} title={`${TIRED_TH.label} · ${TIRED_TH.effect}`}>
+                              <Icon name="tired" size={13} /> {TIRED_TH.label}
+                            </span>
+                          )}
                         </span>
                         {why ? (
                           <span className="mt-auto text-[11px] flex items-center gap-1" style={{ color: patch ? 'var(--signal-ok)' : RED }}>
@@ -600,6 +609,11 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                 {(block || team.length === 0) && (
                   <div className="flex items-center gap-1.5 mt-1.5 text-[12px]" style={{ color: 'var(--text-muted)' }}>
                     <Icon name="lock" size={13} /> {block ?? 'เลือกทหารอย่างน้อย 1 คน'}
+                  </div>
+                )}
+                {!block && snap.operators.some((o) => team.includes(o.id) && isTired(o, unit)) && (
+                  <div className="flex items-center gap-1.5 mt-1.5 text-[11.5px]" style={{ color: AMBER }}>
+                    <Icon name="tired" size={13} /> {TIRED_TH.label} · {TIRED_TH.effect}
                   </div>
                 )}
                 {!block && team.length > 0 && (

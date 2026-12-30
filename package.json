@@ -16,6 +16,7 @@
     "check:cover": "tsx scripts/check-cover.ts",
     "check:sideops": "tsx scripts/check-sideops.ts",
     "check:search": "tsx scripts/check-search.ts",
+    "check:tired": "tsx scripts/check-tired.ts",
     "check:medic": "tsx scripts/check-medic.ts",
     "check:throw": "tsx scripts/check-throw.ts",
     "check:turrets": "tsx scripts/check-turrets.ts",

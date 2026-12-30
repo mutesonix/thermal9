@@ -4,6 +4,7 @@ import { computeEffectiveWeaponStats, findTwin, getRankDef, getXpProgress } from
 import { gunGroup } from '../game/guns';
 import type { GameEngine } from '../game/engine';
 import { WEAPON_TIERS } from '../game/meta';
+import { TIRED_TH, isTired } from '../game/tired';
 import type { UISnapshot, WeaponInstance } from '../game/types';
 import { OperatorPortraitSvg, WeaponCardSvg } from '../art/tacticalSvg';
 import { Icon, type IconName } from '../art/uiIcons';
@@ -188,10 +189,17 @@ export function LoadoutBoard({
                     <span className="text-[12px] shrink-0" style={{ color: 'var(--signal-amber)' }}>
                       {rank.code}
                     </span>
-                    {op.wounded && (
+                    {op.wounded ? (
                       <span className="ml-auto shrink-0 text-[12px]" style={{ color: 'var(--signal-danger)' }}>
                         บาดเจ็บ
                       </span>
+                    ) : (
+                      !snap.sideOp &&
+                      isTired(op, snap.operators.length) && (
+                        <span className="ml-auto shrink-0 text-[12px] flex items-center gap-1" style={{ color: 'var(--text-muted)' }} title={`ไปภารกิจต่อ: ${TIRED_TH.effect}`}>
+                          <Icon name="tired" size={12} /> {TIRED_TH.label}
+                        </span>
+                      )
                     )}
                   </div>
                   <div className="text-[12.5px] flex items-center gap-1.5">
