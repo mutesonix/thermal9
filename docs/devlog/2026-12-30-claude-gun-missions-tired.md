@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-30
 - **Agent:** Claude
-- **Branch / PR:** `claude/project-thread-htr13b` / #PRNUM
+- **Branch / PR:** `claude/project-thread-htr13b` / #114
 
 ## สรุป
 
