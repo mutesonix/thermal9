@@ -1,6 +1,6 @@
-// VOLUMETRIC BLASTS (Tawan, 2026-12-30: explosions as real volumes with physics, one big blast first).
-// The cloud was simulated as hot, expanding gas (tools/blast-sim/sim.py) and is stored as 30 small volumes with the
-// speed of the gas between them. Here it is played back and drawn by walking through it along every ray of the picture,
+// VOLUMETRIC BLASTS (Tawan, 2026-12-30: explosions as real volumes with physics).
+// Each kind of blast was simulated as hot, expanding gas (tools/blast-sim/sim.py) and is stored as up to 30 small volumes
+// with the speed of the gas between them. Here it is played back and drawn by walking through it along every ray of the picture,
 // so it has a real inside: fire glows through the smoke, smoke shades itself, people and cars stand in it.
 //  - between two stored moments the gas is carried along its own speed, so 30 of them are enough for ten seconds
 //  - the wind of the scene (windField.ts) and every later blast bend it: a coarse grid of points drifts with the air
@@ -13,16 +13,15 @@ import type { SceneDepthPass } from './filmicDof';
 import { FX } from './fxPresets';
 import { windField } from './windField';
 
-/** clouds on the field at once; the oldest makes room */
-const MAX_LIVE = 5;
-/** seconds until the last wisp is gone, and when it starts to go */
-const LIFE = 11.5;
-const FADE_FROM = 6;
-/** the drift grid: points across and up, and the space they cover (m, for a cloud of the simulated size) */
+/** clouds on the field at once; an old thin one makes room */
+const MAX_LIVE = 16;
+/** the drift grid: points across and up */
 const GX = 6;
 const GY = 7;
-const SPAN = 20;
-const TALL = 24;
+
+export type BlastKind = 'grenade' | 'he' | 'cluster' | 'thermo';
+/** simulated seconds until the last wisp is gone, and when it starts to go */
+const LIVES: Record<BlastKind, [number, number]> = { grenade: [7.5, 3.4], he: [11.5, 6], cluster: [10, 5.5], thermo: [12, 6.5] };
 
 interface Moment {
   t: number;
@@ -39,13 +38,33 @@ export interface BlastLook {
   dust: THREE.Color;
 }
 
+/** one simulated blast, on the graphics card */
+interface Recording {
+  moments: Moment[];
+  /** blast radius it was simulated for, and the space the simulation covers (m) */
+  radius: number;
+  span: number;
+  tall: number;
+  life: number;
+  fadeFrom: number;
+  look: BlastLook;
+}
+
 export interface VolumeBlast {
+  rec: Recording;
   x: number;
+  /** the ground it stands on, or how high up it went off */
+  y: number;
   z: number;
   /** blast radius / simulated radius */
   scale: number;
   yaw: number;
+  /** simulated seconds: small blasts are over sooner */
   age: number;
+  rate: number;
+  linger: number;
+  /** time the wind still owes it */
+  owed: number;
   smoke: number;
   dust: number;
   heat: number;
@@ -106,61 +125,81 @@ const tmp = new THREE.Vector3();
 
 export class VolumeBlasts {
   readonly live: VolumeBlast[] = [];
-  moments: Moment[] = [];
+  readonly recordings = new Map<BlastKind, Recording>();
   readonly noise = noiseVolume(48);
-  look: BlastLook = { smoke: new THREE.Color(), dust: new THREE.Color() };
   private spare: VolumeBlast[] = [];
-  private radius = 6;
+  private tick = 0;
 
-  /** true once the volumes are on the graphics card */
+  /** true once the first of them is on the graphics card */
   ready = false;
 
-  async load(url: string, renderer: THREE.WebGLRenderer) {
+  async load(kind: BlastKind, url: string, renderer: THREE.WebGLRenderer) {
     const res = await fetch(url);
     if (!res.ok || !res.body) throw new Error(`${url}: ${res.status}`);
     const packed = new Uint8Array(await res.arrayBuffer());
     // some servers unpack gzip on the way
     const raw = packed[0] === 0x1f && packed[1] === 0x8b ? await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : packed.buffer;
     const len = new DataView(raw).getUint32(0, true);
-    const head = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, len))) as { size: number[]; move: number[]; radius: number; frames: Pick<Moment, 't' | 'box' | 'top'>[] };
+    const head = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, len))) as { size: number[]; move: number[]; radius: number; span?: number; tall?: number; frames: Pick<Moment, 't' | 'box' | 'top'>[] };
     const [w, h, d] = head.size;
     const [mw, mh, md] = head.move;
-    this.radius = head.radius;
+    const [life, fadeFrom] = LIVES[kind];
+    const rec: Recording = { moments: [], radius: head.radius, span: head.span ?? 19.2, tall: head.tall ?? 24, life, fadeFrom, look: { smoke: new THREE.Color(), dust: new THREE.Color() } };
     let at = 4 + len;
     const take = (n: number) => new Uint8Array(raw, (at += n) - n, n);
     for (const f of head.frames) {
       const m: Moment = { ...f, cloud: volume(take(w * h * d * 4), w, h, d, THREE.UnsignedByteType, true), move: volume(take(mw * mh * md * 4), mw, mh, md, THREE.UnsignedByteType, false) };
       renderer.initTexture(m.cloud);
       renderer.initTexture(m.move);
-      this.moments.push(m);
+      rec.moments.push(m);
       await new Promise((r) => setTimeout(r)); // one a time: the loading screen keeps moving
     }
+    this.recordings.set(kind, rec);
+    if (this.ready) return;
     renderer.initTexture(this.noise);
     for (let i = 0; i < MAX_LIVE; i++) {
       const drift = new Float32Array(GX * GY * GX * 4);
       const bend = volume(drift, GX, GY, GX, THREE.FloatType, false);
-      this.spare.push({ x: 0, z: 0, scale: 1, yaw: 0, age: 0, smoke: 1, dust: 1, heat: 1, own: null, drift, bend, lo: new THREE.Vector3(), hi: new THREE.Vector3() });
+      this.spare.push({ rec, x: 0, y: 0, z: 0, scale: 1, yaw: 0, age: 0, rate: 1, linger: 1, owed: 0, smoke: 1, dust: 1, heat: 1, own: null, drift, bend, lo: new THREE.Vector3(), hi: new THREE.Vector3() });
     }
     this.ready = true;
   }
 
-  add(x: number, z: number, radius: number, own: object | null, smoke: number, dust: number, heat: number) {
-    if (this.live.length >= MAX_LIVE) this.spare.push(this.live.shift()!);
+  /** false when it cannot be drawn: that kind is not loaded, or the field is full of fresh clouds */
+  add(kind: BlastKind, x: number, y: number, z: number, radius: number, o: { own: object | null; smoke: number; dust: number; heat: number; linger: number }): boolean {
+    const rec = this.recordings.get(kind);
+    if (!this.ready || !rec) return false;
+    if (!this.spare.length) {
+      // the one there is least left to see of: small and old. A small newcomer does not push a fresh cloud out, a big one does
+      const left = (b: VolumeBlast) => b.scale * (1 - b.age / b.rec.life);
+      let k = 0;
+      for (let i = 1; i < this.live.length; i++) if (left(this.live[i]) < left(this.live[k])) k = i;
+      if (radius < rec.radius * 0.8 && this.live[k].age < this.live[k].rec.life * 0.4) return false;
+      this.spare.push(...this.live.splice(k, 1));
+    }
     const b = this.spare.pop()!;
-    Object.assign(b, { x, z, scale: radius / this.radius, yaw: Math.random() * Math.PI * 2, age: 0, smoke, dust, heat, own });
+    const scale = radius / rec.radius;
+    Object.assign(b, { ...o, rec, x, y, z, scale, yaw: Math.random() * Math.PI * 2, age: 0, owed: 0, rate: THREE.MathUtils.clamp(1 / Math.sqrt(scale), 0.8, 1.7), linger: Math.max(0.2, o.linger) });
     b.drift.fill(0);
     b.lo.setScalar(0);
     b.hi.setScalar(0);
     b.bend.needsUpdate = true;
     this.live.push(b);
+    return true;
   }
 
   update(dt: number) {
+    this.tick++;
     for (let i = this.live.length - 1; i >= 0; i--) {
       const b = this.live[i];
-      b.age += dt;
-      if (b.age >= LIFE) this.spare.push(...this.live.splice(i, 1));
-      else this.carry(b, dt);
+      b.age += (dt * b.rate) / (b.age > 1.5 ? b.linger : 1);
+      b.owed += dt;
+      if (b.age >= b.rec.life) this.spare.push(...this.live.splice(i, 1));
+      else if (this.live.length <= 3 || (this.tick + i) % 3 === 0) {
+        // the air moves slowly: with many clouds each takes its turn
+        this.carry(b, b.owed);
+        b.owed = 0;
+      }
     }
   }
 
@@ -169,10 +208,11 @@ export class VolumeBlasts {
   }
 
   dispose() {
-    for (const m of this.moments) {
-      m.cloud.dispose();
-      m.move.dispose();
-    }
+    for (const { moments } of this.recordings.values())
+      for (const m of moments) {
+        m.cloud.dispose();
+        m.move.dispose();
+      }
     for (const b of [...this.live, ...this.spare]) b.bend.dispose();
     this.noise.dispose();
   }
@@ -180,20 +220,21 @@ export class VolumeBlasts {
   /** every point of the grid drifts with the air where it is now (metres, in the cloud's own turned frame) */
   private carry(b: VolumeBlast, dt: number) {
     const D = b.drift;
+    const { span, tall } = b.rec;
     // the first moments belong to the blast itself: nothing blows it aside while it still pushes the air away
     const take = 0.75 * THREE.MathUtils.smoothstep(b.age, 0.25, 1.4) * dt;
     const c = Math.cos(b.yaw);
     const s = Math.sin(b.yaw);
     b.lo.setScalar(0);
     b.hi.setScalar(0);
-    const cell = (SPAN * b.scale) / (GX - 1);
+    const cell = (span * b.scale) / (GX - 1);
     for (let k = 0, i = 0; k < GX; k++)
       for (let j = 0; j < GY; j++)
         for (let q = 0; q < GX; q++, i += 4) {
-          const lx = (q / (GX - 1) - 0.5) * SPAN * b.scale + D[i];
-          const ly = (j / (GY - 1)) * TALL * b.scale + D[i + 1];
-          const lz = (k / (GX - 1) - 0.5) * SPAN * b.scale + D[i + 2];
-          const v = windField.sample(b.x + lx * c + lz * s, Math.max(0.3, ly), b.z - lx * s + lz * c, tmp, b.own);
+          const lx = (q / (GX - 1) - 0.5) * span * b.scale + D[i];
+          const ly = (j / (GY - 1)) * tall * b.scale + D[i + 1];
+          const lz = (k / (GX - 1) - 0.5) * span * b.scale + D[i + 2];
+          const v = windField.sample(b.x + lx * c + lz * s, Math.max(0.3, b.y + ly), b.z - lx * s + lz * c, tmp, b.own);
           D[i] += (v.x * c - v.z * s) * take;
           D[i + 1] += j ? v.y * 0.5 * take : 0;
           D[i + 2] += (v.x * s + v.z * c) * take;
@@ -238,7 +279,8 @@ const frag = (steps: number) => /* glsl */ `
   uniform vec4 uWhen;                // mix, seconds since A, seconds until B, age
   uniform vec2 uTop;
   uniform vec2 uSeed;
-  uniform vec4 uPlace;               // x, z, scale, -
+  uniform vec4 uPlace;               // x, z, scale, y
+  uniform vec2 uSpan;                // width and height the drift grid covers
   uniform vec2 uTurn;                // cos, sin
   uniform vec3 uLo, uHi;             // bounds in the cloud's frame (m)
   uniform vec4 uMatter;              // smoke, dust, heat, how far it has thinned out
@@ -252,7 +294,7 @@ const frag = (steps: number) => /* glsl */ `
 
   vec3 toLocal(vec3 w) {
     vec2 d = w.xz - uPlace.xy;
-    return vec3(d.x * uTurn.x - d.y * uTurn.y, w.y, d.x * uTurn.y + d.y * uTurn.x) / uPlace.z;
+    return vec3(d.x * uTurn.x - d.y * uTurn.y, w.y - uPlace.w, d.x * uTurn.y + d.y * uTurn.x) / uPlace.z;
   }
   float inside(vec3 c) {
     vec3 e = min(c, 1.0 - c);
@@ -267,7 +309,7 @@ const frag = (steps: number) => /* glsl */ `
   }
   /** where the air took this place from */
   vec3 unbend(vec3 p) {
-    vec3 g = vec3(p.x / ${SPAN.toFixed(1)} + 0.5, p.y / ${TALL.toFixed(1)}, p.z / ${SPAN.toFixed(1)} + 0.5);
+    vec3 g = vec3(p.x / uSpan.x + 0.5, p.y / uSpan.y, p.z / uSpan.x + 0.5);
     vec3 n = vec3(${GX}.0, ${GY}.0, ${GX}.0);
     vec3 d = textureLod(tBend, (clamp(g, 0.0, 1.0) * (n - 1.0) + 0.5) / n, 0.0).xyz / uPlace.z;
     return p - d;
@@ -420,8 +462,8 @@ export class VolumePass extends Pass {
         tDepth: { value: null }, uNear: { value: 0 }, uFar: { value: 1 }, uToWorld: { value: new THREE.Matrix4() }, uEye: vec(), uAhead: vec(),
         tA: { value: null }, tB: { value: null }, mA: { value: null }, mB: { value: null }, tBend: { value: null }, tNoise: { value: blasts.noise },
         loA: vec(), szA: vec(), loB: vec(), szB: vec(), uWhen: { value: new THREE.Vector4() }, uTop: { value: new THREE.Vector2() }, uSeed: { value: new THREE.Vector2() },
-        uPlace: { value: new THREE.Vector4() }, uTurn: { value: new THREE.Vector2() }, uLo: vec(), uHi: vec(), uMatter: { value: new THREE.Vector4() },
-        uSmoke: { value: blasts.look.smoke }, uDust: { value: blasts.look.dust }, uSky: vec(), uThermal: { value: thermal ? 1 : 0 }, uFrame: { value: 0 }, uSteps: { value: 64 },
+        uPlace: { value: new THREE.Vector4() }, uSpan: { value: new THREE.Vector2() }, uTurn: { value: new THREE.Vector2() }, uLo: vec(), uHi: vec(), uMatter: { value: new THREE.Vector4() },
+        uSmoke: { value: new THREE.Color() }, uDust: { value: new THREE.Color() }, uSky: vec(), uThermal: { value: thermal ? 1 : 0 }, uFrame: { value: 0 }, uSteps: { value: 64 },
         uAirPos: AIR_LIGHT_POS, uAirColor: AIR_LIGHT_COLOR,
       },
       depthTest: false,
@@ -472,16 +514,18 @@ export class VolumePass extends Pass {
     this.order.push(...this.blasts.live);
     this.order.sort((a, b) => (b.x - eye.x) ** 2 + (b.z - eye.z) ** 2 - (a.x - eye.x) ** 2 - (a.z - eye.z) ** 2);
     // many clouds hide each other: each gets by with fewer steps
-    u.uSteps.value = [64, 64, 48, 38][Math.min(3, this.order.length)];
+    const steps = [64, 64, 48, 38, 38, 34, 30, 28][Math.min(7, this.order.length)];
     for (const b of this.order) {
+      u.uSteps.value = Math.round(steps * THREE.MathUtils.clamp(0.45 + 0.6 * b.scale, 0.65, 1));
       this.set(b);
       if (!this.clip(b)) continue;
       renderer.setRenderTarget(this.rt); // takes the new scissor
       this.quad.render(renderer);
     }
     this.rt.scissorTest = false;
-    if (this.warm && !this.order.length && this.blasts.moments.length) {
-      const m = this.blasts.moments[0];
+    const any = this.warm && !this.order.length ? [...this.blasts.recordings.values()][0] : undefined;
+    if (any) {
+      const m = any.moments[0];
       u.tA.value = u.tB.value = m.cloud;
       u.mA.value = u.mB.value = m.move;
       this.quad.render(renderer);
@@ -496,7 +540,10 @@ export class VolumePass extends Pass {
 
   private set(b: VolumeBlast) {
     const u = this.march.uniforms;
-    const M = this.blasts.moments;
+    const M = b.rec.moments;
+    u.uSmoke.value = b.rec.look.smoke;
+    u.uDust.value = b.rec.look.dust;
+    u.uSpan.value.set(b.rec.span, b.rec.tall);
     let i = 0;
     while (i < M.length - 2 && M[i + 1].t <= b.age) i++;
     const A = M[i];
@@ -516,12 +563,12 @@ export class VolumePass extends Pass {
     u.uTop.value.set(A.top, B.top);
     // the folds belong to the gas: each stored moment has its own, and the picture passes from one to the next
     u.uSeed.value.set((i * 0.618) % 1, ((i + 1) * 0.618) % 1);
-    u.uPlace.value.set(b.x, b.z, b.scale, 0);
+    u.uPlace.value.set(b.x, b.z, b.scale, b.y);
     u.uTurn.value.set(Math.cos(b.yaw), Math.sin(b.yaw));
     const k = 1 / b.scale;
     u.uLo.value.set(Math.min(A.box[0], B.box[0]) + b.lo.x * k, 0.02, Math.min(A.box[2], B.box[2]) + b.lo.z * k);
     u.uHi.value.set(Math.max(A.box[3], B.box[3]) + b.hi.x * k, Math.max(A.box[4], B.box[4]) + b.hi.y * k, Math.max(A.box[5], B.box[5]) + b.hi.z * k);
-    const old = THREE.MathUtils.smoothstep(b.age, FADE_FROM, LIFE);
+    const old = THREE.MathUtils.smoothstep(b.age, b.rec.fadeFrom, b.rec.life);
     const thin = FX.air.volume * (1 - old * old);
     u.uMatter.value.set(b.smoke * thin, b.dust * thin, b.heat, old);
   }
@@ -539,7 +586,7 @@ export class VolumePass extends Pass {
       const lx = (i & 1 ? hi.x : lo.x) * b.scale;
       const ly = (i & 2 ? hi.y : lo.y) * b.scale;
       const lz = (i & 4 ? hi.z : lo.z) * b.scale;
-      this.v.set(b.x + lx * c + lz * s, ly, b.z - lx * s + lz * c).applyMatrix4(this.camera.matrixWorldInverse);
+      this.v.set(b.x + lx * c + lz * s, b.y + ly, b.z - lx * s + lz * c).applyMatrix4(this.camera.matrixWorldInverse);
       if (this.v.z > -this.camera.near) behind = true;
       this.v.applyMatrix4(this.camera.projectionMatrix);
       x0 = Math.min(x0, this.v.x);

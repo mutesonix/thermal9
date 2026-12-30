@@ -108,7 +108,7 @@ export interface AirPreset {
   scatter: number;
   /** light shafts round fires and blasts */
   shafts: number;
-  /** thickness of volumetric blasts (big HE); 0 = the clouds of the other explosions instead */
+  /** thickness of volumetric blasts; 0 = the older clouds instead */
   volume: number;
 }
 

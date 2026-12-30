@@ -43,8 +43,8 @@ export class BlastRubble {
     this.hot = reg.createDualMaterial({ temp: 0.95, nvgColor: 0x3a2a20, nvgEmissive: 0xff5a14, nvgEmissiveIntensity: 1.4, roughness: 0.6 });
   }
 
-  /** `follow` is told where each big piece is while it moves (for its dust trail) */
-  throw(x: number, z: number, radius: number, count: number, speed: number, follow: (p: THREE.Vector3, vel: THREE.Vector3, dt: number) => void) {
+  /** `big`: size of the largest lumps, 1 = a heavy round; `spread`: how far out they start, share of the radius; `follow` is told where each big piece is while it moves (for its dust trail) */
+  throw(x: number, z: number, radius: number, count: number, speed: number, o: { big: number; spread: number }, follow: (p: THREE.Vector3, vel: THREE.Vector3, dt: number) => void) {
     const rnd = (a: number, b: number) => a + Math.random() * (b - a);
     const frame = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -52,9 +52,9 @@ export class BlastRubble {
       const splinter = i % 6 === 5;
       const shape = splinter ? this.splinter : this.shapes[Math.floor(Math.random() * this.shapes.length)];
       // a few big slabs, many small lumps
-      const size = splinter ? rnd(0.12, 0.26) : 0.12 + 0.62 * Math.random() ** 2.6;
+      const size = splinter ? rnd(0.12, 0.26) : 0.1 + 0.02 * o.big + 0.62 * o.big * Math.random() ** 2.6;
       const a = Math.random() * Math.PI * 2;
-      const off = rnd(0.2, 0.22 * radius);
+      const off = rnd(0.1, o.spread * radius);
       frame.compose(new THREE.Vector3(x + Math.cos(a) * off, 0.25 + size * 0.5, z + Math.sin(a) * off), q.random(), new THREE.Vector3(size, size, size));
       const mesh = new THREE.Mesh(shape.geometry);
       mesh.userData.pair = splinter ? this.hot : this.stone[i % 2];

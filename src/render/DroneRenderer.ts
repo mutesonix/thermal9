@@ -1099,7 +1099,9 @@ export class DroneRenderer {
       }),
       soft(this.heavies.load(), 'large infected'),
       soft(this.turretField.load(), 'turrets'),
-      !this.isSoftwareGl && !IS_PHONE ? soft(this.volumes.load('/fx/blast-he.vol', this.renderer), 'blast volumes') : Promise.resolve(null),
+      !this.isSoftwareGl && !IS_PHONE ? soft((async () => {
+            for (const k of ['he', 'grenade', 'cluster', 'thermo'] as const) await this.volumes.load(k, `/fx/blast-${k}.vol`, this.renderer);
+          })(), 'blast volumes') : Promise.resolve(null),
       soft(
         loadVillageKit().then((k) => {
           // built when a narrow district starts: have its textures on the GPU before that
@@ -2214,16 +2216,23 @@ export class DroneRenderer {
 
     // the air: a pressure front that shoves smoke, fire, fog and paper, bends the picture and rings the water
     const punch = variant === 'thermo' ? 1.35 : variant === 'grenade' ? 0.65 : heavy ? 1.1 : 0.9;
-    const push = windField.blast(ev.x, 0.5, ev.z, radius, punch);
-    this.throwing.push({ x: ev.x, z: ev.z, r: baseRadius, until: this.elapsed + 0.25 });
-    // the big high-explosive rounds are real volumes (fx/volumeBlast.ts); the rest are the clouds below
-    const volumetric = variant === 'he' && baseRadius >= 4.5 && ev.y < 3 && !lite && this.volumes.ready && FX.air.volume > 0;
-    if (volumetric) this.volumes.add(ev.x, ev.z, radius * P.fireballSize, push, P.smokeOpacity, P.dust * P.smokeOpacity, P.fireballHeat);
-    if (P.shockwave > 0) this.blastFronts.add(ev.x, ev.z, radius * P.shockwave, punch * P.shockwave);
+    // some go off well above the road (a hit high on a building): light, sparks and pieces start up there, the road stays clean
+    const aloft = ev.y >= 3;
+    const base = aloft ? ev.y : 0;
+    const push = windField.blast(ev.x, base + 0.5, ev.z, radius, punch);
+    if (!aloft) this.throwing.push({ x: ev.x, z: ev.z, r: baseRadius, until: this.elapsed + 0.25 });
+    // a real volume (fx/volumeBlast.ts); the clouds below stand in when it cannot be drawn. Up in the air there is no dust
+    // a small charge throws up more road for its size, and that hangs about longer than its short life in the simulation
+    const body = variant === 'grenade' ? 1.6 : 1;
+    const volumetric =
+      !lite &&
+      FX.air.volume > 0 &&
+      this.volumes.add(variant, ev.x, base, ev.z, radius * P.fireballSize * (variant === 'grenade' ? 1.4 : 1), { own: push, smoke: P.smokeOpacity * body, dust: aloft ? 0 : P.dust * P.smokeOpacity * body, heat: P.fireballHeat, linger: P.smokeLife * body });
+    if (P.shockwave > 0 && !aloft) this.blastFronts.add(ev.x, ev.z, radius * P.shockwave, punch * P.shockwave);
     // the flash lights the smoke from inside, then the burning cloud glows on for a moment
     if (P.flash > 0) {
-      airLight.flash(ev.x, 2.2, ev.z, radius * 4.5, 0.4 * k * P.flash, variant === 'thermo' ? 0.9 : 0.4, GLOW_BLAST);
-      airLight.flash(ev.x, 1.6, ev.z, radius * 3.6, 1.3 * k * P.flash, variant === 'thermo' ? 4.5 : variant === 'grenade' ? 1 : 3, GLOW_FIRE, true);
+      airLight.flash(ev.x, base + 2.2, ev.z, radius * 4.5, 0.4 * k * P.flash, variant === 'thermo' ? 0.9 : 0.4, GLOW_BLAST);
+      airLight.flash(ev.x, base + 1.6, ev.z, radius * 3.6, 1.3 * k * P.flash, variant === 'thermo' ? 4.5 : variant === 'grenade' ? 1 : 3, GLOW_FIRE, true);
     }
 
     // 2. volumetric fireball + smoke column + ground skirt (noise-displaced spheres that cool into smoke)
@@ -2272,17 +2281,19 @@ export class DroneRenderer {
 
     // 5. debris: dark chunks and clods that tumble out and land
     // a volumetric blast throws rigid pieces of road instead: they tumble, bounce, roll out and stay
-    if (volumetric)
-      this.rubble.throw(ev.x, ev.z, radius, n(26, P.debris), P.debrisSpeed, (p, vel, dt) => {
+    const rigid = volumetric && !aloft;
+    const lumps = { grenade: { count: 5, big: 0.4, spread: 0.12 }, he: { count: 26, big: 1, spread: 0.22 }, cluster: { count: 22, big: 0.5, spread: 0.95 }, thermo: { count: 20, big: 0.9, spread: 0.3 } }[variant];
+    if (rigid)
+      this.rubble.throw(ev.x, ev.z, radius, n(lumps.count, P.debris), P.debrisSpeed, lumps, (p, vel, dt) => {
         if (vel.lengthSq() > 9 && Math.random() < dt * 26) this.spawnSmokePuff(p.x, p.y, p.z, vel.x * 0.06, 0.2, vel.z * 0.06, 0.16, 0.75, 1.1, dust, 0.3);
       });
-    const chunks = volumetric ? 0 : n(variant === 'grenade' ? 6 : lite ? 8 : 16, P.debris);
+    const chunks = rigid ? 0 : n(variant === 'grenade' ? 6 : lite ? 8 : 16, P.debris);
     for (let i = 0; i < chunks && this.particles.length < 260; i++) {
       const m = new THREE.Mesh(this.blastDebrisGeo, isNvg ? this.debrisMatNvg : this.debrisMatThermal);
       const s = rnd(1.0, 3.4) * (variant === 'thermo' ? 1.3 : variant === 'grenade' ? 0.7 : 1);
       m.scale.set(s, s * rnd(0.6, 1.2), s);
       const smoky = i % 4 === 0 && variant !== 'grenade';
-      m.position.set(ev.x, 0.4, ev.z);
+      m.position.set(ev.x, base + 0.4, ev.z);
       m.castShadow = !lite;
       this.scene.add(m);
       const a = Math.random() * Math.PI * 2;
@@ -2312,7 +2323,7 @@ export class DroneRenderer {
       // cluster: chunks come from each bomblet pop across the area, not just the centre
       const off = variant === 'cluster' ? rnd(0, radius * 0.8) : rnd(0, radius * 0.15);
       const oa = Math.random() * Math.PI * 2;
-      m.position.set(ev.x + Math.cos(oa) * off, 0.3, ev.z + Math.sin(oa) * off);
+      m.position.set(ev.x + Math.cos(oa) * off, base + 0.3, ev.z + Math.sin(oa) * off);
       this.scene.add(m);
       const a = Math.random() * Math.PI * 2;
       const spd = rnd(4, 16) * (variant === 'grenade' ? 0.8 : 1) * P.debrisSpeed;
@@ -2341,7 +2352,7 @@ export class DroneRenderer {
       const a = i < frags * 0.7 ? fan + rnd(-0.7, 0.7) : Math.random() * Math.PI * 2;
       const up = crown ? rnd(9, 16) : rnd(6, 12);
       const out = crown ? rnd(9, 18) : rnd(7, 15);
-      this.smokeTrails.spawn(ev.x, 0.8, ev.z, Math.cos(a) * out, up, Math.sin(a) * out, crown ? rnd(1.0, 1.7) : rnd(0.6, 1.2), {
+      this.smokeTrails.spawn(ev.x, base + 0.8, ev.z, Math.cos(a) * out, up, Math.sin(a) * out, crown ? rnd(1.0, 1.7) : rnd(0.6, 1.2), {
         nvg: isNvg,
         cap: lite ? 24 : 48,
         width: crown ? 0.3 : 0.22,
@@ -2350,8 +2361,8 @@ export class DroneRenderer {
     }
 
     // 7. scorch (thermobaric: a long-burning heat pool that cools over a minute)
-    if (P.scorch > 0) this.spawnCoolingDecal(ev.x, ev.z, radius * (variant === 'grenade' ? 0.35 : 0.45) * P.scorch, 0.7, 0.2, 30, this.craterTex, Math.random() * Math.PI * 2, 0x14130f);
-    if (variant === 'thermo' && P.scorch > 0) {
+    if (P.scorch > 0 && !aloft) this.spawnCoolingDecal(ev.x, ev.z, radius * (variant === 'grenade' ? 0.35 : 0.45) * P.scorch, 0.7, 0.2, 30, this.craterTex, Math.random() * Math.PI * 2, 0x14130f);
+    if (variant === 'thermo' && P.scorch > 0 && !aloft) {
       this.spawnCoolingDecal(ev.x, ev.z, radius * 0.55 * P.scorch, 0.95, 0.3, 45, this.craterTex, Math.random() * Math.PI * 2, 0x24301f);
     }
   }
@@ -3598,15 +3609,17 @@ export class DroneRenderer {
     windField.update(dt);
     this.volumes.update(dt);
     if (this.volumes.live.length) {
-      const P = FX.explosion.he;
       const nvg = this.currentOptic === 'nvg';
-      // on FLIR the grey is a temperature, not a colour: take the number as it is
-      if (nvg) {
-        this.volumes.look.smoke.set(P.smokeColor);
-        this.volumes.look.dust.set(P.dustColor);
-      } else {
-        this.volumes.look.smoke.set(P.smokeColorThermal).convertLinearToSRGB();
-        this.volumes.look.dust.copy(this.volumes.look.smoke).multiplyScalar(0.72);
+      for (const [kind, { look }] of this.volumes.recordings) {
+        const P = FX.explosion[kind];
+        // on FLIR the grey is a temperature, not a colour: take the number as it is
+        if (nvg) {
+          look.smoke.set(P.smokeColor);
+          look.dust.set(P.dustColor);
+        } else {
+          look.smoke.set(P.smokeColorThermal).convertLinearToSRGB();
+          look.dust.copy(look.smoke).multiplyScalar(0.72);
+        }
       }
     }
     airLight.begin(dt);

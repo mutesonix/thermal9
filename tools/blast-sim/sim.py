@@ -1,7 +1,7 @@
-"""Simulates one big HE blast as hot, expanding gas and writes it as a sequence of volumes for the game.
+"""Simulates a blast (--kind he, grenade, cluster, thermo) as hot, expanding gas and writes it as a sequence of volumes for the game.
 
     python -m venv v && v/Scripts/pip install numba scipy pillow
-    v/Scripts/python sim.py --cells 128 --out ../../public/fx/blast-he.vol     (about 10 min; --cells 64 = a quick look, 1 min; the shipped file: --cells 144)
+    v/Scripts/python sim.py --kind he --cells 144 --out ../../public/fx/blast-he.vol     (about 10 min; --cells 64 = a quick look, 1 min; the shipped file: --cells 144)
 
 The gas: velocity on a staggered grid, MacCormack advection, an exact pressure solve (sine / cosine transforms), buoyancy,
 vorticity confinement. The burning charge makes new gas (divergence), so it really pushes the air away; the ground is
@@ -24,6 +24,19 @@ TIMES = [0.02, 0.05, 0.08, 0.11, 0.15, 0.19, 0.24, 0.30, 0.37, 0.45, 0.54, 0.64,
          2.35, 2.75, 3.2, 3.7, 4.3, 5.0, 5.8, 6.7, 7.7, 8.8, 10.0]
 OUT = (72, 64, 72)   # x, y, z of the stored cloud
 MOVE = (14, 16, 14)
+
+# All of them for a blast radius of 6 m; the game scales them (and lets small ones run faster).
+#   size: width of the domain   r0: radius of the charge   push: how much gas it makes   cool: how fast it stops glowing
+#   lift, warm: buoyancy and how fast that fades   dust: how much the road gives   reach: how far out   jets, jet: fingers thrown out
+KINDS = {
+    'he': dict(size=19.2, r0=1.1, push=3.9, cool=2.2, lift=13.5, warm=.55, dust=22, reach=5.2, jets=13, jet=420),
+    # a pop and a burst of dirt: little fire, gone at once
+    'grenade': dict(size=16., r0=.8, push=3.6, cool=11., lift=7.5, warm=.8, dust=40, reach=4.6, jets=11, jet=520, out=(48, 48, 48), move=(12, 12, 12), until=7.),
+    # bomblets that go off one after the other all over the place; their smoke grows together into a low bank
+    'cluster': dict(size=23., r0=.62, push=3.7, cool=5.5, lift=5.5, warm=.8, dust=30, reach=8.5, jets=0, jet=0, out=(72, 48, 72), move=(16, 12, 16), until=9., pops=10),
+    # fuel burning in the air: a slow, huge ball that rolls over the road and climbs into a mushroom
+    'thermo': dict(size=27., r0=1.5, push=3.6, cool=.6, lift=11.5, warm=.42, dust=24, reach=7., jets=15, jet=330, burn=.13, lumps=2.4, out=(64, 60, 64)),
+}
 
 
 @njit(inline='always')
@@ -200,25 +213,27 @@ def noise(shape, scale, rng, octaves=3):
     return out
 
 
-def run(a):
+def run(a, K):
     n = a.cells; h = SIZE / n
     nz, ny, nx = n, int(n * HEIGHT), n
     rng = np.random.default_rng(a.seed)
     u = np.zeros((nz, ny, nx + 1), F); v = np.zeros((nz, ny + 1, nx), F); w = np.zeros((nz + 1, ny, nx), F)
     Z, Y, X = np.meshgrid((np.arange(nz) + .5) * h - SIZE / 2, (np.arange(ny) + .5) * h, (np.arange(nx) + .5) * h - SIZE / 2, indexing='ij')
     X = X.astype(F); Y = Y.astype(F); Z = Z.astype(F)
-    r = np.sqrt(X * X + (Y - .35) ** 2 + Z * Z)
-    lump = noise(r.shape, .8 / h, rng)
-    ball = np.clip((1.1 + .22 * lump - r) / .25, 0, 1)
-    fuel = ball * np.clip(1 + .75 * noise(r.shape, .55 / h, rng), .1, 2.2)
-    heat = ball * 1.15
-    soot = ball * 1.0
-    warm = ball * 1.0    # what lifts the cloud: it stays warm long after it stopped glowing
-    dust = np.zeros_like(heat)
+    lump = noise(X.shape, .8 / h, rng) * K.get('lumps', 1.)
+    rough = np.clip(1 + .75 * noise(X.shape, .55 / h, rng), .1, 2.2)
+    fuel = np.zeros_like(X); heat = np.zeros_like(X); soot = np.zeros_like(X); dust = np.zeros_like(X)
+    warm = np.zeros_like(X)    # what lifts the cloud: it stays warm long after it stopped glowing
+    # when, where and how big: the charge, or every bomblet
+    fires = [(0., 0., 0., K['r0'])]
+    for i in range(1, K.get('pops', 1)):
+        az = i * 2.4 + rng.uniform(-.4, .4); d = 6.6 * math.sqrt((i + rng.uniform(-.3, .3)) / K['pops'])
+        fires.append((.1 + .085 * i + rng.uniform(-.03, .03), math.cos(az) * d, math.sin(az) * d, K['r0'] * rng.uniform(.8, 1.2)))
+    fires.sort(); lit = 0; last = 0.
     # the charge does not go off evenly: fingers of dirt and gas are thrown out ahead of the ball
     jets = []
-    for i in range(13):
-        az = (i + rng.uniform(-.35, .35)) / 13 * 2 * np.pi; el = rng.uniform(.45, 1.25)
+    for i in range(K['jets']):
+        az = (i + rng.uniform(-.35, .35)) / K['jets'] * 2 * np.pi; el = rng.uniform(.45, 1.25)
         jets.append((np.cos(az) * np.cos(el), np.sin(el), np.sin(az) * np.cos(el), rng.uniform(.6, 1.25)))
     grit = np.clip(.8 + 1.1 * noise((nz, 1, nx), 1.1 / h, rng, 3), .0, 3)
     kick = [noise((nz, 1, nx), .8 / h, rng, 2)[:, 0] for _ in range(4)]
@@ -229,12 +244,17 @@ def run(a):
     calm = lambda q, dt, axes: [np.multiply(q, np.exp(-dt * 14 * (1 - (rim(q.shape[ax]) if ax != 1 else np.minimum(1, np.arange(q.shape[1])[::-1] / (.12 * n)).astype(F))) ** 2).reshape([-1 if d == ax else 1 for d in range(3)]).astype(F), out=q) for ax in axes]
     frames = []; t = 0.; at = 0; t0 = time.time(); steps = 0
     while at < len(TIMES):
+        while lit < len(fires) and fires[lit][0] <= t + 1e-6:
+            _, cx, cz, r0 = fires[lit]; lit += 1; last = t
+            ball = np.clip((r0 + .2 * r0 * lump - np.sqrt((X - cx) ** 2 + (Y - .35) ** 2 + (Z - cz) ** 2)) / .25, 0, 1)
+            fuel += ball * rough; heat = np.maximum(heat, ball * 1.15); soot = np.maximum(soot, ball); warm = np.maximum(warm, ball)
+        since = t - last
         top = max(np.abs(u).max(), np.abs(v).max(), np.abs(w).max(), 14.)
-        dt = min(.04, 3. * h / top, .012 if t < .25 else 1)
+        dt = min(.04, 3. * h / top, .012 if since < .25 else 1)
         hit = t + dt >= TIMES[at] - 1e-6
         if hit: dt = TIMES[at] - t
         # new gas from the burning charge
-        burn = 1 - math.exp(-dt / .055)
+        burn = 1 - math.exp(-dt / K.get('burn', .055))
         div = fuel * burn / dt * a.push
         fuel = fuel * (1 - burn)
         if t < .1:
@@ -242,24 +262,24 @@ def run(a):
                 along = X * jx + Y * jy + Z * jz
                 off = np.sqrt(np.maximum(X * X + Y * Y + Z * Z - along * along, 0))
                 k = np.clip(1 - off / (.12 + .13 * along), 0, 1) * (along > .2) * (along < 2.2)
-                g = (k * dt * 420 * p).astype(F)
+                g = (k * dt * K['jet'] * p).astype(F)
                 u[:, :, 1:] += g * jx; v[:, 1:] += g * jy; w[1:] += g * jz
                 dust = np.maximum(dust, k * .9 * min(1, t / .05))
         # buoyancy, and the weight of what the gas carries
-        lift = 13.5 * warm - 1.0 * dust
+        lift = K['lift'] * warm - 1.0 * dust
         v[:, 1:-1] += dt * .5 * (lift[:, 1:] + lift[:, :-1])
         confine(u, v, w, 1.1 + 2.5 * math.exp(-t / .5), h, dt)
         P.solve(u, v, w, div)
         s = dt / h
         # the road tears at the air that runs along it and gives its dust to it
         speed = np.sqrt((.5 * (u[:, 0, 1:] + u[:, 0, :-1])) ** 2 + (.5 * (w[1:, 0] + w[:-1, 0])) ** 2)
-        reach = np.clip(1.5 - np.sqrt(X[:, 0] ** 2 + Z[:, 0] ** 2) / 5.2, 0, 1)
-        up = np.clip((speed - 1.2) / 4, 0, 1.4) * grit[:, 0] * reach * dt * 22 * math.exp(-t / 1.0)
+        reach = np.clip(1.5 - np.sqrt(X[:, 0] ** 2 + Z[:, 0] ** 2) / K['reach'], 0, 1)
+        up = np.clip((speed - 1.2) / 4, 0, 1.4) * grit[:, 0] * reach * dt * K['dust'] * math.exp(-since / 1.0)
         for j in range(max(1, int(round(.45 / h)))): dust[:, j] = np.minimum(1.4, dust[:, j] + up / (1 + j * h * 3))
         for q in (u, v, w): calm(q, dt, (0, 1, 2)); np.clip(q, -40, 40, out=q)
         # rough ground trips the fast air into rolls: the dust comes up in billows, not as a sheet
         j = int(.5 / h) + 1
-        trip = np.clip(speed - 1, 0, 9) * reach * 9 * dt * math.exp(-t / .9)
+        trip = np.clip(speed - 1, 0, 9) * reach * 9 * dt * math.exp(-since / .9)
         q = min(3.99, t / .22) % 4; a0 = kick[int(q)]; a1 = kick[(int(q) + 1) % 4]; g = a0 * (1 - q % 1) + a1 * (q % 1)
         for y in range(1, 2 * j): v[:, y] += (trip * g * math.sin(math.pi * y / (2 * j))).astype(F)
         k = math.exp(-dt * 1.6)
@@ -269,7 +289,7 @@ def run(a):
         # it glows its heat away: the hotter the faster
         heat = np.maximum(heat, 0)
         heat = heat / np.cbrt(1 + 3 * a.cool * dt * heat ** 3) * math.exp(-dt * .22)
-        warm = np.maximum(warm * math.exp(-dt * .55), 0)
+        warm = np.maximum(warm * math.exp(-dt * K['warm']), 0)
         soot = np.maximum(soot * math.exp(-dt * .11), 0); dust = np.maximum(dust * math.exp(-dt * .17), 0)
         t += dt; steps += 1
         if hit:
@@ -326,12 +346,15 @@ def look(frames, path):
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser()
+    p.add_argument('--kind', choices=list(KINDS), default='he')
     p.add_argument('--cells', type=int, default=128); p.add_argument('--seed', type=int, default=7)
-    p.add_argument('--push', type=float, default=3.9); p.add_argument('--cool', type=float, default=2.2)
+    p.add_argument('--push', type=float); p.add_argument('--cool', type=float)
     p.add_argument('--out', default='blast.vol'); p.add_argument('--sheet', default='')
     a = p.parse_args()
-    fr = run(a)
-    head = json.dumps(dict(size=OUT, move=MOVE, radius=6, frames=[dict(t=f['t'], box=f['box'], top=f['top']) for f in fr])).encode()
+    K = KINDS[a.kind]; a.push = a.push or K['push']; a.cool = a.cool or K['cool']
+    SIZE = K['size']; OUT = K.get('out', OUT); MOVE = K.get('move', MOVE); TIMES = [t for t in TIMES if t <= K.get('until', 99)]
+    fr = run(a, K)
+    head = json.dumps(dict(size=OUT, move=MOVE, radius=6, span=SIZE, tall=SIZE * HEIGHT, frames=[dict(t=f['t'], box=f['box'], top=f['top']) for f in fr])).encode()
     head += b' ' * (-len(head) % 4)
     raw = struct.pack('<I', len(head)) + head + b''.join(f['cloud'].tobytes() + f['move'].tobytes() for f in fr)
     with open(a.out, 'wb') as o: o.write(gzip.compress(raw, 9, mtime=0))
