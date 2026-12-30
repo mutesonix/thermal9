@@ -40,6 +40,8 @@ export interface Block {
   style?: number;
   /** model variant for roadblock kinds */
   variant?: number;
+  /** the thing a mid-mission event is about (events.ts): solid, but drawn by its own code */
+  event?: boolean;
   /** knocked over (cones) */
   tipped?: boolean;
 }

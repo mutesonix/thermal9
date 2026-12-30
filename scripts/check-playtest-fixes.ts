@@ -71,6 +71,7 @@ for (const id of ['salvage', 'convoy', 'hunt']) {
     e.operators = ['M4', 'M4', 'MP5', 'M870'].map((g, i) => e.createOperator(i + 1, `T-${i}`, g, i));
     for (const o of e.operators) o.level = 3;
     e.ammoStock = 200;
+    e.autoEvent = () => false;
     e.autoSearch = () => null;
     const D = (await import('../src/game/sideops')).SIDE_OPS as any;
     D[id].unlockWave = 1;

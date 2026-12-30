@@ -130,6 +130,7 @@ for (const alive of [true, false]) {
   const market = C.getCity()!.zones.find((z) => z.archetype === 'market')!;
   const e: any = new GameEngine();
   e.startCampaignOp(C.buildOp(market.id));
+  e.autoEvent = () => false;
   e.autoSearch = () => null;
   if (!alive) e.operators = e.operators.map((_: any, i: number) => e.createOperator(i + 1, `T-${i}`, 'M4', i));
   while (e.operators.length < 3) e.operators.push(e.createOperator(90 + e.operators.length, `X-${e.operators.length}`, 'M4', 5));

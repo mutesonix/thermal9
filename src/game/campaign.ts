@@ -4,6 +4,7 @@ import { advanceBase, baseEffects, newBase, type BaseState } from './fobBase';
 import type { SideOpId } from './sideops';
 import { DISTRICTS, type DistrictRule } from './districts';
 import { SAK_GUN, districtGun, newGunState, ownsGun, rollTruck, withoutFallen, type GunHolders, type GunState } from './guns';
+import { noteSeen, type EventId } from './events';
 import { rollConditions, type ConditionId, type MissionConditions } from './conditions';
 
 // ============================================================================
@@ -202,6 +203,9 @@ export interface CampaignState {
   guns?: GunState;
   /** forced condition of the last mission played: the next one gets another */
   lastCondition?: ConditionId | null;
+  /** mid-mission events met in this round of the six, and how many of Dr. Pim's calls were heard (events.ts) */
+  eventsSeen?: EventId[];
+  pimCalls?: number;
   /** Story scene ids already seen in this campaign (migrated to [] for old saves) */
   storySeen: string[];
   /** Number of intel missions succeeded (drives intel story triggers & ending check) */
@@ -816,6 +820,15 @@ export function noteCondition(id: ConditionId) {
   const c = getCampaign();
   if (!c) return;
   c.lastCondition = id;
+  saveCampaign();
+}
+
+/** a mid-mission event was met: it does not come back until the others have been */
+export function noteEvent(id: EventId, heardPim = false) {
+  const c = getCampaign();
+  if (!c) return;
+  c.eventsSeen = noteSeen(c.eventsSeen ?? [], id);
+  if (heardPim) c.pimCalls = (c.pimCalls ?? 0) + 1;
   saveCampaign();
 }
 

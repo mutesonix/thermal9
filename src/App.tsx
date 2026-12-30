@@ -10,6 +10,7 @@ import { startServiceWorker } from './pwa';
 import { LootFeed } from './components/LootFeed';
 import { SearchMarks } from './components/SearchMarks';
 import { SearchPanel } from './components/SearchPanel';
+import { EventPanel } from './components/EventPanel';
 import { SideOpHud } from './components/SideOps';
 import { SideOpBoard } from './components/SideOpBoard';
 import { warmOpMap } from './components/OpMap';
@@ -657,6 +658,7 @@ function GameApp() {
         />
       )}
       {!snap.mission0 && menuMode === null && <SearchPanel snap={snap} engine={engine} />}
+      {!snap.mission0 && menuMode === null && <EventPanel snap={snap} engine={engine} />}
       {showSideOps && <SideOpBoard snap={snap} engine={engine} onClose={() => setShowSideOps(false)} />}
       <SideOpResultModal snap={snap} engine={engine} />
       {snap.gunReveal && menuMode === null && !prepStory && <GunReveal key={snap.gunReveal.id} reveal={snap.gunReveal} optic={snap.optic} doctrines={snap.doctrines} onDone={() => engine.dismissGunReveal()} />}

@@ -50,6 +50,7 @@ function start(id: string, day: number, guns: string[], level = 1, mk = 1, searc
     o.weapon.mk = mk;
   }
   e.ammoStock = 60;
+  e.autoEvent = () => false;
   e.autoSearch = search ? openIt(e) : () => null;
   if (!e.startSideOp(id, e.operators.map((o: any) => o.id))) throw new Error(`${id} day ${day}: ${e.sideOpBlock(id)}`);
   return e;

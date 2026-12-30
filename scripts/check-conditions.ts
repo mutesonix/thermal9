@@ -49,6 +49,7 @@ function start(id: Op, day: number, conds: Cond[], guns: string[], level = 1, mk
   }
   e.ammoStock = 60;
   // at a find: the healthiest soldier opens it, unless the whole team is hurt
+  e.autoEvent = () => false;
   e.autoSearch = () => {
     const best = [...e.operators].sort((a: any, b: any) => b.hp - a.hp)[0];
     return best.hp > 55 ? best.id : null;
