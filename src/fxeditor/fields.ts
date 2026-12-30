@@ -66,6 +66,7 @@ export const AIR_FIELDS: Field<AirPreset>[] = [
   { key: 'blast', label: 'แรงดันระเบิดผลักควัน / ไฟ', min: 0, max: 3 },
   { key: 'scatter', label: 'แสงไฟเรืองในควัน', min: 0, max: 3 },
   { key: 'shafts', label: 'ลำแสงรอบไฟ', min: 0, max: 3 },
+  { key: 'volume', label: 'ความหนาระเบิด volumetric (0 = ใช้แบบเก่า)', min: 0, max: 2 },
 ];
 
 export const SMOKE_FIELDS: Field<SmokePreset>[] = [

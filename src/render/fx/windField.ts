@@ -72,8 +72,9 @@ let time = 0;
 /** rings on water: x, z, age (s), strength (0 = none, 1 = a big bomb). Shared by every water shader */
 export const WATER_RINGS = { value: Array.from({ length: RINGS }, () => new THREE.Vector4()) };
 
-function addBlasts(x: number, y: number, z: number, out: THREE.Vector3) {
+function addBlasts(x: number, y: number, z: number, out: THREE.Vector3, except?: object | null) {
   for (const b of blasts) {
+    if (b === except) continue;
     const dx = x - b.x;
     const dy = y - b.y;
     const dz = z - b.z;
@@ -121,11 +122,13 @@ export const windField = {
     }
   },
 
-  /** an explosion: radius in metres, power 1 = a mortar round */
-  blast(x: number, y: number, z: number, radius: number, power: number) {
+  /** an explosion: radius in metres, power 1 = a mortar round. Returns it, for `sample` to leave out */
+  blast(x: number, y: number, z: number, radius: number, power: number): object {
     if (blasts.length >= MAX_BLASTS) blasts.shift();
-    blasts.push({ x, y, z, r: radius, speed: 17 * power * Math.sqrt(radius / 5) * FX.air.blast, age: 0 });
+    const b: Blast = { x, y, z, r: radius, speed: 17 * power * Math.sqrt(radius / 5) * FX.air.blast, age: 0 };
+    blasts.push(b);
     windField.ring(x, z, Math.min(1, 0.35 + radius * 0.09 * power));
+    return b;
   },
 
   /** something hits the water (or the ground, where nobody sees it) */
@@ -166,8 +169,8 @@ export const windField = {
     return 1 + 0.42 * Math.sin(s * 0.45) + 0.3 * Math.sin(s * 1.13 + 1.3) + 0.16 * Math.sin(s * 2.7 + 0.4);
   },
 
-  /** velocity of the air (m/s) at a world point, written into `out` */
-  sample(x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3 {
+  /** velocity of the air (m/s) at a world point, written into `out`; `except`: a blast that does not count */
+  sample(x: number, y: number, z: number, out: THREE.Vector3, except?: object | null): THREE.Vector3 {
     const h = Math.max(0, y);
     const g = windField.gust(x, z);
     const v = BREEZE * g * (0.45 + 0.4 * Math.log1p(h)) * FX.air.wind;
@@ -183,7 +186,7 @@ export const windField = {
       rotorWash.sample(x, y, z, wash);
       out.addScaledVector(wash, 0.6);
     }
-    addBlasts(x, y, z, out);
+    addBlasts(x, y, z, out, except);
     return out;
   },
 };

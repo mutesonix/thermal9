@@ -108,6 +108,8 @@ export interface AirPreset {
   scatter: number;
   /** light shafts round fires and blasts */
   shafts: number;
+  /** thickness of volumetric blasts (big HE); 0 = the clouds of the other explosions instead */
+  volume: number;
 }
 
 export interface FxPresets {
@@ -171,7 +173,7 @@ export const DEFAULT_FX: FxPresets = {
     trailColorThermal: '#c4c4c4',
     gunSmoke: 1,
   },
-  air: { wind: 1, turbulence: 1, blast: 1, scatter: 1, shafts: 1 },
+  air: { wind: 1, turbulence: 1, blast: 1, scatter: 1, shafts: 1, volume: 1 },
 };
 
 export const FX_JSON_URL = '/fx/presets.json';

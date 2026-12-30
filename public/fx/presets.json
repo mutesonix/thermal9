@@ -138,6 +138,7 @@
     "turbulence": 1,
     "blast": 1,
     "scatter": 1,
-    "shafts": 1
+    "shafts": 1,
+    "volume": 1
   }
 }
