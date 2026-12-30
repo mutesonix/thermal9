@@ -32,6 +32,9 @@ Antigravity can start S3–S7 with placeholder lines; S2 drops the real text int
 - Why guns are scarce (2026-12-27): ศบฟ. orders every gun in the city into a central store. Told in day scenes `depot_1_order`
   (day 2), `depot_2_driver` (day 6, CPT: the supply truck sells what fell off the books) and `depot_3_ledger` (day 9, MAJ: the store is full and stamped "งดจ่ายหน่วยธนา").
 - Sak's house is in the market district: his wife and child got on a boat on day one and left his revolver behind (`home_ask`, `home_after`, and `_alone` versions when Sak is dead). Trigger `{kind:'home'}` in `prepScene`.
+- Each district gun has a conversation before and after its mission (`gun_<id>_ask`, `gun_<id>_after`, `_alone` when Sak is dead; trigger `{kind:'gun'}`). They hint at who armed whom and when, never at what intel or a promotion reveals.
+- SPEAR is bait: ศบฟ. hands it over at LTC (`spear_gift`, after `rank_4_ltc`) so that Thana carries the beacon to the core.
+- At most one conversation a break: `CampaignState.talkDay` keeps small talk for the next one.
 - Music: intro/ending = Neon Elegy (`elegy`), boss = existing boss tracks (`SoundEngine.playMusic`).
 
 ## Briefs for Antigravity

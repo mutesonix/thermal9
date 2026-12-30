@@ -4,8 +4,9 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
+| claude/project-thread-htr13b (2) | claude | PRNUM | A mission for every district's named gun, SPEAR handed over before the Hive, tired soldiers | open |
 | claude/project-thread-6v3rka | claude | #110 | New blood, bodies that fall or are torn apart instead of exploding, no clipping in the helicopter crash | open |
-| claude/project-thread-htr13b | claude | #109 | Rare guns: one of each, supply truck, named guns, Sak's revolver, slower reloads, searching the alleys | open |
+| claude/project-thread-htr13b | claude | #109 | Rare guns: one of each, supply truck, named guns, Sak's revolver, slower reloads, searching the alleys | merged |
 | claude/project-thread-i5trqi | claude | #105 | Smoke, fire and blasts follow the wind and the impact; light shafts, water ripples and foam | open |
 | claude/project-thread-5metyg | claude | #103 | Interface sounds redesigned: one modern set for buttons and stingers | open |
 | claude/project-thread-98hb6k | claude | #97 | Realistic grenade throw: full animation, grenade leaves the hand, Sak throws in Mission 0 | open |
