@@ -68,6 +68,8 @@ export interface OperatorEntity {
   hp?: number;
   /** Came back from a side op badly hurt: sits out the next main wave */
   wounded?: boolean;
+  /** was on the last side op (tired.ts); undefined in old saves = rested */
+  tired?: boolean;
   /** narrow district: waits in the yard today, someone else mans the wall */
   resting?: boolean;
   /** ENGINEER: turret under construction (finishes after this many more cleared main waves) */

@@ -112,6 +112,7 @@ import {
   type SideOpResult,
   type SideOpView,
 } from './sideops';
+import { TIRED, isTired, settleTired } from './tired';
 import { mission0LayoutVersion } from './mission0Layout';
 import { MAP_THEMES, buildArena, clampToWalk, navPath, pointAlong, segmentClear, type ArenaLayout } from './arena';
 import {
@@ -476,6 +477,8 @@ export class GameEngine {
     /** campaign: the district mission this op is played for, and its flood / fire clock (s) */
     mission: ZoneMission | null;
     hazardLeft: number | null;
+    /** ids of those who set out tired: slower reloads until it is over (tired.ts) */
+    tired: number[];
     /** medkits the team may still use, and whether a medic's STABILIZE is spent */
     kitsLeft: number;
     stabilized: boolean;
@@ -3112,6 +3115,7 @@ export class GameEngine {
         }
       }
     }
+    if (so?.tired.includes(op.id)) t *= TIRED.RELOAD_MULT;
     op.reloading = t;
     op.reloadDuration = t;
     op.burstRemaining = stats.burst;
@@ -4196,7 +4200,8 @@ export class GameEngine {
         const patient = this.operators
           .filter(
             (o) =>
-              (o.hp ?? max) < MEDIC.BELOW_HP &&
+              // starting out tired is not a wound: the bag stays shut until something hits them
+              (o.hp ?? max) < (this.sideOp!.tired.includes(o.id) ? Math.min(MEDIC.BELOW_HP, TIRED.START_HP) : MEDIC.BELOW_HP) &&
               Math.hypot(o.x - op.x, o.z - op.z) <= MEDIC.RANGE &&
               !o.treating &&
               !this.operators.some((m) => m.treating?.patientId === o.id)
@@ -4663,10 +4668,11 @@ export class GameEngine {
     SoundEngine.init();
     SoundEngine.playWaveStart();
 
+    const tired = team.filter((o) => isTired(o, this.operators.length)).map((o) => o.id);
     this.reserveOps = this.operators.filter((o) => !team.includes(o));
     this.operators = team;
     for (const op of team) {
-      op.hp = SIDE_OP_RULES.OP_HP;
+      op.hp = tired.includes(op.id) ? TIRED.START_HP : SIDE_OP_RULES.OP_HP;
       op.currentTargetId = null;
       op.secondWindUsed = false;
       op.treating = null;
@@ -4720,6 +4726,7 @@ export class GameEngine {
       boundTimer: SIDE_OP_RULES.BOUND_TIME,
       mission,
       hazardLeft: this.campaign?.hazard ? CAMPAIGN_RULES.HAZARD_SECONDS[id] ?? null : null,
+      tired,
       kitsLeft: Math.min(MEDKIT.PER_OP, this.medkits),
       stabilized: false,
       conditions,
@@ -4835,6 +4842,7 @@ export class GameEngine {
       boundTimer: SIDE_OP_RULES.BOUND_TIME,
       mission: null,
       hazardLeft: null,
+      tired: [],
       kitsLeft: 0,
       stabilized: false,
       conditions: [],
@@ -5285,6 +5293,7 @@ export class GameEngine {
   private finishSideOp(outcome: SideOpResult['outcome']) {
     const s = this.sideOp!;
     const def = SIDE_OPS[s.id];
+    const went = new Set(this.operators.map((o) => o.id));
     let gained: { attachmentId: string; tier: AttachmentTier }[] = [];
     let salvage = 0;
     let vaultWeapon: SideOpResult['vaultWeapon'] = null;
@@ -5416,7 +5425,10 @@ export class GameEngine {
         op.burstRemaining = st.burst;
       }
     }
-    this.operators = [...this.operators, ...this.reserveOps].sort((a, b) => a.id - b.id);
+    // (a rescued recruit already stands with the team here, but was not on the op)
+    const everyone = [...this.operators, ...this.reserveOps];
+    const tired = settleTired(everyone.filter((o) => went.has(o.id)), everyone.filter((o) => !went.has(o.id))).map((o) => o.callsign);
+    this.operators = everyone.sort((a, b) => a.id - b.id);
     this.reserveOps = [];
     // never leave the FOB empty: a wiped full squad gets one green replacement
     if (this.operators.length === 0) {
@@ -5435,6 +5447,7 @@ export class GameEngine {
       kia: [...s.kia],
       wounded,
       treated,
+      tired,
       rewards,
       conditions: { ids: [...s.conditions], pct: Math.round(bonus * 100), salvage: bonusSalvage, xp: s.mission && bonus ? missionXp(s.mission, bonus) - missionXp(s.mission) : 0 },
     };
@@ -5558,6 +5571,7 @@ export class GameEngine {
       convoyMaxHp: SIDE_OP_RULES.CONVOY_HP,
       haul: [...s.haul],
       team: this.operators.map((o) => ({ id: o.id, callsign: o.callsign, hp: Math.round(o.hp ?? 100) })),
+      tired: [...s.tired],
       kia: [...s.kia],
       // the alley queue is longer than anybody takes: only those on the street count there
       hostiles: s.search ? this.enemies.length : this.enemies.length + this.spawnQueue.length,

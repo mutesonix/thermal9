@@ -2,6 +2,7 @@ import { CLASSES, CLASS_STYLE, DOCTRINE_BY_ID, ECONOMY } from '../../config/bala
 import { MEDKIT } from '../../config/fob';
 import { computeEffectiveWeaponStats, getRankDef, getXpProgress } from '../../game/combat';
 import type { GameEngine } from '../../game/engine';
+import { TIRED } from '../../game/tired';
 import type { OperatorEntity, UISnapshot } from '../../game/types';
 import { ClassIcon } from '../../art/classIcon';
 import { Icon } from '../../art/uiIcons';
@@ -108,7 +109,7 @@ function SoldierCard({
   const hp = soldierHealth(op, !!snap.sideOp);
   const fx = soldierEffects(op, snap, st);
   // hurt on a side op, or sitting the day out at the FOB (no kits there: the button leads to the shop)
-  const canPatch = snap.sideOp ? !engine.medkitBlock(op.id) && hp.pct < 80 : !!op.wounded && snap.phase === 'PREP';
+  const canPatch = snap.sideOp ? !engine.medkitBlock(op.id) && hp.pct < (snap.sideOp.tired.includes(op.id) ? TIRED.START_HP : 80) : !!op.wounded && snap.phase === 'PREP';
   const reloading = op.reloading > 0;
   const ammoPct = !st ? 0 : reloading ? (1 - op.reloading / Math.max(0.1, op.reloadDuration)) * 100 : (op.ammo / Math.max(1, st.mag)) * 100;
   const ammoColor = reloading ? 'var(--signal-amber)' : ammoPct <= 25 ? 'var(--signal-danger)' : 'var(--text-main)';

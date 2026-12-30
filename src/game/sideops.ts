@@ -238,6 +238,8 @@ export interface SideOpView {
   convoyMaxHp: number;
   haul: { attachmentId: string; tier: AttachmentTier }[];
   team: { id: number; callsign: string; hp: number }[];
+  /** ids of those who set out tired */
+  tired: number[];
   kia: string[];
   hostiles: number;
   /** route ops: 0..1 of the way to the end of the alley / the pickup point */
@@ -263,6 +265,8 @@ export interface SideOpResult {
   wounded: string[];
   /** badly hurt, but a medic at the FOB had them back on their feet (AID STATION) */
   treated: string[];
+  /** who is tired after it (tired.ts); empty while the unit is small */
+  tired: string[];
   /** campaign: what the district mission brought (or cost), in the player's words */
   rewards: string[];
   /** the conditions it was played under and what they added on success */
