@@ -1,6 +1,6 @@
-"""Builds the squad soldier and Dao: sculpt -> low-poly + baked pictures -> skinned GLB.
+"""Builds the squad soldier and the people of Mission 0: sculpt -> low-poly + baked pictures -> skinned GLB.
 
-  python tools/soldiers/build_soldiers.py <out dir> <soldier with clips.glb> [soldier dao weapons] [--fast]
+  python tools/soldiers/build_soldiers.py <out dir> <soldier with clips.glb> [soldier dao thana sak cop_m cop_f weapons] [--fast]
 Needs: pip install bpy scikit-image scipy pillow (or Blender's own python). How to compress the result: docs/SOLDIER_MODELS.md.
 """
 import os, sys, time
@@ -9,7 +9,7 @@ from figure import *
 
 ARGS = [a for a in (sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]) if not a.startswith('--')]
 OUT, RIG = ARGS[:2]
-WANT = ARGS[2:] or ['soldier', 'dao', 'weapons']
+WANT = ARGS[2:] or ['soldier', 'dao', 'thana', 'sak', 'cop_m', 'cop_f', 'weapons']
 
 
 def world(j):
@@ -50,24 +50,26 @@ def build_soldier():
     return G, im
 
 
-def build_dao():
-    import dao as D
+def build_person(name):
+    """anyone on Dao-style bones: a fresh skeleton, no clips"""
+    from people import CAST
+    sculpt, BONES, segs, box_ = CAST[name]
     G = Glb()
-    pos = {n: V(*h) for n, _, h in D.BONES}
-    root = G.node(name='Dao', children=[])
+    pos = {n: V(*h) for n, _, h in BONES}
+    root = G.node(name=name, children=[])
     G.j['scenes'][0]['nodes'].append(root)
     ids = {}
-    for n, par, h in D.BONES:
+    for n, par, h in BONES:
         t = pos[n] - (pos[par] if par else 0)
         ids[n] = G.node(name='mixamorig' + n, translation=[float(q) for q in t])
         (G.j['nodes'][ids[par]].setdefault('children', []) if par else G.j['nodes'][root]['children']).append(ids[n])
-    bones = [n for n, _, _ in D.BONES]
+    bones = [n for n, _, _ in BONES]
     ibm = np.stack([np.eye(4, dtype=F) for _ in bones])
     for i, n in enumerate(bones):
         ibm[i][3, :3] = -pos[n]
     G.j['skins'].append(dict(joints=[ids[n] for n in bones], inverseBindMatrices=G.acc(ibm.reshape(-1, 16), 'MAT4')))
-    geo, *im = figure(D.dao(pos), (-.85, -.02, -.34), (.85, 1.78, .32), .0034, weigher(segment_weights(D.segments(pos), bones, 34), bones), 2048)
-    G.meshes(geo, G.material('dao', *im), 0, G.j['nodes'][root]['children'])
+    geo, *im = figure(sculpt(pos), *box_, .0034, weigher(segment_weights(segs(pos), bones, 34), bones), 2048)
+    G.meshes(geo, G.material(name, *im), 0, G.j['nodes'][root]['children'])
     return G, im
 
 
@@ -84,7 +86,7 @@ def build_weapons():
 os.makedirs(OUT, exist_ok=True)
 for w in WANT:
     t0 = time.time()
-    G, im = globals()['build_' + w]()
+    G, im = dict(soldier=build_soldier, weapons=build_weapons)[w]() if w in ('soldier', 'weapons') else build_person(w)
     G.save(os.path.join(OUT, w + '.glb'))
     for n, i in zip(('heat', 'albedo', 'normal'), im):
         i.save(os.path.join(OUT, f'{w}_{n}.png'))
