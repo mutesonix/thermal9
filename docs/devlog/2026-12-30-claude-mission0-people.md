@@ -1,7 +1,7 @@
 # Thana, Sgt. Sak and the police remodelled
 - Date: 2026-12-30
 - Agent: claude
-- Branch / PR: claude/project-thread-g02bkx
+- Branch / PR: claude/project-thread-g02bkx, PR #112
 - สรุป: ปั้นธนา จ่าศักดิ์ และตำรวจชายหญิงใน Mission 0 ใหม่ให้เข้าชุดกับทหารใหม่ ตามภาพตัวละครในเนื้อเรื่อง มือกำปืนพกจริงและเล็งสองมือ
 
 ## What changed
