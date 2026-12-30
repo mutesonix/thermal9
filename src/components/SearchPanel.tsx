@@ -7,7 +7,7 @@ import { Icon, type IconName } from '../art/uiIcons';
 import { soldierName } from './hud/soldierName';
 import { TacAlt } from './Tac';
 
-const FIND_ICON: Record<FindKind, IconName> = { car: 'salvage', cupboard: 'medkit', shop: 'shop', crate: 'mods', box: 'salvage', stairs: 'range' };
+const FIND_ICON: Record<FindKind, IconName> = { car: 'salvage', cupboard: 'medkit', shop: 'shop', crate: 'mods', box: 'storage', stairs: 'range' };
 const RISK_COLOR = { 1: 'var(--signal-ok)', 2: 'var(--signal-amber)', 3: 'var(--signal-danger)' } as const;
 
 /**
@@ -120,14 +120,16 @@ export function SearchPanel({ snap, engine }: { snap: UISnapshot; engine: GameEn
 
 /** the op panel's line about the finds: what is in the bags, how loud it has been, what the last one brought */
 export function SearchLine({ s, slim = false }: { s: SearchState; slim?: boolean }) {
-  const left = s.spots.filter((p) => p.state === 'waiting').length;
+  const left = s.spots.filter((p) => p.state === 'waiting' && p.kind !== 'stairs').length;
   const loud = s.noise >= 3 ? 3 : s.noise >= 1.5 ? 2 : s.noise > 0 ? 1 : 0;
   if (slim)
     return (
       <span key={s.last?.seq ?? 0} className="min-w-0 flex-1 truncate text-[12px]" style={{ color: !s.last ? 'var(--text-muted)' : s.last.bad ? 'var(--signal-danger)' : loud >= 2 ? 'var(--signal-amber)' : 'var(--signal-ok)' }}>
-        {s.last?.text ?? `มีของให้ค้น ${left} จุด`}
+        {s.last?.text ?? (left ? `มีของให้ค้น ${left} จุด` : '')}
       </span>
     );
+  // nothing on the way here
+  if (!s.last && !s.spots.some((p) => p.kind !== 'stairs')) return null;
   return (
     <div className="px-3 pt-2 text-[12px] leading-[1.6]">
       <div className="flex justify-between gap-3">

@@ -123,7 +123,7 @@ const BASE: Record<SideOpId, Visual> = {
       { icon: 'exfil', label: 'ได้ปืนแล้วรีบออก' },
     ],
     pins: [START_PIN, { key: 'l1', at: 0.5, icon: 'crate', label: 'ปืนอยู่ 1 ใน 3 ตู้', tone: 'amber' }, { key: 'end', at: 'end', icon: 'exfil', label: 'ท้ายถนน', tone: 'amber' }],
-    ...gunTiles('Benelli M4'),
+    ...gunTiles('Benelli'),
   },
   roof: {
     steps: [
@@ -354,7 +354,7 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                     >
                       {on && <GlideMark />}
                       <span style={{ opacity: locked ? 0.35 : 1 }}>
-                        <OpGlyph id={m ?? id} size={58} />
+                        <OpGlyph id={m === 'cache' ? id : m ?? id} size={58} />
                       </span>
                       <span className="text-[14px] leading-tight" style={{ opacity: locked ? 0.55 : 1 }}>
                         {m ? d.th : SHORT[id]}
@@ -375,7 +375,7 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                 <div className="relative flex-1 min-h-0">
                   {mapFailed ? (
                     <div className="absolute inset-0 flex items-center justify-center" style={{ color: 'var(--text-dim)' }}>
-                      <OpGlyph id={mission ?? sel} size={180} strokeWidth={1} />
+                      <OpGlyph id={mission === 'cache' ? sel : mission ?? sel} size={180} strokeWidth={1} />
                     </div>
                   ) : (
                     <OpMap id={sel} seed={engine.sideOpSeed(sel)} pins={vis.pins} team={team.length} onFail={() => setMapFailed(true)} />
@@ -579,7 +579,7 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                   onClick={() => engine.startSideOp(sel, team, extra) && onClose()}
                   className="aaa-btn-amber tac-go w-full h-[64px] px-4 flex items-center justify-center gap-3 disabled:opacity-35"
                 >
-                  <OpGlyph id={mission ?? sel} size={38} strokeWidth={2} />
+                  <OpGlyph id={mission === 'cache' ? sel : mission ?? sel} size={38} strokeWidth={2} />
                   <span className="text-[17px] tracking-[0.06em]">ออกปฏิบัติการ</span>
                 </button>
                 <div className="flex items-center gap-2 mt-2 text-[12px]">
