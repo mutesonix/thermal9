@@ -1,12 +1,12 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import type { DroneRenderer } from '../render/DroneRenderer';
 import type { GameEngine } from '../game/engine';
-import { FINDS } from '../game/search';
+import { FINDS, GOAL, PAPERS } from '../game/search';
 import { frameDue } from '../frameCap';
 
 const MAX = 6;
 
-/** amber marks over the finds that are still shut (and Sgt. Sak's door), set on the picture every frame */
+/** amber marks over the finds that are still shut (and the place at the end), and over the drums that can be shot, set on the picture every frame */
 export function SearchMarks({ engine, rendererRef, hidden }: { engine: GameEngine; rendererRef: RefObject<DroneRenderer | null>; hidden: boolean }) {
   const refs = useRef<(SVGGElement | null)[]>([]);
   useEffect(() => {
@@ -20,9 +20,11 @@ export function SearchMarks({ engine, rendererRef, hidden }: { engine: GameEngin
       if (s?.search && r) {
         const q = s.search;
         q.spots.forEach((p, i) => {
-          if (p.state === 'waiting' && p.along - s.progress < 40) marks.push({ x: p.x, y: 1.5, z: p.z, label: FINDS[p.kind].th, on: i === q.at && q.stage !== 'walk' });
+          if (p.state === 'waiting' && p.kind !== 'stairs' && p.along - s.progress < 40) marks.push({ x: p.x, y: 1.5, z: p.z, label: p.note ? PAPERS[p.note] : FINDS[p.kind].th, on: i === q.at && q.stage !== 'walk' });
         });
-        if (q.hold !== null) marks.push({ x: s.arena.route[0].x - 3, y: 2.2, z: s.arena.route[0].z - q.end, label: 'บ้านจ่าศักดิ์', on: q.stage === 'hold' });
+        if (q.goal) marks.push({ x: q.goal.x, y: 2.2, z: q.goal.z, label: GOAL[s.id]?.mark ?? '', on: q.stage === 'hold' });
+      } else if (s?.id === 'drums' && r) {
+        for (const d of engine.drums) marks.push({ x: d.x, y: 1.3, z: d.z, label: 'กดค้างเพื่อยิง', on: d.fuse !== null });
       }
       for (let i = 0; i < MAX; i++) {
         const el = refs.current[i];

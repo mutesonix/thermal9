@@ -75,6 +75,8 @@ export const DRUMS = {
   /** closer to the wall than this (m) the blast reaches the FOB, up to FOB_DMG at the wire */
   FOB_REACH: 15,
   FOB_DMG: 90,
+  /** a side op's yard: what a soldier standing next to it takes */
+  TEAM_DMG: 70,
   /** how close the player has to point for the squad to shoot a drum */
   AIM_M: 2.2,
   /** a round that hits someone standing this close may go on into the drum */

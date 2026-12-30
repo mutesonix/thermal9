@@ -60,6 +60,63 @@ const G: Record<SideOpId | ZoneMission, ReactNode> = {
       <path d="M24 22 V22.6 M29.2 25 L28.7 25.3 M29.2 31 L28.7 30.7 M24 34 V33.4 M18.8 31 L19.3 30.7 M18.8 25 L19.3 25.3" strokeWidth="3.2" strokeLinecap="round" />
     </>
   ),
+  // a gun with a tag on it
+  cache: (
+    <>
+      <path d="M4 18 H34 V25 H22 L20 34 H12 L14 25 H4 Z" />
+      <path d="M34 21 L42 29 M38 27 L45 34 L40 43 L33 36 Z" />
+    </>
+  ),
+  // a bed with something long under it
+  vet: (
+    <>
+      <path d="M5 12 V40 M43 22 V40 M5 30 H43 M5 22 H43 M10 22 V17 H20 V22" />
+      <path d="M12 37 H34 M12 34.5 V39.5" strokeWidth="3.4" />
+    </>
+  ),
+  // the riot truck, crates off the back
+  riot: (
+    <>
+      <path d="M4 34 V14 H26 V34 M26 20 H35 L43 27 V34 H4" />
+      <circle cx="12" cy="36" r="4" fill="currentColor" />
+      <circle cx="35" cy="36" r="4" fill="currentColor" />
+      <path d="M8 19 H22 M8 24 H22 M8 29 H22" />
+    </>
+  ),
+  // three containers, one of them marked
+  dock: (
+    <>
+      <path d="M3 26 H23 V41 H3 Z M25 26 H45 V41 H25 Z M14 9 H34 V24 H14 Z" />
+      <path d="M8 30 V37 M13 30 V37 M18 30 V37 M30 30 V37 M35 30 V37 M40 30 V37" />
+      <path d="M24 12 V21 M19.5 16.5 H28.5" strokeWidth="3.2" />
+    </>
+  ),
+  // the roof, and the way up to it
+  roof: (
+    <>
+      <path d="M8 44 V14 H34 V44 M4 14 H38 M21 44 V36 H27 V44" />
+      <path d="M13 20 H17 M13 26 H17 M13 32 H17 M25 20 H29 M25 26 H29" />
+      <path d="M12 10 L34 4 M18 8.5 V13" strokeWidth="3" />
+      <path d="M43 40 V22 M39 26 L43 21 L47 26" />
+    </>
+  ),
+  // a shut door at the bottom of the stairs
+  ward: (
+    <>
+      <path d="M4 8 H12 V16 H20 V24 H26" />
+      <path d="M26 14 H44 V42 H26 Z M35 14 V42" />
+      <path d="M31 28 H32.5 M37.5 28 H39" strokeWidth="3" />
+      <path d="M6 42 H20 M13 28 V38 M9 34 L13 38 L17 34" />
+    </>
+  ),
+  // two drums, one going up
+  drums: (
+    <>
+      <path d="M5 22 H21 V43 H5 Z M5 29 H21 M5 36 H21" />
+      <path d="M27 30 H43 V43 H27 Z M27 36 H43" />
+      <path d="M35 27 Q28 21 33 14 Q34 18 37 17 Q36 10 40 5 Q40 12 43 16 Q45 23 39 27 Z" />
+    </>
+  ),
   // arms up, led out
   rescue: (
     <>

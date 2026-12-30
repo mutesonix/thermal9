@@ -26,7 +26,7 @@ import {
   type CampaignState,
   type Zone,
 } from '../game/campaign';
-import { campaignGuns, dismissGunReveal, gunLeft } from '../game/campaign';
+import { campaignGuns, dismissGunReveal, gunLeft, missionInfo } from '../game/campaign';
 import { SAK_GUN } from '../game/guns';
 import { WeaponCardSvg } from '../art/tacticalSvg';
 import { Icon } from '../art/uiIcons';
@@ -544,7 +544,7 @@ function DistrictCard({ zone, gun, optic, camp, onLaunch, onClose }: { zone: Zon
                 <WeaponCardSvg weaponId={gun} optic={optic} className="w-[96px] h-[32px]" />
               </span>
               <span>
-                <span style={{ color: 'var(--signal-amber)' }}>มีปืนอยู่ในเขตนี้หนึ่งกระบอก</span> · {gun === SAK_GUN ? 'ภารกิจกลับบ้านจ่า' : zone.archetype === 'hive' ? 'ภารกิจเจาะรัง' : 'บอสของเขตเฝ้าอยู่'}
+                <span style={{ color: 'var(--signal-amber)' }}>มีปืนอยู่ในเขตนี้หนึ่งกระบอก</span> · {`ภารกิจ${missionInfo(gun === SAK_GUN ? 'home' : zone.archetype === 'hive' ? 'recon' : 'cache', gun).th}`}
               </span>
             </div>
           )}

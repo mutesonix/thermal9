@@ -18,7 +18,7 @@ import { FlameSystem } from './fx/flames';
 import { FireFlipbook } from './fx/fireFlipbook';
 import { FilmicDofPass, SceneDepthPass } from './fx/filmicDof';
 import { depthOfFieldOn, onDepthOfField } from '../lens';
-import { SIDE_OP_RULES } from '../game/sideops';
+import { SIDE_OP_RULES, isAlley } from '../game/sideops';
 import { MISSION0_CRASH } from '../game/mission0';
 import type { ThermalEvent } from '../game/types';
 import type { Alley } from '../game/nav';
@@ -1027,7 +1027,7 @@ export class DroneRenderer {
       this.drumField = new DrumField(this.reg);
       this.scene.add(this.drumField.group);
     }
-    this.drumField?.sync(e.sideOp ? [] : e.drums);
+    this.drumField?.sync(e.sideOp && e.sideOp.id !== 'drums' ? [] : e.drums);
   }
 
   private async loadGlbWorld() {
@@ -3838,7 +3838,7 @@ export class DroneRenderer {
 
     const isM0Cam = so?.arena.kind === 'mission0';
     const baseFov = isM0Cam ? 22.0 : this.currentFovMode === 'NFOV' ? 18.0 : 34.0;
-    const closeUp = so?.search ? ALLEY_FOV_MULT : 1;
+    const closeUp = so && isAlley(so.id) ? ALLEY_FOV_MULT : 1;
     const targetFov = isM0Cam ? 22.0 :
       THREE.MathUtils.clamp(baseFov * this.zoomMult * closeUp, closeUp < 1 ? 10.0 : 12.0, 44.0);
     this.currentFov = cut ? targetFov : THREE.MathUtils.damp(this.currentFov, targetFov, 8, dt);

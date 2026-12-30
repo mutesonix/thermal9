@@ -444,7 +444,7 @@ export function buildArenaDressing(L: ArenaLayout, reg: MaterialRegistry, kit: S
   for (const k of L.blocks) {
     if (!dressingHandles(k, kit) || (theme && themeHandles(k))) continue;
     if (k.kind === 'car') {
-      const piece = vans.length && Rcar() < 0.28 ? vans[vi++ % vans.length] : cars[ci++ % cars.length];
+      const piece = vans.length && (k.variant === 1 || Rcar() < 0.28) ? vans[vi++ % vans.length] : cars[ci++ % cars.length];
       // never longer or wider than the block the nav grid knows about (a bumper's width of grace)
       const scale = Math.min(1, (k.d + 0.2) / piece.size.z, (k.w + 0.12) / piece.size.x);
       const crashed = Rcar() < 0.3;

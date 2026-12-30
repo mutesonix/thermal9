@@ -8,7 +8,7 @@ import type { WeaponInstance } from './types';
 //  • ISSUE: the shop sells them, as many as you can pay for. Two of a kind merge into a higher Mk.
 //  • RARE: one of each. The campaign's supply truck brings two after a district is taken; you may buy one.
 //  • NAMED: one of each per campaign, never sold. Each belongs to a district: the market's is Sak's own
-//    revolver (mission "กลับบ้านจ่า"), the others lie with the district's boss until they get missions of their own.
+//    revolver (mission "กลับบ้านจ่า"), the others have a mission each (gunMissions.ts), the Hive's comes with its recon.
 //    A named gun survives its holder: it goes back to storage with their name in its record.
 //  • One of a kind means nothing to merge with, so rare and named guns are upgraded with Parts.
 //
@@ -49,12 +49,12 @@ export const GUN_LORE: Record<string, GunLore> = {
   SR25: { story: 'พลแม่นปืนคนเดิมจดระยะยิงไว้ข้างพานท้าย ตัวเลขสุดท้ายยังไม่มีใครขีดฆ่า', hint: 'รถเสบียง' },
   M249: { story: 'ถอดมาจากรถหุ้มเกราะที่ไม่ได้กลับเข้ากรมกอง', hint: 'รถเสบียง' },
   SAK357: { story: 'ปืนประจำตัวจ่าศักดิ์ เคยทิ้งไว้ให้ลูกกับเมียในคืนแรก', hint: 'ย่านตลาด บ้านของจ่าศักดิ์' },
-  M79: { story: 'ทหารผ่านศึกคนหนึ่งเก็บไว้ใต้เตียงมาหลายสิบปี', hint: 'ย่านที่พักอาศัย' },
-  M32: { story: 'มากับรถหน่วยปราบจลาจลที่ติดอยู่ในซอย ลังกระสุนยังไม่ได้เปิด', hint: 'ย่านที่พักอาศัย' },
-  BEN: { story: 'อยู่ในตู้สินค้าที่แจ้งว่าเป็นเครื่องมือแพทย์ ปลายทางคือ ศบฟ.', hint: 'ท่าเรือ' },
-  H416: { story: 'ของหน่วยที่เฝ้าชั้นใต้ดินโรงพยาบาล ไม่มีใครบอกว่าเขาเฝ้าอะไร', hint: 'โรงพยาบาล' },
-  PKM: { story: 'ยามของบริษัทเหมืองใช้เฝ้าถังสารเคมี', hint: 'นิคมอุตสาหกรรม' },
-  M82: { story: 'พลซุ่มยิงทิ้งไว้บนดาดฟ้า ข้างคำสั่งให้ยิงคนที่ข้ามแนวกั้น', hint: 'ใจกลางเมือง' },
+  M79: { story: 'ทหารผ่านศึกคนหนึ่งเก็บไว้ใต้เตียงมาหลายสิบปี', hint: 'ย่านที่พักอาศัย บ้านทหารผ่านศึก' },
+  M32: { story: 'มากับรถหน่วยปราบจลาจลที่ติดอยู่ในซอย ลังกระสุนยังไม่ได้เปิด', hint: 'ย่านที่พักอาศัย รถปราบจลาจล' },
+  BEN: { story: 'อยู่ในตู้สินค้าที่แจ้งว่าเป็นเครื่องมือแพทย์ ปลายทางคือ ศบฟ.', hint: 'ท่าเรือ ตู้สินค้าที่แจ้งผิด' },
+  H416: { story: 'ของหน่วยที่เฝ้าชั้นใต้ดินโรงพยาบาล ไม่มีใครบอกว่าเขาเฝ้าอะไร', hint: 'โรงพยาบาล ประตูชั้นใต้ดิน' },
+  PKM: { story: 'ยามของบริษัทเหมืองใช้เฝ้าถังสารเคมี', hint: 'นิคมอุตสาหกรรม ลานถังสารเคมี' },
+  M82: { story: 'พลซุ่มยิงทิ้งไว้บนดาดฟ้า ข้างคำสั่งให้ยิงคนที่ข้ามแนวกั้น', hint: 'ใจกลางเมือง ดาดฟ้าตึกสำนักข่าว' },
   CG84: { story: 'ของทีมที่ลงไปในรังก่อนเรา แล้วไม่ได้กลับขึ้นมา', hint: 'ใต้รังใหญ่' },
   SPEAR: { story: 'เลขเครื่องไม่อยู่ในบัญชีคลังกลางเล่มไหนเลย', hint: 'เขตชั้นในใกล้รัง' },
   M2: { story: 'กู้มาจากแนวป้องกันเก่า แบกกันสี่คนกว่าจะถึงกำแพง', hint: 'ป้องกันเขตที่ถูกตีกลับให้สำเร็จ' },

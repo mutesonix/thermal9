@@ -175,11 +175,12 @@ function fight(e: any, where: string): boolean {
 function mission(e: any, optional?: string) {
   // played for real by the four best soldiers; the result only matters for what it hands the main fight
   const m = optional ?? e.campaign.missions[0];
-  const id = C.MISSIONS[m as keyof typeof C.MISSIONS].base;
+  const id = C.missionInfo(m as keyof typeof C.MISSIONS, e.campaign.gun).base;
   const team = [...e.operators].filter((o: any) => o.weapon && !o.wounded).sort((a: any, b: any) => b.level - a.level).slice(0, 4).map((o: any) => o.id);
-  // at a find: the healthiest soldier opens it, unless the whole team is hurt
-  e.autoSearch = () => {
+  // at a find: the healthiest soldier opens it, unless the whole team is hurt (containers: by their papers)
+  e.autoSearch = (spot: any) => {
     const best = [...e.operators].sort((a: any, b: any) => b.hp - a.hp)[0];
+    if (spot.note) return spot.note === 'medical' ? best.id : null;
     return best.hp > 55 ? best.id : null;
   };
   if (!e.startSideOp(id, team)) {
@@ -191,7 +192,16 @@ function mission(e: any, optional?: string) {
     (e.campaign.missionsFailed ??= []).push(m);
     return;
   }
-  for (let t = 0; t < 400 && e.sideOp; t += DT) e.advanceFrame(DT);
+  for (let t = 0; t < 400 && e.sideOp; t += DT) {
+    if (e.sideOp.id === 'drums') {
+      // points at a drum when a pack is round it and the team is not
+      const d = e.drums.find((d: any) => e.enemies.filter((x: any) => Math.hypot(x.x - d.x, x.z - d.z) < 5).length >= 3 && e.operators.every((o: any) => Math.hypot(o.x - d.x, o.z - d.z) > 7));
+      e.laserActive = !!d;
+      if (d) e.setLaserCoords(d.x, d.z);
+    }
+    e.advanceFrame(DT);
+  }
+  e.laserActive = false;
   if (e.sideOp) e.withdrawSideOp();
 }
 
@@ -242,7 +252,7 @@ function runOp(zoneId: number, label?: string): boolean {
     }
     // what is optional goes when the squad is fit for it
     for (const m of [...(e.campaign.optional ?? [])]) {
-      if (e.sideOpBlock(C.MISSIONS[m as keyof typeof C.MISSIONS].base) || e.operators.filter((o: any) => o.weapon && !o.wounded).length < 4) continue;
+      if (e.sideOpBlock(C.missionInfo(m as keyof typeof C.MISSIONS, e.campaign.gun).base) || e.operators.filter((o: any) => o.weapon && !o.wounded).length < 4) continue;
       mission(e, m);
       const r = (extras[m] ??= { won: 0, n: 0 });
       r.n++;
