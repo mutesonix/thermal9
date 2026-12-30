@@ -6389,7 +6389,7 @@ export class GameEngine {
     // the campaign: the district's own named gun lies with its boss, and is the only gun on offer
     const city = this.campaign && getCity();
     const own = city ? districtGun(city, this.campaign!.zoneId) : null;
-    const prize = !this.campaign ? null : own && own !== SAK_GUN && this.gunFree(own) ? own : this.campaign.tier >= 3 && this.campaign.kind === 'capture' && this.gunFree('SPEAR') ? 'SPEAR' : null;
+    const prize = !this.campaign ? null : own && own !== SAK_GUN && this.gunFree(own) ? own : null;
 
     const pickCategory = (): 'PROTOTYPE_GEAR' | 'DOCTRINE' | 'ATTACHMENT' => {
       const canDoctrine = this.doctrines.length < CAPS.MAX_DOCTRINES && DOCTRINES.some((d) => !this.doctrines.includes(d.id));
