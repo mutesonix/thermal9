@@ -10,6 +10,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { ArenaLayout, Block, Rect } from '../../game/arena';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { surfaceTexture } from './cityKit';
+import { MARK_KINDS, markLook, markSize, type GroundMark } from './fobTextures';
 import { addContainerTops, addFacadeDetail, addGableDetail, addGroundDetail, addRoofDetail, skin, type Face } from './streetDetail';
 import { createAtmosphere, type AtmosphereFrame } from './streetAtmosphere';
 import { buildThemedArena, themeHandles, themeOf } from './districtArena';
@@ -122,6 +123,25 @@ export function addRoadDecals(B: DressingBuilder, spots: { x: number; z: number 
       list.map((p) => {
         const sz = k === 2 ? 0.9 + R() * 1.1 : k === 3 ? 1.4 + R() * 1.8 : 2.2 + R() * 3.2;
         return [p.x, 0.035 + k * 0.002, p.z, R() * Math.PI * 2, sz, 1, sz * (0.7 + R() * 0.6)];
+      }),
+    );
+    if (m) m.renderOrder = 1;
+  });
+  addGroundMarks(B, spots.filter((_, i) => i % 4 === 1));
+}
+
+/** blood, tyre and blast marks (Tawan's sheet). Own dice, so the rest of the map stays where it was. */
+export function addGroundMarks(B: DressingBuilder, spots: { x: number; z: number }[]) {
+  const R = rng(0x3a7c + spots.length);
+  // more tyre and blast marks than blood
+  const kinds: GroundMark[] = ['decal_tyres', 'decal_blast', 'decal_blood', 'decal_tyres', 'decal_drag', 'decal_blast'];
+  MARK_KINDS.forEach((kind, k) => {
+    const m = B.instances(
+      new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+      B.pair(kind, markLook(kind)),
+      spots.filter((_, i) => kinds[i % kinds.length] === kind).map((p) => {
+        const size = markSize(kind, R());
+        return [p.x, 0.044 + k * 0.001, p.z, R() * Math.PI * 2, size, 1, size];
       }),
     );
     if (m) m.renderOrder = 1;

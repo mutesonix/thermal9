@@ -441,7 +441,7 @@ function container(d: Draft, x: number, z: number, y: number, open: boolean) {
 const BARRACKS: [number, number, number][] = [[-9.4, 17.6, 0.08], [4.6, 19.2, -0.1], [9.6, 18.6, 0.12], [-9.6, 22.4, -0.06], [9.8, 23.4, 0.05]];
 add('barracks', 'ค่ายทหาร', 0, 20, 11, 3, FOB_UPGRADES.barracks.values.length, 1, (d) => {
   BARRACKS.forEach(([x, z, yaw], i) => d.level(i + 2, () => d.at(x, 0, z - 20, yaw, () => {
-    d.piece(d.assets.tent, 0, 0);
+    d.piece(d.assets.tents[(i + 1) % d.assets.tents.length], 0, 0);
     for (let k = 0; k < 6; k++) d.box('wood', 1.3, 0.04, 0.2, 0, 0.02, -2.2 - k * 0.24);
     d.cyl('warm', 0.07, 1.5, 1.25, 1.6, 0.9);
     d.cyl('hot', 0.12, 0.06, 1.25, 3.1, 0.9, 0, 0, 0.03);
