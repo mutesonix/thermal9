@@ -5,7 +5,10 @@ import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { buildSedanV3 } from '../assets/sedan';
 import { arenaTextures, boxProjectUVs, detailedPair } from './arenaTextures';
 import { buildKitMeshes, kitHandles, worldDetail, type CityKit } from './cityKit';
-import { buildArenaDressing, dressingHandles, type StreetDressing } from './streetDressing';
+import { buildArenaDressing, DressingBuilder, dressingHandles, type StreetDressing } from './streetDressing';
+import { themeHandles, themeOf } from './districtArena';
+import { getDistrictKit } from './districtKit';
+import { buildMission0Thai } from './mission0Mall';
 import type { StreetKit } from './streetKit';
 
 // Meshes for the side-op maps (round 17). Everything static is merged per material, so a whole alley is
@@ -37,6 +40,9 @@ const _s = new THREE.Vector3();
 
 export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: CityKit | null = null, streetKit: StreetKit | null = null): ArenaMeshes {
   const dress = L.kind === 'mission0' ? null : streetKit;
+  const theme = dress && themeOf(L);
+  /** Mission 0's blocks as a Thai shopping district (mission0Mall.ts) once the district kit is in */
+  const m0Thai = L.kind === 'mission0' && !!getDistrictKit();
   const group = new THREE.Group();
   group.name = 'side-op-arena';
   const pairs: DualMaterialPair[] = [];
@@ -90,7 +96,7 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
   // ---- ground and painted strips
   const b = L.bounds;
   // round 30: with the city kit the street tiles carry the asphalt / sidewalks; the plain ground drops under them
-  const kitRoads = !!kit && !!L.roads;
+  const kitRoads = (!!kit || !!theme) && !!L.roads;
   put(mat.ground, new THREE.PlaneGeometry(b.x1 - b.x0, b.z1 - b.z0).rotateX(-Math.PI / 2), (b.x0 + b.x1) / 2, kitRoads ? -0.03 : 0.0, (b.z0 + b.z1) / 2);
   for (const s of L.strips) {
     if (kitRoads) continue;
@@ -125,6 +131,8 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
 
   const cars: Block[] = [];
   for (const k of L.blocks) {
+    if (theme && themeHandles(k)) continue;
+    if (m0Thai && k.kind === 'bldg') continue;
     if (kit && kitHandles(k, kit)) continue;
     if (dress && dressingHandles(k, dress)) continue;
     const ry = k.rot ?? 0;
@@ -337,8 +345,11 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
     group.add(holder);
   }
 
-  const kitMeshes = kit ? buildKitMeshes(L, reg, kit) : null;
+  const kitMeshes = kit ? buildKitMeshes(L, reg, kit, !!theme, !!theme || m0Thai) : null;
   if (kitMeshes) group.add(kitMeshes.group);
+  const thai = m0Thai ? new DressingBuilder(reg, 'Mission0Thai') : null;
+  if (thai) buildMission0Thai(thai, L);
+  if (thai) group.add(thai.group);
   const dressing = dress ? buildArenaDressing(L, reg, dress) : null;
   if (dressing) group.add(dressing.group);
 
@@ -348,6 +359,7 @@ export function buildArenaMeshes(L: ArenaLayout, reg: MaterialRegistry, kit: Cit
     dispose() {
       dressing?.dispose();
       kitMeshes?.dispose();
+      thai?.dispose();
       for (const m of meshes) reg.unbind(m);
       group.traverse((o) => {
         const m = o as THREE.Mesh;

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SoundEngine } from '../game/audio';
+import { NextButton } from './NextButton';
+import { evidenceAt, evidenceFor, evidenceUrl } from '../game/evidence';
 import { SPEAKER_META, sceneDelivery, storyPortraitUrl, type StoryMood, type StoryScene, type StorySpeaker } from '../game/story';
+import { EvidenceOnTable } from './EvidenceCard';
 
 const SEGMENTER =
   typeof Intl !== 'undefined' && 'Segmenter' in Intl
@@ -142,6 +145,10 @@ export function StorySceneOverlay({
       const url = storyPortraitUrl(l.speaker, l.mood);
       if (url) new Image().src = url;
     }
+    for (const e of evidenceFor(scene.id)) {
+      const url = evidenceUrl(e);
+      if (url) new Image().src = url;
+    }
   }, [scene]);
 
   useEffect(() => {
@@ -207,6 +214,7 @@ export function StorySceneOverlay({
   const visibleText = graphemes.slice(0, charCount).join('');
   const showFullCutscene = delivery === 'cutscene';
   const hasBgMedia = Boolean(scene.bg && !bgFailed);
+  const evidence = evidenceAt(scene.id, lineIdx);
 
   return (
     <div
@@ -255,6 +263,9 @@ export function StorySceneOverlay({
           <div className="tac-bar-bottom absolute bottom-0 inset-x-0 h-[7vh] bg-black/95 border-t border-white/10" />
         </div>
       )}
+
+      {/* The paper or photo being talked about. No room for it on a phone held sideways: it stays readable in Comms */}
+      {evidence && <EvidenceOnTable key={evidence.id} item={evidence} />}
 
       {/* PSX RPG Codec / Dialogue box */}
       <div
@@ -343,16 +354,10 @@ export function StorySceneOverlay({
               ))}
             </div>
           ) : (
-            <div className="mt-3 pt-2.5 border-t flex items-center justify-between text-[10.5px] font-mono tracking-[0.14em]" style={{ borderColor: 'var(--border-hair)', color: 'var(--text-dim)' }}>
-              <span>{isComplete ? 'SPACE / CLICK · NEXT' : 'SPACE / CLICK · REVEAL'}</span>
-              <button
-                type="button"
-                className={`px-2.5 py-1 border hover:bg-white/10 ${isComplete ? 'tac-alarm' : ''}`}
-                style={{ borderColor: 'var(--border-hair)', color: 'var(--signal-amber)' }}
-                onClick={advance}
-              >
-                {!isComplete ? 'REVEAL ▶' : isLastLine ? 'CLOSE ■' : 'NEXT ▶'}
-              </button>
+            <div className="mt-3 pt-3 border-t flex justify-end" style={{ borderColor: 'var(--border-hair)' }}>
+              <NextButton className="w-full sm:w-[230px]" hotkey="Space" ready={isComplete} arrow={!(isComplete && isLastLine)} onClick={advance}>
+                {!isComplete ? 'แสดงทั้งหมด' : isLastLine ? 'จบบทสนทนา' : 'ต่อไป'}
+              </NextButton>
             </div>
           )}
         </div>

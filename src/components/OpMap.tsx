@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { OpIcon, type OpIconName } from '../art/opGlyphs';
 import { frameDue } from '../frameCap';
 import { buildArena, navPath, pointAlong, rng, routeLength, type ArenaLayout, type Pt } from '../game/arena';
-import { SIDE_OPS, SIDE_OP_ARENA, SIDE_OP_RULES, type SideOpId } from '../game/sideops';
+import { SEARCH_RULES } from '../game/search';
+import { SIDE_OP_ARENA, isAlley, type SideOpId } from '../game/sideops';
 import { createGlassMaterial, createGridPlane, createHoloPass, syncGlassFog } from '../render/holoMap';
 import { gpuIdle, pinPrograms, withEverythingVisible } from '../render/warmup';
 import { claimMapRenderer, mapRendererBusy, releaseMapRenderer } from './CityMap3D';
@@ -26,10 +27,9 @@ export interface OpPin {
   tone: 'amber' | 'red' | 'white';
 }
 
-/** how far along its route the team is expected to get (the salvage clock runs out before the alley ends) */
+/** how far along its route the team is expected to get (an alley goes on past the last find) */
 export function opReach(id: SideOpId, routeLen: number) {
-  const d = SIDE_OPS[id].duration;
-  return d ? Math.min(routeLen, d * SIDE_OP_RULES.SWEEP_SPEED) : routeLen;
+  return isAlley(id) ? Math.min(routeLen, id === 'home' ? SEARCH_RULES.HOME_LENGTH : SEARCH_RULES.LENGTH) : routeLen;
 }
 
 export function OpMap({ id, seed, pins, team, onFail }: { id: SideOpId; seed: number; pins: OpPin[]; team: number; onFail: () => void }) {

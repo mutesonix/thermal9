@@ -132,5 +132,12 @@
     "trailColor": "#6c6862",
     "trailColorThermal": "#c4c4c4",
     "gunSmoke": 1
+  },
+  "air": {
+    "wind": 1,
+    "turbulence": 1,
+    "blast": 1,
+    "scatter": 1,
+    "shafts": 1
   }
 }

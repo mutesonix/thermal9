@@ -1,6 +1,6 @@
 import { Icon, type IconName } from '../art/uiIcons';
 
-/** One upgrade in a list beside the FOB hologram: level pips, what it gives now → next, and the buy button */
+/** One upgrade in a list beside the FOB hologram: level, what the next one gives, buy button. The picked row says more. */
 export function FobUpgradeRow({
   icon,
   name,
@@ -23,7 +23,8 @@ export function FobUpgradeRow({
   level: number;
   /** null = no last level */
   max: number | null;
-  now: string;
+  /** what the current level gives; null = nothing yet */
+  now: string | null;
   next: string | null;
   price: number | null;
   unit: IconName | '★';
@@ -54,7 +55,7 @@ export function FobUpgradeRow({
               {max !== null && <span className="text-[11px]" style={{ color: 'var(--text-dim)' }}>/{max}</span>}
             </span>
           </span>
-          <span className="tp-label block mt-0.5 truncate">{name}</span>
+          {on && <span className="tp-label block mt-0.5 truncate">{name}</span>}
           <span className="flex gap-[3px] mt-1.5" aria-hidden>
             {Array.from({ length: pips }, (_, i) => (
               <i
@@ -66,10 +67,10 @@ export function FobUpgradeRow({
             ))}
           </span>
           <span className="block text-[11.5px] mt-1.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
-            {now}
+            {(on || next === null) && now}
             {next !== null && (
               <>
-                {' → '}
+                {now && (on ? ' → ' : '→ ')}
                 <span style={{ color: 'var(--signal-amber)' }}>{next}</span>
               </>
             )}

@@ -42,6 +42,24 @@ const G: Record<SideOpId | ZoneMission, ReactNode> = {
       <path d="M17 33 H20 M28 33 H31" />
     </>
   ),
+  // a hand in the cupboard, something in there with it
+  scavenge: (
+    <>
+      <path d="M8 5 H40 V43 H8 Z M24 5 V43 M20 23 V28" />
+      <path d="M24 9 L36 13 V39 L24 43" />
+      <path d="M45 26 H31 M31 26 L35 21 M31 26 L35 31" />
+      <path d="M13 13 H18 M13 34 H18" />
+    </>
+  ),
+  // a house with the revolver's cylinder for a window
+  home: (
+    <>
+      <path d="M4 23 L24 6 L44 23 M9 19 V42 H39 V19" />
+      <circle cx="24" cy="28" r="8.5" />
+      <circle cx="24" cy="28" r="1.4" fill="currentColor" />
+      <path d="M24 22 V22.6 M29.2 25 L28.7 25.3 M29.2 31 L28.7 30.7 M24 34 V33.4 M18.8 31 L19.3 30.7 M18.8 25 L19.3 25.3" strokeWidth="3.2" strokeLinecap="round" />
+    </>
+  ),
   // arms up, led out
   rescue: (
     <>
@@ -88,7 +106,7 @@ export function OpGlyph({ id, size = 48, className, strokeWidth = 1.8 }: { id: S
 
 export type OpIconName =
   | 'clock' | 'crate' | 'exfil' | 'walk' | 'guard' | 'skull' | 'jug' | 'flood' | 'fire' | 'fog' | 'vault' | 'weak' | 'dayMinus' | 'recruit' | 'less' | 'more' | 'coin'
-  | 'gunLost' | 'half' | 'blast' | 'doc' | 'insert' | 'none' | 'sweep' | 'star' | 'home';
+  | 'dark' | 'frenzy' | 'ammo' | 'gunLost' | 'half' | 'blast' | 'doc' | 'insert' | 'none' | 'sweep' | 'star' | 'home';
 
 /** Small 24×24 pictograms: steps, rewards and losses on the board and the pins on its map */
 const I: Record<OpIconName, ReactNode> = {
@@ -117,6 +135,9 @@ const I: Record<OpIconName, ReactNode> = {
   none: <><circle cx="12" cy="12" r="8.5" /><path d="M6 6 L18 18" /></>,
   sweep: <><path d="M6 3 V21 M18 3 V21 M12 20 V5 M9 8 L12 4.5 L15 8" /></>,
   star: <><path d="M12 3 L14.6 9 L21 9.6 L16.2 13.9 L17.6 20.3 L12 17 L6.4 20.3 L7.8 13.9 L3 9.6 L9.4 9 Z" /></>,
+  dark: <><path d="M9 17 Q6 14.5 6 10.5 Q6 4 12 4 Q18 4 18 10.5 Q18 14.5 15 17 V20 H9 Z M9 17 H15" /><path d="M3 21.5 L21 2.5" /></>,
+  frenzy: <><circle cx="15" cy="4.5" r="2" /><path d="M14 8 L10.5 13.5 L15 16 L13.5 21.5 M10.5 13.5 L6 19.5 M14 8 L9.5 8.5 L8 11.5 M14 8 L17 11.5 L20.5 10.5 M2 8 H5.5 M2 12 H4.5 M2 16 H4" /></>,
+  ammo: <><path d="M4 21 V11 Q4 6 6.5 3.5 Q9 6 9 11 V21 Z M4 17.5 H9" /><path d="M15 21 V11 Q15 6 17.5 3.5 Q20 6 20 11 V21 Z M15 17.5 H20" strokeDasharray="2 2" /></>,
   home: <><path d="M4 20 V11 L12 4.5 L20 11 V20 Z M9.5 20 V14 H14.5 V20" /></>,
 };
 

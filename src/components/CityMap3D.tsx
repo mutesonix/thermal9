@@ -1,7 +1,8 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import * as THREE from 'three';
 import type { OpticMode } from '../config/balance';
-import { HAZARDS, generateCity, zoneBlock, type CampaignState, type City } from '../game/campaign';
+import { WeaponCardSvg } from '../art/tacticalSvg';
+import { HAZARDS, generateCity, gunLeft, zoneBlock, type CampaignState, type City } from '../game/campaign';
 import { GH, GW, MAP_H, MAP_W, buildCityPlan, type CityPlan } from '../game/citymap';
 import { createOutskirts } from './cityMapOutskirts';
 import { createPsxDitherPass } from '../render/psxDither';
@@ -122,6 +123,8 @@ export function CityMap3D({
           hive={z.id === city.hiveId}
           tier={z.tier}
           note={sides[z.id] === 'contested' ? `ถูกตีกลับ · เหลือ ${camp.zones[z.id].deadline} ตา` : z.hazard && sides[z.id] !== 'friend' ? HAZARDS[z.hazard].th : ''}
+          gun={sides[z.id] === 'enemy' ? gunLeft(city, camp, z.id) : null}
+          optic={optic}
           on={sel === z.id}
           onClick={() => onSelect(z.id)}
         />
@@ -605,6 +608,8 @@ function Pin({
   hive,
   tier,
   note,
+  gun,
+  optic,
   on,
   onClick,
 }: {
@@ -615,6 +620,9 @@ function Pin({
   hive: boolean;
   tier: number;
   note: string;
+  /** the named gun lying in this district, as a dark silhouette */
+  gun: string | null;
+  optic: OpticMode;
   on: boolean;
   onClick: () => void;
 }) {
@@ -633,6 +641,11 @@ function Pin({
         {note && (
           <span className="font-mono text-[10.5px] tracking-[0.08em] leading-tight whitespace-nowrap px-1" style={{ color: side === 'contested' ? HOSTILE : 'rgba(255,255,255,0.8)', textShadow: '0 1px 3px #000' }}>
             {note}
+          </span>
+        )}
+        {gun && (
+          <span className="gun-shade gun-pin">
+            <WeaponCardSvg weaponId={gun} optic={optic} className="w-[66px] h-[22px]" />
           </span>
         )}
         <svg width="44" height="40" viewBox="-22 -22 44 40" className="mt-1 overflow-visible">

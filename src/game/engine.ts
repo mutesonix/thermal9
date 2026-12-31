@@ -1,6 +1,9 @@
 import { touchActiveSlot } from './slots';
+import { THROW_RELEASE, THROW_ROLL, THROW_TOTAL, throwFlight } from './throwTiming';
 import {
   AIRDROP_WEIGHTS,
+  type WeaponDef,
+  attachmentPartsValue,
   attachmentSellValue,
   ATTACHMENTS,
   ATTACHMENT_BY_ID,
@@ -61,6 +64,7 @@ import {
   type TurretId,
 } from '../config/fob';
 import { LITE_RENDER } from './device';
+import { CoverGrid } from './cover';
 import { BIG_NAV_R, CAR_NAV_R, NavField, NavGrid, bodyFits, buildCarNav, pushOutOfBoxes, type Alley } from './nav';
 import { SoundEngine } from './audio';
 import {
@@ -82,6 +86,7 @@ import {
   WEAPON_TIERS,
 } from './meta';
 import {
+  findTwin,
   computeArmorFactor,
   computeEffectiveWeaponStats,
   computeHitChancePct,
@@ -101,21 +106,22 @@ import {
   sideOpSalvage,
   markBlackSiteUsed,
   SIDE_OP_ARENA,
-  SIDE_OP_ORDER,
+  ALL_SIDE_OPS,
+  isAlley,
   type SideOpId,
   type SideOpResult,
   type SideOpView,
 } from './sideops';
 import { mission0LayoutVersion } from './mission0Layout';
-import { buildArena, clampToWalk, navPath, pointAlong, segmentClear, type ArenaLayout } from './arena';
+import { MAP_THEMES, buildArena, clampToWalk, navPath, pointAlong, segmentClear, type ArenaLayout } from './arena';
 import {
   CAMPAIGN_RULES,
   MISSIONS,
+  MISSION_FAIL,
   HAZARDS,
   beginOp,
   campaignSquadBonus,
   campaignBaseEffects,
-  campaignWeaponWave,
   checkpointOp,
   SAK_CALLSIGN,
   fixSquadNames,
@@ -124,8 +130,12 @@ import {
   getCampaign,
   getCity,
   markFallen,
+  missionXp,
+  noteCondition,
   recordMission,
+  noteHome,
   recordMissionFailed,
+  hiveHorde,
   missionDue,
   nextMissionWave,
   noteCampaignDay,
@@ -135,6 +145,26 @@ import {
   type ZoneMission,
 } from './campaign';
 import { randomSoldierName, shortName } from './names';
+import { CONDITION_RULES, cardTier, conditionBonus, frenzied, rollConditions, squadXpCard, supplyCard, type ConditionId, type MissionConditions } from './conditions';
+import {
+  COLD,
+  DISTRICTS,
+  DISTRICT_RULES,
+  DRUMS,
+  FRONT_SIDE_PCT,
+  NARROW,
+  SHORT_TH,
+  dayBoss,
+  forecastKey,
+  frontShare,
+  placeDrums,
+  rollForecast,
+  signatureStrength,
+  type DayForecast,
+  type DistrictRule,
+  type FuelDrum,
+  type HordeTheme,
+} from './districts';
 import {
   HIVE_PHASE_LABEL_TH,
   nestBossTag,
@@ -142,12 +172,16 @@ import {
   type HiveBossView,
 } from './bossStory';
 import { markSeen } from './story';
+import { FINDS, SEARCH_RULES, foundText, nothingFound, openFind, placeFinds, type SearchSpot, type SearchState } from './search';
+import { GUN_LORE, GUN_RULES, SAK_GUN, districtGun, gunGroup, noteHolder, noteKill, oneOfAKind, ownsGun, recoverGun, withoutFallen, type GunReveal } from './guns';
 import {
   MISSION0_EXTRACT_SECONDS,
   MISSION0_INTERSECTION_ALONG,
   MISSION0_STAGE_OBJECTIVE,
   MISSION0_WAVES,
   MISSION0_CRASH,
+  MISSION0_AIM_RANGE,
+  type Mission0Drill,
   mission0BurningSpots,
   mission0SandbagBlocks,
   pushOutOfMission0Obstacles,
@@ -167,6 +201,7 @@ import type {
   TurretEntity,
   ProjectileEntity,
   PromotionModalState,
+  RewardPick,
   WaveDebrief,
   ThermalEvent,
   UISnapshot,
@@ -197,16 +232,37 @@ function turnToward(from: number, to: number, maxStep: number) {
 export type GrenadeType = 'frag' | 'flash' | 'stun' | 'flare' | 'molotov';
 
 /** Hand-thrown ordnance (from the nearest operator to the designated point) */
-export const GRENADES: Record<GrenadeType, { name: string; th: string; cost: number; radius: number; fuse: number; maxRange: number }> = {
-  frag: { name: 'M67 FRAG', th: 'ระเบิดสังหาร', cost: 45, radius: 6, fuse: 1.4, maxRange: 38 },
-  flash: { name: 'M84 FLASHBANG', th: 'ระเบิดแสง', cost: 35, radius: 8, fuse: 1.2, maxRange: 38 },
-  stun: { name: 'CONCUSSION', th: 'ระเบิดสั่นสะเทือน', cost: 35, radius: 9, fuse: 1.3, maxRange: 38 },
+export const GRENADES: Record<GrenadeType, { name: string; th: string; cost: number; radius: number; maxRange: number }> = {
+  frag: { name: 'M67 FRAG', th: 'ระเบิดสังหาร', cost: 45, radius: 6, maxRange: 38 },
+  flash: { name: 'M84 FLASHBANG', th: 'ระเบิดแสง', cost: 35, radius: 8, maxRange: 38 },
+  stun: { name: 'CONCUSSION', th: 'ระเบิดสั่นสะเทือน', cost: 35, radius: 9, maxRange: 38 },
   // round 23 (Tawan): a red hand flare lights the ground around it; troops see and hit everything inside
   // round 25 (Tawan): fired from a flare pistol, climbs, then hangs under a parachute and drifts down
-  flare: { name: 'RED PARA FLARE', th: 'พลุร่มแดง', cost: 20, radius: 15, fuse: 0, maxRange: 70 },
+  flare: { name: 'RED PARA FLARE', th: 'พลุร่มแดง', cost: 20, radius: 15, maxRange: 70 },
   // round 26 (Tawan): bottle of fuel, splashes a burning pool that sets anything walking through alight
-  molotov: { name: 'MOLOTOV', th: 'ระเบิดขวด', cost: 30, radius: 4.2, fuse: 1.1, maxRange: 30 },
+  molotov: { name: 'MOLOTOV', th: 'ระเบิดขวด', cost: 30, radius: 4.2, maxRange: 30 },
 };
+
+/** a grenade on its way: `hold` seconds left in the thrower's hand, then `flight` through the air, goes off at timer 0 */
+export interface ThrownNade {
+  id: number;
+  type: GrenadeType;
+  /** where it goes off */
+  x: number;
+  z: number;
+  throwerId: number | null;
+  hold: number;
+  /** counts down from `fuse` once it has left the hand */
+  timer: number;
+  fuse: number;
+  flight: number;
+  /** where the thrower stood */
+  sx: number;
+  sz: number;
+}
+
+/** Sgt. Sak covers the whole street in Mission 0 (m) */
+const MISSION0_THROW_RANGE = 60;
 
 /** a patch of burning ground (molotov pool, napalm strip, a burning body) */
 export interface FireZone {
@@ -265,6 +321,16 @@ export interface SaveData {
   grenades?: Record<GrenadeType, number>;
   turrets?: TurretEntity[];
   mines?: MineEntity[];
+  /** the next day as shown in the break (districts.ts) */
+  forecast?: DayForecast;
+  /** narrow district: who stands on the wall, longest-serving first */
+  wall?: number[];
+  /** a mission's reward cards still waiting for a choice */
+  missionReward?: RewardPick;
+  /** endless: what the mission conditions are rolled from (conditions.ts) */
+  runSeed?: number;
+  sideOpsRun?: number;
+  lastCondition?: ConditionId | null;
 }
 
 export interface SaveSummary {
@@ -293,6 +359,12 @@ export const PLAYER_OPTICS: readonly OpticMode[] = ['whot', 'bhot'];
 
 /** how far from the centre line infected walk on the main avenue (bodies and the way-to-the-wire field agree on it) */
 const LANE_HALF_W = WAVE_CONFIG.CORRIDOR_HALF_W - 1.5;
+/** thermal core life on a BLACKOUT night (s); a blacked-out district eats it faster */
+const BLACKOUT_SECONDS = 38;
+const BLACKOUT_DISTRICT_SECONDS = 24;
+
+/** a building's footprint as a line-of-sight blocker (half sizes, turned by cos/sin) */
+type SightWall = { x: number; z: number; hw: number; hd: number; cos: number; sin: number };
 
 export class GameEngine {
   public optic: OpticMode = 'whot';
@@ -372,9 +444,10 @@ export class GameEngine {
   public spawnQueue: { type: EnemyTypeId; delay: number; vanguard?: boolean }[] = [];
   public spawnElapsed = 0;
 
-  public pendingAirdrop: { isMajorBoss: boolean; choices: AirdropChoice[] } | null = null;
+  public pendingAirdrop: RewardPick | null = null;
   public pendingPromotionModal: PromotionModalState | null = null;
-  private promotionQueue: PromotionModalState[] = [];
+  /** soldiers (ids) whose class / perk pick opens by itself next; what they pick is worked out from the soldier (nextPick) */
+  private promotionQueue: number[] = [];
   /** shown when a wave is cleared; level-ups found during combat wait behind it */
   public pendingDebrief: WaveDebrief | null = null;
   private waveClearing = false;
@@ -384,6 +457,8 @@ export class GameEngine {
   public agcWhiteoutPulse = 0;
 
   // ---- side ops (see sideops.ts)
+  /** answers the finds by itself (headless checks): the soldier who opens it, or null to walk on */
+  public autoSearch: ((spot: SearchSpot) => number | null) | null = null;
   public sideOp: {
     id: SideOpId;
     timeLeft: number | null;
@@ -404,7 +479,21 @@ export class GameEngine {
     /** medkits the team may still use, and whether a medic's STABILIZE is spent */
     kitsLeft: number;
     stabilized: boolean;
+    /** what is different tonight (conditions.ts): the forced one first, then the one the player added */
+    conditions: ConditionId[];
+    /** ammo: magazines the team has left (null = draws from the FOB's stock) */
+    mags: number | null;
+    /** hunted: the Juggernaut behind the team is still to come */
+    hunterDue: boolean;
+    /** Salvage from kills so far (the conditions' bonus is paid on it) */
+    earned: number;
+    /** alleys: finds to search, and how far the team goes (search.ts) */
+    search: SearchState | null;
   } | null = null;
+  /** endless: what the conditions are rolled from, side ops started this run, the last forced condition */
+  private runSeed = (Math.random() * 2 ** 31) >>> 0;
+  private sideOpsRun = 0;
+  private lastCondition: ConditionId | null = null;
   public salvageRunsLeft: number = SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
   public sideOpUsedThisBreak = false;
   /** OPERATION RECLAIM: the campaign op being fought (null = endless mode). Map generators read mapSeed/archetype. */
@@ -414,6 +503,136 @@ export class GameEngine {
   private campaignWonPending = false;
   public lastSideOpResult: SideOpResult | null = null;
   private reserveOps: OperatorEntity[] = [];
+
+  // ---- district rules, signature infected and the next-day forecast (districts.ts)
+  private forecast: DayForecast | null = null;
+  /** narrow district: the soldiers picked for the wall, longest-serving first */
+  private wallIds: number[] = [];
+  /** fuel drums standing on the avenue today */
+  public drums: FuelDrum[] = [];
+  /** what the district did today, for the day report */
+  private dayLog = { signature: 0, drums: 0, drumKills: 0, drumFob: 0, horde: 1, wall: 0 };
+
+  /** the rule the district forces on this fight (none on side ops) */
+  public districtRule(): DistrictRule | null {
+    return this.sideOp || this.mission0 ? null : (this.campaign?.rule ?? null);
+  }
+
+  /** how far to the side this body may stand on the avenue */
+  private bodyHalfW(e: EnemyEntity) {
+    const lane = this.laneHalfW();
+    return Math.min(lane - 0.05, lane + 1 - e.radius);
+  }
+
+  /** half width of the lane the infected keep to on the avenue */
+  private laneHalfW() {
+    return this.districtRule() === 'narrow' ? NARROW.LANE_HALF_W : LANE_HALF_W;
+  }
+
+  /** what the next day (or the one being fought) brings; rolled once and saved */
+  public dayForecast(): DayForecast {
+    if (this.forecast?.key !== forecastKey(this.wave, this.campaign)) this.forecast = rollForecast(this.wave, this.campaign);
+    return this.forecast!;
+  }
+
+  /** how many soldiers may man the wall today (null = everyone) */
+  public wallCap(): number | null {
+    return this.districtRule() === 'narrow' ? NARROW.defenders(this.campaign!.tier) : null;
+  }
+
+  /** settle who is on the wall: the player's picks who can fight, topped up with the best suited of the rest */
+  private syncWall() {
+    const cap = this.wallCap();
+    if (cap === null) {
+      for (const o of this.operators) o.resting = false;
+      return;
+    }
+    const fit = (o: OperatorEntity) => !!o.weapon && !o.wounded;
+    const suited = (o: OperatorEntity) => {
+      const cat = o.weapon ? WEAPON_BY_ID[o.weapon.baseId]?.category : null;
+      return (cat === 'SHOTGUN' || cat === 'SMG' ? 4 : cat === 'HANDGUN' ? -4 : 0) + o.level;
+    };
+    this.wallIds = this.wallIds.filter((id) => this.operators.some((o) => o.id === id && fit(o))).slice(-cap);
+    const rest = this.operators.filter((o) => fit(o) && !this.wallIds.includes(o.id)).sort((a, b) => suited(b) - suited(a));
+    while (this.wallIds.length < cap && rest.length) this.wallIds.push(rest.shift()!.id);
+    for (const o of this.operators) o.resting = !this.wallIds.includes(o.id);
+  }
+
+  /** narrow district, in the break: send this soldier to the wall; the one longest there goes to rest */
+  public postToWall(opId: number) {
+    const op = this.operators.find((o) => o.id === opId);
+    if (this.phase !== 'PREP' || this.wallCap() === null || !op?.resting) return;
+    if (op.wounded || !op.weapon) {
+      this.showRadio(`${shortName(op.callsign)} ${op.wounded ? 'บาดเจ็บ ขึ้นป้อมไม่ได้' : 'ไม่มีปืน ขึ้นป้อมไม่ได้'}`);
+      return;
+    }
+    this.wallIds.push(opId);
+    this.repositionOperators();
+    SoundEngine.playClick(720);
+    this.saveGame('auto');
+    this.notifyUI(true);
+  }
+
+  /** how much of the usual horde the narrow street lets through, for the soldiers on the wall now */
+  public narrowHorde() {
+    return NARROW.hordeMult(this.operators.filter((o) => !o.resting && !o.wounded && o.weapon).length, this.wave);
+  }
+
+  /** the day's drums stand from the break before it */
+  private resetDrums() {
+    this.drums = this.districtRule() === 'drums' ? placeDrums(this.campaign!.mapSeed + this.wave * 977, (x, z) => this.nav.blocked(x, z)) : [];
+  }
+
+  /** set one off: it wrecks the horde around it, its neighbours, and the wall if that is close */
+  private blowDrum(d: FuelDrum) {
+    const i = this.drums.indexOf(d);
+    if (i < 0) return;
+    this.drums.splice(i, 1);
+    this.dayLog.drums++;
+    SoundEngine.playExplosion(true);
+    this.agcWhiteoutPulse = Math.min(1, this.agcWhiteoutPulse + 0.5);
+    this.thermalEvents.push({ type: 'explosion', x: d.x, y: 0.4, z: d.z, radius: DRUMS.RADIUS, heavy: true, variant: 'he' });
+    this.thermalEvents.push({ type: 'crater', x: d.x, y: 0.03, z: d.z, radius: 1.9 });
+    const before = this.kills;
+    this.applyExplosiveDamage(d.x, d.z, DRUMS.RADIUS * 0.7, DRUMS.RADIUS, DRUMS.DAMAGE * WAVE_CONFIG.hpMult(this.wave), DRUMS.PEN);
+    this.dayLog.drumKills += this.kills - before;
+    this.addFire(d.x, d.z, 3.4, 9, MOLOTOV_DPS, 'molotov');
+    for (const o of this.drums) if (o.fuse === null && Math.hypot(o.x - d.x, o.z - d.z) < DRUMS.RADIUS) o.fuse = 0.25;
+    const reach = 1 - -d.z / DRUMS.FOB_REACH;
+    if (reach > 0) {
+      const dmg = Math.round(DRUMS.FOB_DMG * reach);
+      this.dayLog.drumFob += dmg;
+      this.baseHp = Math.max(0, this.baseHp - dmg);
+      this.showRadio(`ถังเชื้อเพลิงระเบิดใกล้กำแพง ฐานเสียหาย ${dmg}`);
+      if (this.baseHp <= 0) this.triggerGameOver();
+    }
+  }
+
+  private updateDrums(dt: number) {
+    for (const d of [...this.drums]) {
+      if (this.phase === 'GAMEOVER') return;
+      if (d.fuse !== null) {
+        d.fuse -= dt;
+        if (d.fuse <= 0) this.blowDrum(d);
+      } else if (this.fires.some((f) => Math.hypot(f.x - d.x, f.z - d.z) < f.r + 0.6)) d.fuse = 0.6;
+    }
+  }
+
+  /** an explosion at (x, z) sets off the drums in reach */
+  private cookDrums(x: number, z: number, r: number) {
+    for (const d of this.drums) if (d.fuse === null && Math.hypot(d.x - x, d.z - z) < r + 0.5) d.fuse = 0.2;
+  }
+
+  /** the drum the player points at */
+  private markedDrum(): FuelDrum | null {
+    if (!this.laserActive || this.phase !== 'COMBAT') return null;
+    return this.drums.find((d) => Math.hypot(d.x - this.laserWorldX, d.z - this.laserWorldZ) <= DRUMS.AIM_M) ?? null;
+  }
+
+  /** a cold infected nobody has spotted yet: on thermal it is the colour of the road */
+  private unseenCold(e: EnemyEntity, dist: number) {
+    return e.type === 'COLD' && !e.revealed && dist > (this.optic === 'nvg' || this.optic === 'cctv' ? COLD.SEE_LIGHT : COLD.SEE_THERMAL);
+  }
   private hpWaveBonus = 0;
 
   // ---- Mission 0 tutorial (see mission0.ts)
@@ -429,6 +648,9 @@ export class GameEngine {
     pendingBeat: string | null;
     waveNum: number;
     copOpId: number | null;
+    /** the lesson on screen (the fight waits for the player), and the ones already done */
+    drill: Mission0Drill | null;
+    drilled: Mission0Drill[];
     /** seconds into the extraction cutscene (Hive tentacles take Dao, the Huey goes down); null before it */
     crashT: number | null;
   } | null = null;
@@ -505,6 +727,23 @@ export class GameEngine {
     };
   }
 
+  /** one-of-a-kind guns that just came in, shown full screen one after the other (guns.ts) */
+  private gunReveals: GunReveal[] = [];
+  /** does the squad (at the FOB or out on an op) have this gun */
+  public ownsGun(id: string) {
+    return ownsGun({ operators: [...this.operators, ...this.reserveOps], inventoryWeapons: this.inventoryWeapons }, id);
+  }
+  /** may this gun still turn up: ordinary ones always, the others only while the squad has none */
+  private gunFree = (id: string) => !oneOfAKind(id) || !this.ownsGun(id);
+  private gainGun(w: WeaponInstance, from: string) {
+    this.inventoryWeapons.push(w);
+    if (oneOfAKind(w.baseId)) this.gunReveals.push({ id: w.baseId, from });
+  }
+  public dismissGunReveal() {
+    this.gunReveals.shift();
+    this.notifyUI(true);
+  }
+
   public createAttachment(baseId: string) {
     return {
       uid: this.nextUid('A'),
@@ -561,6 +800,9 @@ export class GameEngine {
     this.spawnQueue = [];
     this.spawnElapsed = 0;
     this.pendingAirdrop = null;
+    this.runSeed = (Math.random() * 2 ** 31) >>> 0;
+    this.sideOpsRun = 0;
+    this.lastCondition = null;
     this.pendingPromotionModal = null;
     this.promotionQueue = [];
     this.pendingDebrief = null;
@@ -571,6 +813,9 @@ export class GameEngine {
     // Round 12: everyone deploys with a sidearm only; rifles are bought or looted
     this.operators = [];
     this.reserveOps = [];
+    this.forecast = null;
+    this.wallIds = [];
+    this.drums = [];
     this.addSoldier(0, 'G19', 101);
     this.addSoldier(1, 'M9A4', 202);
     this.addSoldier(2, 'G19', 303);
@@ -600,7 +845,10 @@ export class GameEngine {
     this.repositionOperators();
 
     // Small starter kit in storage + every permanently recovered (vault) weapon is re-issued
-    this.inventoryWeapons = getMeta().vault.map((v) => ({ ...this.createWeapon(v.baseId, 1), tier: v.tier, vaultUid: v.uid }));
+    this.gunReveals = [];
+    this.inventoryWeapons = getMeta()
+      .vault.filter((v, i, all) => !oneOfAKind(v.baseId) || all.every((o, j) => o.baseId !== v.baseId || o.tier < v.tier || (o.tier === v.tier && j >= i))) // the best of each
+      .map((v) => ({ ...this.createWeapon(v.baseId, 1), tier: v.tier, vaultUid: v.uid }));
     this.inventoryAttachments = [this.createAttachment('peq15')];
 
     this.showRadio('Corridor-B fortified (130m). Squad standing by.');
@@ -656,21 +904,33 @@ export class GameEngine {
   }
 
   public repositionOperators() {
-    const count = this.operators.length;
     if (this.sideOp) {
+      const team = this.operators.length;
       // dropped straight into formation on the op's own map
       this.operators.forEach((op, idx) => {
-        const p = this.sideOpSlot(idx, count);
+        const p = this.sideOpSlot(idx, team);
         op.x = p.x;
         op.z = p.z;
         op.yaw = Math.PI;
         op.moveSpeed = 0;
         op.noFire = false;
+        op.resting = false;
       });
       return;
     }
-    const m2Op = this.operators.find((o) => o.weapon?.baseId === 'M2');
-    const others = this.operators.filter((o) => o !== m2Op);
+    this.syncWall();
+    const wall = this.operators.filter((o) => !o.resting);
+    const count = wall.length;
+    // the rest of a narrow district's squad waits in the yard behind the wall
+    this.operators
+      .filter((o) => o.resting)
+      .forEach((op, i) => {
+        op.x = (i % 2 ? 1 : -1) * (2.2 + Math.floor(i / 2) * 1.9);
+        op.z = 8.2 + (i % 3) * 0.7;
+        op.yaw = Math.PI + (i % 2 ? 0.7 : -0.7);
+      });
+    const m2Op = wall.find((o) => o.weapon?.baseId === 'M2');
+    const others = wall.filter((o) => o !== m2Op);
 
     if (m2Op) {
       m2Op.x = 0;
@@ -694,13 +954,13 @@ export class GameEngine {
     } else {
       const startX = -span / 2;
       const step = span / (count + 1);
-      this.operators.forEach((op, idx) => {
+      wall.forEach((op, idx) => {
         op.x = startX + step * (idx + 1);
         op.z = WAVE_CONFIG.OPERATOR_Z;
       });
     }
     // nobody stands inside a turret: step aside to the nearer edge, towards the middle when it is a tie
-    for (const op of this.operators) {
+    for (const op of wall) {
       const t = this.turrets.find((x) => Math.abs(op.x - x.x) < TURRET_CLEAR);
       if (!t) continue;
       const dx = op.x - t.x;
@@ -824,6 +1084,8 @@ export class GameEngine {
   // ---------------------------------------------------------------- round 28: horde navigation
   /** scenery footprints baked by the renderer once the GLB world is in (empty = nothing to avoid) */
   public readonly nav = new NavGrid();
+  /** the FOB map's scenery that stops rounds (filled by the renderer, empty headless) */
+  public readonly cover = new CoverGrid();
   /** side alleys the horde pours out of (main map) */
   public alleys: Alley[] = [];
 
@@ -832,6 +1094,22 @@ export class GameEngine {
     for (const q of quads) this.nav.stampQuad(q, 0.45);
     this.alleys = alleys;
     this.wireField = this.nav.active ? this.buildWireField() : null;
+  }
+
+  /** nobody on the wall (soldier with a gun, turret) has a line of fire to this body */
+  private outOfFire(e: { x: number; z: number }) {
+    let guns = 0;
+    for (const o of this.operators) {
+      if (!o.weapon || o.resting || (o.wounded && !this.sideOp)) continue;
+      if (!this.sightBlocked(o.x, o.z, e.x, e.z)) return false;
+      guns++;
+    }
+    if (!this.sideOp)
+      for (const t of this.turrets) {
+        if (!this.sightBlocked(t.x, t.z, e.x, e.z)) return false;
+        guns++;
+      }
+    return guns > 0;
   }
 
   /** main map: walking distance to the wire round all the scenery (null until the GLB world is in) */
@@ -843,7 +1121,7 @@ export class GameEngine {
     f.setOpen((x, z) => z < -3.5 && !nav.blocked(x, z));
     // the avenue first, as if the alleys were walled off (contacts on it are held inside the corridor),
     // then on into the alleys, so everyone in there is led out to the avenue
-    const hw = LANE_HALF_W;
+    const hw = this.laneHalfW();
     const goals: number[] = [];
     const avenue: number[] = [];
     for (let i = 0; i < f.open.length; i++) {
@@ -865,6 +1143,8 @@ export class GameEngine {
   // ---- what the drone sees on a side op. The renderer posts its real camera every frame; before the first
   // post (and headless) the default framing over the team is assumed.
   private droneView: { m: ArrayLike<number>; x: number; y: number; z: number } | null = null;
+  /** side ops: what a soldier can neither see nor shoot through (turned footprints; see `sightBlocked`) */
+  private sightWalls: SightWall[] = [];
   private tallBlocks: { x0: number; x1: number; z0: number; z1: number; h: number }[] = [];
 
   /** view-projection matrix (column-major) and position of the camera */
@@ -923,6 +1203,53 @@ export class GameEngine {
       if (t0 < t1) return false;
     }
     return true;
+  }
+
+  /** where along (x0,z0)-(x1,z1) a side op's buildings, walls, containers or sheds first cut the line (0..1), or null */
+  private wallHit(x0: number, z0: number, x1: number, z1: number): number | null {
+    let first: number | null = null;
+    for (const b of this.sightWalls) {
+      const ax = x0 - b.x;
+      const az = z0 - b.z;
+      const px = ax * b.cos - az * b.sin;
+      const pz = ax * b.sin + az * b.cos;
+      if (Math.abs(px) < b.hw && Math.abs(pz) < b.hd) continue; // standing in it (soldiers do not collide with props)
+      const ex = x1 - x0;
+      const ez = z1 - z0;
+      const dx = ex * b.cos - ez * b.sin;
+      const dz = ex * b.sin + ez * b.cos;
+      let t0 = 0;
+      let t1 = 1;
+      if (Math.abs(dx) < 1e-9) {
+        if (Math.abs(px) >= b.hw) continue;
+      } else {
+        const u = (-b.hw - px) / dx;
+        const v = (b.hw - px) / dx;
+        t0 = Math.max(t0, Math.min(u, v));
+        t1 = Math.min(t1, Math.max(u, v));
+      }
+      if (Math.abs(dz) < 1e-9) {
+        if (Math.abs(pz) >= b.hd) continue;
+      } else {
+        const u = (-b.hd - pz) / dz;
+        const v = (b.hd - pz) / dz;
+        t0 = Math.max(t0, Math.min(u, v));
+        t1 = Math.min(t1, Math.max(u, v));
+      }
+      if (t0 < t1 && (first === null || t0 < first)) first = t0;
+    }
+    return first;
+  }
+
+  /** where scenery first stops a round on this line (0..1), or null: side-op footprints, or the FOB map's cover */
+  private roundStop(x0: number, z0: number, x1: number, z1: number) {
+    if (this.mission0) return null;
+    return this.sideOp ? this.wallHit(x0, z0, x1, z1) : this.cover.hit(x0, z0, x1, z1);
+  }
+
+  /** something big stands between these two (whoever is at arm's length can always be shot) */
+  private sightBlocked(x0: number, z0: number, x1: number, z1: number) {
+    return Math.hypot(x1 - x0, z1 - z0) >= 4 && this.roundStop(x0, z0, x1, z1) !== null;
   }
 
   private navGridFor(e: EnemyEntity) {
@@ -1177,6 +1504,11 @@ export class GameEngine {
   public armSupport(type: 'mortar' | 'a10' | 'napalm') {
     SoundEngine.init();
     if (this.cooldowns[type] > 0) return;
+    if (this.districtRule() === 'civilians') {
+      this.showRadio('มีคนติดอยู่ในบ้าน เขตนี้ห้ามใช้ครก นาปาล์ม และ A-10');
+      this.notifyUI(true);
+      return;
+    }
     if (type === 'napalm') {
       if (this.armedSupport !== 'napalm') {
         if (this.sideOp) {
@@ -1291,19 +1623,23 @@ export class GameEngine {
     this.notifyUI(true);
   }
 
-  /** grenades in the air (the renderer draws the burning molotov bottle along its arc) */
-  public pendingNades: { type: GrenadeType; x: number; z: number; timer: number; sx: number; sz: number; fuse: number }[] = [];
+  /** grenades in a hand or in the air, oldest first (drawn by render/fx/thrownNades.ts) */
+  public pendingNades: ThrownNade[] = [];
+  private nadeIdCounter = 1;
 
   private throwGrenade(type: GrenadeType, x: number, z: number) {
     if (this.grenades[type] <= 0) return;
-    const g = GRENADES[type];
+    // Mission 0: always Sgt. Sak, from his police car, even while he waits for Thana to get there (Tawan)
+    const sak = this.mission0 ? this.renderOperators().find((o) => o.callsign === SAK_CALLSIGN) : undefined;
+    const g = sak ? { ...GRENADES[type], maxRange: MISSION0_THROW_RANGE } : GRENADES[type];
     // round 19: a random soldier who is free (not reloading) and in throwing range does the throw,
     // falling back to the closest one; he plays the throw animation
-    const byDist = [...this.operators].sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
-    const free = byDist.filter((o) => o.reloading <= 0 && Math.hypot(o.x - x, o.z - z) <= g.maxRange);
-    const thrower = free.length ? free[Math.floor(Math.random() * free.length)] : byDist[0];
+    const byDist = this.operators.filter((o) => !o.resting).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+    const free = byDist.filter((o) => o.reloading <= 0 && !o.throwing && !o.treating && Math.hypot(o.x - x, o.z - z) <= g.maxRange);
+    const thrower = sak ?? (free.length ? free[Math.floor(Math.random() * free.length)] : byDist.find((o) => !o.throwing) ?? byDist[0]);
+    if (type === 'frag') this.mission0DrillDone('grenade');
     if (thrower) {
-      if (type !== 'flare') thrower.throwing = 1.6; // the flare is a pistol shot, not a throw
+      if (type !== 'flare') thrower.throwing = THROW_TOTAL; // the flare is a pistol shot, not a throw
       thrower.yaw = Math.atan2(x - thrower.x, z - thrower.z);
     }
     if (thrower && Math.hypot(thrower.x - x, thrower.z - z) > g.maxRange) {
@@ -1322,13 +1658,20 @@ export class GameEngine {
       if (this.flares.length >= 2) this.flares.shift(); // two up at once; a third replaces the oldest
       this.flares.push({ id: this.flareId++, x: sx, y: 1.5, z: sz, life: FLARE_BURN, sx, sz, tx: x, tz: z });
     } else {
-      this.pendingNades.push({ type, x, z, timer: g.fuse, sx: thrower?.x ?? x, sz: thrower?.z ?? z, fuse: g.fuse });
+      const flight = throwFlight(thrower ? Math.hypot(thrower.x - x, thrower.z - z) : 0);
+      const fuse = flight + (type === 'molotov' ? 0 : THROW_ROLL); // a bottle breaks where it lands
+      this.pendingNades.push({ id: this.nadeIdCounter++, type, x, z, throwerId: thrower?.id ?? null, hold: thrower ? THROW_RELEASE : 0, timer: fuse, fuse, flight, sx: thrower?.x ?? x, sz: thrower?.z ?? z });
     }
     this.armedSupport = null;
     this.notifyUI(true);
   }
 
   /** inside a burning flare's pool of light: the dark/optic handicap doesn't apply */
+  /** the ground burning flares light up right now */
+  public litPatches() {
+    return this.flares.filter((f) => FLARE_BURN - f.life >= FLARE_RISE * 0.8).map((f) => ({ x: f.x, z: f.z, r: flareRadius(f.y) }));
+  }
+
   public inFlare(e: { x: number; z: number }) {
     for (const f of this.flares) {
       if (FLARE_BURN - f.life < FLARE_RISE * 0.8) continue; // still climbing: the star isn't lit yet
@@ -1339,6 +1682,8 @@ export class GameEngine {
 
   private updateGrenades(dt: number) {
     const sk = this.skillStats();
+    // the squad's own throws run in updateOperators; Sak can also throw while he still waits at the roadblock
+    for (const o of this.m0Standby) if (o.throwing) o.throwing = Math.max(0, o.throwing - dt);
     for (let i = this.flares.length - 1; i >= 0; i--) {
       const f = this.flares[i];
       f.life -= dt;
@@ -1364,6 +1709,19 @@ export class GameEngine {
     }
     for (let i = this.pendingNades.length - 1; i >= 0; i--) {
       const n = this.pendingNades[i];
+      if (n.hold > 0) {
+        // still in the hand: it goes with the soldier, and back in the locker if he falls before he lets go
+        const by = this.renderOperators().find((o) => o.id === n.throwerId);
+        if (!by) {
+          this.grenades[n.type]++;
+          this.pendingNades.splice(i, 1);
+          continue;
+        }
+        n.sx = by.x;
+        n.sz = by.z;
+        n.hold = Math.max(0, n.hold - dt);
+        continue;
+      }
       n.timer -= dt;
       if (n.timer > 0) continue;
       this.pendingNades.splice(i, 1);
@@ -1380,6 +1738,7 @@ export class GameEngine {
         this.thermalEvents.push({ type: 'explosion', x: n.x, y: 0.2, z: n.z, radius: r * 0.7, heavy: false });
         this.thermalEvents.push({ type: 'crater', x: n.x, y: 0.03, z: n.z, radius: 1.1 });
         this.applyExplosiveDamage(n.x, n.z, r * 0.55, r, 210 * sk.fragDmgMult, 25);
+        this.cookDrums(n.x, n.z, r * 0.55);
       } else if (n.type === 'flash') {
         // blinding flash: bright AGC whiteout, everything in radius frozen & unable to attack
         this.agcWhiteoutPulse = Math.min(1, this.agcWhiteoutPulse + 0.8);
@@ -1425,6 +1784,7 @@ export class GameEngine {
     }
     for (let j = this.enemies.length - 1; j >= 0; j--) {
       const e = this.enemies[j];
+      if (!e) continue; // a chained blast already took it
       let dps = 0;
       for (const f of this.fires) {
         if (Math.hypot(e.x - f.x, e.z - f.z) > f.r + e.radius * 0.5) continue;
@@ -1499,6 +1859,7 @@ export class GameEngine {
       // the splash itself scorches whatever it lands on
       for (let j = this.enemies.length - 1; j >= 0; j--) {
         const e = this.enemies[j];
+        if (!e) continue; // a chained blast already took it
         if (Math.hypot(e.x - d.x, e.z - d.z) <= N.patchRadius + e.radius) this.damageEnemy(e, 60 * (e.isBoss ? 0.5 : 1), null, false, 0, 0);
       }
     }
@@ -1573,30 +1934,30 @@ export class GameEngine {
 
     const w = this.wave;
     const baseCount = WAVE_CONFIG.baseEnemyCount(w);
-    // Special nights: from wave 3, not on boss waves
+    // weather, theme and the side they come from were rolled in the break (the forecast card shows them)
+    const day = this.dayForecast();
+    const rule = this.districtRule();
+    this.repositionOperators();
+    this.dayLog = { signature: 0, drums: 0, drumKills: 0, drumFob: 0, horde: 1, wall: this.operators.filter((o) => !o.resting && !o.wounded && o.weapon).length };
+    if (rule === 'drums' && !this.drums.length) this.resetDrums();
     this.thermalBattery = 100;
-    this.night = 'CLEAR';
-    if (w >= 3 && w % 5 !== 0 && !(this.campaign && w === this.campaign.finalWave) && Math.random() < 0.45) {
-      // Tawan 2026-12-18: NVG / CCTV are not player picks any more; these nights force them for the wave
-      const pool: NightCondition[] = ['FOG', 'RAIN', 'BLACKOUT', ...(w >= 4 ? (['JAMMED'] as const) : [])];
-      this.night = pool[Math.floor(Math.random() * pool.length)];
-    }
+    this.night = day.night;
     if (this.night === 'JAMMED') {
       // the camera goes blind: hand the squad flares so they can light their own targets
       this.grenades.flare = Math.max(this.grenades.flare, 3);
       this.cooldowns.flare = 0;
     }
+    if (this.campaign?.signature === 'COLD') this.grenades.flare = Math.max(this.grenades.flare, 2); // to find the cold ones with
     const windowSec = WAVE_CONFIG.spawnWindow(w);
     let weights: Partial<Record<EnemyTypeId, number>> = WAVE_CONFIG.waveMixWeights(w);
     // round 19: themed waves for variety (not on boss waves): a runner stampede, an armoured column,
     // a brood night, or a plain massive shambler tide
     let count = baseCount;
-    let theme = '';
+    let theme: HordeTheme | string = '';
     let hpScale = 1;
     const forced = this.devTheme && this.devTheme !== 'AUTO' ? this.devTheme : null;
-    if (forced || (w >= 4 && w % 5 !== 0 && !(this.campaign && w === this.campaign.finalWave) && Math.random() < 0.38)) {
-      const pool = ['RUNNERS', 'ARMOR', 'TIDE', ...(w >= 7 ? ['BROOD'] : []), ...(w >= 8 ? ['SWARM'] : [])];
-      theme = forced ?? pool[Math.floor(Math.random() * pool.length)];
+    if (forced || day.theme) {
+      theme = forced ?? day.theme;
       if (theme === 'SWARM') {
         // round 28: the World War Z ant swarm, hundreds of weaker infected pouring from every alley at once
         weights = { SHAM: 1, RUN: 0.45 };
@@ -1618,8 +1979,14 @@ export class GameEngine {
     }
     if (this.campaign) {
       const bossMult = this.campaign.kind === 'capture' && w === this.campaign.finalWave ? this.campaign.bossCountMult ?? 1 : 1;
-      count = Math.max(4, Math.round(count * this.campaign.countMult * bossMult));
+      this.dayLog.horde = rule === 'narrow' ? this.narrowHorde() : rule ? DISTRICTS[this.campaign.archetype]?.horde ?? 1 : 1;
+      count = Math.max(4, Math.round(count * this.campaign.countMult * bossMult * this.dayLog.horde));
+      const hive = hiveHorde(this.campaign, w);
+      if (hive !== 1) count = Math.round(hive > 1 ? Math.max(count, Math.min(260, count * hive)) : count * hive); // 260 = the largest plain horde
     }
+    // the district's own infected: about 1 in 4 of the horde (the first district opens with a plain day)
+    const sig = this.campaign?.signature ?? null;
+    const sigShare = sig && w > 1 ? DISTRICTS[this.campaign!.archetype]?.share ?? 0 : 0;
     const mix = (Object.entries(weights) as [EnemyTypeId, number][]).filter(([, v]) => v > 0);
     const weightSum = mix.reduce((s, [, v]) => s + v, 0);
 
@@ -1638,6 +2005,7 @@ export class GameEngine {
           break;
         }
       }
+      if (sig && i >= vanguardCount && Math.random() < sigShare) type = sig;
       if (i < vanguardCount) {
         queue.push({ type: type === 'ARMR' || type === 'BOMB' ? 'SHAM' : type, delay: i * 0.18, vanguard: true });
       } else {
@@ -1653,9 +2021,9 @@ export class GameEngine {
     }
 
     // campaign: the last wave of a district is its nest boss
-    const nest = this.campaign && this.campaign.kind === 'capture' && w === this.campaign.finalWave ? this.campaign.boss : null;
-    const isMajorBoss = w % 10 === 0 || nest === 'major';
-    const isMiniBoss = !isMajorBoss && (w % 10 === 5 || nest === 'mini');
+    const boss = dayBoss(w, this.campaign);
+    const isMajorBoss = boss === 'major';
+    const isMiniBoss = boss === 'mini';
     if (isMiniBoss) {
       const jugCount = WAVE_CONFIG.juggernautCount(w);
       for (let j = 0; j < jugCount; j++) {
@@ -1699,10 +2067,12 @@ export class GameEngine {
     let alley: EnemyEntity['alley'];
     if (overrideX === undefined && overrideZ === undefined && !this.sideOp) {
       const big = type === 'JUG' || type === 'TYR';
-      const alleyShare = vanguard ? 0.65 : this.waveTheme === 'SWARM' ? 0.55 : 0.4;
-      if (!big && this.alleys.length && Math.random() < alleyShare) {
-        // favour alleys in the middle of the kill-zone, the far ones bring the stream in later anyway
-        const a = this.alleys[Math.floor(Math.random() * this.alleys.length)];
+      const from = frontShare(this.dayForecast().front, vanguard, this.districtRule());
+      if (!big && this.alleys.length && Math.random() < from.alleys) {
+        // mostly from the side the forecast named (either, when it has no alleys)
+        const named = from.side !== null && Math.random() < FRONT_SIDE_PCT ? this.alleys.filter((a) => a.side === from.side) : [];
+        const pool = named.length ? named : this.alleys;
+        const a = pool[Math.floor(Math.random() * pool.length)];
         overrideX = a.side * (a.outerX - Math.random() * 6);
         overrideZ = a.z + (Math.random() - 0.5) * 2 * a.halfW * 0.7;
         alley = { side: a.side, z: a.z, halfW: a.halfW };
@@ -1714,19 +2084,26 @@ export class GameEngine {
     const w = this.wave + this.hpWaveBonus;
     let hp = def.hp;
     if (type === 'JUG') {
-      hp = Math.round(def.hp * WAVE_CONFIG.juggernautHpMult(w) * (this.mission0 ? 0.25 : 1));
+      hp = Math.round(def.hp * WAVE_CONFIG.juggernautHpMult(w) * (this.mission0 ? 0.25 : this.campaign?.first && !this.sideOp ? CAMPAIGN_RULES.FIRST_BOSS_HP : 1));
     } else if (type === 'TYR') {
       hp = Math.round(def.hp * WAVE_CONFIG.tyrantHpMult(w));
     } else {
       hp = Math.max(1, Math.round(def.hp * WAVE_CONFIG.hpMult(w) * (this.sideOp ? 1 : this.waveHpScale)));
     }
 
+    // the district's own infected are weaker in early districts
+    const weak = !this.sideOp && type === this.campaign?.signature ? signatureStrength(w) : 1;
+    const thin = ENEMIES[type].partsGuaranteed && this.districtRule() === 'narrow' ? NARROW.bossHp(this.dayLog.wall, w) : 1;
+    hp = Math.max(1, Math.round(hp * weak * thin));
+    // a district rule thins the horde, so each one is worth more: the day pays about the same
+    const worth = !this.sideOp && this.districtRule() && !ENEMIES[type].partsGuaranteed ? Math.min(2.5, 1 / this.dayLog.horde) : 1;
+
     const laneX =
       overrideX !== undefined
         ? overrideX
         : type === 'JUG' || type === 'TYR'
         ? (Math.random() - 0.5) * 4
-        : (Math.random() - 0.5) * (WAVE_CONFIG.CORRIDOR_HALF_W * 1.72);
+        : (Math.random() - 0.5) * (this.laneHalfW() * 1.93);
     // Stream contacts right at the visible highway approach (62-74m) instead of invisible 125m off-screen
     const defaultSpawnZ = -(62 + Math.random() * 12);
     const startZ = overrideZ !== undefined ? overrideZ : defaultSpawnZ;
@@ -1741,7 +2118,7 @@ export class GameEngine {
       stridePhase: Math.random() * Math.PI * 2,
       hp,
       maxHp: hp,
-      armor: def.armor,
+      armor: Math.round(def.armor * weak),
       // round 19: the horde gets nastier, not just tougher: runners keep getting faster, the rest a little
       baseSpeed: def.speed * (isRunnerType(type) ? Math.min(1.45, 1 + 0.018 * (w - 1)) : type === 'JUG' || type === 'TYR' ? 1 : Math.min(1.2, 1 + 0.007 * (w - 1))),
       radius: def.radius,
@@ -1755,8 +2132,8 @@ export class GameEngine {
       vulnerabilityTimer: 0,
       hitFlinch: 0,
       footprintTimer: Math.random() * 0.8,
-      salvageReward: Math.max(1, Math.round(def.salvage * 0.6)), // round 19: money was too easy
-      xpReward: def.xp,
+      salvageReward: Math.max(1, Math.round(def.salvage * 0.6 * worth)), // round 19: money was too easy
+      xpReward: Math.round(def.xp * worth),
       isBoss: !!def.isBoss,
       isMiniBoss: !!def.isMiniBoss,
       alley,
@@ -1846,17 +2223,38 @@ export class GameEngine {
     }
     this.spawnEnemy(type, sp.x, sp.z);
     const e = this.enemies[this.enemies.length - 1];
-    if (type === 'JUG') {
-      const j = sideOpJuggernaut(this.wave);
-      e.hp = e.maxHp = Math.round(e.maxHp * j.hp);
-      e.armor = Math.round(e.armor * j.armor);
-      e.salvageReward = Math.round(e.salvageReward * Math.max(0.35, j.hp));
-    }
+    if (type === 'JUG') this.scaleOpJuggernaut(e);
+    if (type === 'RUN' && this.hasCondition('frenzy')) e.hp = e.maxHp = Math.max(1, Math.round(e.maxHp * CONDITION_RULES.FRENZY_HP));
     e.route = route;
     e.vx = 0;
     e.vz = 0;
     e.focusCiv = !!s.civ && !big && Math.random() < SIDE_OP_RULES.CIV_FOCUS_PCT;
     if (s.elapsed > 2 && rear && Math.random() < 0.12) this.showRadio('CONTACT REAR — THEY ARE BEHIND US!');
+    return true;
+  }
+
+  private scaleOpJuggernaut(e: EnemyEntity) {
+    const j = sideOpJuggernaut(this.wave);
+    e.hp = e.maxHp = Math.round(e.maxHp * j.hp);
+    e.armor = Math.round(e.armor * j.armor);
+    e.salvageReward = Math.round(e.salvageReward * Math.max(0.35, j.hp));
+  }
+
+  /** ถูกล่า: a Juggernaut picks up the team's trail and keeps up with it (false = nowhere out of sight yet) */
+  private spawnHunter(): boolean {
+    const unseen = (p: { x: number; z: number }) => this.nearestTeamDist(p.x, p.z) > 11 && !this.onCamera(p.x, p.z);
+    const spot = this.unseenGround('behind', unseen, true);
+    if (!spot) return false;
+    this.spawnEnemy('JUG', spot.x, spot.z);
+    const e = this.enemies[this.enemies.length - 1];
+    this.scaleOpJuggernaut(e);
+    e.hunter = true;
+    e.baseSpeed = CONDITION_RULES.HUNTER_SPEED;
+    e.route = [];
+    e.vx = 0;
+    e.vz = 0;
+    e.focusCiv = false;
+    this.showRadio('JUGGERNAUT ON OUR TRAIL — KILL IT OR KEEP MOVING!');
     return true;
   }
 
@@ -1891,7 +2289,12 @@ export class GameEngine {
     const s = this.sideOp!;
     const L = s.arena;
     const a = pointAlong(L.route, s.progress + lead);
-    if (s.id === 'salvage') {
+    if (s.search?.stage === 'hold') {
+      // round the front of the house, facing out
+      const ang = Math.PI * (0.5 + (idx + 0.5) / Math.max(1, count));
+      return clampToWalk(L.walk, a.x + Math.cos(ang) * 1.9, a.z + Math.sin(ang) * 2.4 - 0.8, 0.6);
+    }
+    if (isAlley(s.id)) {
       // staggered file down the alley: point man, then left/right pairs
       const row = Math.floor((idx + 1) / 2);
       const side = idx === 0 ? 0 : idx % 2 ? -1 : 1;
@@ -1914,7 +2317,11 @@ export class GameEngine {
     const ops = this.operators;
     const maxRoute =
       this.mission0 === null
-        ? L.routeLen
+        ? s.search
+          ? s.search.stage === 'walk'
+            ? s.search.spots[s.search.at]?.along ?? s.search.end
+            : s.progress
+          : L.routeLen
         : this.mission0.stage === 'riverside_wave1'
         ? MISSION0_INTERSECTION_ALONG
         : this.mission0.stage === 'heli_extract'
@@ -1933,7 +2340,7 @@ export class GameEngine {
       // the team stops to fight when something is on top of them, except final dash to Bell Huey extract
       const isExtract = this.mission0?.stage === 'heli_extract';
       const escort = this.mission0 ? 1.75 : SIDE_OP_RULES.ESCORT_SPEED;
-      if (!close || isExtract) s.progress = Math.min(maxRoute, s.progress + (isExtract ? (this.mission0 ? 3.6 : 2.4) : s.civ ? escort : SIDE_OP_RULES.SWEEP_SPEED) * dt);
+      if (!close || isExtract) s.progress = Math.min(maxRoute, s.progress + (isExtract ? (this.mission0 ? 3.6 : 2.4) : s.civ ? escort : SIDE_OP_RULES.SWEEP_SPEED) * this.wading() * dt);
     }
     if (s.civ) {
       // Mission 0: Dao runs a few metres ahead, Thana walks backwards behind her shooting what follows
@@ -1975,6 +2382,9 @@ export class GameEngine {
         const pd = Math.hypot(op.x - patient.x, op.z - patient.z) || 1;
         slot = { x: patient.x + ((op.x - patient.x) / pd) * 0.9, z: patient.z + ((op.z - patient.z) / pd) * 0.9 };
       }
+      // hands in the find: this one is out of the fight until it is done
+      const search = s.search?.stage === 'open' && s.search.opener === op.id ? s.search.spots[s.search.at] : null;
+      if (search && !patient) slot = search.stand;
       if (m0) {
         // the police never leave their cars (Tawan, round 5): they hold the roadblock from the moment Thana arrives
         // until the Huey is down, then everyone runs for its doors and climbs aboard
@@ -1995,8 +2405,8 @@ export class GameEngine {
       const dz = slot.z - op.z;
       const d = Math.hypot(dx, dz);
       // smooth follow with eased speed: no dead-zone stop/start (that read as stutter-stepping)
-      const cap = m0?.stage === 'heli_extract' ? 4.4 : bounding || patient ? 3.6 : 2.4;
-      const want = (covering && !patient && d < 3.2) || d < 0.03 ? 0 : Math.min(cap, d * 2.5);
+      const cap = m0?.stage === 'heli_extract' ? 4.4 : (bounding || patient ? 3.6 : 2.4) * this.wading();
+      const want = (covering && !patient && d < 3.2) || d < 0.03 || op.throwing ? 0 : Math.min(cap, d * 2.5);
       const cur = op.moveSpeed ?? 0;
       const sp = cur + (want - cur) * (1 - Math.exp(-6 * dt));
       op.moveSpeed = sp < 0.02 ? 0 : sp;
@@ -2011,11 +2421,21 @@ export class GameEngine {
         }
         // Mission 0: back-pedal behind Dao, rifle on what is chasing
         const walkYaw = m0 && m0.stage !== 'heli_extract' ? Math.atan2(-dx, -dz) : Math.atan2(dx, dz);
-        if ((op.currentTargetId === null || bounding) && op.moveSpeed > 0.4) op.yaw = turnToward(op.yaw, walkYaw, OP_TURN_RATE * dt);
+        if ((op.currentTargetId === null || bounding) && op.moveSpeed > 0.4 && !op.throwing) op.yaw = turnToward(op.yaw, walkYaw, OP_TURN_RATE * dt);
       }
-      op.noFire = (bounding && d > 0.5) || !!op.treating;
+      op.noFire = (bounding && d > 0.5) || !!op.treating || !!search;
+      if (search && op.moveSpeed <= 0.4) op.yaw = turnToward(op.yaw, Math.atan2(search.x - op.x, search.z - op.z), OP_TURN_RATE * dt);
       if (patient && op.moveSpeed <= 0.4) op.yaw = turnToward(op.yaw, Math.atan2(patient.x - op.x, patient.z - op.z), OP_TURN_RATE * dt);
     });
+  }
+
+  public hasCondition(id: ConditionId) {
+    return !!this.sideOp?.conditions.includes(id);
+  }
+
+  /** knee-deep water slows the team down */
+  private wading() {
+    return this.hasCondition('flood') ? CONDITION_RULES.FLOOD_TEAM : 1;
   }
 
   private nearestTeamDist(x: number, z: number) {
@@ -2089,12 +2509,15 @@ export class GameEngine {
       }
     }
 
-    if (dist > reach + spitStand || (e.route && e.route.length)) {
+    // a spitter stands off only where it can see its target; behind a building it keeps coming
+    const stand = spitStand && !this.sightBlocked(e.x, e.z, tx, tz) ? spitStand : 0;
+    if (dist > reach + stand || (e.route && e.route.length)) {
       let spd = e.baseSpeed;
       if (e.chargeTimer > 0) spd *= ENEMIES.JUG.chargeSpeedMult ?? 2.0;
       if (e.suppressionTimer > 0 && isRunnerType(e.type)) spd *= 1 - CLASSES.GUNNER.runnerSlowPct / 100;
       if (e.slowTimer && e.slowTimer > 0) spd *= 0.4;
       if (isRunnerType(e.type)) spd *= this.runnerGait(e, dt);
+      if (this.hasCondition('flood')) spd *= isRunnerType(e.type) ? CONDITION_RULES.FLOOD_RUNNER : CONDITION_RULES.FLOOD_WALKER;
       if (this.carNav) {
         // hurry while the player cannot see them, so starting out of sight costs the op no time
         e.seenCd = (e.seenCd ?? 0) - dt;
@@ -2193,13 +2616,18 @@ export class GameEngine {
       if (Math.random() < 0.25) this.showRadio('THE VIP IS TAKING HITS — GET THEM OFF HIM!');
     } else if (near) {
       const hit = Math.min(SIDE_OP_RULES.MAUL_CAP, def.fobDps * SIDE_OP_RULES.MAUL_MULT);
-      this.hurtOperator(near, e.type === 'JUG' && !this.mission0 ? hit * sideOpJuggernaut(this.wave).damage : hit);
+      this.hurtOperator(near, e.type === 'JUG' && !this.mission0 ? hit * sideOpJuggernaut(this.wave).damage : hit, e, e.type === 'JUG' || e.type === 'TYR');
     }
   }
 
   // ============================================================================
   // FIXED-TIMESTEP SIMULATION (30 Hz)
   // ============================================================================
+  /** game time (s) passed since the last simulation step: fast motion is drawn between the 30 Hz steps with it */
+  public get stepLead() {
+    return this.pausedByModal || this.mission0?.pendingBeat || this.sideOp?.search?.stage === 'ask' ? 0 : Math.min(FIXED_DT, this.accumulator);
+  }
+
   public advanceFrame(realDt: number) {
     // campaign: the district falls once the last boss airdrop / promotions have been dealt with
     if (this.campaignWonPending && !this.pendingAirdrop && !this.pendingPromotionModal && !this.pendingDebrief && this.phase === 'PREP') this.endCampaignOp(true);
@@ -2225,7 +2653,8 @@ export class GameEngine {
   }
 
   private stepSimulation(dt: number) {
-    if (this.mission0?.pendingBeat) return;
+    if (this.mission0?.pendingBeat || this.mission0DrillHolds()) return;
+    if (this.sideOp?.search?.stage === 'ask') return; // the player is making up their mind about a find
     if (this.hiveBoss?.activeSceneId) {
       this.hiveBoss.sceneTimer = Math.max(0, this.hiveBoss.sceneTimer - dt);
       if (this.hiveBoss.sceneTimer <= 0) this.hiveBoss.activeSceneId = null;
@@ -2240,6 +2669,8 @@ export class GameEngine {
     this.updateGrenades(dt);
     this.updateFireDrops(dt);
     this.updateFires(dt);
+    if (this.drums.length) this.updateDrums(dt);
+    if (this.phase === 'GAMEOVER') return;
     this.updateWeather(dt);
     for (const k of ['mortar', 'a10', 'flare', 'uav', 'napalm'] as const) {
       if (this.cooldowns[k] > 0) this.cooldowns[k] = Math.max(0, this.cooldowns[k] - dt);
@@ -2251,7 +2682,8 @@ export class GameEngine {
     // Spawner
     this.devTick(dt);
     if (this.phase === 'COMBAT') {
-      this.spawnElapsed += dt;
+      // nobody new sets out while the team stands at a find waiting for the street to clear
+      if (this.sideOp?.search?.stage !== 'clear') this.spawnElapsed += dt;
       while (this.spawnQueue.length > 0 && this.spawnQueue[0].delay <= this.spawnElapsed) {
         const next = this.spawnQueue.shift()!;
         if (this.sideOp) {
@@ -2328,6 +2760,7 @@ export class GameEngine {
           this.thermalEvents.push({ type: 'crater', x: scatterX, y: 0.03, z: scatterZ, radius: innerR * 0.42 });
 
           this.applyExplosiveDamage(scatterX, scatterZ, innerR, outerR, SUPPORTS.MORTAR.damage, SUPPORTS.MORTAR.pen);
+          this.cookDrums(scatterX, scatterZ, innerR);
           s.roundsRemaining--;
           s.nextRoundTimer = SUPPORTS.MORTAR.salvoSpacing;
           if (s.roundsRemaining <= 0) {
@@ -2359,15 +2792,17 @@ export class GameEngine {
         // Damage all enemies inside 40m (Z) x 6m (X) strip
         for (let j = this.enemies.length - 1; j >= 0; j--) {
           const e = this.enemies[j];
+          if (!e) continue; // a chained blast already took it
           if (Math.abs(e.x - s.x) <= halfWid + e.radius + 1.5 && Math.abs(e.z - s.z) <= halfLen + e.radius) {
             // Each target in strip catches ~10–14 rounds of 30mm depending on size
             const roundsHit = e.isBoss ? 22 : e.isMiniBoss ? 18 : 8;
             const rawDmg = Math.min(totalStripDmg, roundsHit * SUPPORTS.A10.damagePerRound) * this.skillStats().a10DmgMult;
             const effArmor = ENEMIES[e.type].topExplosiveArmor ?? e.armor;
             const armorFactor = computeArmorFactor(effArmor, SUPPORTS.A10.pen);
-            this.damageEnemy(e, rawDmg * armorFactor, null, false, 0, -1);
+            this.damageEnemy(e, rawDmg * armorFactor, null, false, 0, -1, true);
           }
         }
+        for (const d of this.drums) if (Math.abs(d.x - s.x) <= halfWid && Math.abs(d.z - s.z) <= halfLen) d.fuse ??= 0.2;
         this.showRadio('BRRRRRRT! HAWG-11 30MM STRAFE COMPLETE.');
         this.delayedStrikes.splice(i, 1);
       }
@@ -2383,6 +2818,7 @@ export class GameEngine {
     else this.thermalEvents.push({ type: 'explosion', x, y: 0.3, z, radius: r, heavy: r >= 4 });
     SoundEngine.playExplosion(r >= 4);
     this.agcWhiteoutPulse = Math.max(this.agcWhiteoutPulse, r >= 4 ? 0.4 : 0.22);
+    this.cookDrums(x, z, r * 0.6);
     for (let j = this.enemies.length - 1; j >= 0; j--) {
       const e = this.enemies[j];
       if (!e) continue;
@@ -2395,20 +2831,21 @@ export class GameEngine {
         owner.shotsHit++;
         owner.damageDealt += dmg;
       }
-      this.damageEnemy(e, dmg, owner, false, e.x - x, e.z - z);
+      this.damageEnemy(e, dmg, owner, false, e.x - x, e.z - z, true);
     }
   }
 
   private applyExplosiveDamage(x: number, z: number, innerR: number, outerR: number, damage: number, pen: number) {
     for (let j = this.enemies.length - 1; j >= 0; j--) {
       const e = this.enemies[j];
+      if (!e) continue; // a chained blast already took it
       const d = Math.hypot(e.x - x, e.z - z);
       if (d <= outerR + e.radius) {
         const mult = d <= innerR + e.radius ? 1.0 : SUPPORTS.MORTAR.outerDamageMult;
         // Riot shield is frontal only; explosives hit from above with armor 25
         const effArmor = ENEMIES[e.type].topExplosiveArmor ?? e.armor;
         const armorFactor = computeArmorFactor(effArmor, pen);
-        this.damageEnemy(e, damage * mult * armorFactor * explosiveMult(e.type), null, false, 0, -1);
+        this.damageEnemy(e, damage * mult * armorFactor * explosiveMult(e.type), null, false, e.x - x, e.z - z, true);
       }
     }
   }
@@ -2416,6 +2853,13 @@ export class GameEngine {
   /** Sensor/accuracy modifiers from the current special night */
   public weatherMods(): { sensorRange: number; hitPenalty: number } {
     if (this.phase !== 'COMBAT') return { sensorRange: 999, hitPenalty: 0 };
+    const sky = this.skyMods();
+    if (this.hasCondition('dark')) return { ...sky, sensorRange: CONDITION_RULES.DARK_SIGHT };
+    if (this.hasCondition('fog')) return { sensorRange: CONDITION_RULES.FOG_SIGHT, hitPenalty: sky.hitPenalty + CONDITION_RULES.FOG_HIT };
+    return this.districtRule() === 'narrow' ? { ...sky, sensorRange: Math.min(NARROW.SIGHT, sky.sensorRange) } : sky;
+  }
+
+  private skyMods(): { sensorRange: number; hitPenalty: number } {
     // round 19: plain CCTV (no thermal, no NV) is a handicap: the squad only engages what the camera can see
     if (this.optic === 'cctv') return { sensorRange: this.night === 'FOG' ? 20 : this.night === 'CLEAR' ? 38 : 30, hitPenalty: this.night === 'CLEAR' ? 10 : 14 };
     switch (this.night) {
@@ -2438,7 +2882,7 @@ export class GameEngine {
     this.syncForcedOptic();
     if (this.phase !== 'COMBAT' || this.night !== 'BLACKOUT' || this.thermalBattery <= 0) return;
     const before = this.thermalBattery;
-    this.thermalBattery = Math.max(0, this.thermalBattery - dt * (100 / 38));
+    this.thermalBattery = Math.max(0, this.thermalBattery - dt * (100 / (this.districtRule() === 'blackout' ? BLACKOUT_DISTRICT_SECONDS : BLACKOUT_SECONDS)));
     if (before > 25 && this.thermalBattery <= 25) this.showRadio('THERMAL CORE 25% — NVG TAKES OVER WHEN IT RUNS DRY.');
     if (this.thermalBattery <= 0) this.syncForcedOptic();
   }
@@ -2449,7 +2893,7 @@ export class GameEngine {
     if (this.optic === want) return;
     this.optic = want;
     SoundEngine.playClick(want === 'nvg' || want === 'cctv' ? 300 : 900);
-    if (want === 'nvg') this.showRadio('THERMAL CORE DEPLETED! SENSOR FORCED TO NVG.');
+    if (want === 'nvg') this.showRadio(this.hasCondition('dark') ? 'LIGHTS OUT — NIGHT VISION ONLY. FIRE FLARES TO SEE FURTHER.' : 'THERMAL CORE DEPLETED! SENSOR FORCED TO NVG.');
     else if (want === 'cctv') this.showRadio('THERMAL JAMMED! SENSOR FORCED TO CCTV — FIRE FLARES TO LIGHT TARGETS.');
     else this.showRadio(`OPTIC SENSOR RESTORED: ${want.toUpperCase()}`);
     this.notifyUI(true);
@@ -2471,8 +2915,9 @@ export class GameEngine {
         continue;
       }
 
-      // no weapon, or back from a side op badly hurt (sits this main wave out)
-      if (!op.weapon || (op.wounded && !this.sideOp)) {
+      // no weapon, or back from a side op badly hurt (sits this main wave out); in Mission 0 nobody fires once
+      // they are aboard the Huey and it goes down (Tawan, round 9: the police kept shooting through the crash)
+      if (!op.weapon || op.resting || (op.wounded && !this.sideOp) || this.mission0?.stage === 'done') {
         op.currentHitPct = 0;
         op.currentTargetId = null;
         continue;
@@ -2518,7 +2963,9 @@ export class GameEngine {
         let bestLaserDist: number = SUPPORTS.IR_DESIGNATOR.radius;
         for (const e of this.enemies) {
           const dOp = Math.hypot(e.x - op.x, e.z - op.z);
-          if (dOp > (this.inFlare(e) ? rangeCap : maxFireDist)) continue;
+          // Mission 0: what the player points at is Thana's, and he takes it from further out than the rest
+          if (this.mission0 ? op.m0Post || dOp > MISSION0_AIM_RANGE : dOp > (this.inFlare(e) ? rangeCap : maxFireDist)) continue;
+          if (this.unseenCold(e, dOp) || this.sightBlocked(op.x, op.z, e.x, e.z)) continue;
           const dLaser = Math.hypot(e.x - this.laserWorldX, e.z - this.laserWorldZ);
           if (dLaser <= bestLaserDist) {
             bestLaserDist = dLaser;
@@ -2528,18 +2975,31 @@ export class GameEngine {
         }
       }
 
+      // a fuel drum the player points at comes before anything around it
+      const drum = this.markedDrum();
+      if (drum && Math.hypot(drum.x - op.x, drum.z - op.z) <= rangeCap && !this.sightBlocked(op.x, op.z, drum.x, drum.z)) {
+        this.shootDrum(op, stats, drum, dt);
+        continue;
+      }
+
       const priority = hasClassSkill(op, 'priority_target');
+      // Hive boss, phase 2: hitting the core hurts Dao, so nobody shoots it unless the player points at it
+      const core = this.shieldedCoreId();
       if (!target) {
         let bestScore = -Infinity;
         for (const e of this.enemies) {
           const dOp = Math.hypot(e.x - op.x, e.z - op.z);
           if (dOp > (this.inFlare(e) ? rangeCap : maxFireDist)) continue;
+          if (e.id === core || this.unseenCold(e, dOp)) continue;
+          // Mission 0: the police leave the player's mark to Thana
+          if (op.m0Post && this.laserActive && dOp > 6 && Math.hypot(e.x - this.laserWorldX, e.z - this.laserWorldZ) <= SUPPORTS.IR_DESIGNATOR.radius) continue;
           let score = 0;
           if (op.targetMode === 'CLOSEST') score = -dOp;
           else if (op.targetMode === 'STRONGEST') score = e.maxHp * 2 - dOp;
           else score = e.baseSpeed * 20 - dOp;
           if (priority && (e.type === 'BOMB' || e.type === 'SPIT' || e.type === 'ARMR')) score += 1000;
-          if (score > bestScore) {
+          if (core !== null && e.hiveTendril) score += 5000;
+          if (score > bestScore && !this.sightBlocked(op.x, op.z, e.x, e.z)) {
             bestScore = score;
             target = e;
           }
@@ -2549,7 +3009,7 @@ export class GameEngine {
       if (target) {
         const dist = Math.hypot(target.x - op.x, target.z - op.z);
         const enemyDef = ENEMIES[target.type];
-        const leads = this.operators.filter((o) => hasClassSkill(o, 'volley_lead')).length;
+        const leads = this.operators.filter((o) => !o.resting && hasClassSkill(o, 'volley_lead')).length;
         const hitPct = Math.max(
           CAPS.HIT_MIN,
           Math.min(
@@ -2602,18 +3062,44 @@ export class GameEngine {
         op.sustainFire = 0;
         // RIFLEMAN combat reload: top the mag up during a lull
         // (only while the bunker still has magazines: nobody burns a scarce mag on a top-up)
-        if (hasClassSkill(op, 'combat_reload') && op.ammo < stats.mag * 0.5 && this.ammoStock >= 1) {
+        if (hasClassSkill(op, 'combat_reload') && op.ammo < stats.mag * 0.5 && (this.sideOp?.mags ?? this.ammoStock) >= 1) {
           this.beginReload(op, stats, op.yaw);
         }
       }
     }
   }
 
+  /** swing onto a marked drum and put a round in it (it does not dodge: every aimed round counts) */
+  private shootDrum(op: OperatorEntity, stats: ReturnType<typeof computeEffectiveWeaponStats>, d: FuelDrum, dt: number) {
+    const yaw = Math.atan2(d.x - op.x, d.z - op.z);
+    op.yaw = turnToward(op.yaw, yaw, OP_TURN_RATE * dt);
+    op.currentTargetId = null;
+    if (op.fireCooldown > 0 || Math.abs(Math.atan2(Math.sin(yaw - op.yaw), Math.cos(yaw - op.yaw))) > 0.12) return;
+    const dist = Math.hypot(d.x - op.x, d.z - op.z);
+    this.fireOperatorWeapon(op, stats, yaw, { x: d.x, z: d.z, radius: 0.5 }, 100, dist);
+    for (const b of this.projectiles.slice(-stats.pellets)) b.drumId = d.id;
+    op.fireCooldown = Math.max(0.35, 60 / stats.rpm);
+    op.ammo--;
+    if (op.ammo <= 0) this.beginReload(op, stats, yaw);
+  }
+
   /** Every reload draws magazines from the FOB stock; a dry bunker means scrounging loose rounds (slow) */
   private beginReload(op: OperatorEntity, stats: ReturnType<typeof computeEffectiveWeaponStats>, yaw: number) {
     let t = stats.reload;
     const cost = MAG_COST[stats.category as WeaponCategory] ?? 1;
-    if (!hasClassSkill(op, 'ammo_bearer')) {
+    const so = this.sideOp;
+    if (hasClassSkill(op, 'ammo_bearer')) {
+      // carries their own
+    } else if (so && so.mags !== null) {
+      // กระสุนจำกัด: only what the team brought along
+      if (so.mags >= cost) {
+        so.mags -= cost;
+        if (so.mags < 1) this.showRadio('LAST MAG GONE — RELOADS ARE SLOW FROM HERE ON!');
+      } else {
+        so.mags = 0;
+        t *= AMMO.DRY_RELOAD_MULT;
+      }
+    } else {
       if (this.ammoStock >= cost) {
         this.ammoStock -= cost;
         if (this.ammoStock < 6 && this.ammoStock + cost >= 6) this.showRadio('AMMO LOW — 5 MAGS LEFT IN THE BUNKER. BUY AN AMMO CRATE!');
@@ -2637,7 +3123,7 @@ export class GameEngine {
     op: OperatorEntity,
     stats: ReturnType<typeof computeEffectiveWeaponStats>,
     baseYaw: number,
-    target: EnemyEntity,
+    target: { x: number; z: number; radius: number },
     hitPct: number,
     distToTarget: number
   ) {
@@ -2744,7 +3230,7 @@ export class GameEngine {
         maxRange: stats.range * CAPS.MAX_OVER_RANGE_MULT,
         missDist,
         isIntentionalMiss,
-        dmg: stats.dmgPerPellet,
+        dmg: stats.dmgPerPellet * (op.ammo === 1 ? wDef?.lastRoundMult ?? 1 : 1),
         pen: stats.pen,
         critChance: stats.critPct / 100 + (hasClassSkill(op, 'overwatch') ? 0.2 : 0),
         ownerId: op.id,
@@ -2772,10 +3258,27 @@ export class GameEngine {
       b.z += b.vz * dt;
       b.traveled += b.speed * dt;
 
+      // a round stops at the wall, container or lorry it meets
+      const wall = this.roundStop(prevX, prevZ, b.x, b.z);
+      if (wall !== null) {
+        b.x = prevX + (b.x - prevX) * wall;
+        b.z = prevZ + (b.z - prevZ) * wall;
+      }
+
       let hit = false;
+      if (b.drumId !== undefined) {
+        const d = this.drums.find((x) => x.id === b.drumId);
+        if (!d) b.drumId = undefined;
+        else if (pointToSegmentDist(d.x, d.z, prevX, prevZ, b.x, b.z) < 0.7) {
+          d.fuse ??= 0.05;
+          this.projectiles.splice(i, 1);
+          continue;
+        }
+      }
       if (!b.isIntentionalMiss) {
         for (let j = this.enemies.length - 1; j >= 0; j--) {
           const e = this.enemies[j];
+          if (!e) continue; // a chained blast already took it
           if (e.id === b.lastHitId) continue;
           // Segment-to-point distance so fast bullets never tunnel at 30 Hz
           const dist = pointToSegmentDist(e.x, e.z, prevX, prevZ, b.x, b.z);
@@ -2804,6 +3307,8 @@ export class GameEngine {
               if (dOwner <= 16 && !e.isBoss && !e.isMiniBoss && hasClassSkill(owner, 'stopping_power')) {
                 e.slowTimer = Math.max(e.slowTimer ?? 0, 1.0);
               }
+              // narrow district: close work is what a shotgun and an SMG are for
+              if (dOwner <= NARROW.CLOSE_M && (b.cat === 'SHOTGUN' || b.cat === 'SMG') && this.districtRule() === 'narrow') skillMult *= NARROW.CLOSE_MULT;
               // round 16 class skills
               if (dOwner <= 25 && hasClassSkill(owner, 'close_support')) skillMult *= 1.2;
               if ((e.isBoss || e.isMiniBoss) && hasClassSkill(owner, 'headhunter')) skillMult *= 1.35;
@@ -2816,6 +3321,10 @@ export class GameEngine {
             }
             // weak points: weapon class × ammo type (see WEAKNESS)
             const weakMult = weaknessMult(e.type, b.cat, b.ammo);
+            if (this.drums.length && Math.random() < DRUMS.STRAY_PCT) {
+              const d = this.drums.find((x) => x.fuse === null && Math.hypot(x.x - e.x, x.z - e.z) < DRUMS.STRAY_M);
+              if (d) d.fuse = 0.1;
+            }
             let finalDmg = b.dmg * armorFactor * (isCrit ? CAPS.CRIT_MULT : 1.0) * vulnMult * skillMult * weakMult;
             if (isCrit && owner && !e.isBoss && !e.isMiniBoss && hasClassSkill(owner, 'one_shot')) {
               finalDmg = Math.max(finalDmg, e.hp + 1);
@@ -2846,7 +3355,12 @@ export class GameEngine {
         }
       }
 
-      if (hit || b.traveled >= b.missDist || b.traveled >= b.maxRange || (!this.sideOp && b.z < -WAVE_CONFIG.CORRIDOR_LENGTH - 5)) {
+      if (wall !== null && !hit && !b.splash) {
+        this.thermalEvents.push({ type: 'miss_spark', x: b.x, y: b.y, z: b.z, dirX: -b.dirX, dirZ: -b.dirZ, heavy: b.isHeavyCaliber });
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+      if (hit || wall !== null || b.traveled >= b.missDist || b.traveled >= b.maxRange || (!this.sideOp && b.z < -WAVE_CONFIG.CORRIDOR_LENGTH - 5)) {
         if (!hit && b.splash) {
           // a missed grenade still lands and bursts in the crowd
           this.detonateRound(b, b.x, b.z);
@@ -2864,6 +3378,12 @@ export class GameEngine {
         this.projectiles.splice(i, 1);
       }
     }
+  }
+
+  /** the Hive boss while its tendrils shield it (shots at it drain Dao), else null */
+  private shieldedCoreId(): number | null {
+    const hb = this.hiveBoss;
+    return hb?.phase === 'weeping' && this.enemies.some((e) => e.hiveTendril && e.hp > 0) ? hb.bossId : null;
   }
 
   public focusHiveTendrils() {
@@ -2907,7 +3427,9 @@ export class GameEngine {
     owner: OperatorEntity | null,
     isCrit: boolean,
     dirX: number,
-    dirZ: number
+    dirZ: number,
+    /** by an explosion or a cannon: a body that takes far more than it had is torn apart */
+    blast = false
   ) {
     if (this.mission0 && owner && !e.isBoss && !e.isMiniBoss) dmg = Math.max(dmg, e.hp + 1);
     // campaign intel: the nest boss's weak point is known
@@ -2934,15 +3456,18 @@ export class GameEngine {
 
     e.hp -= dmg;
     e.hitFlinch = 0.25;
-    this.thermalEvents.push({
-      type: 'blood',
-      x: e.x,
-      y: e.isBoss ? 2.4 : 1.35,
-      z: e.z,
-      dirX,
-      dirZ,
-      isCrit,
-    });
+    // fire cooks, it does not make anyone bleed
+    if (dirX || dirZ)
+      this.thermalEvents.push({
+        type: 'blood',
+        x: e.x,
+        y: e.isBoss ? 2.4 : 1.35,
+        z: e.z,
+        dirX,
+        dirZ,
+        isCrit,
+        power: Math.min(1, 0.15 + (dmg / Math.max(80, e.maxHp)) * 0.5 + (isCrit ? 0.3 : 0)),
+      });
 
     // Hive phase 1 -> 2 transition (rage -> weeping)
     if (hb && e.id === hb.bossId && hb.phase === 'rage' && e.hp > 0 && e.hp <= e.maxHp * 0.66) {
@@ -2972,6 +3497,7 @@ export class GameEngine {
       const idx = this.enemies.indexOf(e);
       if (idx === -1) return;
       this.enemies.splice(idx, 1);
+      if (this.mission0?.drill === 'aim' && owner && this.laserActive) this.mission0DrillDone('aim');
       if (hb && e.hiveTendril && hb.phase === 'weeping') {
         const left = this.enemies.filter((x) => x.hiveTendril && x.hp > 0).length;
         if (left === 0) {
@@ -2990,7 +3516,9 @@ export class GameEngine {
         this.enemies = this.enemies.filter((x) => !x.hiveTendril);
       }
       this.kills++;
+      if (e.type === this.campaign?.signature && !this.sideOp) this.dayLog.signature++;
       this.scrap += e.salvageReward;
+      if (this.sideOp) this.sideOp.earned += e.salvageReward;
       this.waveTotalXp += e.xpReward;
 
       const def = ENEMIES[e.type];
@@ -3002,6 +3530,7 @@ export class GameEngine {
 
       if (owner) {
         owner.kills++;
+        if (owner.weapon) noteKill(owner.weapon, owner.callsign);
         if (hasClassSkill(owner, 'adrenaline')) owner.adrenaline = Math.min(10, (owner.adrenaline ?? 0) + 1);
         if (hasClassSkill(owner, 'scavenger') && Math.hypot(e.x - owner.x, e.z - owner.z) <= 14) {
           this.ammoStock = Math.min(this.ammoCap(), this.ammoStock + 0.25);
@@ -3019,6 +3548,7 @@ export class GameEngine {
         isCrit,
         enemyType: e.type,
         enemyId: e.id,
+        gib: e.type === 'BOMB' || !!ENEMIES[e.type].burstInto || (blast && -e.hp > e.maxHp * 0.3),
       });
 
       if (e.type === 'BOMB') this.detonateBomber(e, false);
@@ -3042,9 +3572,9 @@ export class GameEngine {
 
       if (e.isBoss || e.isMiniBoss) {
         this.bossesKilled++;
+        // no fireball (Tawan, 2026-12-29: whoever dies falls down): the armour bursts off and the body comes down
         SoundEngine.playExplosion(true);
-        this.agcWhiteoutPulse = 0.85;
-        this.thermalEvents.push({ type: 'explosion', x: e.x, y: 0.4, z: e.z, radius: 5.5, heavy: true });
+        this.agcWhiteoutPulse = Math.max(this.agcWhiteoutPulse, 0.2);
         if (!this.sideOp) this.openBossAirdrop(e.isBoss);
       }
     }
@@ -3055,33 +3585,35 @@ export class GameEngine {
   private lootSeq = 0;
   /** Launchers are never sold: a mini-boss / boss (or a good side op) may leave one behind */
   private rollLauncher(chance: number, source: string) {
-    if (Math.random() >= chance) return;
-    const pool = WEAPONS.filter((w) => w.category === 'LAUNCHER' && w.unlockWave <= this.wave + 2);
+    if (this.campaign || Math.random() >= chance) return; // the campaign's launchers are named guns: districtGun()
+    const pool = WEAPONS.filter((w) => w.category === 'LAUNCHER' && w.unlockWave <= this.wave + 2 && this.gunFree(w.id));
     if (!pool.length) return;
     // the heavier the launcher, the rarer
     const weights = pool.map((w) => (w.rarity === 'proto' ? 1 : w.rarity === 'tier1' ? 2.5 : 5));
     let r = Math.random() * weights.reduce((s, v) => s + v, 0);
     const def = pool.find((_, i) => (r -= weights[i]) <= 0) ?? pool[0];
-    this.inventoryWeapons.push(this.createWeapon(def.id, 1));
+    this.gainGun(this.createWeapon(def.id, 1), 'เก็บได้จากสนามรบ');
     SoundEngine.playUpgrade(true);
     this.showRadio(`RARE WEAPON RECOVERED // ${def.name} — FROM ${source}`);
   }
 
   private rollLoot(e: EnemyEntity) {
+    if (e.hunter) return; // the condition's own Juggernaut carries nothing: conditions pay in Salvage and cards
     if (e.isBoss || e.isMiniBoss) this.rollLauncher(e.isBoss ? 0.2 : this.sideOp ? 0.1 : 0.06, ENEMIES[e.type].name.toUpperCase()); // round 19: rarer
     const table: keyof typeof LOOT_TABLES = e.isBoss ? 'boss' : e.isMiniBoss ? 'miniboss' : e.type === 'SHAM' || e.type === 'RUN' ? 'common' : 'special';
     const t = LOOT_TABLES[table];
-    // side ops are where loot is farmed: higher odds, and a Salvage Run gets richer the longer it lasts
+    // side ops are where loot is farmed: higher odds, and an alley gets richer the deeper the team is in it
     let chance = t.chance;
     let useTable: keyof typeof LOOT_TABLES = table;
     if (this.sideOp) {
-      const frac = this.sideOp.id === 'salvage' ? Math.min(1, this.sideOp.elapsed / (SIDE_OPS.salvage.duration ?? 75)) : 0.5;
+      const frac = this.sideOp.search ? Math.min(1, this.sideOp.progress / this.sideOp.search.end) : 0.5;
       chance = Math.min(1, chance * (this.sideOp.id === 'blacksite' ? 5 : 3 + frac * 4));
       if (table === 'common' && frac > 0.6) useTable = 'special';
     }
     if (Math.random() >= chance) return;
     for (let i = 0; i < t.rolls; i++) {
-      const tier = rollLootTier(useTable);
+      const rolled = rollLootTier(useTable);
+      const tier = rolled === 'proto' && this.campaign ? 'elite' : rolled; // the campaign's one prototype is in the Hive recon
       const pool = ATTACHMENTS.filter((a) => a.tier === tier);
       const att = pool[Math.floor(Math.random() * pool.length)];
       if (!att) continue;
@@ -3103,7 +3635,7 @@ export class GameEngine {
     this.agcWhiteoutPulse = Math.max(this.agcWhiteoutPulse, 0.35);
     if (atWire && this.sideOp) {
       // no wire out there: the blast catches whoever it reached
-      for (const op of [...this.operators]) if (Math.hypot(op.x - e.x, op.z - e.z) < r * 1.3) this.hurtOperator(op, 40);
+      for (const op of [...this.operators]) if (Math.hypot(op.x - e.x, op.z - e.z) < r * 1.3) this.hurtOperator(op, 40, e, true);
       const civ = this.sideOp.civ;
       if (civ && this.sideOp.convoyHp !== null && Math.hypot(civ.x - e.x, civ.z - e.z) < r * 1.3) this.sideOp.convoyHp = Math.max(0, this.sideOp.convoyHp - 60);
       this.showRadio('BLOATER DETONATED ON THE TEAM!');
@@ -3116,7 +3648,7 @@ export class GameEngine {
       if (!this.enemies.includes(o)) continue;
       const d = Math.hypot(o.x - e.x, o.z - e.z);
       const fall = 1 - 0.5 * (d / r);
-      this.damageEnemy(o, (def.blastDamage ?? 260) * fall * computeArmorFactor(o.armor, 40) * explosiveMult(o.type), null, false, o.x - e.x, o.z - e.z);
+      this.damageEnemy(o, (def.blastDamage ?? 260) * fall * computeArmorFactor(o.armor, 40) * explosiveMult(o.type), null, false, o.x - e.x, o.z - e.z, true);
     }
     if (this.baseHp <= 0) this.triggerGameOver();
   }
@@ -3194,6 +3726,7 @@ export class GameEngine {
       if (e.hitFlinch > 0) e.hitFlinch = Math.max(0, e.hitFlinch - dt * 2.2);
       if (e.chargeTimer > 0) e.chargeTimer = Math.max(0, e.chargeTimer - dt);
       if (e.slowTimer && e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
+      if (e.type === 'COLD' && !e.revealed) e.revealed = e.hp < e.maxHp || e.z > COLD.REVEAL_Z || (e.burnTimer ?? 0) > 0 || this.uavTimer > 0 || this.inFlare(e);
       // UAV marks newcomers while the lase is up
       if (this.uavTimer > 0) e.vulnerabilityTimer = Math.max(e.vulnerabilityTimer, 0.2);
       // Flashbanged: blind and frozen — no movement, no attacks, no spit
@@ -3210,7 +3743,8 @@ export class GameEngine {
           e.summonCd = def.summonInterval ?? 20;
           const cnt = def.summonCount ?? 6;
           for (let s = 0; s < cnt; s++) {
-            const sx = Math.max(-WAVE_CONFIG.CORRIDOR_HALF_W + 1, Math.min(WAVE_CONFIG.CORRIDOR_HALF_W - 1, e.x + (Math.random() - 0.5) * 7));
+            const hw = this.laneHalfW();
+            const sx = Math.max(-hw, Math.min(hw, e.x + (Math.random() - 0.5) * 7));
             const sz = Math.max(-WAVE_CONFIG.CORRIDOR_LENGTH, e.z - 2 - Math.random() * 4);
             this.spawnEnemy('SHAM', sx, sz);
           }
@@ -3220,7 +3754,7 @@ export class GameEngine {
 
       // Spitter ranged acid attack at <= 28m
       const spitDist = this.sideOp ? this.nearestTeamDist(e.x, e.z) : Math.abs(e.z - lineZ);
-      if (e.type === 'SPIT' && spitDist <= (def.spitRange ?? 28) && !(this.sideOp && e.route && e.route.length)) {
+      if (e.type === 'SPIT' && spitDist <= (def.spitRange ?? 28) && !(this.sideOp && ((e.route && e.route.length) || this.operators.every((o) => this.sightBlocked(e.x, e.z, o.x, o.z)))) && (this.sideOp || !this.outOfFire(e))) {
         e.spitCd -= dt;
         if (e.spitCd <= 0) {
           e.spitCd = def.spitInterval ?? 3.0;
@@ -3228,7 +3762,7 @@ export class GameEngine {
           let targetOp: OperatorEntity | null = null;
           let maxDmg = -1;
           for (const op of this.operators) {
-            if (!op.weapon) continue;
+            if (!op.weapon || op.resting || this.sightBlocked(e.x, e.z, op.x, op.z)) continue;
             const st = computeEffectiveWeaponStats(op.weapon, op, this.doctrines, false);
             if (st.suppressed) continue; // SOCOM RC2 Suppressor synergy!
             if (op.damageDealt > maxDmg) {
@@ -3262,7 +3796,8 @@ export class GameEngine {
       const stopDist = e.rear
         ? lineZ + 1.3 + e.radius + (e.type === 'SPIT' ? spitStand * 0.5 : 0)
         : e.type === 'SPIT'
-        ? lineZ - spitStand
+        ? // behind a container it can neither spit nor be shot: it comes on until it is in the open
+          lineZ - (e.z > lineZ - spitStand - 1 && this.outOfFire(e) ? spitStand * 0.4 : spitStand)
         : stopZ - e.radius;
       const stillClosing = e.rear ? e.z > stopDist : e.z < stopDist;
 
@@ -3281,14 +3816,14 @@ export class GameEngine {
         e.speedNow = spd;
 
         const isRunner = isRunnerType(e.type) || e.type === 'BOMB';
-        const hw = Math.min(LANE_HALF_W - 0.05, WAVE_CONFIG.CORRIDOR_HALF_W - e.radius - 0.5);
+        const hw = this.bodyHalfW(e);
         let mvx: number;
         let mvz: number;
         if (e.alley) {
           // round 28: coming down a side alley: hold a line inside its width, cross the breach in the
           // barrier line, then bend toward the wire and join the stream on the avenue
           const a = e.alley;
-          const hwc = WAVE_CONFIG.CORRIDOR_HALF_W;
+          const hwc = this.laneHalfW() + 1.5;
           const laneZ = a.z + (e.wobblePhase / Math.PI - 1) * a.halfW * 0.55;
           const hx = a.side * (hwc - 3) - e.x;
           const hz = (laneZ - e.z) * 1.2 + (Math.abs(e.x) < hwc + 0.5 ? 2.2 : 0);
@@ -3529,7 +4064,7 @@ export class GameEngine {
       let nx = e.x + px;
       let nz = e.z + pz;
       if (!e.alley) {
-        const hw = Math.min(LANE_HALF_W - 0.05, WAVE_CONFIG.CORRIDOR_HALF_W - e.radius - 0.5);
+        const hw = this.bodyHalfW(e);
         nx = Math.max(-hw, Math.min(hw, nx));
       }
       // never shoved through the wire
@@ -3788,6 +4323,7 @@ export class GameEngine {
   private updateTurrets(dt: number) {
     if (this.sideOp || this.turrets.length === 0) return;
     const overclock = this.operators.some((o) => hasClassSkill(o, 'overclock')) ? 1.25 : 1;
+    const core = this.shieldedCoreId();
     for (const t of this.turrets) {
       const def = TURRETS[t.type];
       t.flash += dt;
@@ -3795,12 +4331,13 @@ export class GameEngine {
       let target: EnemyEntity | null = null;
       let best = Infinity;
       for (const e of this.enemies) {
-        if (e.rear) continue;
+        if (e.rear || e.id === core) continue;
         const d = Math.hypot(e.x - t.x, e.z - t.z);
+        if (this.unseenCold(e, d)) continue;
         if (d > def.range) continue;
         // heavy turrets prefer the big ones, the sentry takes whatever is closest
         const score = t.type === 'SENTRY' ? d : d - e.maxHp * 0.05;
-        if (score < best) {
+        if (score < best && !this.sightBlocked(t.x, t.z, e.x, e.z)) {
           best = score;
           target = e;
         }
@@ -3933,14 +4470,32 @@ export class GameEngine {
         if (d > def.radius) continue;
         const falloff = 1 - (d / def.radius) * 0.55;
         const dmg = def.dmg * shaped * falloff * computeArmorFactor(e.armor, def.pen) * explosiveMult(e.type);
-        this.damageEnemy(e, dmg, null, false, (e.x - mine.x) / (d || 1), (e.z - mine.z) / (d || 1));
+        this.damageEnemy(e, dmg, null, false, (e.x - mine.x) / (d || 1), (e.z - mine.z) / (d || 1), true);
         if (chain && e.hp > 0 && !e.isBoss) e.stunTimer = Math.max(e.stunTimer ?? 0, 1.5);
       }
       this.showRadio(`${def.name.toUpperCase()} DETONATED!`);
     }
   }
 
+  /** the day report's line on what the district's rule and its own infected did today */
+  private districtReport(): WaveDebrief['district'] {
+    const op = this.campaign;
+    if (!op || (!op.rule && !op.signature)) return null;
+    const log = this.dayLog;
+    const lines: string[] = [];
+    if (op.rule === 'narrow') lines.push(`เฝ้าป้อม ${log.wall} นาย ฝูงเหลือ ${Math.round(log.horde * 100)}% ของปกติ`);
+    else if (op.rule === 'civilians') lines.push('ไม่ได้ใช้ครก นาปาล์ม และ A-10');
+    else if (op.rule === 'drums')
+      lines.push(log.drums ? `ถังระเบิด ${log.drums} ถัง เก็บได้ ${log.drumKills} ตัว${log.drumFob ? ` · ฐานเสียหาย ${log.drumFob}` : ''}` : 'วันนี้ไม่มีถังระเบิด');
+    else if (op.rule === 'flanks') lines.push('ฝูงส่วนใหญ่มาจากซอยข้าง');
+    else if (op.rule === 'blackout') lines.push(this.night === 'BLACKOUT' ? 'แบตกล้องความร้อนหมดเร็ว' : 'วันบอส: ไฟไม่ดับ');
+    else if (op.rule === 'jammed') lines.push(this.night === 'JAMMED' ? 'ใช้ได้แค่กล้อง CCTV' : 'วันบอส: สัญญาณไม่ถูกกวน');
+    if (op.signature && log.signature) lines.push(`เก็บ${SHORT_TH[op.signature]}ได้ ${log.signature} ตัว`);
+    return { title: op.rule ? DISTRICT_RULES[op.rule].th : null, lines };
+  }
+
   private onWaveCompleted() {
+    const district = this.districtReport(); // read before the night is cleared
     this.waveClearing = true; // shared-XP level-ups below must wait for the debrief
     this.phase = 'PREP';
     this.night = 'CLEAR';
@@ -3965,10 +4520,11 @@ export class GameEngine {
     // Recovered weapons: ONLY on clearing waves 5 and 10 — tiered, permanent (vault, across runs)
     const odds = TIER_DROP_ODDS[this.wave];
     this.lastTierDrop = null;
-    if (odds) {
+    if (odds && !this.campaign) {
+      // the vault belongs to endless: a campaign finds its own guns
       const r = Math.random();
       const tier: 1 | 2 | 3 = r < odds[0] ? 1 : r < odds[0] + odds[1] ? 2 : 3;
-      const pool = WEAPONS.filter((w) => !w.isEmplacement && w.unlockWave <= this.wave + 6);
+      const pool = WEAPONS.filter((w) => !w.isEmplacement && w.id !== SAK_GUN && w.unlockWave <= this.wave + 6 && this.gunFree(w.id));
       const def = pool[Math.floor(Math.random() * pool.length)];
       const v = addToVault(def.id, tier, this.wave);
       this.inventoryWeapons.push({ ...this.createWeapon(def.id, 1), tier, vaultUid: v.uid });
@@ -3989,6 +4545,7 @@ export class GameEngine {
       op.acidDebuffTimer = 0;
       op.wounded = false; // sat out one wave: back on the line
     }
+    for (const d of this.drums) d.fuse = null;
     this.sideOpUsedThisBreak = false;
 
     const drop = this.lastTierDrop;
@@ -4002,6 +4559,7 @@ export class GameEngine {
       tierDrop: drop,
       fobHpPct: Math.round((this.baseHp / Math.max(1, this.baseMaxHp)) * 100),
       districtSecured: !!(this.campaign && this.wave >= this.campaign.finalWave),
+      district,
       rows: this.operators.map((op) => {
         const s = this.waveStartStats.get(op.id) ?? { kills: op.kills, xp: op.xp, level: op.level };
         return {
@@ -4031,6 +4589,7 @@ export class GameEngine {
       return;
     }
     this.wave++;
+    this.resetDrums();
     this.saveGame('auto'); // checkpoint at every wave clear (PREP state is always consistent)
     this.notifyUI(true);
   }
@@ -4046,8 +4605,18 @@ export class GameEngine {
     if (this.campaignWonPending) return 'เขตนี้ยึดได้แล้ว';
     if (this.campaign) {
       // campaign: only this district's own missions, each once, and only when it is due (compulsory)
-      if (!this.campaignMissionFor(id)) return this.campaign.kind === 'defend' ? 'ช่วงป้องกันเขตไม่มีภารกิจย่อย' : 'ไม่มีภารกิจนี้ในเขตนี้ (หรือทำไปแล้ว)';
-      if (!missionDue(this.campaign, this.wave)) {
+      const mission = this.campaignMissionFor(id);
+      if (!mission) return this.campaign.kind === 'defend' ? 'ช่วงป้องกันเขตไม่มีภารกิจย่อย' : 'ไม่มีภารกิจนี้ในเขตนี้ (หรือทำไปแล้ว)';
+      if (this.campaign.optional?.includes(mission)) {
+        // the player's own choice, once the district has had what it asked for
+        if (missionDue(this.campaign, this.wave)) return 'ทำภารกิจบังคับของเขตก่อน';
+        if (mission === 'home') {
+          if (this.campaign.missions.length) return 'เปิดหลังทำภารกิจของเขตครบ';
+        } else {
+          if (this.wave <= this.campaign.firstWave) return 'เปิดหลังผ่านวันแรกของเขต';
+          if (this.sideOpUsedThisBreak) return 'ช่วงพักนี้ออกภารกิจไปแล้ว ไปได้ในช่วงพักหน้า';
+        }
+      } else if (!missionDue(this.campaign, this.wave)) {
         const at = nextMissionWave(this.campaign);
         return at !== null ? `ภารกิจถัดไปเปิดในช่วงพักก่อนวันที่ ${at - this.campaign.firstWave + 1}` : 'ไม่มีภารกิจเหลือในเขตนี้';
       }
@@ -4064,18 +4633,29 @@ export class GameEngine {
 
   /** campaign: the district mission played on this side-op ruleset, if it is still open */
   public campaignMissionFor(id: SideOpId): ZoneMission | null {
-    return this.campaign?.missions.find((m) => MISSIONS[m].base === id) ?? null;
+    return [...(this.campaign?.missions ?? []), ...(this.campaign?.optional ?? [])].find((m) => MISSIONS[m].base === id) ?? null;
   }
 
   /** endless: the next map of each op, rolled when the board first shows it */
   private opSeeds: Partial<Record<SideOpId, number>> = {};
   /** Map seed of an op: the district's own in the campaign, so a mission map belongs to its district */
   public sideOpSeed(id: SideOpId): number {
-    if (this.campaign) return (this.campaign.mapSeed ^ ((SIDE_OP_ORDER.indexOf(id) + 1) * 0x9e3779b1)) >>> 0;
+    if (this.campaign) return (this.campaign.mapSeed ^ ((ALL_SIDE_OPS.indexOf(id) + 1) * 0x9e3779b1)) >>> 0;
     return (this.opSeeds[id] ??= (Math.random() * 1e9) >>> 0);
   }
 
-  public startSideOp(id: SideOpId, teamIds: number[]) {
+  /** what is different on this op tonight, for the board (null = nothing) */
+  public sideOpConditions(id: SideOpId): MissionConditions | null {
+    if (this.campaign) {
+      const m = [...this.campaign.missions, ...this.campaign.missionsDone, ...(this.campaign.missionsFailed ?? []), ...(this.campaign.optional ?? []), ...(this.campaign.optionalDone ?? [])].find((x) => MISSIONS[x].base === id);
+      return (m && this.campaign.conditions?.[m]) ?? null;
+    }
+    if (!this.sideOpsRun) return null; // the first op of a run is played straight
+    return rollConditions(id, (this.runSeed ^ Math.imul(this.wave * 8 + ALL_SIDE_OPS.indexOf(id), 0x85ebca6b)) >>> 0, [this.lastCondition]);
+  }
+
+  /** `extra` = the player takes the second condition too, for better rewards */
+  public startSideOp(id: SideOpId, teamIds: number[], extra = false) {
     if (this.sideOpBlock(id)) return false;
     const def = SIDE_OPS[id];
     const team = this.operators.filter((o) => teamIds.includes(o.id) && o.weapon && !o.wounded && !heavyLauncherOnly(o.weapon.baseId)).slice(0, def.maxTeam);
@@ -4096,7 +4676,12 @@ export class GameEngine {
     if (!team.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = team[0].id;
 
     const mission = this.campaignMissionFor(id);
+    const cond = this.sideOpConditions(id);
+    const conditions: ConditionId[] = cond ? (extra || id === 'home' ? [cond.forced, cond.extra] : [cond.forced]) : [];
+    if (cond && this.campaign) noteCondition(cond.forced);
     if (!this.campaign) {
+      this.lastCondition = cond?.forced ?? null;
+      this.sideOpsRun++;
       if (id === 'salvage') this.salvageRunsLeft--;
       if (id === 'blacksite') markBlackSiteUsed();
     }
@@ -4105,18 +4690,25 @@ export class GameEngine {
     this.hpWaveBonus = sideOpHpBonus(id, this.wave);
     // the same map the mission board showed; endless rolls a new one for the next time
     const arena = buildArena(SIDE_OP_ARENA[id], this.sideOpSeed(id));
+    // it looks like the district it lies in; endless is somewhere else every time
+    const zone = this.campaign?.archetype;
+    arena.theme = zone && zone !== 'lz' ? zone : MAP_THEMES[arena.seed % (MAP_THEMES.length - 1)];
+    const search = isAlley(id) ? placeFinds(arena, id === 'home') : null;
     delete this.opSeeds[id];
     this.carNav = buildCarNav(arena);
     this.droneView = null;
     this.tallBlocks = arena.blocks
       .filter((b) => b.h > 2.4 && (b.kind === 'bldg' || b.kind === 'wall' || b.kind === 'container' || b.kind === 'shed'))
       .map((b) => ({ x0: b.x - b.w / 2, x1: b.x + b.w / 2, z0: b.z - b.d / 2, z1: b.z + b.d / 2, h: b.h }));
+    this.sightWalls = arena.blocks
+      .filter((b) => b.h > 2.4 && (b.y ?? 0) < 1 && (b.kind === 'bldg' || b.kind === 'wall' || b.kind === 'container' || b.kind === 'shed'))
+      .map((b) => ({ x: b.x, z: b.z, hw: b.w / 2 - 0.1, hd: b.d / 2 - 0.1, cos: Math.cos(b.rot ?? 0), sin: Math.sin(b.rot ?? 0) }));
     const start = arena.route[0];
     this.fires = [];
     this.flares = [];
     this.sideOp = {
       id,
-      timeLeft: def.duration ?? null,
+      timeLeft: null,
       convoyHp: id === 'convoy' ? SIDE_OP_RULES.CONVOY_HP : null,
       haul: [],
       kia: [],
@@ -4130,14 +4722,26 @@ export class GameEngine {
       hazardLeft: this.campaign?.hazard ? CAMPAIGN_RULES.HAZARD_SECONDS[id] ?? null : null,
       kitsLeft: Math.min(MEDKIT.PER_OP, this.medkits),
       stabilized: false,
+      conditions,
+      mags: conditions.includes('ammo') ? CONDITION_RULES.AMMO_MAGS * team.length : null,
+      hunterDue: conditions.includes('hunted'),
+      earned: 0,
+      search,
     };
     this.repositionOperators();
     this.phase = 'COMBAT';
-    this.night = id === 'blacksite' ? 'FOG' : 'CLEAR';
+    this.night = conditions.includes('dark') ? 'BLACKOUT' : id === 'blacksite' || conditions.includes('fog') ? 'FOG' : 'CLEAR';
+    if (conditions.includes('dark')) {
+      // the lights are out from the first minute: night vision only, and flares to see further with
+      this.thermalBattery = 0;
+      this.grenades.flare = Math.max(this.grenades.flare, CONDITION_RULES.DARK_FLARES);
+      this.cooldowns.flare = 0;
+    }
     this.enemies = [];
     this.projectiles = [];
     this.acidGlobs = [];
     this.spawnQueue = buildSideOpQueue(id, this.wave);
+    if (conditions.includes('frenzy')) this.spawnQueue = this.spawnQueue.map((q) => ({ ...q, type: frenzied(q.type) }));
     this.spawnElapsed = 0;
     const hz = this.sideOp.hazardLeft !== null && this.campaign?.hazard ? ` · ${HAZARDS[this.campaign.hazard].name}: EXFIL IN ${this.sideOp.hazardLeft}s` : '';
     this.showRadio(
@@ -4152,7 +4756,8 @@ export class GameEngine {
     if (this.sideOp) this.finishSideOp('withdraw');
   }
 
-  private hurtOperator(op: OperatorEntity, dmg: number) {
+  /** `from`: where it came from. `tears`: strong enough to tear a man apart */
+  private hurtOperator(op: OperatorEntity, dmg: number, from?: { x: number; z: number }, tears = false) {
     if (!this.sideOp || !this.operators.includes(op)) return;
     if (this.mission0) {
       // No permadeath in Mission 0 tutorial
@@ -4173,14 +4778,23 @@ export class GameEngine {
       this.showRadio(`${saver.callsign.split(' ')[0]}: GOT ${op.callsign.split(' ')[0]} STABILIZED — STILL WITH US!`);
       return;
     }
-    // KIA — permanent. The weapon (and everything mounted on it) is lost with them.
+    // KIA — permanent. The weapon (and everything mounted on it) is lost with them, unless it is a named one.
     this.operators = this.operators.filter((o) => o !== op);
+    const saved = recoverGun(op.weapon, op.callsign);
+    if (saved) this.inventoryWeapons.push(saved);
     this.sideOp.kia.push(op.callsign);
     if (this.campaign) {
       (this.campaign.kia ??= []).push(op.id);
       markFallen(op.id);
     }
-    this.thermalEvents.push({ type: 'explosion', x: op.x, y: 0.3, z: op.z, radius: 1.2, heavy: false });
+    // the body falls where it stood, or what is left of it (Tawan, 2026-12-29)
+    const dx = from ? op.x - from.x : -Math.sin(op.yaw);
+    const dz = from ? op.z - from.z : -Math.cos(op.yaw);
+    const d = Math.hypot(dx, dz) || 1;
+    this.thermalEvents.push(
+      { type: 'blood', x: op.x, y: 1.3, z: op.z, dirX: dx / d, dirZ: dz / d, isCrit: true, power: 0.9 },
+      { type: 'corpse', x: op.x, y: 0.15, z: op.z, dirX: dx / d, dirZ: dz / d, operatorId: op.id, gib: tears }
+    );
     this.showRadio(`MAN DOWN — ${op.callsign} KIA. ${this.operators.length} REMAINING.`);
     if (this.operators.length && !this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
   }
@@ -4223,6 +4837,11 @@ export class GameEngine {
       hazardLeft: null,
       kitsLeft: 0,
       stabilized: false,
+      conditions: [],
+      mags: null,
+      hunterDue: false,
+      earned: 0,
+      search: null,
     };
     // Sgt. Sak and the cop already hold the roadblock: visible from the start, they open fire once Thana gets there
     const posts = mission0Posts();
@@ -4269,6 +4888,8 @@ export class GameEngine {
       pendingBeat: 'hospital_start',
       waveNum: 0,
       copOpId: cop.id,
+      drill: null,
+      drilled: [],
       crashT: null,
     };
     this.phase = 'COMBAT';
@@ -4351,7 +4972,7 @@ export class GameEngine {
       const thana = this.operators[0];
       if (this.m0Standby.length && thana && Math.hypot(thana.x - (this.m0Standby[0].m0Post?.x ?? thana.x), thana.z - (this.m0Standby[0].m0Post?.z ?? thana.z)) < 13) {
         // Thana and Dao reach the police cars: the police turn to them and start shooting at what is chasing them
-        for (const o of this.m0Standby) o.yaw = Math.atan2(thana.x - o.x, thana.z - o.z);
+        for (const o of this.m0Standby) if (!o.throwing) o.yaw = Math.atan2(thana.x - o.x, thana.z - o.z);
         this.operators.push(...this.m0Standby);
         this.m0Standby = [];
         this.showRadio('SGT SAK: เปิดฉาก! ยิงคุ้มกันสองคนนั้น!');
@@ -4460,6 +5081,50 @@ export class GameEngine {
     }
   }
 
+  /**
+   * Mission 0 lessons: the fight stands still until the player has pointed Thana at a target (while he is on his
+   * own, so it is plainly his shot) and thrown a grenade into the crowd at the roadblock. True = hold this step.
+   */
+  private mission0DrillHolds(): boolean {
+    const m = this.mission0;
+    const thana = this.operators[0];
+    if (!m || !thana) return false;
+    const near = this.enemies.map((e) => Math.hypot(e.x - thana.x, e.z - thana.z)).sort((a, b) => a - b);
+    if (!m.drill) {
+      const seen = () => this.enemies.some((e) => this.onCamera(e.x, e.z));
+      if (m.stage === 'riverside_wave1' && this.m0Standby.length && !m.drilled.includes('aim') && near[0] < MISSION0_AIM_RANGE - 6 && seen()) m.drill = 'aim';
+      else if ((m.stage === 'wave2_defense' || m.stage === 'wave3_miniboss') && m.copKia && !m.drilled.includes('grenade') && near[3] < 19 && seen()) {
+        m.drill = 'grenade';
+        this.grenades.frag = Math.max(1, this.grenades.frag);
+      }
+      if (!m.drill) return false;
+      this.notifyUI(true);
+    }
+    if (!near.length) {
+      this.mission0DrillDone(m.drill);
+      return false;
+    }
+    if (m.drill === 'grenade') return true; // ends in throwGrenade
+    // time runs only while a target is being pointed at; ends when Thana drops one
+    return !(this.laserActive && this.enemies.some((e) => Math.hypot(e.x - this.laserWorldX, e.z - this.laserWorldZ) <= SUPPORTS.IR_DESIGNATOR.radius));
+  }
+
+  /** the infected the lesson may point at: the nearest few that Thana can reach */
+  public mission0DrillTargets(): { x: number; z: number }[] {
+    const thana = this.operators[0];
+    if (!this.mission0?.drill || !thana) return [];
+    const d = (e: EnemyEntity) => Math.hypot(e.x - thana.x, e.z - thana.z);
+    return this.enemies.filter((e) => d(e) < MISSION0_AIM_RANGE).sort((x, y) => d(x) - d(y)).slice(0, 8);
+  }
+
+  private mission0DrillDone(d: Mission0Drill) {
+    const m = this.mission0;
+    if (!m) return;
+    if (!m.drilled.includes(d)) m.drilled.push(d);
+    if (m.drill === d) m.drill = null;
+    this.notifyUI(true);
+  }
+
   private mission0Snapshot(): Mission0View | null {
     const m = this.mission0;
     if (!m) return null;
@@ -4473,8 +5138,114 @@ export class GameEngine {
       extractTotal: MISSION0_EXTRACT_SECONDS,
       pendingBeat: m.pendingBeat,
       waveNum: m.waveNum,
+      drill: m.drill,
       crashT: m.crashT,
     };
+  }
+
+  /** the team at its finds: walk there, wait for quiet, ask, open, and at Sak's door hold */
+  private updateSearch(dt: number): boolean {
+    const s = this.sideOp!;
+    const q = s.search!;
+    const R = SEARCH_RULES;
+    const spot = q.spots[q.at];
+    q.timer += dt;
+    const near = (r: number) => this.enemies.some((e) => this.nearestTeamDist(e.x, e.z) < r);
+    if (q.stage === 'walk') {
+      if (spot && s.progress >= spot.along - 0.05) this.searchStage('clear');
+      else if (!spot && s.progress >= q.end - 0.1) {
+        if (q.hold === null) return true;
+        this.searchStage('hold');
+        this.showRadio('AT THE HOUSE — HOLD THE STREET WHILE IT IS SEARCHED!');
+      }
+    } else if (q.stage === 'clear') {
+      if (q.timer < 0.7 || (near(R.CLEAR) && q.timer < R.CLEAR_WAIT)) return false;
+      this.searchStage('ask');
+      if (this.autoSearch) this.chooseSearch(this.autoSearch(spot));
+    } else if (q.stage === 'open') {
+      const op = this.operators.find((o) => o.id === q.opener);
+      if (!op) {
+        // whoever had their hands in it is down: once it is quiet, somebody else may try
+        this.searchStage('clear');
+        return false;
+      }
+      if (Math.hypot(op.x - spot.stand.x, op.z - spot.stand.z) > 1.2 && q.timer < 6) return false;
+      q.work += dt;
+      if (q.work >= FINDS[spot.kind].secs) this.openSpot(op, spot);
+    } else if (q.stage === 'hold') {
+      q.hold = Math.max(0, q.hold! - dt);
+      if (q.hold <= 0) return true;
+    }
+    return false;
+  }
+
+  private searchStage(stage: SearchState['stage']) {
+    const q = this.sideOp!.search!;
+    q.stage = stage;
+    q.timer = 0;
+    q.work = 0;
+    if (stage !== 'open') q.opener = null;
+    this.notifyUI(true);
+  }
+
+  /** the player's answer at a find: this soldier opens it, or null = leave it and walk on */
+  public chooseSearch(opId: number | null) {
+    const q = this.sideOp?.search;
+    if (!q || q.stage !== 'ask') return;
+    const op = opId === null ? null : this.operators.find((o) => o.id === opId);
+    if (!op) {
+      q.spots[q.at].state = 'skipped';
+      q.at++;
+      this.searchStage('walk');
+      return;
+    }
+    this.searchStage('open');
+    q.opener = op.id;
+    op.treating = null;
+    this.notifyUI(true);
+  }
+
+  private openSpot(op: OperatorEntity, spot: SearchSpot) {
+    const s = this.sideOp!;
+    const q = s.search!;
+    const r = openFind(spot.kind, this.wave, q.noise);
+    spot.state = 'done';
+    q.noise += FINDS[spot.kind].noise;
+    for (const k of ['salvage', 'parts', 'mags', 'medkits'] as const) q.found[k] += r[k];
+    if (s.mags !== null && r.mags) {
+      // short of magazines tonight: what is found goes straight into the pouches
+      s.mags += r.mags;
+      q.found.mags -= r.mags;
+    }
+    const pool = r.tier ? ATTACHMENTS.filter((a) => a.tier === r.tier && !this.inventoryAttachments.some((i) => i.baseId === a.id)) : [];
+    const att = pool[Math.floor(Math.random() * pool.length)];
+    if (att) {
+      s.haul.push({ attachmentId: att.id, tier: att.tier });
+      this.lootFeed = [{ id: ++this.lootSeq, attachmentId: att.id, tier: att.tier, source: FINDS[spot.kind].th, at: performance.now() }, ...this.lootFeed].slice(0, 5);
+    }
+    const got = [att?.name, foundText(r)].filter(Boolean).join(', ') || 'ไม่มีอะไรเหลือแล้ว';
+    let bad = '';
+    if (r.trouble === 'bite') {
+      // it was in there all along
+      this.spawnEnemy('SHAM', spot.stand.x, spot.stand.z - 0.9);
+      const e = this.enemies[this.enemies.length - 1];
+      e.route = [];
+      e.vx = e.vz = 0;
+      this.agcWhiteoutPulse = 0.25;
+      const name = shortName(op.callsign);
+      this.hurtOperator(op, SEARCH_RULES.BITE);
+      bad = this.operators.includes(op) ? `${name}ถูกกัดจากในตู้` : `${name}ไม่รอด`;
+    } else if (r.trouble === 'pack') {
+      const from = this.spawnElapsed + 0.8;
+      for (let i = 0; i < r.pack; i++) this.spawnQueue.push({ type: Math.random() < 0.3 && this.wave >= 2 ? 'RUN' : 'SHAM', delay: from + i * 0.45 });
+      this.spawnQueue.sort((a, b) => a.delay - b.delay);
+      bad = 'เสียงดังไปทั้งซอย ฝูงกำลังมา';
+      this.showRadio('NOISE CARRIES — PACK INBOUND!');
+    }
+    q.last = { seq: (q.last?.seq ?? 0) + 1, text: bad ? `${got} · ${bad}` : got, bad: !!bad };
+    if (r.trouble === 'none') SoundEngine.playUpgrade();
+    q.at++;
+    this.searchStage('walk');
   }
 
   private updateSideOp(dt: number) {
@@ -4491,11 +5262,16 @@ export class GameEngine {
       s.hazardLeft = Math.max(0, s.hazardLeft - dt);
       if (s.hazardLeft <= 0) return this.finishSideOp('failed');
     }
+    if (s.hunterDue && s.elapsed >= CONDITION_RULES.HUNTER_AFTER) s.hunterDue = !this.spawnHunter();
     this.moveSideOpTeam(dt);
     if (s.civ) {
       // escort ends at the pickup point, whatever is still chasing
       const ex = s.arena.extraction;
       if (ex && Math.hypot(s.civ.x - ex.x, s.civ.z - ex.z) < 2.5) return this.finishSideOp('success');
+      return;
+    }
+    if (s.search) {
+      if (this.updateSearch(dt)) this.finishSideOp('success');
       return;
     }
     if (s.timeLeft !== null) {
@@ -4512,61 +5288,95 @@ export class GameEngine {
     let gained: { attachmentId: string; tier: AttachmentTier }[] = [];
     let salvage = 0;
     let vaultWeapon: SideOpResult['vaultWeapon'] = null;
-    const roll = (table: keyof typeof LOOT_TABLES, minTier?: AttachmentTier) => {
-      const order: AttachmentTier[] = ['basic', 'tactical', 'spec', 'elite', 'proto'];
-      let tier = rollLootTier(table);
-      if (minTier && order.indexOf(tier) < order.indexOf(minTier)) tier = minTier;
-      const pool = ATTACHMENTS.filter((a) => a.tier === tier);
-      const att = pool[Math.floor(Math.random() * pool.length)];
-      if (att) gained.push({ attachmentId: att.id, tier });
-    };
+    // conditions pay on success: more of the Salvage earned out there, and more commander XP
+    const bonus = outcome === 'success' ? conditionBonus(s.conditions.length) : 0;
+    let bonusSalvage = 0;
 
     if (outcome === 'success') {
       gained = [...s.haul];
       salvage = sideOpSalvage(s.id, this.wave);
-      if (s.id === 'convoy') {
-        roll('boss', 'elite');
-        this.rollLauncher(0.1, 'CONVOY');
-      }
-      if (s.id === 'hunt') roll('miniboss', 'spec');
-      if (s.id === 'blacksite') {
-        roll('boss');
-        roll('boss');
-        if (Math.random() < 0.35) {
-          const tier: 1 | 2 | 3 = Math.random() < 0.6 ? 2 : 3;
-          const pool = WEAPONS.filter((w) => !w.isEmplacement && w.unlockWave <= this.wave + 8);
-          const wdef = pool[Math.floor(Math.random() * pool.length)];
-          const v = addToVault(wdef.id, tier, this.wave);
-          this.inventoryWeapons.push({ ...this.createWeapon(wdef.id, 1), tier, vaultUid: v.uid });
-          vaultWeapon = { baseId: wdef.id, tier };
-        }
+      bonusSalvage = Math.round((s.earned + salvage) * bonus);
+      salvage += bonusSalvage;
+      if (s.id === 'convoy') this.rollLauncher(0.1, 'CONVOY');
+      if (s.mission === 'recon') {
+        // what the team before us carried, and the campaign's one prototype
+        if (!this.ownsGun('CG84')) this.gainGun(this.createWeapon('CG84', 1), 'ภารกิจเจาะรัง');
+        gained.push({ attachmentId: 'xm157', tier: 'proto' });
+      } else if (s.id === 'blacksite' && Math.random() < 0.35) {
+        const tier: 1 | 2 | 3 = Math.random() < 0.6 ? 2 : 3;
+        const pool = WEAPONS.filter((w) => !w.isEmplacement && w.id !== SAK_GUN && w.unlockWave <= this.wave + 8 && this.gunFree(w.id));
+        const wdef = pool[Math.floor(Math.random() * pool.length)];
+        const v = addToVault(wdef.id, tier, this.wave);
+        this.inventoryWeapons.push({ ...this.createWeapon(wdef.id, 1), tier, vaultUid: v.uid });
+        vaultWeapon = { baseId: wdef.id, tier };
       }
     } else if (outcome === 'withdraw') {
       // keep the better half
       const order: AttachmentTier[] = ['basic', 'tactical', 'spec', 'elite', 'proto'];
       gained = [...s.haul].sort((a, b) => order.indexOf(b.tier) - order.indexOf(a.tier)).slice(0, Math.floor(s.haul.length / 2));
     }
+    // what was found on the way: all of it, or half when the team pulled out
+    const kept = nothingFound();
+    if (s.search && (outcome === 'success' || outcome === 'withdraw')) {
+      const share = outcome === 'success' ? 1 : SEARCH_RULES.WITHDRAW_KEEP;
+      for (const k of ['salvage', 'parts', 'mags', 'medkits'] as const) kept[k] = Math.floor(s.search.found[k] * share);
+      salvage += kept.salvage;
+      this.parts += kept.parts;
+      this.ammoStock = Math.min(this.ammoCap(), this.ammoStock + kept.mags);
+      this.medkits = Math.min(MEDKIT.CAP, this.medkits + kept.medkits);
+    }
     for (const g of gained) this.inventoryAttachments.push(this.createAttachment(g.attachmentId));
     this.scrap += salvage;
 
     // campaign district mission: its own reward + commander XP
     let campaignNote = '';
+    const rewards: string[] = [];
     const hazardOut = outcome === 'failed' && s.hazardLeft !== null && s.hazardLeft <= 0 && this.campaign?.hazard;
-    if (this.campaign && s.mission && outcome === 'success') {
+    if (kept.parts || kept.mags || kept.medkits) rewards.push(`ค้นเจอ ${foundText({ ...kept, salvage: 0 })}`);
+    if (this.campaign && s.mission && this.campaign.optional?.includes(s.mission)) {
+      // the player's own choice: played once, nothing is lost with it but what it would have brought
+      const op = this.campaign;
+      op.optional = op.optional!.filter((m) => m !== s.mission);
+      (op.optionalDone ??= []).push(s.mission);
+      if (s.mission === 'home') {
+        if (outcome === 'success') {
+          this.gainGun(this.createWeapon(SAK_GUN, 1), 'บ้านของจ่าศักดิ์');
+          rewards.push('ได้ลูกโม่ของจ่าศักดิ์');
+          const promo = recordMission(op.zoneId, 'home', bonus);
+          rewards.push(`+${missionXp('home', bonus)} XP ยศผู้บัญชาการ`);
+          if (promo.length) campaignNote = promo[0];
+          noteHome();
+        } else {
+          rewards.push(MISSION_FAIL.home);
+          recordMissionFailed(op.zoneId, 'home');
+        }
+      }
+    } else if (this.campaign && s.mission && outcome === 'success') {
       const op = this.campaign;
       op.missions = op.missions.filter((m) => m !== s.mission);
       op.missionsDone.push(s.mission);
-      if (s.mission === 'rescue') campaignNote = this.addCampaignRecruit();
+      if (s.mission === 'rescue') {
+        const before = new Set([...this.operators, ...this.reserveOps].map((o) => o.id));
+        campaignNote = this.addCampaignRecruit();
+        const recruit = this.operators.find((o) => !before.has(o.id));
+        rewards.push(recruit ? `ทหารใหม่เข้าหน่วย: ${shortName(recruit.callsign)}` : 'ทีมเต็มแล้ว ได้ +200 Salvage แทน');
+      }
       else if (s.mission === 'intel') {
         // this.wave is the next wave to deploy: always leave at least that one
-        op.finalWave = Math.max(this.wave, op.finalWave - 1);
+        const cut = op.finalWave > this.wave;
+        if (cut) op.finalWave--;
+        // played right before the boss there is no day left to skip: the way in thins out the boss day instead
+        else op.bossCountMult = (op.bossCountMult ?? 1) * CAMPAIGN_RULES.LATE_INTEL_BOSS_MULT;
         op.weakPoint = true;
+        rewards.push(cut ? 'เขตนี้ใช้วันน้อยลง 1 วัน' : `วันบอสศัตรูน้อยลง ${Math.round((1 - CAMPAIGN_RULES.LATE_INTEL_BOSS_MULT) * 100)}%`, `เห็นจุดอ่อนบอส ดาเมจใส่บอส +${Math.round((CAMPAIGN_RULES.WEAK_POINT_MULT - 1) * 100)}%`);
         campaignNote = `NEST LOCATED: ${op.finalWave - this.wave + 1} DAY(S) LEFT · BOSS WEAK POINT +25% DMG`;
       } else if (s.mission === 'demo') {
         op.countMult *= 0.8;
+        rewards.push('ศัตรูทุกวันที่เหลือในเขตนี้ลดลง 20%');
         campaignNote = 'AMMO DUMP DESTROYED: -20% CONTACTS';
       }
-      const promo = recordMission(op.zoneId, s.mission);
+      const promo = recordMission(op.zoneId, s.mission, bonus);
+      rewards.push(`+${missionXp(s.mission, bonus)} XP ยศผู้บัญชาการ`);
       if (promo.length) campaignNote += ` · ${promo[0]}`;
     } else if (this.campaign && s.mission) {
       // compulsory mission lost (withdrawn, wiped or failed): no reward, a penalty on the boss wave, deploy unlocks
@@ -4579,6 +5389,7 @@ export class GameEngine {
       } else if (s.mission === 'intel') campaignNote = 'MISSION FAILED: NEST WEAK POINT UNKNOWN';
       else if (s.mission === 'rescue') campaignNote = 'MISSION FAILED: NO RECRUIT';
       else campaignNote = 'MISSION FAILED';
+      rewards.push(MISSION_FAIL[s.mission]);
       recordMissionFailed(op.zoneId, s.mission);
     }
 
@@ -4615,7 +5426,18 @@ export class GameEngine {
     }
     if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
 
-    this.lastSideOpResult = { id: s.id, outcome, gained, salvage, vaultWeapon, kia: [...s.kia], wounded, treated };
+    this.lastSideOpResult = {
+      id: s.id,
+      outcome,
+      gained,
+      salvage,
+      vaultWeapon,
+      kia: [...s.kia],
+      wounded,
+      treated,
+      rewards,
+      conditions: { ids: [...s.conditions], pct: Math.round(bonus * 100), salvage: bonusSalvage, xp: s.mission && bonus ? missionXp(s.mission, bonus) - missionXp(s.mission) : 0 },
+    };
     this.sideOp = null;
     this.hpWaveBonus = 0;
     this.enemies = [];
@@ -4625,8 +5447,11 @@ export class GameEngine {
     this.fires = [];
     this.spawnQueue = [];
     this.night = 'CLEAR';
+    this.thermalBattery = 100;
     this.phase = 'PREP';
     this.repositionOperators();
+    // what the optional ones bring is what was in the alley
+    if (outcome === 'success' && s.id !== 'scavenge' && s.id !== 'home') this.openMissionReward(s.id, s.conditions.length > 1);
     if (outcome === 'success' || gained.length) SoundEngine.playUpgrade(true);
     this.showRadio(
       outcome === 'success'
@@ -4642,6 +5467,80 @@ export class GameEngine {
     if (campaignNote) this.showRadio(`${this.radioMessage} · ${campaignNote}`);
     this.saveGame('auto'); // KIA and loot are final
     this.notifyUI(true);
+  }
+
+  /** the mission is won: one attachment for a gun the squad has, supplies, or its people */
+  private openMissionReward(op: SideOpId, upgraded: boolean) {
+    const order: AttachmentTier[] = ['basic', 'tactical', 'spec', 'elite', 'proto'];
+    const choices: AirdropChoice[] = [];
+
+    // an attachment that goes on somebody's gun; one class lower when nothing in this one fits
+    for (let t = order.indexOf(cardTier(op, upgraded)); t >= 0 && !choices.length; t--) {
+      const fits: { a: (typeof ATTACHMENTS)[number]; op: OperatorEntity }[] = [];
+      for (const a of ATTACHMENTS) {
+        if (a.tier !== order[t] || this.inventoryAttachments.some((i) => i.baseId === a.id)) continue;
+        const who = this.operators.find((o) => o.weapon && this.attachmentFits(o.weapon, a.id));
+        if (who) fits.push({ a, op: who });
+      }
+      const pick = fits[Math.floor(Math.random() * fits.length)];
+      if (!pick) continue;
+      choices.push({
+        id: `mission_att_${pick.a.id}`,
+        category: 'ATTACHMENT',
+        tag: 'WEAPON',
+        title: pick.a.name,
+        subtitle: pick.a.statText,
+        desc: `ใส่กับ ${WEAPON_BY_ID[pick.op.weapon!.baseId].name} ของ${shortName(pick.op.callsign)}ได้`,
+        svgKey: `attachment:${pick.a.id}`,
+        attachmentId: pick.a.id,
+      });
+    }
+
+    const sup = supplyCard(this.wave, upgraded);
+    const mags = Math.floor(Math.max(0, Math.min(sup.mags, this.ammoCap() - this.ammoStock)));
+    const medkits = Math.max(0, Math.min(sup.medkits, MEDKIT.CAP - this.medkits));
+    choices.push({
+      id: 'mission_supply',
+      category: 'SUPPLY',
+      tag: 'SUPPLY',
+      title: `+${sup.salvage} Salvage`,
+      subtitle: [mags && `+${mags} แม็ก`, medkits && `+${medkits} medkit`].filter(Boolean).join(' · ') || 'คลังกระสุนและ medkit เต็มแล้ว',
+      desc: 'ใช้ซื้อปืน ซ่อมฐาน หรือรับทหารใหม่',
+      svgKey: 'supply',
+      bonusSalvage: sup.salvage,
+      mags,
+      medkits,
+    });
+
+    const hurt = this.operators.filter((o) => o.wounded).length;
+    const growing = this.operators.some((o) => o.level < RANKS.length);
+    const xp = growing ? Math.round(squadXpCard(this.wave, upgraded) * (hurt ? 0.5 : 1)) : 0;
+    const extraKits = hurt || xp ? 0 : Math.max(0, Math.min(2, MEDKIT.CAP - this.medkits));
+    choices.push({
+      id: 'mission_people',
+      category: 'PERSONNEL',
+      tag: 'PERSONNEL',
+      title: hurt ? `รักษาคนเจ็บ ${hurt} นาย` : xp ? `+${xp} XP ทุกคน` : `+${extraKits} medkit`,
+      subtitle: hurt ? `ออกรบวันถัดไปได้เลย${xp ? ` · +${xp} XP ทุกคน` : ''}` : xp ? 'ทั้งหน่วย รวมคนที่เฝ้าฐาน' : 'ทุกคนยศสูงสุดแล้ว',
+      desc: hurt ? 'ไม่ต้องพัก ไม่ใช้ medkit' : xp ? 'เลื่อนยศเร็วขึ้น ได้อาชีพและทักษะก่อน' : 'เก็บไว้ใช้ในภารกิจถัดไป',
+      svgKey: 'people',
+      heal: hurt > 0,
+      squadXp: xp,
+      medkits: extraKits,
+    });
+    this.pendingAirdrop = { isMajorBoss: false, choices, mission: { op, upgraded } };
+  }
+
+  /** would this part ever go on this gun (a full rail counts: something can come off) */
+  private attachmentFits(w: WeaponInstance, attId: string) {
+    const def = WEAPON_BY_ID[w.baseId];
+    const att = ATTACHMENT_BY_ID[attId];
+    return (
+      WEAPON_SLOTS[def.category].includes(att.slot) &&
+      !w.attachments.includes(attId) &&
+      (!att.allowedCategories || att.allowedCategories.includes(def.category)) &&
+      !att.disallowedCategories?.includes(def.category)
+    );
   }
 
   public dismissSideOpResult() {
@@ -4660,11 +5559,15 @@ export class GameEngine {
       haul: [...s.haul],
       team: this.operators.map((o) => ({ id: o.id, callsign: o.callsign, hp: Math.round(o.hp ?? 100) })),
       kia: [...s.kia],
-      hostiles: this.enemies.length + this.spawnQueue.length,
-      progress: s.arena.routeLen > 0 ? Math.min(1, s.progress / s.arena.routeLen) : null,
+      // the alley queue is longer than anybody takes: only those on the street count there
+      hostiles: s.search ? this.enemies.length : this.enemies.length + this.spawnQueue.length,
+      progress: s.arena.routeLen > 0 ? Math.min(1, s.progress / (s.search?.end ?? s.arena.routeLen)) : null,
       hazard: s.hazardLeft !== null ? this.campaign?.hazard ?? null : null,
       hazardLeft: s.hazardLeft,
       mission: s.mission,
+      conditions: [...s.conditions],
+      mags: s.mags === null ? null : Math.floor(s.mags),
+      search: s.search && { ...s.search, spots: s.search.spots.map((p) => ({ ...p })), found: { ...s.search.found } },
     };
   }
 
@@ -4793,6 +5696,12 @@ export class GameEngine {
       grenades: { ...this.grenades },
       turrets: this.turrets.map((t) => ({ ...t })),
       mines: this.mines.map((m) => ({ ...m })),
+      forecast: { ...this.dayForecast() },
+      wall: [...this.wallIds],
+      missionReward: this.pendingAirdrop?.mission ? this.pendingAirdrop : undefined,
+      runSeed: this.runSeed,
+      sideOpsRun: this.sideOpsRun,
+      lastCondition: this.lastCondition,
     };
   }
 
@@ -4826,6 +5735,7 @@ export class GameEngine {
     this.doctrines = [...data.doctrines];
     this.operators = data.operators.map((o) => ({ ...o }));
     fixSquadNames(this); // endless saves are not converted anywhere else
+    for (const op of this.operators) op.pendingPromotion = !!this.nextPick(op);
     this.selectedOperatorId = data.selectedOperatorId;
     this.inventoryWeapons = data.inventoryWeapons;
     this.inventoryAttachments = data.inventoryAttachments;
@@ -4846,6 +5756,13 @@ export class GameEngine {
     if (data.grenades) this.grenades = { ...data.grenades, flare: data.grenades.flare ?? 0, molotov: data.grenades.molotov ?? 0 };
     this.turrets = (data.turrets ?? []).map((t) => ({ ...t, z: TURRET_Z }));
     this.mines = data.mines ?? [];
+    this.forecast = data.forecast ?? null;
+    this.wallIds = [...(data.wall ?? [])];
+    this.pendingAirdrop = data.missionReward ?? null;
+    // saves from before the conditions: a fixed roll all the same
+    this.runSeed = data.runSeed ?? data.savedAt >>> 0;
+    this.sideOpsRun = data.sideOpsRun ?? (data.wave > 2 ? 1 : 0);
+    this.lastCondition = data.lastCondition ?? null;
     this.fieldIdCounter = 1 + Math.max(0, ...this.turrets.map((t) => t.id), ...this.mines.map((m) => m.id));
     // refill magazines with the (possibly upgraded) weapon stats
     for (const op of this.operators) {
@@ -4867,9 +5784,8 @@ export class GameEngine {
     this.resetGame();
     if (c.roster) {
       const r = c.roster as SaveData;
-      const kia = op.kia ?? [];
-      this.applySaveData(kia.length ? { ...r, operators: r.operators.filter((o) => !kia.includes(o.id)) } : r);
-    }
+      this.applySaveData(withoutFallen(r, op.kia ?? []));
+    } else this.inventoryWeapons = []; // no vault guns: a campaign starts from nothing
     this.campaign = op;
     if (!c.roster && c.sakRecruited && this.operators.length >= 2) {
       // Thana commands from the FOB; only Sak fights in the squad
@@ -4894,8 +5810,9 @@ export class GameEngine {
     }
     if (base.wall) this.wallLevel = Math.max(this.wallLevel, 1 + base.wall);
     beginOp(op);
-    this.saveGame('auto');
     this.repositionOperators();
+    this.resetDrums();
+    this.saveGame('auto');
     const what = op.kind === 'defend' ? 'HOLD THE DISTRICT' : `CLEAR ${op.finalWave - op.firstWave + 1} DAYS, KILL THE NEST BOSS`;
     this.showRadio(`OPERATION RECLAIM // ${op.name.toUpperCase()} — ${what}${granted.length ? ` · ${granted.join(' / ')}` : ''}`);
     this.notifyUI(true);
@@ -4919,10 +5836,12 @@ export class GameEngine {
     const kia = a.op.kia ?? [];
     const data = a.checkpoint as SaveData;
     // the fallen stay fallen, even if they died after this checkpoint was taken
-    this.applySaveData({ ...data, operators: data.operators.filter((o) => !kia.includes(o.id)) });
+    this.applySaveData(withoutFallen(data, kia));
     this.campaign = { ...a.op, missions: [...a.op.missions], missionsDone: [...a.op.missionsDone], kia: [...kia] };
     if (!this.operators.length) this.addCampaignRecruit();
     if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
+    this.repositionOperators();
+    this.resetDrums();
     this.showRadio(`OPERATION RECLAIM // ${a.op.name.toUpperCase()} RESUMED — DAY ${this.dayLabel()} READY`);
     this.notifyUI(true);
     return true;
@@ -5015,25 +5934,51 @@ export class GameEngine {
     this.showRadio(`${op.callsign.split(' ')[0]} PROMOTED TO ${rank.code}!`);
 
     if (op.level === 2 && op.unitClass === 'RECRUIT') {
-      this.enqueuePromotion({ operatorId: op.id, mode: 'CLASS' });
+      this.enqueuePromotion(op.id);
     } else if (RANK_RULES.PERK_UNLOCK_LEVELS.includes(op.level) && op.perks.length < CAPS.MAX_PERKS) {
-      const available = SOLDIER_PERKS.filter((p) => !op.perks.includes(p.id)).map((p) => p.id);
-      const choices = [...available].sort(() => Math.random() - 0.5).slice(0, 3);
-      if (choices.length > 0) {
-        this.enqueuePromotion({ operatorId: op.id, mode: 'PERK', perkChoices: choices });
-      }
+      this.enqueuePromotion(op.id);
     }
+  }
+
+  /**
+   * The class or perk this soldier may still pick, or null. It is read off their level, so a pick put off with
+   * "ไว้ทีหลัง" (or lost by an older version) is never gone.
+   */
+  private nextPick(op: OperatorEntity): PromotionModalState | null {
+    if (op.level >= 2 && op.unitClass === 'RECRUIT') return { operatorId: op.id, mode: 'CLASS' };
+    const earned = Math.min(CAPS.MAX_PERKS, RANK_RULES.PERK_UNLOCK_LEVELS.filter((l) => op.level >= l).length);
+    if (op.perks.length >= earned) return null;
+    // the same three until one is taken, so closing and reopening does not reroll them
+    if (!op.perkOffer?.length)
+      op.perkOffer = SOLDIER_PERKS.filter((p) => !op.perks.includes(p.id))
+        .map((p) => p.id)
+        .sort(() => Math.random() - 0.5)
+        .slice(0, 3);
+    return op.perkOffer.length ? { operatorId: op.id, mode: 'PERK', perkChoices: [...op.perkOffer] } : null;
+  }
+
+  /** open a pick that was put off (the button on the soldier's card) */
+  public openPromotion(opId: number) {
+    const op = this.operators.find((o) => o.id === opId);
+    if (!op || !this.canOpenPromotion()) return;
+    this.pendingPromotionModal = this.nextPick(op);
+    op.pendingPromotion = !!this.pendingPromotionModal;
+    this.notifyUI(true);
+  }
+
+  private canOpenPromotion() {
+    return this.phase === 'PREP' && !this.waveClearing && !this.sideOp && !this.pendingDebrief && !this.pendingPromotionModal && !this.pendingAirdrop;
   }
 
   /**
    * Level-ups never interrupt a fight: during combat (or a side op) they wait in the queue with a ▲ on the
    * soldier, and open after the post-wave debrief. In PREP (field promotion) they open straight away.
    */
-  private enqueuePromotion(promo: PromotionModalState) {
-    const op = this.operators.find((o) => o.id === promo.operatorId);
+  private enqueuePromotion(opId: number) {
+    const op = this.operators.find((o) => o.id === opId);
     if (op) op.pendingPromotion = true;
-    this.promotionQueue.push(promo);
-    if (this.phase === 'PREP' && !this.waveClearing && !this.sideOp && !this.pendingDebrief && !this.pendingPromotionModal && !this.pendingAirdrop) this.advancePromotionQueue();
+    if (!this.promotionQueue.includes(opId)) this.promotionQueue.push(opId);
+    if (this.canOpenPromotion()) this.advancePromotionQueue();
     this.notifyUI(true);
   }
 
@@ -5054,6 +5999,7 @@ export class GameEngine {
     const op = this.operators.find((o) => o.id === opId);
     if (!op) return;
     op.unitClass = cls;
+    if (this.nextPick(op) && !this.promotionQueue.includes(opId)) this.promotionQueue.unshift(opId); // perks earned meanwhile
     SoundEngine.playClick(980);
     this.showRadio(`${op.callsign.split(' ')[0]} SPECIALIZED AS ${CLASSES[cls].name.toUpperCase()}`);
     this.advancePromotionQueue();
@@ -5064,24 +6010,31 @@ export class GameEngine {
     if (!op) return;
     if (!op.perks.includes(perkId) && op.perks.length < CAPS.MAX_PERKS) {
       op.perks.push(perkId);
+      op.perkOffer = undefined;
     }
+    if (this.nextPick(op) && !this.promotionQueue.includes(opId)) this.promotionQueue.unshift(opId);
     const perk = SOLDIER_PERKS.find((p) => p.id === perkId);
     SoundEngine.playClick(980);
     this.showRadio(`${op.callsign.split(' ')[0]} UNLOCKED PERK: ${perk?.name ?? perkId}`);
     this.advancePromotionQueue();
   }
 
+  /** "ไว้ทีหลัง": the pick stays owed; the soldier's card keeps a button for it */
   public dismissPromotionModal() {
     this.advancePromotionQueue();
   }
 
   private advancePromotionQueue() {
-    const done = this.pendingPromotionModal;
-    if (done && !this.promotionQueue.some((p) => p.operatorId === done.operatorId)) {
-      const op = this.operators.find((o) => o.id === done.operatorId);
-      if (op) op.pendingPromotion = false;
+    const done = this.operators.find((o) => o.id === this.pendingPromotionModal?.operatorId);
+    if (done) done.pendingPromotion = !!this.nextPick(done);
+    this.pendingPromotionModal = null;
+    while (!this.pendingPromotionModal && this.promotionQueue.length) {
+      const id = this.promotionQueue.shift()!;
+      const op = this.operators.find((o) => o.id === id);
+      if (!op) continue; // fell before getting to choose
+      this.pendingPromotionModal = this.nextPick(op);
+      op.pendingPromotion = !!this.pendingPromotionModal;
     }
-    this.pendingPromotionModal = this.promotionQueue.shift() ?? null;
     this.notifyUI(true);
   }
 
@@ -5106,30 +6059,19 @@ export class GameEngine {
     this.notifyUI(true);
   }
 
-  /** a gun is on sale once its wave is reached, or earlier in the campaign through commander rank */
-  public weaponUnlocked(unlockWave: number) {
-    return this.wave >= unlockWave || (!!this.campaign && campaignWeaponWave() >= unlockWave);
+  /** a gun is on sale once its day is reached; the campaign's shop only has the standard issue */
+  public gunOnSale(def: WeaponDef) {
+    return !def.lootOnly && (this.campaign ? !oneOfAKind(def.id) : this.wave >= def.unlockWave);
   }
 
   public buyWeapon(weaponId: string) {
     if (this.shopLockedBySideOp()) return;
     const def = WEAPON_BY_ID[weaponId];
-    if (!def || def.lootOnly) return;
-    if (!this.weaponUnlocked(def.unlockWave)) return;
+    if (!def || !this.gunOnSale(def) || !this.gunFree(def.id)) return;
     if (this.scrap < def.cost) return;
 
-    if (def.isEmplacement) {
-      const alreadyOwned =
-        this.inventoryWeapons.some((w) => w.baseId === 'M2') ||
-        this.operators.some((o) => o.weapon?.baseId === 'M2');
-      if (alreadyOwned) {
-        this.showRadio('M2HB EMPLACEMENT LIMITED TO 1 PER FOB.');
-        return;
-      }
-    }
-
     this.scrap -= def.cost;
-    this.inventoryWeapons.push(this.createWeapon(def.id, 1));
+    this.gainGun(this.createWeapon(def.id, 1), 'ซื้อจากร้าน');
     SoundEngine.playClick(880);
     this.showRadio(`REQUISITIONED: ${def.name} Mk.I`);
     this.notifyUI(true);
@@ -5195,6 +6137,7 @@ export class GameEngine {
     const [weapon] = this.inventoryWeapons.splice(invIdx, 1);
     if (op.weapon) this.inventoryWeapons.push(op.weapon);
     op.weapon = weapon;
+    noteHolder(weapon, op.callsign);
     op.reloading = 0;
     const st = computeEffectiveWeaponStats(weapon, op, this.doctrines, false);
     op.ammo = st.mag;
@@ -5226,6 +6169,7 @@ export class GameEngine {
     for (const op of [a, b]) {
       op.reloading = 0;
       if (!op.weapon) continue;
+      noteHolder(op.weapon, op.callsign);
       const st = computeEffectiveWeaponStats(op.weapon, op, this.doctrines, false);
       op.ammo = st.mag;
       op.burstRemaining = st.burst;
@@ -5254,20 +6198,37 @@ export class GameEngine {
   }
 
   public mergeWeapon(weaponUid: string) {
-    const target = this.inventoryWeapons.find((w) => w.uid === weaponUid);
+    // the gun kept may be in a soldier's hands; the one used up always comes out of storage
+    const target = this.inventoryWeapons.find((w) => w.uid === weaponUid) ?? this.operators.find((o) => o.weapon?.uid === weaponUid)?.weapon;
     if (!target || target.mk >= CAPS.MAX_MK) return;
-    const dupIdx = this.inventoryWeapons.findIndex(
-      (other) => other.uid !== target.uid && other.baseId === target.baseId && other.mk === target.mk
-    );
-    if (dupIdx === -1) return;
-    const [dup] = this.inventoryWeapons.splice(dupIdx, 1);
+    const dup = findTwin(target, this.inventoryWeapons);
+    if (!dup) return;
+    this.inventoryWeapons.splice(this.inventoryWeapons.indexOf(dup), 1);
     // Return duplicate's mounted attachments to storage
     for (const aid of dup.attachments) {
       this.inventoryAttachments.push(this.createAttachment(aid));
     }
     target.mk = (target.mk + 1) as 1 | 2 | 3;
+    // a recovered (T1-T3) gun is not thrown away for a plain one
+    if ((dup.tier ?? 0) > (target.tier ?? 0)) {
+      target.tier = dup.tier;
+      target.vaultUid = dup.vaultUid;
+    }
     SoundEngine.playClick(1060);
     this.showRadio(`MERGED ${WEAPON_BY_ID[target.baseId]?.name} → Mk.${MK_TIERS[target.mk].roman}`);
+    this.notifyUI(true);
+  }
+
+  /** a one-of-a-kind gun has no twin to merge with: the workshop brings it to the next Mk. for Parts */
+  public upgradeGun(weaponUid: string) {
+    const w = this.inventoryWeapons.find((x) => x.uid === weaponUid) ?? this.operators.find((o) => o.weapon?.uid === weaponUid)?.weapon;
+    if (!w || w.mk >= CAPS.MAX_MK || !oneOfAKind(w.baseId) || this.shopLockedBySideOp()) return;
+    const next = (w.mk + 1) as 2 | 3;
+    if (this.parts < GUN_RULES.MK_PARTS[next]) return;
+    this.parts -= GUN_RULES.MK_PARTS[next];
+    w.mk = next;
+    SoundEngine.playUpgrade();
+    this.showRadio(`UPGRADED ${WEAPON_BY_ID[w.baseId]?.name} → Mk.${MK_TIERS[next].roman}`);
     this.notifyUI(true);
   }
 
@@ -5348,7 +6309,7 @@ export class GameEngine {
 
   public dismantleWeapon(weaponUid: string) {
     const idx = this.inventoryWeapons.findIndex((w) => w.uid === weaponUid);
-    if (idx === -1) return;
+    if (idx === -1 || (this.campaign && gunGroup(this.inventoryWeapons[idx].baseId) === 'named')) return; // there is no second one
     const [w] = this.inventoryWeapons.splice(idx, 1);
     const def = WEAPON_BY_ID[w.baseId];
     for (const aid of w.attachments) {
@@ -5371,6 +6332,18 @@ export class GameEngine {
     this.scrap += v;
     SoundEngine.playClick(720);
     this.showRadio(`SOLD ${ATTACHMENT_BY_ID[a.baseId]?.name ?? 'ATTACHMENT'}: +${v} SALVAGE`);
+    this.notifyUI(true);
+  }
+
+  /** Break a loose attachment up for Parts (duplicates feed the Mk. upgrades of one-of-a-kind guns) */
+  public breakAttachment(uid: string) {
+    const idx = this.inventoryAttachments.findIndex((a) => a.uid === uid);
+    if (idx === -1) return;
+    const [a] = this.inventoryAttachments.splice(idx, 1);
+    const v = attachmentPartsValue(a.baseId);
+    this.parts += v;
+    SoundEngine.playClick(560);
+    this.showRadio(`BROKE DOWN ${ATTACHMENT_BY_ID[a.baseId]?.name ?? 'ATTACHMENT'}: +${v} PARTS`);
     this.notifyUI(true);
   }
 
@@ -5413,10 +6386,14 @@ export class GameEngine {
   private openBossAirdrop(isMajorBoss: boolean) {
     const choices: AirdropChoice[] = [];
     const usedIds = new Set<string>();
+    // the campaign: the district's own named gun lies with its boss, and is the only gun on offer
+    const city = this.campaign && getCity();
+    const own = city ? districtGun(city, this.campaign!.zoneId) : null;
+    const prize = !this.campaign ? null : own && own !== SAK_GUN && this.gunFree(own) ? own : this.campaign.tier >= 3 && this.campaign.kind === 'capture' && this.gunFree('SPEAR') ? 'SPEAR' : null;
 
     const pickCategory = (): 'PROTOTYPE_GEAR' | 'DOCTRINE' | 'ATTACHMENT' => {
       const canDoctrine = this.doctrines.length < CAPS.MAX_DOCTRINES && DOCTRINES.some((d) => !this.doctrines.includes(d.id));
-      const wGear = AIRDROP_WEIGHTS.PROTOTYPE_GEAR;
+      const wGear = this.campaign ? 0 : AIRDROP_WEIGHTS.PROTOTYPE_GEAR;
       const wDoc = canDoctrine ? AIRDROP_WEIGHTS.DOCTRINE : 0;
       const wAtt = AIRDROP_WEIGHTS.ATTACHMENT;
       const total = wGear + wDoc + wAtt;
@@ -5428,6 +6405,21 @@ export class GameEngine {
 
     for (let i = 0; i < 3; i++) {
       // Ensure variety across the 3 cards while honoring weights
+      if (i === 0 && prize) {
+        const w = WEAPON_BY_ID[prize];
+        choices.push({
+          id: `drop_w_${w.id}`,
+          category: 'PROTOTYPE_GEAR',
+          tag: 'NAMED GUN',
+          title: w.name,
+          subtitle: `${w.caliber} · DMG ${w.dmg} · PEN ${w.pen}`,
+          desc: `${GUN_LORE[w.id].story} มีกระบอกเดียวในแคมเปญ`,
+          svgKey: `weapon:${w.id}`,
+          weaponId: w.id,
+          weaponMk: 1,
+        });
+        continue;
+      }
       let cat = pickCategory();
       if (i === 1 && !choices.some((c) => c.category === 'DOCTRINE') && this.doctrines.length < CAPS.MAX_DOCTRINES) {
         cat = 'DOCTRINE';
@@ -5450,7 +6442,7 @@ export class GameEngine {
           });
           continue;
         }
-        cat = 'PROTOTYPE_GEAR';
+        cat = this.campaign ? 'ATTACHMENT' : 'PROTOTYPE_GEAR';
       }
 
       if (cat === 'PROTOTYPE_GEAR') {
@@ -5472,10 +6464,12 @@ export class GameEngine {
           const pool = WEAPONS.filter(
             (w) =>
               !w.isEmplacement &&
+              w.id !== SAK_GUN &&
+              this.gunFree(w.id) &&
               !usedIds.has(w.id) &&
               (isMajorBoss ? w.rarity === 'tier1' || w.rarity === 'proto' : w.rarity === 'custom' || w.rarity === 'tier1')
           );
-          const w = pool[Math.floor(Math.random() * pool.length)] ?? WEAPON_BY_ID.H416;
+          const w = pool[Math.floor(Math.random() * pool.length)] ?? WEAPON_BY_ID.M4;
           usedIds.add(w.id);
           const mk: 1 | 2 | 3 = 2;
           choices.push({
@@ -5491,8 +6485,8 @@ export class GameEngine {
           });
         }
       } else {
-        // Airdrop kit is SPEC-OPS or better (ELITE on the major boss)
-        const pool = ATTACHMENTS.filter((a) => (isMajorBoss ? a.tier === 'elite' : a.tier === 'spec' || a.tier === 'elite') && !usedIds.has(a.id));
+        // Airdrop kit is SPEC-OPS, ELITE on the major boss
+        const pool = ATTACHMENTS.filter((a) => (isMajorBoss ? a.tier === 'elite' : a.tier === 'spec') && !usedIds.has(a.id));
         const att = pool[Math.floor(Math.random() * pool.length)] ?? ATTACHMENTS[0];
         usedIds.add(att.id);
         const bonusSalvage = isMajorBoss ? 220 : 120;
@@ -5520,7 +6514,7 @@ export class GameEngine {
     if (!choice) return;
 
     if (choice.weaponId) {
-      this.inventoryWeapons.push(this.createWeapon(choice.weaponId, choice.weaponMk ?? 2));
+      this.gainGun(this.createWeapon(choice.weaponId, choice.weaponMk ?? 2), 'รางวัลล้มบอส');
     }
     if (choice.attachmentId) {
       this.inventoryAttachments.push(this.createAttachment(choice.attachmentId));
@@ -5528,6 +6522,10 @@ export class GameEngine {
     if (choice.bonusSalvage) {
       this.scrap += choice.bonusSalvage;
     }
+    if (choice.mags) this.ammoStock = Math.min(this.ammoCap(), this.ammoStock + choice.mags);
+    if (choice.medkits) this.medkits = Math.min(MEDKIT.CAP, this.medkits + choice.medkits);
+    if (choice.heal) for (const op of this.operators) op.wounded = false;
+    if (choice.squadXp) for (const op of [...this.operators]) this.grantOperatorXp(op, choice.squadXp);
     if (choice.doctrineId && !this.doctrines.includes(choice.doctrineId) && this.doctrines.length < CAPS.MAX_DOCTRINES) {
       this.doctrines.push(choice.doctrineId);
       const doc = DOCTRINE_BY_ID[choice.doctrineId];
@@ -5538,8 +6536,10 @@ export class GameEngine {
     }
 
     SoundEngine.playClick(1000);
-    this.showRadio(`AIRDROP CLAIMED: ${choice.title}`);
+    const fromMission = !!this.pendingAirdrop.mission;
+    this.showRadio(`${fromMission ? 'REWARD' : 'AIRDROP'} CLAIMED: ${choice.title}`);
     this.pendingAirdrop = null;
+    if (fromMission) this.saveGame('auto'); // the cards are gone for good
     if (!this.pendingPromotionModal && !this.pendingDebrief && !this.sideOp && this.phase === 'PREP' && this.promotionQueue.length > 0) {
       this.advancePromotionQueue();
     }
@@ -5550,7 +6550,7 @@ export class GameEngine {
   // DEBUG TELEMETRY (F3)
   // ============================================================================
   public getDebugRows(): DebugRow[] {
-    const enemyIds: EnemyTypeId[] = ['SHAM', 'RUN', 'RIOT', 'SPIT', 'BOMB', 'ARMR', 'BROOD', 'SPAWN', 'RRUN', 'JUG', 'TYR'];
+    const enemyIds: EnemyTypeId[] = ['SHAM', 'RUN', 'RIOT', 'SPIT', 'BOMB', 'ARMR', 'BROOD', 'SPAWN', 'RRUN', 'COLD', 'JUG', 'TYR'];
     return this.operators.map((op) => {
       const dpsByEnemy = {} as Record<EnemyTypeId, number>;
       if (!op.weapon) {
@@ -5579,6 +6579,9 @@ export class GameEngine {
       optic: this.optic,
       playerOptic: this.playerOptic,
       night: this.night,
+      forecast: this.phase === 'PREP' && !this.sideOp && !this.mission0 ? this.dayForecast() : null,
+      wallCap: this.wallCap(),
+      narrowHorde: this.districtRule() === 'narrow' ? this.narrowHorde() : null,
       thermalBattery: this.thermalBattery,
       fovMode: this.fovMode,
       quality: this.quality,
@@ -5627,6 +6630,7 @@ export class GameEngine {
             missionsDone: [...this.campaign.missionsDone],
             missionsFailed: [...(this.campaign.missionsFailed ?? [])],
             missionDue: this.campaignMissionDue(),
+            optionalOpen: (this.campaign.optional ?? []).filter((m) => !this.sideOpBlock(MISSIONS[m].base)),
             nextMissionWave: nextMissionWave(this.campaign),
             waveIndex: Math.min(this.campaign.finalWave, this.wave) - this.campaign.firstWave + 1,
             waveCount: this.campaign.finalWave - this.campaign.firstWave + 1,
@@ -5673,6 +6677,7 @@ export class GameEngine {
             activeSceneId: this.hiveBoss.activeSceneId,
           }
         : null,
+      gunReveal: this.phase !== 'COMBAT' && !this.sideOp && !this.lastSideOpResult && !this.pendingAirdrop ? this.gunReveals[0] ?? null : null,
       pendingAirdrop: this.pendingAirdrop,
       pendingPromotionModal: this.pendingPromotionModal,
       pendingDebrief: this.pendingDebrief,

@@ -6,7 +6,7 @@ import { Icon, type IconName } from '../art/uiIcons';
 import { AMBER, HAIR, OK, RED, TacBar, TacFrame, TacRes, TacTile, useEsc } from './Tac';
 
 /** Infected index: pick a face, read what to use on it (weak points in green, what bounces off in red) */
-const ORDER: EnemyTypeId[] = ['SHAM', 'RUN', 'RIOT', 'BOMB', 'SPIT', 'ARMR', 'BROOD', 'SPAWN', 'RRUN', 'JUG', 'TYR'];
+const ORDER: EnemyTypeId[] = ['SHAM', 'RUN', 'RIOT', 'BOMB', 'SPIT', 'ARMR', 'BROOD', 'SPAWN', 'RRUN', 'COLD', 'JUG', 'TYR'];
 const TIP: Record<EnemyTypeId, string> = {
   SHAM: 'ตัวเดียวไม่น่ากลัว แต่มาเป็นร้อย ลูกซองและครกเก็บได้ทีละกลุ่ม',
   RUN: 'เร็วและยิงยาก ตั้งเลือกยิงเป้าเป็น “เร็วสุด” ให้คนถือ SMG / ลูกซองคอยดัก',
@@ -17,6 +17,7 @@ const TIP: Record<EnemyTypeId, string> = {
   BROOD: 'ฆ่าให้ไกลจากลวด ลูก 3 ตัวที่แตกออกมาวิ่งเร็วมาก ใช้ระเบิดหรือ LMG กวาดตอนมันแตก',
   SPAWN: 'ตัวเล็กและไวสุดในเกม ให้คนถือ SMG / ลูกซองตั้งเลือกยิงเป้าเป็น “เร็วสุด”',
   RRUN: 'โล่ด้านหน้าแต่วิ่งเร็ว ยิงสวนตรงๆ เปลืองกระสุน ใช้ AP หรือระเบิดลงจากบน',
+  COLD: 'กล้องความร้อนแทบไม่เห็น ยิงพลุส่องหรือรอให้เข้าใกล้ ให้คนถือลูกซองหรือ SMG เฝ้าหน้าลวด',
   JUG: 'มินิบอส เลือดต่ำกว่าครึ่งจะชาร์จ เตรียม A-10 / ครก / เครื่องยิงระเบิดไว้ช่วงนั้น',
   TYR: 'บอสใหญ่ เรียกลูกน้องทุก 20 วิ เลือดต่ำกว่า 40% เกราะแตก ทุ่มระเบิดและ AP ตอนนั้น',
 };
@@ -31,6 +32,7 @@ export const PORTRAIT: Record<EnemyTypeId, string> = {
   BROOD: 'z7_brood_mother',
   SPAWN: 'z7s_brood_spawn',
   RRUN: 'z8_riot_runner',
+  COLD: 'z1_shambler', // the same body as the ordinary one, only colder
   JUG: 'mb_juggernaut_breacher',
   TYR: 'bx_omega_siege_tyrant',
 };

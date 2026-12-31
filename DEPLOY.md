@@ -12,6 +12,8 @@ Cloudflare picks the push up and the new version is live in about a minute. Play
 already opened the game get the update the next time they open it with a connection
 (the offline cache is replaced by the new build).
 
+The version number goes up by itself with every merge to `main` (0.34.1, 0.34.2, …): see `scripts/app-version.ts`.
+
 ## Cloudflare settings (one-time)
 Dashboard → Workers & Pages → Create → Import a repository → `mutesonix/thermal9`.
 

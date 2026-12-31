@@ -4,6 +4,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { heatPair, splitShards } from './heavyInfected';
 import type { DebrisField, ShardShape } from './fx/debris';
+import { cutBody, tearApart, type Gib, type Tear } from './fx/gore';
+import { Ragdoll } from './fx/ragdoll';
+import type { FallenBodies } from './fallen';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { Cell, SiteMask } from './siteMask';
 import { WAVE_CONFIG } from '../config/balance';
@@ -80,17 +83,23 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 /** the shared meshopt-aware GLTF loader, for models outside /models/src (e.g. /models/mission0) */
 export const glbLoader = loader;
 
-/** HEAD check first: the Vite dev server answers unknown paths with index.html (200), which would crash GLTFLoader. */
+/**
+ * Does the file start like a model (binary glTF / FBX)? A server may answer an unknown path with index.html (200), which
+ * would crash the loaders. Never decide by content-type: the Windows app (Tauri) sends every .glb and .fbx as text/html.
+ */
+const MODEL_MAGIC = ['glTF', 'Kaydara'];
+const isModelFile = (head: Uint8Array) => MODEL_MAGIC.some((m) => [...m].every((c, i) => head[i] === c.charCodeAt(0)));
+
 export async function loadOptionalGlb(file: string): Promise<GLTF | null> {
   const url = MODEL_BASE + file;
   try {
-    const head = await fetch(url, { method: 'HEAD' });
-    const type = head.headers.get('content-type') || '';
-    if (!head.ok || type.includes('text/html')) {
+    const res = await fetch(url);
+    const data = res.ok ? await res.arrayBuffer() : null;
+    if (!data || !isModelFile(new Uint8Array(data, 0, Math.min(16, data.byteLength)))) {
       console.info(`[GLB] ${file} not found, keeping procedural fallback`);
       return null;
     }
-    const gltf = await loader.loadAsync(url);
+    const gltf = await loader.parseAsync(data, THREE.LoaderUtils.extractUrlBase(url));
     console.info(`[GLB] loaded ${file}`);
     return gltf;
   } catch (err) {
@@ -177,6 +186,8 @@ interface ZombieVariant {
   template: THREE.Group;
   clip: THREE.AnimationClip | null;
   material: string;
+  /** cut at the joints, for the ones a blast tears apart */
+  gibs: Gib[];
 }
 
 interface ZombieInstance {
@@ -190,6 +201,13 @@ interface ZombieInstance {
   pool: string;
   gear: { item: GearItem; mesh: THREE.Mesh }[];
   arm?: { upper: THREE.Object3D; fore: THREE.Object3D; hand: THREE.Object3D };
+  /** cold infected: how far this body has warmed up on the thermal camera (0 = the road's temperature, 1 = like the rest) */
+  heat?: number;
+  heatStep?: number;
+  variant: ZombieVariant;
+  /** walking speed over the ground (m/s), carried into the fall */
+  vx: number;
+  vz: number;
 }
 
 const GLB_ZOMBIE_TYPES = new Set(['SHAM', 'RUN']);
@@ -234,6 +252,11 @@ const SPECIAL_LOOKS: Record<string, SpecialLook> = {
 };
 /** specials are drawn as real bodies before the crowd's own budget is spent */
 const SPECIAL_CAP = 70;
+/** thermal look of a cold infected, from unseen to as warm as any other */
+const COLD_TEMPS = [0.17, 0.28, 0.4, 0.5, 0.6];
+/** a body cools down on the road in this many small steps */
+const CORPSE_STEPS = 12;
+const CORPSE_LIFE = 34;
 
 export class GlbZombieHorde {
   public group = new THREE.Group();
@@ -244,6 +267,8 @@ export class GlbZombieHorde {
   private parts = new Map<string, { mesh: THREE.Mesh; pair: DualMaterialPair; shards: ShardShape[]; shardPair: DualMaterialPair | null }>();
   private reg: MaterialRegistry;
   private fleshPair: DualMaterialPair;
+  private coldPairs: DualMaterialPair[];
+  private corpsePairs: DualMaterialPair[];
   private handled = new Set<number>();
 
   constructor(reg: MaterialRegistry) {
@@ -251,6 +276,20 @@ export class GlbZombieHorde {
     this.group.name = 'GlbZombieHorde';
     // Infected run cooler than living operators (MODELING_GUIDE 3.3: temp 0.5)
     this.fleshPair = reg.createDualMaterial({ temp: 0.6, nvgColor: 0x4a4f46, noiseScale: 3.2, noiseAmp: 0.08, solar: 0.02 });
+    this.coldPairs = COLD_TEMPS.map((temp, i) => reg.createDualMaterial({ temp, nvgColor: 0x4a4f46, noiseScale: 3.2, noiseAmp: 0.02 + i * 0.015, solar: 0.02 }));
+    this.corpsePairs = Array.from({ length: CORPSE_STEPS + 1 }, (_, i) => reg.createDualMaterial({ temp: 0.27 + (0.33 * i) / CORPSE_STEPS, nvgColor: 0x4a4f46, noiseScale: 3.2, noiseAmp: 0.08, solar: 0.02 }));
+  }
+
+  /** warm a cold body up a step at a time once it has been seen */
+  private warm(inst: ZombieInstance, seen: boolean, dt: number) {
+    inst.heat = seen ? Math.min(1, (inst.heat ?? 0) + dt / 0.7) : 0;
+    const step = Math.round(inst.heat * (COLD_TEMPS.length - 1));
+    if (step === inst.heatStep) return;
+    inst.heatStep = step;
+    inst.body.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) this.reg.rebind(m, pairWithOriginal(this.coldPairs[step], m.userData.original as THREE.Material, 0.06 + step * 0.08));
+    });
   }
 
   public async load() {
@@ -311,7 +350,7 @@ export class GlbZombieHorde {
         const m = o as THREE.SkinnedMesh;
         if (m.isSkinnedMesh && !/glass|hair/i.test(firstMaterial(m).name)) material = firstMaterial(m).name;
       });
-      this.variants.push({ template, clip: variantClip, material });
+      this.variants.push({ template, clip: variantClip, material, gibs: cutBody(template) });
     }
 
     const partsGlb = await loadOptionalGlb('infected/parts.glb');
@@ -337,7 +376,8 @@ export class GlbZombieHorde {
     const look = special ? SPECIAL_LOOKS[special] : undefined;
     const vIdx = look ? Math.max(0, this.variants.findIndex((v) => look.body.test(v.material))) : id % this.variants.length;
     const variant = this.variants[vIdx];
-    const key = special ?? String(vIdx);
+    // cold ones share the ordinary bodies but not their heat, so they keep a pool of their own
+    const key = special ? (look ? special : `${special}${vIdx}`) : String(vIdx);
     let inst = this.free[key]?.pop();
     if (!inst) {
       const body = SkeletonUtils.clone(variant.template) as THREE.Group;
@@ -349,6 +389,7 @@ export class GlbZombieHorde {
         if (m.isMesh) {
           m.frustumCulled = false;
           m.castShadow = true;
+          m.userData.original = firstMaterial(m);
           this.reg.bind(m, pairWithOriginal(this.fleshPair, firstMaterial(m), 0.38));
         }
       });
@@ -357,13 +398,14 @@ export class GlbZombieHorde {
         const action = mixer.clipAction(variant.clip);
         action.play();
       }
-      inst = { root, body, mixer, lastX: 0, lastZ: 0, yaw: 0, pool: key, gear: [] };
+      inst = { root, body, mixer, lastX: 0, lastZ: 0, yaw: 0, pool: key, gear: [], variant, vx: 0, vz: 0 };
       if (look) this.dress(inst, look);
       this.group.add(root);
     }
     // De-sync the walk cycle per zombie
     inst.mixer.setTime(((id * 0.618) % 1) * 3);
     inst.root.visible = true;
+    inst.vx = inst.vz = 0;
     for (const g of inst.gear) g.mesh.visible = true;
     return inst;
   }
@@ -427,6 +469,64 @@ export class GlbZombieHorde {
     bone.quaternion.premultiply(aimP.clone().invert().multiply(aimQ).multiply(aimP));
   }
 
+  private relook(inst: ZombieInstance, base: DualMaterialPair, detail: number) {
+    inst.body.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.userData.original) this.reg.rebind(m, pairWithOriginal(base, m.userData.original as THREE.Material, detail));
+    });
+  }
+
+  /** one of them died: it falls where it stood, or `tear` throws the pieces. False when it is not drawn here */
+  public die(id: number | undefined, dx: number, dz: number, blow: number, lift: number, fallen: FallenBodies, tear?: Omit<Tear, 'look'>): boolean {
+    const inst = id === undefined ? undefined : this.active.get(id);
+    if (!inst) return false;
+    inst.root.updateMatrixWorld(true);
+    if (tear && inst.variant.gibs.length) {
+      const looks = new Map<string, THREE.Material>();
+      inst.body.traverse((o) => {
+        if (o.userData.original) looks.set(o.name, o.userData.original as THREE.Material);
+      });
+      tearApart(inst.body, inst.variant.gibs, {
+        ...tear,
+        look: (mesh) => {
+          const original = looks.get(mesh);
+          return original && pairWithOriginal(this.fleshPair, original, 0.38);
+        },
+      });
+      this.active.delete(id!);
+      this.release(inst);
+      return true;
+    }
+    const doll = Ragdoll.from(inst.body);
+    if (!doll) return false;
+    this.active.delete(id!);
+    doll.push(inst.vx, inst.vz, dx, dz, blow, lift);
+    let step = -1;
+    const cold = inst.pool.startsWith('COLD');
+    fallen.add(
+      {
+        root: inst.root,
+        doll,
+        size: inst.root.scale.x,
+        life: CORPSE_LIFE,
+        cool: (heat) => {
+          const s = Math.round(heat * CORPSE_STEPS);
+          if (s === step || (cold && s > CORPSE_STEPS / 2)) return;
+          step = s;
+          this.relook(inst, this.corpsePairs[s], 0.2 + 0.18 * heat);
+        },
+        release: () => {
+          if (!cold) this.relook(inst, this.fleshPair, 0.38);
+          inst.heatStep = undefined;
+          this.release(inst);
+        },
+      },
+      dx,
+      dz
+    );
+    return true;
+  }
+
   /** a bearer died: its shield shatters and its helmet rolls away */
   public dropGear(id: number | undefined, dx: number, dz: number, field: DebrisField) {
     const inst = id === undefined ? undefined : this.active.get(id);
@@ -472,14 +572,16 @@ export class GlbZombieHorde {
     let special = 0;
     for (const e of enemies) {
       const look = this.parts.size ? SPECIAL_LOOKS[e.type] : undefined;
-      if (e.isBoss || e.isMiniBoss || (!look && !GLB_ZOMBIE_TYPES.has(e.type))) continue;
-      if (look ? special >= SPECIAL_CAP : crowd >= cap) continue;
-      if (look) special++;
+      const cold = e.type === 'COLD';
+      if (e.isBoss || e.isMiniBoss || (!look && !cold && !GLB_ZOMBIE_TYPES.has(e.type))) continue;
+      if (look || cold ? special >= SPECIAL_CAP : crowd >= cap) continue;
+      if (look || cold) special++;
       else crowd++;
       this.handled.add(e.id);
       let inst = this.active.get(e.id);
       if (!inst) {
-        inst = this.acquire(e.id, look ? e.type : undefined);
+        inst = this.acquire(e.id, look || cold ? e.type : undefined);
+        inst.heat = 0;
         inst.lastX = e.x;
         inst.lastZ = e.z - 0.1;
         this.active.set(e.id, inst);
@@ -495,8 +597,15 @@ export class GlbZombieHorde {
         diff = Math.atan2(Math.sin(diff), Math.cos(diff));
         inst.yaw += diff * Math.min(1, dt * 6);
       }
+      if (dt > 0 && Math.hypot(dx, dz) < 1) {
+        const k = Math.min(1, dt * 8);
+        inst.vx += (dx / dt - inst.vx) * k;
+        inst.vz += (dz / dt - inst.vz) * k;
+      }
       inst.lastX = e.x;
       inst.lastZ = e.z;
+
+      if (cold) this.warm(inst, !!e.revealed, dt);
 
       const isRunner = look ? !!look.runner : e.type === 'RUN';
       const seed = (e.id * 1664525 + 1013904223) % 1000;
@@ -1185,9 +1294,11 @@ const BUILDING_UNIT = 0.09;
 
 let buildingsPresent: Promise<boolean> | null = null;
 function hasBuildings() {
-  buildingsPresent ??= fetch(MODEL_BASE + 'buildings/buildings.fbx', { method: 'HEAD' })
-    .then((r) => r.ok && !(r.headers.get('content-type') || '').includes('text/html'))
-    .catch(() => false);
+  buildingsPresent ??= (async () => {
+    const res = await fetch(MODEL_BASE + 'buildings/buildings.fbx');
+    if (!res.ok) return false;
+    return isModelFile(new Uint8Array(await (await res.blob()).slice(0, 16).arrayBuffer()));
+  })().catch(() => false);
   return buildingsPresent;
 }
 

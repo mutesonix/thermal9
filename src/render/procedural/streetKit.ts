@@ -13,6 +13,8 @@ export interface StreetPiece {
   parts: { geometry: THREE.BufferGeometry; material: THREE.Material }[];
   /** metres after baking; long side along z, standing on y = 0, centred on the origin */
   size: THREE.Vector3;
+  /** wire mesh, leaves, canvas: rounds go through it (coverScan.ts) */
+  seeThrough?: boolean;
 }
 
 export type StreetVehicle = 'car' | 'van' | 'truck';
@@ -50,7 +52,7 @@ const FURNITURE: [string, boolean][] = [
 ];
 
 /** Freeze an object into plain merged geometry: one part per material, transforms and bones applied */
-function bake(obj: THREE.Object3D, finish: THREE.Matrix4): StreetPiece {
+export function bakePiece(obj: THREE.Object3D, finish: THREE.Matrix4): StreetPiece {
   obj.updateMatrixWorld(true);
   const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
   const v = new THREE.Vector3();
@@ -106,7 +108,7 @@ function bake(obj: THREE.Object3D, finish: THREE.Matrix4): StreetPiece {
 export function bakeCentred(obj: THREE.Object3D, yaw: number, length: number): StreetPiece {
   const turn = new THREE.Matrix4().makeRotationY(yaw);
   obj.updateMatrixWorld(true);
-  const probe = bake(obj, turn);
+  const probe = bakePiece(obj, turn);
   const box = new THREE.Box3();
   for (const p of probe.parts) box.union(p.geometry.boundingBox!);
   const c = box.getCenter(new THREE.Vector3());
@@ -198,12 +200,16 @@ export interface StreetPlacement {
   yaw: number;
   y?: number;
   scale?: number;
+  /** on top of `scale`, along the piece's own axes */
+  stretch?: [number, number, number];
   tiltX?: number;
   tiltZ?: number;
   /** surface temperature (0..1); pieces with the same one share a material */
   temp: number;
   nvg?: number;
   detail?: number;
+  /** brightness of the model's texture that leaves the temperature unchanged */
+  detailMid?: number;
 }
 
 const _d = new THREE.Object3D();
@@ -221,14 +227,17 @@ export function instanceStreetPieces(reg: MaterialRegistry, list: StreetPlacemen
     const { piece, temp, nvg = 0x454a4d, detail = 0.35 } = g[0];
     for (const part of piece.parts) {
       const pair = pairWithOriginal(basePair(temp, nvg), part.material, detail);
+      if (g[0].detailMid !== undefined) pair.thermal.uniforms.uDetailMid.value = g[0].detailMid;
       const im = new THREE.InstancedMesh(part.geometry, pair.thermal, g.length);
       g.forEach((p, i) => {
         _d.position.set(p.x, p.y ?? 0, p.z);
         _d.rotation.set(p.tiltX ?? 0, p.yaw, p.tiltZ ?? 0, 'YXZ');
         _d.scale.setScalar(p.scale ?? 1);
+        if (p.stretch) _d.scale.set(_d.scale.x * p.stretch[0], _d.scale.y * p.stretch[1], _d.scale.z * p.stretch[2]);
         _d.updateMatrix();
         im.setMatrixAt(i, _d.matrix);
       });
+      im.userData.seeThrough = piece.seeThrough;
       im.castShadow = true;
       im.receiveShadow = true;
       im.computeBoundingSphere();

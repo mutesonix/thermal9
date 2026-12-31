@@ -495,6 +495,36 @@
    }
   }
  },
+ "SAK357": {
+  "mmPerPx": 0.6114,
+  "slots": {
+   "muzzle": {
+    "x": 0.7533,
+    "y": 0.19,
+    "edge": "left"
+   },
+   "optic": {
+    "x": 0.4444,
+    "y": 0.1,
+    "edge": "bottom"
+   },
+   "rail": {
+    "x": 0.6222,
+    "y": 0.2933,
+    "edge": "bottom"
+   },
+   "trigger": {
+    "x": 0.4122,
+    "y": 0.45,
+    "edge": "center"
+   },
+   "ammo": {
+    "x": 0.4444,
+    "y": 0.2333,
+    "edge": "center"
+   }
+  }
+ },
  "SPEAR": {
   "mmPerPx": 1.1356,
   "slots": {

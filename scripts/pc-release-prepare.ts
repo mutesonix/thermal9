@@ -1,10 +1,12 @@
 // Prepares a PC build in GitHub Actions (.github/workflows/release-pc.yml).
-// Picks the version, writes it to package.json (Tauri and the in-game label both read it from there), and writes
+// Picks the version, writes it to package.json (Tauri reads it from there) and to
+// THERMAL_VERSION (the in-game label reads that), and writes
 // src-tauri/tauri.ci.conf.json with the settings that only apply to this run.
 //
 // Environment: INPUT_VERSION (optional, "0.34.0" or "v0.34.0"), PUBKEY, GITHUB_EVENT_NAME, GITHUB_REF_TYPE,
-// GITHUB_REF_NAME, GITHUB_REPOSITORY, GITHUB_TOKEN, GITHUB_OUTPUT. Set by the workflow.
+// GITHUB_REF_NAME, GITHUB_REPOSITORY, GITHUB_TOKEN, GITHUB_OUTPUT, GITHUB_ENV. Set by the workflow.
 import fs from 'node:fs';
+import { appVersion } from './app-version';
 
 type Release = { tag_name: string; draft: boolean };
 
@@ -33,7 +35,8 @@ async function api<T>(path: string): Promise<T[]> {
 }
 
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')) as { version: string };
-const own = parse(pkg.version) ?? fail(`package.json version "${pkg.version}" is not x.y.z`);
+const auto = appVersion(); // the number the web game shows for this commit
+const own = parse(auto) ?? fail(`version "${auto}" is not x.y.z`);
 const isRelease = env.GITHUB_EVENT_NAME !== 'pull_request';
 let version = own;
 
@@ -50,7 +53,7 @@ if (isRelease) {
       fail(`v${version.join('.')} already exists. Leave the version empty to get the next free number.`);
     }
   } else {
-    // package.json wins when it was raised by hand (0.34.0 -> 0.35.0), otherwise the next patch number
+    // normally the same number as the web game; the next free one when this commit was released before
     const used = highest([...releases.map((r) => r.tag_name), ...tags.map((t) => t.name)].map(parse));
     if (used && compare(own, used) <= 0) version = [used[0], used[1], used[2] + 1];
   }
@@ -74,4 +77,5 @@ const config = isRelease
 fs.writeFileSync('src-tauri/tauri.ci.conf.json', JSON.stringify(config));
 
 if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `version=${v}\ntag=${isRelease ? `v${v}` : ''}\n`);
+if (env.GITHUB_ENV) fs.appendFileSync(env.GITHUB_ENV, `THERMAL_VERSION=${v}\n`);
 console.log(`THERMAL-9 PC build: ${v}${isRelease ? '' : ' (pull request check, no release)'}`);

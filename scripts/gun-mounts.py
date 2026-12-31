@@ -37,6 +37,7 @@ CAL = {
     'CG84': dict(optic=(600, 55), rail=(720, 55)),
     'G19': dict(muzzle=(643, 57), optic=(380, 22), rail=(578, 100), trigger=(430, 138), ammo=(450, 45)),
     'H416': dict(muzzle=(782, 86), optic=(420, 55), rail=(640, 55), underbarrel=(610, 110), magazine=(465, 162), trigger=(395, 150), ammo=(440, 90), stock=(190, 120)),
+    'SAK357': dict(muzzle=(678, 57), optic=(400, 30), rail=(560, 88), trigger=(371, 135), ammo=(400, 70)),
     'M2': dict(muzzle=(880, 87), optic=(230, 45), rail=(420, 62), ammo=(340, 150)),
     'M249': dict(muzzle=(836, 56), optic=(380, 78), rail=(600, 92), ammo=(400, 150), stock=(120, 170)),
     'M32': dict(optic=(560, 52), rail=(700, 48)),

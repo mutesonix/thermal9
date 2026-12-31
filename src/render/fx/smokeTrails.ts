@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FX } from './fxPresets';
+import { windField } from './windField';
 
 // Smoke-trailed fragments (round 17 feedback): a tiny glowing hot point that arcs out of the blast and
 // leaves a long, soft grey smoke ribbon that widens and fades where it was laid — like burning
@@ -42,26 +43,46 @@ function glowTexture() {
   return t;
 }
 
-/** soft across the ribbon (v), so the smoke has no hard edges */
+/** soft across the ribbon (v) and broken up by fbm along it, so the smoke has no hard edges and no even width */
 function ribbonTexture() {
+  const W = 512;
+  const H = 64;
   const c = document.createElement('canvas');
-  c.width = 4;
-  c.height = 64;
+  c.width = W;
+  c.height = H;
   const g = c.getContext('2d')!;
-  const grad = g.createLinearGradient(0, 0, 0, 64);
-  grad.addColorStop(0, 'rgba(255,255,255,0)');
-  grad.addColorStop(0.5, 'rgba(255,255,255,1)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 4, 64);
-  const t = new THREE.CanvasTexture(c);
-  return t;
+  const img = g.createImageData(W, H);
+  const cells = Array.from({ length: 4096 }, Math.random);
+  const at = (i: number, j: number) => cells[(i * 67 + j * 131) & 4095];
+  const noise = (x: number, y: number) => {
+    const i = Math.floor(x), j = Math.floor(y);
+    const fx = x - i, fy = y - j;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    return (at(i, j) * (1 - sx) + at(i + 1, j) * sx) * (1 - sy) + (at(i, j + 1) * (1 - sx) + at(i + 1, j + 1) * sx) * sy;
+  };
+  const fbm = (x: number, y: number) => noise(x, y) * 0.53 + noise(x * 2.1 + 9, y * 2.1) * 0.27 + noise(x * 4.3, y * 4.3 + 5) * 0.2;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const n = fbm(x / 22, y / 16);
+      const v = Math.abs((y / (H - 1)) * 2 - 1 + (fbm(x / 34, 40) - 0.5) * 0.7); // the middle line wanders
+      const a = Math.max(0, 1 - v) * (0.25 + 1.5 * Math.max(0, n - 0.22));
+      const k = (y * W + x) * 4;
+      img.data[k] = img.data[k + 1] = img.data[k + 2] = 255;
+      img.data[k + 3] = y === 0 || y === H - 1 ? 0 : Math.min(255, a * 255);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return new THREE.CanvasTexture(c);
 }
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _side = new THREE.Vector3();
 const _toCam = new THREE.Vector3();
+const _air0 = new THREE.Vector3();
+const _air1 = new THREE.Vector3();
+/** the wind is read at every 4th point of a ribbon, the points between take a share of both */
+const AIR_STEP = 4;
 
 export class SmokeTrailSystem {
   private trails: Trail[] = [];
@@ -146,6 +167,22 @@ export class SmokeTrailSystem {
 
       // ribbon: oldest points have spread out and faded; the newest are thin and dense
       const n = t.pts.length;
+      // the smoke hangs in the air, so it goes where the air goes: it bends, curls and is blown apart by a blast
+      for (let k = 0; k < n; k++) {
+        const p = t.pts[k];
+        const s = k % AIR_STEP;
+        if (s === 0) {
+          if (k === 0) windField.sample(p.x, p.y, p.z, _air1);
+          _air0.copy(_air1);
+          const q = t.pts[Math.min(n - 1, k + AIR_STEP)];
+          windField.sample(q.x, q.y, q.z, _air1);
+        }
+        const f = (s / AIR_STEP);
+        const go = dt * Math.min(1, (t.age - p.t) * 3);
+        p.x += (_air0.x + (_air1.x - _air0.x) * f) * go;
+        p.y = Math.max(0.05, p.y + (_air0.y + (_air1.y - _air0.y) * f) * go);
+        p.z += (_air0.z + (_air1.z - _air0.z) * f) * go;
+      }
       let alive = false;
       for (let k = 0; k < n; k++) {
         const p = t.pts[k];

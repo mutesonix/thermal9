@@ -8,6 +8,8 @@ import { IS_TOUCH } from './game/device';
 import { LoadingScreen, INITIAL_LOAD, type LoadState } from './components/LoadingScreen';
 import { startServiceWorker } from './pwa';
 import { LootFeed } from './components/LootFeed';
+import { SearchMarks } from './components/SearchMarks';
+import { SearchPanel } from './components/SearchPanel';
 import { SideOpHud } from './components/SideOps';
 import { SideOpBoard } from './components/SideOpBoard';
 import { warmOpMap } from './components/OpMap';
@@ -15,6 +17,7 @@ import { TutorialModal } from './components/Tutorial';
 import { ZombieIndex } from './components/ZombieIndex';
 import { EnemyIntelSvg } from './art/tacticalSvg';
 import { Icon } from './art/uiIcons';
+import { GunReveal } from './components/GunReveal';
 import { ArmoryModal } from './components/ArmoryModal';
 import { FlirHud } from './components/FlirHud';
 import { MainMenu } from './components/MainMenu';
@@ -28,7 +31,7 @@ import { TargetDesignator } from './components/TargetDesignator';
 import { StoryPortrait, StorySceneOverlay } from './components/StoryScene';
 import { EndingSequence } from './components/EndingSequence';
 import { ChapterCard, Mission0Hud } from './components/Mission0Hud';
-import { getCampaign, newCampaign, nextCampaignSeed } from './game/campaign';
+import { SAK_CALLSIGN, getCampaign, newCampaign, nextCampaignSeed } from './game/campaign';
 import { slotCampaign } from './game/slots';
 import { warmCityMaps } from './components/CityMap3D';
 import { campaignFobState } from './game/fobState';
@@ -48,6 +51,7 @@ import { SquadDock } from './components/hud/SquadDock';
 import { UnitInspectorDrawer } from './components/hud/UnitInspectorDrawer';
 import { CommandDeck } from './components/hud/CommandDeck';
 import { BattleBanner } from './components/hud/BattleBanner';
+import { ForecastCard } from './components/hud/ForecastCard';
 import { HudBar } from './components/hud/bits';
 import { cancelArmedSupport } from './components/hud/hudHelpers';
 import { loadMission0Layout } from './game/mission0Layout';
@@ -64,6 +68,12 @@ export default function App() {
   }
   return <GameApp />;
 }
+
+/** ?ending=1 plays the ending, ?ending=facts opens on its last card */
+const ENDING_PREVIEW = (() => {
+  const v = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('ending');
+  return v === '1' || v === 'facts' ? v : null;
+})();
 
 function GameApp() {
   const engineRef = useRef<GameEngine | null>(null);
@@ -124,7 +134,7 @@ function GameApp() {
   }, [engine]);
   const [showEnding, setShowEnding] = useState(() => {
     if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('ending') === '1';
+    return ENDING_PREVIEW !== null;
   });
   const [endingIntelOverride] = useState<number | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -146,7 +156,8 @@ function GameApp() {
   const compactRef = useRef(compact);
   compactRef.current = compact;
   const [drawer, setDrawer] = useState<'squad' | 'unit' | null>(null);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  // opens when a soldier is picked, so the break starts with a clear view
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const prevPhaseRef = useRef(snap.phase);
   const [dismissRotate, setDismissRotate] = useState(false);
   const [booted, setBooted] = useState(false);
@@ -154,7 +165,7 @@ function GameApp() {
   const [intro, setIntro] = useState<'full' | 'title' | null>(() => {
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
-      if (sp.get('mission0') === '1' || sp.get('map') === '1' || !!sp.get('fob') || sp.get('ending') === '1' || sp.get('story')) return null;
+      if (sp.get('mission0') === '1' || sp.get('map') === '1' || !!sp.get('fob') || ENDING_PREVIEW || sp.get('story')) return null;
     }
     if (OPENED_BY_SWITCH) return null;
     return introSeen() ? 'title' : 'full';
@@ -333,8 +344,8 @@ function GameApp() {
   const [guidePause, setGuidePause] = useState(false);
   const [storyTick, setStoryTick] = useState(0);
   const prepStory: StoryScene | null =
-    snap.campaign && snap.phase === 'PREP' && !snap.sideOp && !snap.mission0 && !menuMode && !previewStory && !snap.pendingDebrief && !snap.pendingAirdrop && !snap.pendingPromotionModal && !showArmory && !showSideOps && !showBriefing
-      ? prepScene(snap.campaign)
+    snap.campaign && snap.phase === 'PREP' && !snap.sideOp && !snap.mission0 && !menuMode && !previewStory && !snap.pendingDebrief && !snap.pendingAirdrop && !snap.pendingPromotionModal && !snap.lastSideOpResult && !showArmory && !showSideOps && !showBriefing
+      ? prepScene(snap.campaign, undefined, snap.operators.some((o) => o.callsign === SAK_CALLSIGN))
       : null;
   void storyTick;
 
@@ -544,6 +555,12 @@ function GameApp() {
           </button>
         )}
 
+        {canViewBase && !menuMode && !baseView && snap.forecast && (
+          <div className="absolute left-1/2 -translate-x-1/2 top-[98px] z-[26] w-[min(480px,94vw)]">
+            <ForecastCard snap={snap} engine={engine} compact={compact} />
+          </div>
+        )}
+
         {/* TOC Radio Toast */}
         <div
           className={`absolute bottom-[150px] left-1/2 -translate-x-1/2 z-[27] pointer-events-none transition-opacity duration-200 max-w-[92%] ${
@@ -639,8 +656,10 @@ function GameApp() {
           }
         />
       )}
+      {!snap.mission0 && menuMode === null && <SearchPanel snap={snap} engine={engine} />}
       {showSideOps && <SideOpBoard snap={snap} engine={engine} onClose={() => setShowSideOps(false)} />}
       <SideOpResultModal snap={snap} engine={engine} />
+      {snap.gunReveal && menuMode === null && !prepStory && <GunReveal key={snap.gunReveal.id} reveal={snap.gunReveal} optic={snap.optic} doctrines={snap.doctrines} onDone={() => engine.dismissGunReveal()} />}
       {showTutorial && <TutorialModal onClose={() => setShowTutorial(false)} />}
       {showIntel && <ZombieIndex optic={snap.optic} onClose={() => setShowIntel(false)} />}
       {showDev && devAllowed && <DevPanel engine={engine} snap={snap} onClose={() => setShowDev(false)} />}
@@ -681,6 +700,7 @@ function GameApp() {
         hidden={!!menuMode || showArmory || showBriefing || !!snap.mission0}
         leader={!compact || drawer === 'squad'}
       />
+      <SearchMarks engine={engine} rendererRef={rendererRef} hidden={!!menuMode || showArmory || showBriefing || !!snap.mission0} />
       <TargetDesignator engine={engine} rendererRef={rendererRef} hidden={!!menuMode || showArmory || showBriefing} />
       {!booted && <LoadingScreen state={load} onSkip={() => {
         rendererRef.current?.skipWarmUp();
@@ -771,6 +791,7 @@ function GameApp() {
         <Mission0Hud
           snap={snap}
           engine={engine}
+          rendererRef={rendererRef}
           hold={chapterCard}
           onMission0Complete={() => {
             setFrontView('base-campaign');
@@ -791,6 +812,7 @@ function GameApp() {
       )}
       {booted && showEnding && (
         <EndingSequence
+          startAt={ENDING_PREVIEW === 'facts' ? 'facts' : undefined}
           intelFound={endingIntelOverride ?? getCampaign()?.intelFound ?? 0}
           onDone={() => {
             setShowEnding(false);

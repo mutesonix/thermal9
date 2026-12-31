@@ -5,6 +5,7 @@ import type { GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { getCampaign } from '../game/campaign';
 import { Icon } from '../art/uiIcons';
+import { NextButton } from './NextButton';
 import { guideState, saveGuide } from './guideState';
 import { GUIDE_STEPS, countGuns, type GuideCtx, type GuideScreen, type GuideStep, type GuideWay } from './guideSteps';
 
@@ -128,6 +129,7 @@ export function Guide({
   const ring = useRef<HTMLDivElement>(null);
   const arrow = useRef<HTMLDivElement>(null);
   const shades = useRef<(HTMLDivElement | null)[]>([]);
+  const next = useRef<HTMLButtonElement>(null);
   const target = useRef<Element | null>(null);
   const shownRef = useRef<Shown | null>(null);
   const finish = useRef<(id: string) => void>(() => {});
@@ -311,6 +313,20 @@ export function Guide({
     return () => window.clearTimeout(t);
   }, [closed]);
 
+  // Enter = the "next" button of a card that is only read
+  useEffect(() => {
+    if (!shown?.way.read) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.repeat || live.current.blocked) return;
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, .guide-link')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      next.current?.click();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [shown]);
+
   if (closed && !shown) {
     return createPortal(
       <div className="guide-note" role="status">
@@ -323,18 +339,22 @@ export function Guide({
   const { step, way } = shown;
   const part = GUIDE_STEPS.filter((s) => s.screen === step.screen && s.part === step.part);
   const n = part.indexOf(step);
+  // a tap on the dark or on the lit block, which can't be pressed in a "read" step: show where to press instead
+  const pointToNext = () => {
+    next.current?.animate([{ scale: 1 }, { scale: 1.07, filter: 'brightness(1.35)' }, { scale: 1 }], { duration: 320, easing: 'ease-out' });
+  };
   return createPortal(
     <div ref={root} className="guide" data-soft={!!way.soft}>
       {[0, 1, 2, 3].map((i) => (
-        <div key={i} ref={(d) => void (shades.current[i] = d)} className="guide-shade" />
+        <div key={i} ref={(d) => void (shades.current[i] = d)} className="guide-shade" onPointerDown={pointToNext} />
       ))}
-      <div ref={ring} className="guide-ring" data-press={!way.read} style={{ pointerEvents: way.read && !way.soft ? 'auto' : 'none' }}>
+      <div ref={ring} className="guide-ring" data-press={!way.read} onPointerDown={pointToNext} style={{ pointerEvents: way.read && !way.soft ? 'auto' : 'none' }}>
         <i />
         <i />
         <i />
         <i />
       </div>
-      <div ref={arrow} className="guide-arrow" style={{ opacity: 0 }}>
+      <div ref={arrow} className="guide-arrow" data-press={!way.read} style={{ opacity: 0 }}>
         <svg viewBox="0 0 28 26" width="28" height="26" aria-hidden>
           <path d="M3 2L14 13L25 2M3 12L14 23L25 12" fill="none" stroke="currentColor" strokeWidth="3" />
         </svg>
@@ -362,9 +382,9 @@ export function Guide({
             <Icon name="close" size={10} /> ปิดการสอน
           </button>
           {way.read ? (
-            <button type="button" className="aaa-btn-amber guide-next" onClick={() => finish.current(step.id)}>
+            <NextButton ref={next} className="flex-1" hotkey="Enter" onClick={() => finish.current(step.id)}>
               ต่อไป
-            </button>
+            </NextButton>
           ) : (
             <button type="button" className="guide-link" onClick={() => finish.current(step.id)}>
               ข้ามขั้นนี้

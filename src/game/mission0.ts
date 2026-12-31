@@ -25,7 +25,14 @@ export interface Mission0View {
   waveNum: number;
   /** seconds into the heli crash cutscene, null before it */
   crashT: number | null;
+  /** the lesson the fight is waiting for */
+  drill: Mission0Drill | null;
 }
+
+/** what Mission 0 makes the player do once: point Thana at a target, throw a grenade */
+export type Mission0Drill = 'aim' | 'grenade';
+/** how far out Thana takes a target the player points at (m); unaided everyone waits until 11 m */
+export const MISSION0_AIM_RANGE = 22;
 
 /** where Sgt. Sak and the cop stand behind the police cars (they are there from the start) */
 export const MISSION0_POSTS = {
@@ -60,7 +67,7 @@ export const MISSION0_INTERSECTION_ALONG = 50;
 
 export const MISSION0_STAGE_OBJECTIVE: Record<Mission0Stage, string> = {
   hospital_start: 'สลับกล้อง Thermal (1/2) แล้วพาดาวออกจากลานจอดรถโรงพยาบาล',
-  riverside_wave1: 'คุ้มกันดาวเดินตามถนนเลียบแม่น้ำมุ่งหน้าสู่สี่แยก',
+  riverside_wave1: 'คุ้มกันดาวเดินตามถนนเลียบแม่น้ำกางมุ่งหน้าสู่สี่แยก',
   intersection_prep: 'พบจ่าศักดิ์ที่สี่แยกรถตำรวจ — วางแนวกระสอบทราย FOB ก่อนรับมือฝูง',
   wave2_defense: 'ตั้งรับที่สี่แยกรถตำรวจ',
   wave3_miniboss: 'ต้านฝูงผู้ติดเชื้อมหาศาลไว้ — ฮ. กู้ภัยกำลังลงจอดที่สี่แยก!',
@@ -71,7 +78,7 @@ export const MISSION0_STAGE_OBJECTIVE: Record<Mission0Stage, string> = {
 /** HUD header for each stage: where the escape is (Mission 0 is one continuous run, no wave / day counter) */
 export const MISSION0_STAGE_PLACE: Record<Mission0Stage, string> = {
   hospital_start: 'ลานจอดรถโรงพยาบาล',
-  riverside_wave1: 'ถนนเลียบแม่น้ำ',
+  riverside_wave1: 'ถนนเลียบแม่น้ำกาง',
   intersection_prep: 'สี่แยกรถตำรวจ',
   wave2_defense: 'สี่แยกรถตำรวจ',
   wave3_miniboss: 'สี่แยกรถตำรวจ',
@@ -641,6 +648,6 @@ export const MISSION0_CRASH = {
   impact: 6.2,
   /** tentacles have sunk back; the screen goes dark (Thana blacks out), then narration + intro */
   beat: 9.6,
-  /** where the wreck ends up, relative to the pad */
-  wreck: { dx: 4.5, dz: -7 },
+  /** where the wreck ends up, relative to the pad: the middle of the street, or the tail goes through a house front */
+  wreck: { dx: 0.6, dz: -7 },
 } as const;

@@ -1,0 +1,19 @@
+/* One-of-a-kind guns: the reveal screen (GunReveal.tsx) and guns not found yet (armory wall, district card).
+   Everything on the reveal waits for --at, so the order is: where from, silhouette, light, name, story, button. */
+.gun-shade img, .gun-shade svg, .gr-dark img, .gr-dark svg { filter: brightness(0) invert(0.2); }
+.gun-pin img, .gun-pin svg { filter: brightness(0) invert(0.62) drop-shadow(0 0 2px #000); }
+.gr-dark { animation: gr-in 0.7s ease-out 0.15s backwards; }
+.gr-lit {
+  -webkit-mask: linear-gradient(100deg, #000 45%, transparent 55%) no-repeat 0 0 / 300% 100%;
+  mask: linear-gradient(100deg, #000 45%, transparent 55%) no-repeat 0 0 / 300% 100%;
+  animation: gr-light 1.1s cubic-bezier(0.5, 0, 0.3, 1) 0.8s both;
+}
+.gr-line { animation: gr-line 0.5s ease-out var(--at, 0s) backwards; }
+@keyframes gr-in { from { opacity: 0; transform: scale(0.96); } }
+@keyframes gr-light {
+  from { -webkit-mask-position: 100% 0; mask-position: 100% 0; filter: brightness(2.2); }
+  60% { filter: brightness(1.7); }
+  to { -webkit-mask-position: 0 0; mask-position: 0 0; filter: none; }
+}
+@keyframes gr-line { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .gr-dark, .gr-lit, .gr-line { animation: none; } }

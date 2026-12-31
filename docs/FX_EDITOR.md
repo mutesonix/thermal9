@@ -32,6 +32,7 @@ Colours apply to visible-light sensors (NVG / CCTV); "FLIR" colours are the grey
 - **Fire** per kind (molotov, napalm, spread / burning bodies): flame height / width / brightness / speed, embers, light,
   smoke rate / size / life / opacity / rise, smoke colours.
 - **Smoke**: fragment ribbon width / opacity / head size / colours, gun smoke amount.
+- **Wind and light** (ลม · แสง): breeze, swirl (curl noise), how hard blasts push the air, glow in smoke, light shafts.
 
 ## Adding a new knob
 1. Add the field + default to the interface and `DEFAULT_FX` in `fxPresets.ts` (default must keep today's look).

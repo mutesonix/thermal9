@@ -16,7 +16,7 @@ import {
   readOverride,
   saveFxOverride,
 } from '../render/fx/fxPresets';
-import { EXPLOSION_FIELDS, EXPLOSION_VARIANTS, FIRE_FIELDS, FIRE_KINDS, SMOKE_FIELDS, type Field } from './fields';
+import { AIR_FIELDS, EXPLOSION_FIELDS, EXPLOSION_VARIANTS, FIRE_FIELDS, FIRE_KINDS, SMOKE_FIELDS, type Field } from './fields';
 
 /**
  * THERMAL-9 FX Editor (fx-editor.html): a separate app, not part of the game UI.
@@ -29,7 +29,7 @@ import { EXPLOSION_FIELDS, EXPLOSION_VARIANTS, FIRE_FIELDS, FIRE_KINDS, SMOKE_FI
  *  - Download / load JSON to pass a preset around
  */
 
-type Tab = 'explosion' | 'fire' | 'smoke';
+type Tab = 'explosion' | 'fire' | 'smoke' | 'air';
 const SPOT = { x: -4, z: -14 };
 // fires burn off to the side so leftover blast smoke never hides them
 const FIRE_SPOT = { x: 9, z: -10 };
@@ -129,20 +129,24 @@ export function FxEditor() {
     const run = () => {
       if (tab === 'explosion') detonate();
       else if (tab === 'fire') light();
-      else {
+      else if (tab === 'air') {
+        // a fire next to a blast shows wind, pressure and light at once
+        light();
+        window.setTimeout(() => detonate(), 1500);
+      } else {
         detonate('cluster');
         shoot();
       }
     };
     run();
-    const id = window.setInterval(run, (tab === 'fire' ? Math.max(every, 10) : every) * 1000);
+    const id = window.setInterval(run, (tab === 'fire' || tab === 'air' ? Math.max(every, 10) : every) * 1000);
     return () => window.clearInterval(id);
   }, [ready, auto, every, tab, detonate, light, shoot]);
 
   // fire tab: clear the preview fire when leaving it
   useEffect(() => {
     const e = engineRef.current;
-    if (e && tab !== 'fire') e.fires = e.fires.filter((f) => f.id < 900000);
+    if (e && tab !== 'fire' && tab !== 'air') e.fires = e.fires.filter((f) => f.id < 900000);
   }, [tab]);
 
   const set = <S extends 'explosion' | 'fire'>(section: S, sub: string, key: string, value: number | string) =>
@@ -151,10 +155,10 @@ export function FxEditor() {
       ((n[section] as unknown as Record<string, Record<string, unknown>>)[sub])[key] = value;
       return n;
     });
-  const setSmoke = (key: string, value: number | string) =>
+  const setFlat = (section: 'smoke' | 'air', key: string, value: number | string) =>
     setP((cur) => {
       const n = clone(cur);
-      (n.smoke as unknown as Record<string, unknown>)[key] = value;
+      (n[section] as unknown as Record<string, unknown>)[key] = value;
       return n;
     });
 
@@ -218,6 +222,7 @@ export function FxEditor() {
       const n = clone(cur);
       if (tab === 'explosion') n.explosion[variant] = clone(DEFAULT_FX.explosion[variant]);
       else if (tab === 'fire') n.fire[fireKind] = clone(DEFAULT_FX.fire[fireKind]);
+      else if (tab === 'air') n.air = clone(DEFAULT_FX.air);
       else n.smoke = clone(DEFAULT_FX.smoke);
       return n;
     });
@@ -235,9 +240,9 @@ export function FxEditor() {
         </header>
 
         <nav className="fxe-tabs">
-          {(['explosion', 'fire', 'smoke'] as Tab[]).map((t) => (
+          {(['explosion', 'fire', 'smoke', 'air'] as Tab[]).map((t) => (
             <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
-              {t === 'explosion' ? 'ระเบิด' : t === 'fire' ? 'ไฟ' : 'ควัน'}
+              {t === 'explosion' ? 'ระเบิด' : t === 'fire' ? 'ไฟ' : t === 'smoke' ? 'ควัน' : 'ลม · แสง'}
             </button>
           ))}
         </nav>
@@ -271,7 +276,8 @@ export function FxEditor() {
               <FieldRow key={f.key} f={f} value={p.fire[fireKind][f.key]} def={DEFAULT_FX.fire[fireKind][f.key]} onChange={(v) => set('fire', fireKind, f.key, v)} />
             ))}
           {tab === 'smoke' &&
-            SMOKE_FIELDS.map((f) => <FieldRow key={f.key} f={f} value={p.smoke[f.key]} def={DEFAULT_FX.smoke[f.key]} onChange={(v) => setSmoke(f.key, v)} />)}
+            SMOKE_FIELDS.map((f) => <FieldRow key={f.key} f={f} value={p.smoke[f.key]} def={DEFAULT_FX.smoke[f.key]} onChange={(v) => setFlat('smoke', f.key, v)} />)}
+          {tab === 'air' && AIR_FIELDS.map((f) => <FieldRow key={f.key} f={f} value={p.air[f.key]} def={DEFAULT_FX.air[f.key]} onChange={(v) => setFlat('air', f.key, v)} />)}
         </div>
         <button className="fxe-ghost" onClick={resetSection}>
           คืนค่าเดิมของหมวดนี้
@@ -313,8 +319,8 @@ export function FxEditor() {
             </button>
           ))}
           <span className="sep" />
-          {tab === 'explosion' && <button onClick={() => detonate()}>💥 ระเบิด</button>}
-          {tab === 'fire' && <button onClick={() => light()}>🔥 จุดไฟ</button>}
+          {(tab === 'explosion' || tab === 'air') && <button onClick={() => detonate()}>💥 ระเบิด</button>}
+          {(tab === 'fire' || tab === 'air') && <button onClick={() => light()}>🔥 จุดไฟ</button>}
           {tab === 'smoke' && (
             <>
               <button onClick={() => detonate('cluster')}>💥 สะเก็ด</button>

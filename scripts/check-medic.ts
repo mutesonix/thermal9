@@ -38,6 +38,7 @@ function squad(day: number, guns: string[], level = 1, medic = false) {
   for (const o of e.operators) o.level = level;
   if (medic) e.operators[1].unitClass = 'MEDIC';
   e.ammoStock = 60;
+  e.autoSearch = () => null;
   return e;
 }
 const go = (e: any, id: string) => e.startSideOp(id, e.operators.map((o: any) => o.id));

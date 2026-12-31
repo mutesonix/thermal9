@@ -1,5 +1,6 @@
 // Level-design checks for OPERATION RECLAIM (reachability, rank soft-lock, pacing) over many seeds.
 //   npx tsx scripts/check-campaign.ts [count]
+import { WAVE_CONFIG } from '../src/config/balance';
 import { CAMPAIGN_RULES, cityProblems, generateCity, missionDue, zonePacingProblems, type CampaignOp } from '../src/game/campaign';
 
 const n = Number(process.argv[2] ?? 1000);
@@ -17,6 +18,34 @@ for (let seed = 1; seed <= n; seed++) {
 for (const t of [1, 2, 3, 4, 5]) {
   const p = zonePacingProblems(t);
   if (p.length) console.log(`tier ${t} pacing:`, p.join(' | '));
+}
+// no cliff between tiers: each opens at most 3 waves above where the one before it opened (the Hive used to open 7
+// above tier 3, the last district in 5 of 6 cities)
+for (const t of [2, 3, 4, 5]) {
+  const step = CAMPAIGN_RULES.TIER_FIRST_WAVE[t] - CAMPAIGN_RULES.TIER_FIRST_WAVE[t - 1];
+  if (step < 1 || step > 3) {
+    bad++;
+    console.log(`tier ${t} opens ${step} waves above tier ${t - 1}`);
+  }
+}
+{
+  const hive = CAMPAIGN_RULES.TIER_FIRST_WAVE[5];
+  const last = CAMPAIGN_RULES.TIER_FIRST_WAVE[3] + CAMPAIGN_RULES.TIER_WAVES[3] - 1;
+  if (hive - last > 3) {
+    bad++;
+    console.log(`the Hive opens at wave ${hive}, but a city without a tier-4 district ends at wave ${last}`);
+  }
+}
+// inside the Hive: every day's horde (count x HP) is heavier than the day before, never by more than a third
+{
+  const load = CAMPAIGN_RULES.HIVE_HORDE.map((m, i) => {
+    const w = CAMPAIGN_RULES.TIER_FIRST_WAVE[5] + i;
+    return Math.min(260, WAVE_CONFIG.baseEnemyCount(w) * m) * WAVE_CONFIG.hpMult(w);
+  });
+  if (load.length !== CAMPAIGN_RULES.TIER_WAVES[5] || load.some((v, i) => i > 0 && (v < load[i - 1] || v > load[i - 1] * 1.33))) {
+    bad++;
+    console.log(`the Hive does not climb evenly: ${load.map(Math.round).join(' ')}`);
+  }
 }
 console.log(`${n} cities, ${bad} with problems. districts per tier:`, tiers);
 if (bad) process.exit(1);
@@ -39,7 +68,7 @@ for (let i = 1; i <= N; i++) {
     const pick = open.find((z) => c.zones[z.id].status === 'contested') ?? open.sort((a, b) => a.tier - b.tier)[0];
     if (!pick) break;
     C.beginOp(C.buildOp(pick.id));
-    C.finishOp(true, { scrap: 100 });
+    C.finishOp(true, { scrap: 100, operators: [], inventoryWeapons: [], inventoryAttachments: [], uidCounter: 1 });
     t++;
   }
   if (!C.getCampaign()!.won) stuck++;

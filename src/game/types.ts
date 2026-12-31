@@ -18,6 +18,8 @@ export interface WeaponInstance {
   tier?: 1 | 2 | 3;
   /** Vault uid if this is a permanently owned recovered weapon */
   vaultUid?: string;
+  /** one-of-a-kind guns: who carried it, what they killed with it, and who did not come back */
+  record?: { name: string; kills: number; fell?: boolean }[];
 }
 
 export interface OperatorEntity {
@@ -58,11 +60,16 @@ export interface OperatorEntity {
   damageDealt: number;
   shotsFired: number;
   shotsHit: number;
+  /** a class or perk is still to be picked (kept until it is) */
   pendingPromotion: boolean;
+  /** the perks on offer for that pick, kept so putting it off does not reroll them */
+  perkOffer?: SoldierPerkId[];
   /** Side-op health (only drops on side ops; 0 = KIA, permanent) */
   hp?: number;
   /** Came back from a side op badly hurt: sits out the next main wave */
   wounded?: boolean;
+  /** narrow district: waits in the yard today, someone else mans the wall */
+  resting?: boolean;
   /** ENGINEER: turret under construction (finishes after this many more cleared main waves) */
   build?: { turret: import('../config/fob').TurretId; wavesLeft: number } | null;
   /** RIFLEMAN 'adrenaline' stacks this wave */
@@ -114,6 +121,8 @@ export interface EnemyEntity {
   slowTimer?: number;
   /** round 26: on fire (seconds of afterburn left) and the burn damage being accumulated */
   burnTimer?: number;
+  /** cold infected: seen by the thermal camera from now on */
+  revealed?: boolean;
   burnAcc?: number;
   burnTick?: number;
   x: number;
@@ -138,6 +147,8 @@ export interface EnemyEntity {
   /** side ops on grid maps: countdown to the next street-graph re-route check */
   navT?: number;
   focusCiv?: boolean;
+  /** ถูกล่า: the Juggernaut that follows the team (conditions.ts) */
+  hunter?: boolean;
   /** side ops: points on the way round scenery, and seconds until the next look for one */
   detour?: { x: number; z: number }[];
   detourCd?: number;
@@ -190,6 +201,8 @@ export interface ProjectileEntity {
   cat?: import('../config/balance').WeaponCategory;
   ammo?: import('../config/balance').AmmoType | null;
   splash?: number;
+  /** aimed at this fuel drum */
+  drumId?: number;
   x: number;
   y: number;
   z: number;
@@ -255,6 +268,12 @@ export interface ThermalEvent {
   enemyType?: EnemyTypeId;
   /** corpse: which contact died */
   enemyId?: number;
+  /** corpse: one of ours */
+  operatorId?: number;
+  /** corpse: torn apart (a blast, or something huge) instead of falling over */
+  gib?: boolean;
+  /** blood: 0..1, how much of the body the hit took */
+  power?: number;
   suppressed?: boolean;
   isCrit?: boolean;
   /** explosion look (renderer picks one from radius/heavy when unset) */
@@ -263,7 +282,7 @@ export interface ThermalEvent {
 
 export interface AirdropChoice {
   id: string;
-  category: 'PROTOTYPE_GEAR' | 'DOCTRINE' | 'ATTACHMENT';
+  category: 'PROTOTYPE_GEAR' | 'DOCTRINE' | 'ATTACHMENT' | 'SUPPLY' | 'PERSONNEL';
   tag: string;
   title: string;
   subtitle: string;
@@ -274,6 +293,18 @@ export interface AirdropChoice {
   doctrineId?: DoctrineId;
   attachmentId?: string;
   bonusSalvage?: number;
+  /** mission reward cards: supplies and people */
+  mags?: number;
+  medkits?: number;
+  squadXp?: number;
+  heal?: boolean;
+}
+
+/** pick 1 of 3: a dead boss's airdrop, or the reward of a mission (`mission` set) */
+export interface RewardPick {
+  isMajorBoss: boolean;
+  choices: AirdropChoice[];
+  mission?: { op: import('./sideops').SideOpId; upgraded: boolean };
 }
 
 /** Post-wave debrief: what each soldier did this wave; promotions wait until it is closed */
@@ -301,6 +332,8 @@ export interface WaveDebrief {
   rows: WaveDebriefRow[];
   /** a district was just won by this wave */
   districtSecured: boolean;
+  /** what the district's rule and its own infected did today */
+  district?: { title: string | null; lines: string[] } | null;
 }
 
 export interface PromotionModalState {
@@ -336,6 +369,11 @@ export interface UISnapshot {
   /** the WHOT/BHOT palette the player picked (optic can differ while a night forces NVG/CCTV) */
   playerOptic: OpticMode;
   night: 'CLEAR' | 'FOG' | 'RAIN' | 'BLACKOUT' | 'JAMMED';
+  /** the break: what the next day brings */
+  forecast: import('./districts').DayForecast | null;
+  /** narrow district: how many may man the wall (null = everyone), and the share of the horde that comes */
+  wallCap: number | null;
+  narrowHorde: number | null;
   thermalBattery: number;
   fovMode: FovMode;
   quality: QualityMode;
@@ -382,7 +420,7 @@ export interface UISnapshot {
   /** Mission 0 tutorial mission (S5) when running, else null */
   mission0: import('./mission0').Mission0View | null;
   /** OPERATION RECLAIM: the district op in progress (null = endless mode) */
-  campaign: (import('./campaign').CampaignOp & { waveIndex: number; waveCount: number; missionDue: boolean; nextMissionWave: number | null }) | null;
+  campaign: (import('./campaign').CampaignOp & { waveIndex: number; waveCount: number; missionDue: boolean; /** optional missions that can be played right now */ optionalOpen: import('./campaign').ZoneMission[]; nextMissionWave: number | null }) | null;
   campaignReport: import('./campaign').OpReport | null;
   salvageRunsLeft: number;
   sideOpUsedThisBreak: boolean;
@@ -391,6 +429,8 @@ export interface UISnapshot {
   operators: OperatorEntity[];
   selectedOperatorId: number;
   inventoryWeapons: WeaponInstance[];
+  /** a one-of-a-kind gun that just came in (guns.ts) */
+  gunReveal: import('./guns').GunReveal | null;
   inventoryAttachments: { uid: string; baseId: string }[];
   activeBoss: {
     name: string;
@@ -406,7 +446,7 @@ export interface UISnapshot {
   } | null;
   /** S6: Hive final boss 3-phase narrative state (null outside Hive boss wave) */
   hiveBoss: import('./bossStory').HiveBossView | null;
-  pendingAirdrop: { isMajorBoss: boolean; choices: AirdropChoice[] } | null;
+  pendingAirdrop: RewardPick | null;
   pendingPromotionModal: PromotionModalState | null;
   pendingDebrief: WaveDebrief | null;
   activeStrikesCount: number;

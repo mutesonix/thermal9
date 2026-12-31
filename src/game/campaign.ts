@@ -1,7 +1,10 @@
-import { type AttachmentTier } from '../config/balance';
+import { type AttachmentTier, type EnemyTypeId } from '../config/balance';
 import { isOldCallsign, nameForOldSoldier } from './names';
 import { advanceBase, baseEffects, newBase, type BaseState } from './fobBase';
 import type { SideOpId } from './sideops';
+import { DISTRICTS, type DistrictRule } from './districts';
+import { SAK_GUN, districtGun, newGunState, ownsGun, rollTruck, withoutFallen, type GunHolders, type GunState } from './guns';
+import { rollConditions, type ConditionId, type MissionConditions } from './conditions';
 
 // ============================================================================
 // OPERATION RECLAIM — campaign layer (persists in localStorage 'thermal9.campaign.v1', synced with the account)
@@ -16,7 +19,9 @@ import type { SideOpId } from './sideops';
 //    wave 1, one in the break before the boss wave (the Hive: recon after wave 2); deploy is locked until played.
 //    Losing one costs its reward plus a boss-side penalty (MISSION_FAIL). Endless keeps optional side ops.
 //    flood and fire districts put a hazard clock on them (exfil before it runs out or lose the haul).
-//  • Commander RANK (campaign XP) unlocks guns early, attachment crates and extra squad slots, and gates the Hive.
+//  • Commander RANK (campaign XP) brings attachment crates, recruits and extra squad slots, and gates the Hive.
+//  • Good guns are one of a kind (guns.ts): a district's boss or mission holds its named gun, and the supply truck
+//    comes to FOB Anchor after every captured district.
 //  • The squad, its guns, loot, salvage and FOB upgrades carry from district to district (roster snapshot).
 //
 // Pure data + rules: the engine runs the fights, campaign.ts decides what they mean.
@@ -25,7 +30,7 @@ import type { SideOpId } from './sideops';
 
 export type Archetype = 'residential' | 'market' | 'industrial' | 'harbor' | 'hospital' | 'downtown' | 'hive' | 'lz';
 export type Hazard = 'flood' | 'fire' | null;
-export type ZoneMission = 'rescue' | 'intel' | 'demo' | 'recon';
+export type ZoneMission = 'rescue' | 'intel' | 'demo' | 'recon' | 'scavenge' | 'home';
 export type ZoneStatus = 'player' | 'enemy' | 'contested';
 export type OpKind = 'capture' | 'defend';
 
@@ -61,8 +66,8 @@ export const MISSIONS: Record<ZoneMission, { code: string; name: string; th: str
     name: 'Intel',
     th: 'เก็บข่าวกรอง',
     base: 'salvage',
-    brief: 'กวาดซอยหลังเมืองหาเอกสารและฮาร์ดไดรฟ์ที่บอกทางเข้ารัง อยู่รอดจนครบเวลา',
-    reward: 'รู้ทางเข้ารัง: เขตนี้ใช้วันน้อยลง 1 + เห็นจุดอ่อนบอส (ดาเมจใส่บอส +25%)',
+    brief: 'กวาดซอยหลังเมืองหาเอกสารและฮาร์ดไดรฟ์ที่บอกทางเข้ารัง ไปให้ถึงท้ายซอย ระหว่างทางเจอของก็เลือกค้นได้',
+    reward: 'รู้ทางเข้ารัง: เขตนี้ใช้วันน้อยลง 1 (ถ้าถึงวันบอสแล้ว: ศัตรูวันบอส -20%) + เห็นจุดอ่อนบอส (ดาเมจใส่บอส +25%)',
     risk: 2,
   },
   demo: {
@@ -80,8 +85,26 @@ export const MISSIONS: Record<ZoneMission, { code: string; name: string; th: str
     th: 'เจาะรัง',
     base: 'blacksite',
     brief: 'บุกฐานวิจัยที่อยู่ใต้รังใหญ่ หมอกหนา ศัตรูเกราะหนา',
-    reward: 'ของระดับบอส 2 ม้วน + โอกาสได้ปืนเข้า Vault',
+    reward: 'เลือกรางวัล 1 ใน 3 (ของแต่ง ELITE) + ปืน Carl Gustaf และกล้องต้นแบบ XM157',
     risk: 4,
+  },
+  scavenge: {
+    code: 'SC',
+    name: 'Scavenge',
+    th: 'ค้นของในซอย',
+    base: 'scavenge',
+    brief: 'ซอยหนึ่งในเขตนี้ยังไม่มีใครค้น เจอของแล้วหยุด เลือกเองว่าจะค้นหรือเดินต่อ',
+    reward: 'ของที่ค้นเจอทั้งหมด',
+    risk: 0,
+  },
+  home: {
+    code: 'HM',
+    name: 'Going Home',
+    th: 'กลับบ้านจ่า',
+    base: 'home',
+    brief: 'บ้านของจ่าศักดิ์อยู่ในซอยนี้ ปืนที่เขาทิ้งไว้ให้ครอบครัวอาจยังอยู่ ทีมต้องคุมหน้าบ้านไว้ระหว่างที่มีคนเข้าไปหา',
+    reward: 'ลูกโม่ของจ่าศักดิ์',
+    risk: 2,
   },
 };
 
@@ -131,14 +154,25 @@ export interface CampaignOp {
   /** mission ids still available in this op */
   missions: ZoneMission[];
   missionsDone: ZoneMission[];
+  /** missions the player may take on top (scavenge, home), and the ones already played, won or lost; missing = older save */
+  optional?: ZoneMission[];
+  optionalDone?: ZoneMission[];
   /** enemy count multiplier for main waves (demolition success) */
   countMult: number;
+  /** the first district of the campaign: a lighter boss */
+  first?: boolean;
   /** forced missions that were attempted and lost (withdrawn / wiped / failed): no reward, see MISSION_FAIL */
   missionsFailed?: ZoneMission[];
   /** nest-boss wave contact multiplier (a failed demolition leaves the dump to the boss: 1.2) */
   bossCountMult?: number;
   /** intel located the nest boss's weak point: it takes WEAK_POINT_MULT damage */
   weakPoint?: boolean;
+  /** what the district forces on the FOB's defence (districts.ts); null = nothing, missing = an op from an older save */
+  rule?: DistrictRule | null;
+  /** the infected this district is known for */
+  signature?: EnemyTypeId | null;
+  /** what makes each mission different (conditions.ts); missing = none (first district, Hive, older save) */
+  conditions?: Partial<Record<ZoneMission, MissionConditions>>;
   /** operator ids killed during this op: they stay dead even if the op is lost (permadeath) */
   kia?: number[];
 }
@@ -164,10 +198,16 @@ export interface CampaignState {
   calm?: number;
   /** FOB Anchor rooms (fobBase.ts); created on first look */
   base?: BaseState;
+  /** the supply truck, named guns left behind, guns to show on the map (guns.ts); created on first look */
+  guns?: GunState;
+  /** forced condition of the last mission played: the next one gets another */
+  lastCondition?: ConditionId | null;
   /** Story scene ids already seen in this campaign (migrated to [] for old saves) */
   storySeen: string[];
   /** Number of intel missions succeeded (drives intel story triggers & ending check) */
   intelFound: number;
+  /** จ่าศักดิ์ has been home (the scene plays, and later lines may refer to it) */
+  homeVisited?: boolean;
   /** Campaign days fought so far, across all districts (drives the 'day' story conversations) */
   daysStarted?: number;
   /** Whether Mission 0 tutorial has been completed or skipped on this campaign */
@@ -189,8 +229,6 @@ export interface CommanderRank {
   name: string;
   th: string;
   xp: number;
-  /** weapons with unlockWave ≤ this can be bought regardless of the current wave */
-  weaponWave: number;
   /** extra squad slots on top of the barracks */
   squadBonus: number;
   rewards: RankReward[];
@@ -198,13 +236,13 @@ export interface CommanderRank {
 }
 
 export const COMMANDER_RANKS: CommanderRank[] = [
-  { code: '2LT', name: 'Second Lieutenant', th: 'ร้อยตรี', xp: 0, weaponWave: 0, squadBonus: 0, rewards: [], unlockText: 'เริ่มต้น' },
-  { code: '1LT', name: 'First Lieutenant', th: 'ร้อยโท', xp: 150, weaponWave: 4, squadBonus: 0, rewards: [{ kind: 'attachment', tier: 'tactical' }], unlockText: 'ปืนระดับ 4 · ของแต่ง TACTICAL' },
-  { code: 'CPT', name: 'Captain', th: 'ร้อยเอก', xp: 400, weaponWave: 6, squadBonus: 1, rewards: [{ kind: 'recruit' }], unlockText: 'ปืนระดับ 6 · ทีม +1 ที่ · ทหารใหม่ 1 นาย' },
-  { code: 'MAJ', name: 'Major', th: 'พันตรี', xp: 750, weaponWave: 8, squadBonus: 1, rewards: [{ kind: 'attachment', tier: 'spec' }], unlockText: 'ปืนระดับ 8 · ของแต่ง SPEC-OPS' },
-  { code: 'LTC', name: 'Lieutenant Colonel', th: 'พันโท', xp: 1150, weaponWave: 10, squadBonus: 2, rewards: [{ kind: 'recruit' }], unlockText: 'ปืนระดับ 10 · ทีม +1 ที่ · ทหารใหม่ 1 นาย · บุก HIVE ได้' },
-  { code: 'COL', name: 'Colonel', th: 'พันเอก', xp: 1700, weaponWave: 14, squadBonus: 2, rewards: [{ kind: 'attachment', tier: 'elite' }], unlockText: 'ปืนระดับ 14 · ของแต่ง ELITE' },
-  { code: 'MG', name: 'Major General', th: 'พลตรี', xp: 2600, weaponWave: 99, squadBonus: 2, rewards: [{ kind: 'attachment', tier: 'proto' }], unlockText: 'ปืนทุกกระบอก · ของแต่ง PROTOTYPE' },
+  { code: '2LT', name: 'Second Lieutenant', th: 'ร้อยตรี', xp: 0, squadBonus: 0, rewards: [], unlockText: 'เริ่มต้น' },
+  { code: '1LT', name: 'First Lieutenant', th: 'ร้อยโท', xp: 150, squadBonus: 0, rewards: [{ kind: 'attachment', tier: 'tactical' }], unlockText: 'ของแต่ง TACTICAL' },
+  { code: 'CPT', name: 'Captain', th: 'ร้อยเอก', xp: 400, squadBonus: 1, rewards: [{ kind: 'recruit' }], unlockText: 'ทีม +1 ที่ · ทหารใหม่ 1 นาย' },
+  { code: 'MAJ', name: 'Major', th: 'พันตรี', xp: 750, squadBonus: 1, rewards: [{ kind: 'attachment', tier: 'spec' }], unlockText: 'ของแต่ง SPEC-OPS' },
+  { code: 'LTC', name: 'Lieutenant Colonel', th: 'พันโท', xp: 1150, squadBonus: 2, rewards: [{ kind: 'recruit' }], unlockText: 'ทีม +1 ที่ · ทหารใหม่ 1 นาย · บุก HIVE ได้' },
+  { code: 'COL', name: 'Colonel', th: 'พันเอก', xp: 1700, squadBonus: 2, rewards: [{ kind: 'attachment', tier: 'elite' }], unlockText: 'ของแต่ง ELITE' },
+  { code: 'MG', name: 'Major General', th: 'พลตรี', xp: 2600, squadBonus: 2, rewards: [{ kind: 'attachment', tier: 'elite' }], unlockText: 'ของแต่ง ELITE' },
 ];
 
 /** rank index (0-based) needed to assault the Hive */
@@ -222,24 +260,37 @@ export const CAMPAIGN_RULES = {
   SUPPLY_PER_ZONE: 40,
   DEFEAT_SALVAGE_LOSS: 0.3,
   DEFEND_WAVES: 2,
-  /** waves and starting wave per tier (tier 5 = Hive) */
+  /** waves and starting wave per tier (tier 5 = Hive). Most cities have no tier 4, so the Hive is usually fought
+   *  right after tier 3 (waves 6-9): it opens 3 waves above that, the same step as between the other tiers */
   TIER_WAVES: { 1: 3, 2: 4, 3: 4, 4: 5, 5: 5 } as Record<number, number>,
-  TIER_FIRST_WAVE: { 1: 1, 2: 3, 3: 6, 4: 9, 5: 16 } as Record<number, number>,
+  TIER_FIRST_WAVE: { 1: 1, 2: 3, 3: 6, 4: 9, 5: 12 } as Record<number, number>,
   /** hazard clock for side missions without their own timer (s) */
   HAZARD_SECONDS: { convoy: 210, hunt: 110, blacksite: 150 } as Partial<Record<SideOpId, number>>,
   /** forced missions: a 2-mission district plays one after wave 1 and one in the break before the boss wave;
    *  the Hive's single recon comes after wave 2 */
   HIVE_MISSION_AFTER: 2,
+  /** size of the Hive's horde by day: day 3 comes right after the recon, with soldiers hurt or lost, and day 4 is a
+   *  wave 15, which is a small one everywhere; this keeps every day a little heavier than the one before */
+  HIVE_HORDE: [1, 1, 0.88, 1.25, 1],
+  /** the first district's Juggernaut meets pistols and SMGs, as early as day 2 when the intel was found */
+  FIRST_BOSS_HP: 0.7,
   WEAK_POINT_MULT: 1.25,
   FAILED_DEMO_BOSS_MULT: 1.2,
+  /** intel found right before the boss day (no day left to skip): fewer contacts on it instead */
+  LATE_INTEL_BOSS_MULT: 0.8,
 };
+
+/** horde multiplier of a Hive day (1 in every other district) */
+export const hiveHorde = (op: CampaignOp, wave: number) => (op.archetype === 'hive' ? CAMPAIGN_RULES.HIVE_HORDE[wave - op.firstWave] ?? 1 : 1);
 
 /** what losing a forced mission costs, on top of its reward (shown in the side-op panel) */
 export const MISSION_FAIL: Record<ZoneMission, string> = {
   rescue: 'ไม่ได้ทหารใหม่',
   intel: 'ไม่รู้ทางลัด และไม่เห็นจุดอ่อนบอส',
   demo: 'วันบอสศัตรูเพิ่ม +20%',
-  recon: 'ไม่ได้ของระดับบอส',
+  recon: 'ไม่ได้รางวัล ELITE',
+  scavenge: 'ไม่ได้ของที่ค้นไว้',
+  home: 'ลูกโม่จะไปโผล่บนรถเสบียงในราคาแพง',
 };
 
 /**
@@ -618,7 +669,6 @@ export function abandonCampaign() {
 }
 
 export const currentRank = () => rankIndex(getCampaign()?.xp ?? 0);
-export const campaignWeaponWave = () => COMMANDER_RANKS[currentRank()].weaponWave;
 export const campaignSquadBonus = () => COMMANDER_RANKS[currentRank()].squadBonus + baseEffects(getCampaign()?.base).squad;
 
 // ---------------------------------------------------------------- FOB base (rooms in fobBase.ts)
@@ -649,6 +699,74 @@ export function spendCampaignSalvage(cost: number) {
 /** effects of the base for the engine at op start */
 export const campaignBaseEffects = () => baseEffects(getCampaign()?.base);
 
+// ---------------------------------------------------------------- guns: supply truck and one-of-a-kind guns (guns.ts)
+export function campaignGuns(): GunState {
+  const c = getCampaign();
+  return c ? (c.guns ??= newGunState()) : newGunState();
+}
+/** the squad and its storage between ops */
+const rosterGuns = () => getCampaign()?.roster as (GunHolders & { scrap: number; uidCounter: number }) | null | undefined;
+/** does the squad own this gun between ops */
+export function campaignOwns(id: string) {
+  const r = rosterGuns();
+  return !!r && ownsGun(r, id);
+}
+/** the named gun still lying in a district they hold (null = none, or ours already) */
+export function gunLeft(city: City, camp: CampaignState, id: number): string | null {
+  const gun = camp.zones[id].status === 'enemy' ? districtGun(city, id) : null;
+  return gun && !campaignOwns(gun) ? gun : null;
+}
+
+/** put a gun into the squad's storage between ops and show it on the map */
+function deliverGun(id: string, from: string) {
+  const r = rosterGuns();
+  if (!r) return false;
+  r.inventoryWeapons.push({ uid: `W_${r.uidCounter++}`, baseId: id, mk: 1, attachments: [] });
+  campaignGuns().reveals.push({ id, from });
+  return true;
+}
+/** why this offer on the truck can't be bought (null = it can) */
+export function truckBlock(id: string): string | null {
+  const offer = campaignGuns().truck?.offers.find((o) => o.id === id);
+  if (!offer) return 'รถออกไปแล้ว';
+  if (getCampaign()?.active) return 'จบภารกิจที่ค้างอยู่ก่อน';
+  const have = campaignSalvage() ?? 0;
+  return have < offer.price ? `Salvage ขาด ${offer.price - have}` : null;
+}
+/** one gun a truck: buying it sends the rest away */
+export function buyFromTruck(id: string) {
+  const g = campaignGuns();
+  const offer = g.truck?.offers.find((o) => o.id === id);
+  if (!offer || truckBlock(id) || !spendCampaignSalvage(offer.price)) return false;
+  if (!offer.missed) g.bought.push(id);
+  g.truck = null;
+  deliverGun(id, offer.missed ? 'ตามกลับมาได้จากรถเสบียง' : 'ซื้อจากรถเสบียง');
+  saveCampaign();
+  return true;
+}
+export function dismissGunReveal() {
+  campaignGuns().reveals.shift();
+  saveCampaign();
+}
+/** the district is ours: what was left in it turns up on the truck once, and the truck comes in */
+function settleGuns(c: CampaignState, op: CampaignOp, lines: string[]) {
+  const g = campaignGuns();
+  if (op.kind === 'defend') {
+    if (!g.m2 && !campaignOwns('M2') && deliverGun('M2', 'ป้องกันเขตที่ถูกตีกลับสำเร็จ')) {
+      g.m2 = true;
+      lines.push('ได้ปืนกล M2 ติดตั้งฐาน');
+    }
+    return;
+  }
+  if (op.archetype === 'hive') return;
+  // the last truck has gone, and what it carried of the ones left behind is gone for good
+  for (const o of g.truck?.offers ?? []) if (o.missed) g.missed = g.missed.filter((id) => id !== o.id);
+  const gun = districtGun(getCity()!, op.zoneId);
+  if (gun && !campaignOwns(gun) && !g.missed.includes(gun)) g.missed.push(gun);
+  g.truck = rollTruck(g, campaignOwns);
+  if (g.truck) lines.push('รถเสบียงเข้าฐานแล้ว ดูปืนได้ที่แผนที่เมือง');
+}
+
 /** why a zone can't be launched right now (null = it can) */
 export function zoneBlock(zoneId: number): string | null {
   const c = getCampaign();
@@ -670,6 +788,37 @@ export function zoneBlock(zoneId: number): string | null {
   return null;
 }
 
+const isFirstDistrict = () => !getCity()!.zones.some((z) => z.archetype !== 'lz' && getCampaign()!.zones[z.id].everCaptured);
+
+/** the first district of a campaign is fought without a forced rule: the player is still learning the FOB */
+export function zoneRule(zoneId: number): DistrictRule | null {
+  const city = getCity();
+  if (!city) return null;
+  return isFirstDistrict() ? null : DISTRICTS[city.zones[zoneId].archetype]?.rule ?? null;
+}
+
+/** tonight's conditions for the district's missions: fixed for this turn, none in the first district and in the Hive */
+function opConditions(z: Zone, missions: ZoneMission[]): CampaignOp['conditions'] {
+  const c = getCampaign()!;
+  if (z.archetype === 'hive' || isFirstDistrict()) return undefined;
+  const out: CampaignOp['conditions'] = {};
+  const taken: (ConditionId | null | undefined)[] = [c.lastCondition];
+  missions.forEach((m, i) => {
+    const seed = (z.mapSeed ^ Math.imul(c.turn * 8 + i, 0x85ebca6b)) >>> 0;
+    out[m] = rollConditions(MISSIONS[m].base, seed, taken, z.hazard === 'flood' ? 'flood' : undefined);
+    taken.push(out[m]!.forced);
+  });
+  return out;
+}
+
+/** a mission with this forced condition was played: the next district avoids it */
+export function noteCondition(id: ConditionId) {
+  const c = getCampaign();
+  if (!c) return;
+  c.lastCondition = id;
+  saveCampaign();
+}
+
 export function buildOp(zoneId: number): CampaignOp {
   const c = getCampaign()!;
   const z = getCity()!.zones[zoneId];
@@ -679,6 +828,9 @@ export function buildOp(zoneId: number): CampaignOp {
   const waves = kind === 'defend' ? CAMPAIGN_RULES.DEFEND_WAVES : CAMPAIGN_RULES.TIER_WAVES[z.tier];
   // defending: the counterattack comes in at the strength of the district's last waves
   const firstWave = kind === 'defend' ? first + CAMPAIGN_RULES.TIER_WAVES[z.tier] - 1 : first;
+  const missions = kind === 'capture' ? z.missions.filter((m) => !s.missionsDone.includes(m)) : [];
+  // on top of those, if the player wants to: one alley to search, and in the market the way to Sgt. Sak's door
+  const optional: ZoneMission[] = kind === 'capture' && z.archetype !== 'hive' ? [...(z.archetype === 'market' && !campaignOwns(SAK_GUN) ? (['home'] as const) : []), 'scavenge'] : [];
   return {
     zoneId,
     kind,
@@ -690,9 +842,15 @@ export function buildOp(zoneId: number): CampaignOp {
     firstWave,
     finalWave: firstWave + waves - 1,
     boss: z.tier >= 4 ? 'major' : 'mini',
-    missions: kind === 'capture' ? z.missions.filter((m) => !s.missionsDone.includes(m)) : [],
+    missions,
     missionsDone: [],
+    optional,
+    optionalDone: [],
     countMult: 1,
+    first: kind === 'capture' && isFirstDistrict(),
+    rule: zoneRule(zoneId),
+    signature: DISTRICTS[z.archetype]?.signature ?? null,
+    conditions: opConditions(z, [...missions, ...optional]),
   };
 }
 
@@ -706,7 +864,7 @@ export function checkpointOp(op: CampaignOp, data: unknown) {
   const c = getCampaign();
   if (!c?.active) return;
   c.active = {
-    op: { ...op, missions: [...op.missions], missionsDone: [...op.missionsDone], missionsFailed: [...(op.missionsFailed ?? [])] },
+    op: { ...op, missions: [...op.missions], missionsDone: [...op.missionsDone], missionsFailed: [...(op.missionsFailed ?? [])], optional: [...(op.optional ?? [])], optionalDone: [...(op.optionalDone ?? [])] },
     checkpoint: data,
   };
   saveCampaign();
@@ -747,13 +905,24 @@ export function grantXp(amount: number) {
   return lines;
 }
 
+/** commander XP of a district mission; `bonus` = what its conditions add (0.4 = +40%) */
+export const missionXp = (mission: ZoneMission, bonus = 0) => Math.round(MISSIONS[mission].risk * CAMPAIGN_RULES.XP_MISSION_PER_RISK * (1 + bonus));
+
 /** a district mission succeeded: XP now; it is struck off the district only if the op is won (see finishOp) */
-export function recordMission(zoneId: number, mission: ZoneMission) {
+export function recordMission(zoneId: number, mission: ZoneMission, bonus = 0) {
   const c = getCampaign();
   if (!c) return [];
   if (mission === 'intel') c.intelFound = (c.intelFound ?? 0) + 1;
   c.log.unshift(`T${c.turn} · ${getCity()!.zones[zoneId].name}: ${MISSIONS[mission].th} สำเร็จ`);
-  return grantXp(MISSIONS[mission].risk * CAMPAIGN_RULES.XP_MISSION_PER_RISK);
+  return grantXp(missionXp(mission, bonus));
+}
+
+/** the team held the street while Sgt. Sak went into his house */
+export function noteHome() {
+  const c = getCampaign();
+  if (!c) return;
+  c.homeVisited = true;
+  saveCampaign();
 }
 
 /** a forced district mission was lost: no XP, logged; it stays open on the district for a later op */
@@ -795,18 +964,19 @@ export function finishOp(won: boolean, roster: unknown | null, live?: CampaignOp
     xp = z.archetype === 'hive' ? CAMPAIGN_RULES.XP_HIVE : op.kind === 'defend' ? CAMPAIGN_RULES.XP_DEFEND : z.tier * CAMPAIGN_RULES.XP_CAPTURE_PER_TIER;
     lines.push(op.kind === 'defend' ? `${z.name} — ตีโต้กลับสำเร็จ เขตยังเป็นของเรา` : `${z.name} — ยึดได้แล้ว ตั้ง FOB ใหม่`);
     if (roster) c.roster = roster;
+    settleGuns(c, op, lines);
     if (z.archetype === 'hive') {
       c.won = true;
       markCampaignCompleted();
     }
   } else {
     lines.push(`${z.name} — ถอยกลับ ทีมกลับสู่สภาพก่อนออกรบ เสีย Salvage ${Math.round(CAMPAIGN_RULES.DEFEAT_SALVAGE_LOSS * 100)}%`);
-    const r = c.roster as { scrap?: number; operators?: { id: number; callsign?: string }[] } | null;
+    const r = c.roster as (GunHolders & { scrap?: number }) | null;
     if (r && typeof r.scrap === 'number') r.scrap = Math.round(r.scrap * (1 - CAMPAIGN_RULES.DEFEAT_SALVAGE_LOSS));
-    // permadeath: the fallen (and the guns they carried) do not come back with the retreat
+    // permadeath: the fallen (and the guns they carried, unless it is a named one) do not come back with the retreat
     if (r?.operators && op.kia?.length) {
       const dead = r.operators.filter((o) => op.kia!.includes(o.id));
-      r.operators = r.operators.filter((o) => !op.kia!.includes(o.id));
+      Object.assign(r, withoutFallen(r, op.kia));
       if (dead.length) lines.push(`KIA: ${dead.map((o) => o.callsign ?? `#${o.id}`).join(', ')}`);
     }
   }

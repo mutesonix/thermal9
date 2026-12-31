@@ -277,8 +277,21 @@ export class MaterialRegistry {
   }
 
   public bind(mesh: THREE.Mesh, pair: DualMaterialPair) {
-    mesh.material = this.currentMode === 'nvg' ? pair.nvg : pair.thermal;
+    mesh.material = this.currentMode === 'nvg' || this.currentMode === 'cctv' ? pair.nvg : pair.thermal;
     this.entries.push({ mesh, pair });
+  }
+
+  /** give a bound mesh another look */
+  public rebind(mesh: THREE.Mesh, pair: DualMaterialPair) {
+    const entry = this.entries.find((e) => e.mesh === mesh);
+    if (!entry) return this.bind(mesh, pair);
+    entry.pair = pair;
+    const useNvg = this.currentMode === 'nvg' || this.currentMode === 'cctv';
+    mesh.material = useNvg ? pair.nvg : pair.thermal;
+  }
+
+  public pairOf(mesh: THREE.Mesh): DualMaterialPair | undefined {
+    return this.entries.find((e) => e.mesh === mesh)?.pair;
   }
 
   public unbind(mesh: THREE.Mesh) {

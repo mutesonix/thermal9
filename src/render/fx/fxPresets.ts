@@ -97,11 +97,25 @@ export interface SmokePreset {
   gunSmoke: number;
 }
 
+export interface AirPreset {
+  /** breeze strength */
+  wind: number;
+  /** how much the air swirls (curl noise) */
+  turbulence: number;
+  /** how hard a blast shoves smoke, fire, fog and paper */
+  blast: number;
+  /** glow of smoke lit by fires and blasts */
+  scatter: number;
+  /** light shafts round fires and blasts */
+  shafts: number;
+}
+
 export interface FxPresets {
   version: 1;
   explosion: Record<ExplosionVariant, ExplosionPreset>;
   fire: Record<FireKind, FirePreset>;
   smoke: SmokePreset;
+  air: AirPreset;
 }
 
 const ex = (smoke = '#3a3531', dust = '#5e5446'): ExplosionPreset => ({
@@ -157,6 +171,7 @@ export const DEFAULT_FX: FxPresets = {
     trailColorThermal: '#c4c4c4',
     gunSmoke: 1,
   },
+  air: { wind: 1, turbulence: 1, blast: 1, scatter: 1, shafts: 1 },
 };
 
 export const FX_JSON_URL = '/fx/presets.json';

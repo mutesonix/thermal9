@@ -1,4 +1,6 @@
 import type { AttachmentTier, EnemyTypeId } from '../config/balance';
+import type { ConditionId } from './conditions';
+import type { SearchState } from './search';
 
 /**
  * Side ops (loot farming between waves). A small hand-picked team leaves the FOB line during the PREP
@@ -9,7 +11,9 @@ import type { AttachmentTier, EnemyTypeId } from '../config/balance';
  *   wiped / failed → nothing
  * Only one side op per break.
  */
-export type SideOpId = 'salvage' | 'convoy' | 'hunt' | 'blacksite';
+export type SideOpId = 'salvage' | 'convoy' | 'hunt' | 'blacksite' | 'scavenge' | 'home';
+/** the ones played down a back alley, with finds to search on the way (search.ts) */
+export const isAlley = (id: SideOpId) => id === 'salvage' || id === 'scavenge' || id === 'home';
 
 export interface SideOpDef {
   id: SideOpId;
@@ -23,8 +27,6 @@ export interface SideOpDef {
   /** earliest main wave number (the wave about to be deployed) the op is offered */
   unlockWave: number;
   maxTeam: number;
-  /** seconds on the clock (salvage run only) */
-  duration?: number;
   /** enemies are spawned as if the wave were this many waves later (full bonus from day 16, see sideOpHpBonus) */
   hpWaveBonus: number;
 }
@@ -35,13 +37,12 @@ export const SIDE_OPS: Record<SideOpId, SideOpDef> = {
     code: 'SR',
     name: 'Salvage Run',
     th: 'ฉวยของระหว่างพัก',
-    brief: 'ทีมเล็กเดินกวาดซอยแคบหลังเมือง ค้นกองขยะและซากรถไปเรื่อยๆ ผู้ติดเชื้อจะโผล่ออกมาจากซอยข้างทั้งหน้าและหลัง ยิ่งเดินลึก ยิ่งหนาแน่นและของยิ่งดี',
-    objective: 'เดินกวาดซอยและอยู่รอดจนหมดเวลา 75 วินาที',
-    reward: 'ของแต่งจากการฆ่า (โอกาสดรอปสูงขึ้นตามเวลา) + Salvage โบนัส',
+    brief: 'ทีมเล็กเดินกวาดซอยแคบหลังเมือง เจอของแล้วหยุด เลือกเองว่าจะค้นหรือเดินต่อ ผู้ติดเชื้อจะโผล่ออกมาจากซอยข้างทั้งหน้าและหลัง ยิ่งเดินลึก ยิ่งหนาแน่นและของยิ่งดี',
+    objective: 'เดินไปให้ถึงท้ายซอย ค้นของระหว่างทางถ้าคุ้มเสี่ยง',
+    reward: 'ของที่ค้นเจอทั้งหมด + ของแต่งจากการฆ่า + Salvage โบนัส',
     risk: 2,
     unlockWave: 2,
     maxTeam: 3,
-    duration: 75,
     hpWaveBonus: 0,
   },
   convoy: {
@@ -51,7 +52,7 @@ export const SIDE_OPS: Record<SideOpId, SideOpDef> = {
     th: 'คุ้มกันพลเรือน',
     brief: 'ผู้รอดชีวิตคนสำคัญติดอยู่กลางเมือง ทีมต้องล้อมเขาไว้ตรงกลางแล้วพาเดินไปจุดรับตัวท้ายถนน ทหารจะสลับกันวิ่งทีละครึ่งทีม อีกครึ่งยืนยิงคุ้มกัน ถ้าพลเรือนตาย ภารกิจล้มเหลว',
     objective: 'พาพลเรือน (VIP) ไปถึงจุดรับตัวท้ายถนนอย่างปลอดภัย',
-    reward: 'การันตีของแต่ง ELITE ขึ้นไป 1 ชิ้น + Salvage',
+    reward: 'เลือกรางวัล 1 ใน 3 + Salvage',
     risk: 2,
     unlockWave: 3,
     maxTeam: 3,
@@ -64,7 +65,7 @@ export const SIDE_OPS: Record<SideOpId, SideOpDef> = {
     th: 'ล่าค่าหัว miniboss',
     brief: 'ตามล่า Juggernaut ที่ทำลายจุดส่งเสบียง มีฝูงคุ้มกัน และอาจมีตัวใหญ่กว่าโผล่มาแทรก',
     objective: 'สังหาร Juggernaut และเคลียร์พื้นที่',
-    reward: 'miniboss การันตี SPEC-OPS ขึ้นไป + ม้วนรางวัลเพิ่มอีก 1',
+    reward: 'miniboss การันตี SPEC-OPS ขึ้นไป + เลือกรางวัล 1 ใน 3',
     risk: 3,
     unlockWave: 4,
     maxTeam: 3,
@@ -77,19 +78,48 @@ export const SIDE_OPS: Record<SideOpId, SideOpDef> = {
     th: 'ฐานลับ · วันละครั้ง (วันจริง)',
     brief: 'บุกฐานวิจัยที่ถูกยึด ศัตรูเกราะหนาและระเบิดได้ หมอกหนา ยากที่สุด เปิดได้วันละครั้งตามวันจริง',
     objective: 'เคลียร์ฐานให้หมด',
-    reward: 'ม้วนแบบบอส 2 ครั้ง (มีโอกาส PROTOTYPE) + 35% ได้ปืนหายากเข้า Vault ถาวร',
+    reward: 'เลือกรางวัล 1 ใน 3 (ของแต่ง ELITE) + 35% ได้ปืนหายากเข้า Vault ถาวร',
     risk: 4,
     unlockWave: 6,
     maxTeam: 3,
     hpWaveBonus: 2,
   },
+  // the two below belong to the campaign: optional, on top of a district's compulsory missions
+  scavenge: {
+    id: 'scavenge',
+    code: 'SC',
+    name: 'Scavenge',
+    th: 'ค้นของในซอย',
+    brief: 'ซอยหนึ่งในเขตนี้ยังไม่มีใครค้น เจอของแล้วหยุด เลือกเองว่าจะค้นหรือเดินต่อ',
+    objective: 'เดินไปให้ถึงท้ายซอย ค้นของระหว่างทางถ้าคุ้มเสี่ยง',
+    reward: 'ของที่ค้นเจอทั้งหมด',
+    risk: 2,
+    unlockWave: 2,
+    maxTeam: 3,
+    hpWaveBonus: 0,
+  },
+  home: {
+    id: 'home',
+    code: 'HM',
+    name: 'Going Home',
+    th: 'กลับบ้านจ่า',
+    brief: 'บ้านของจ่าศักดิ์อยู่ในซอยนี้ ปืนที่เขาทิ้งไว้ให้ครอบครัวอาจยังอยู่ ทีมต้องคุมหน้าบ้านไว้ระหว่างที่มีคนเข้าไปหา',
+    objective: 'ไปให้ถึงบ้านท้ายซอย แล้วคุมหน้าบ้านไว้ 40 วินาที',
+    reward: 'ลูกโม่ของจ่าศักดิ์',
+    risk: 3,
+    unlockWave: 2,
+    maxTeam: 3,
+    hpWaveBonus: 0,
+  },
 };
+/** the ones Endless offers */
 export const SIDE_OP_ORDER: SideOpId[] = ['salvage', 'convoy', 'hunt', 'blacksite'];
+export const ALL_SIDE_OPS: SideOpId[] = [...SIDE_OP_ORDER, 'home', 'scavenge'];
 /** which procedural map each op is fought on (arena.ts) */
-export const SIDE_OP_ARENA = { salvage: 'alley', convoy: 'street', hunt: 'plaza', blacksite: 'compound' } as const satisfies Record<SideOpId, string>;
+export const SIDE_OP_ARENA = { salvage: 'alley', convoy: 'street', hunt: 'plaza', blacksite: 'compound', scavenge: 'alley', home: 'alley' } as const satisfies Record<SideOpId, string>;
 
 /** Salvage paid on success, on top of the haul */
-export const sideOpSalvage = (id: SideOpId, wave: number) => (id === 'salvage' ? 60 + wave * 12 : id === 'convoy' ? 120 + wave * 10 : 0);
+export const sideOpSalvage = (id: SideOpId, wave: number) => (id === 'salvage' ? 30 + wave * 9 : id === 'convoy' ? 120 + wave * 10 : 0);
 
 export const SIDE_OP_RULES = {
   SALVAGE_RUNS_PER_RUN: 2,
@@ -111,8 +141,8 @@ export const SIDE_OP_RULES = {
   /** the team fights out in the open street, well forward of the FOB wall */
   FORWARD_Z: -24,
   /** share of contacts that break out of the side alleys / come in behind the team */
-  FLANK_PCT: { salvage: 0.25, convoy: 0.3, hunt: 0.25, blacksite: 0.35 } as Record<SideOpId, number>,
-  REAR_PCT: { salvage: 0.2, convoy: 0.25, hunt: 0.15, blacksite: 0.3 } as Record<SideOpId, number>,
+  FLANK_PCT: { salvage: 0.25, convoy: 0.3, hunt: 0.25, blacksite: 0.35, scavenge: 0.25, home: 0.25 } as Record<SideOpId, number>,
+  REAR_PCT: { salvage: 0.2, convoy: 0.25, hunt: 0.15, blacksite: 0.3, scavenge: 0.2, home: 0.2 } as Record<SideOpId, number>,
 };
 
 /**
@@ -139,6 +169,8 @@ export function sideOpJuggernaut(wave: number) {
 export function buildSideOpQueue(id: SideOpId, wave: number): { type: EnemyTypeId; delay: number }[] {
   const q: { type: EnemyTypeId; delay: number }[] = [];
   const T = sideOpThreat(wave);
+  /** the first missions are fought by privates with pistols (slow on the magazine, 25 m of reach): packs come further apart */
+  const green = 1 + 0.35 * Math.max(0, 1 - T / 0.2);
   /** weight of a type that first shows up on day `from` (a few) and is at full strength 12 days later */
   const by = (from: number, w: number) => (wave < from ? 0 : w * Math.min(1, (wave - from + 2) / 14));
   const pick = (w: [EnemyTypeId, number][]) => {
@@ -146,14 +178,14 @@ export function buildSideOpQueue(id: SideOpId, wave: number): { type: EnemyTypeI
     for (const [k, v] of w) if ((r -= v) <= 0) return k;
     return w[0][0];
   };
-  if (id === 'salvage') {
-    // continuous trickle that thickens toward the end of the clock (the last third is dangerous, and rich)
-    const dur = SIDE_OPS.salvage.duration!;
+  if (isAlley(id)) {
+    // continuous trickle that thickens the longer the team is in there; it stops when they are out (the queue is longer
+    // than anybody takes)
     let t = 1.5;
-    while (t < dur - 4) {
-      const frac = t / dur;
+    while (t < 260) {
+      const frac = Math.min(1, t / 120);
       q.push({ type: pick([['SHAM', 6], ['RUN', by(2, 4 + frac * 6)], ['SPIT', by(5, 1)], ['BOMB', by(6, frac * 1.5)]]), delay: t });
-      t += lerp(1.7, 1.25, T) * (1.3 - frac * 0.7) * (0.8 + Math.random() * 0.4);
+      t += green * lerp(2.3, 1.75, T) * (1.25 - frac * 0.5) * (0.8 + Math.random() * 0.4);
     }
   } else if (id === 'convoy') {
     // a steady stream for the whole walk, in small packs out of the cross streets
@@ -161,14 +193,14 @@ export function buildSideOpQueue(id: SideOpId, wave: number): { type: EnemyTypeI
     const pack = Math.round(lerp(4, 5, T));
     for (let i = 0; t < 200; i++) {
       q.push({ type: pick([['SHAM', 6], ['RUN', by(2, 3)], ['SPIT', by(5, 0.7)], ['BOMB', by(6, 0.4)], ['ARMR', by(9, 0.3)]]), delay: t });
-      t += i % pack === pack - 1 ? lerp(9, 8.5, T) + Math.random() * 2 : 0.4 + Math.random() * 0.6;
+      t += i % pack === pack - 1 ? green * (lerp(9, 8.5, T) + Math.random() * 2) : 0.4 + Math.random() * 0.6;
     }
   } else if (id === 'hunt') {
     const guard = Math.round(lerp(16, 24, T));
-    for (let i = 0; i < guard; i++) q.push({ type: pick([['SHAM', 6], ['RUN', by(2, 3)], ['SPIT', by(5, 1)]]), delay: 0.8 + i * lerp(1.2, 1.0, T) });
-    q.push({ type: 'JUG', delay: 12 });
+    for (let i = 0; i < guard; i++) q.push({ type: pick([['SHAM', 6], ['RUN', by(2, 3)], ['SPIT', by(5, 1)]]), delay: 0.8 + i * green * lerp(1.2, 1.0, T) });
+    q.push({ type: 'JUG', delay: 12 * green });
     const second = Math.round(lerp(10, 14, T));
-    for (let i = 0; i < second; i++) q.push({ type: pick([['SHAM', 5], ['RUN', by(2, 3)]]), delay: 26 + i * 1.2 });
+    for (let i = 0; i < second; i++) q.push({ type: pick([['SHAM', 5], ['RUN', by(2, 3)]]), delay: (26 + i * 1.2) * green });
     // a second one only turns up once the squad is far enough along to expect it
     if (wave >= 16 && Math.random() < 0.3) q.push({ type: 'JUG', delay: 40 });
   } else {
@@ -214,6 +246,11 @@ export interface SideOpView {
   hazard?: 'flood' | 'fire' | null;
   hazardLeft?: number | null;
   mission?: import('./campaign').ZoneMission | null;
+  /** what is different tonight (conditions.ts), and the magazines left when they are limited */
+  conditions: ConditionId[];
+  mags: number | null;
+  /** alleys: the finds on the way and what the team is doing about them */
+  search: SearchState | null;
 }
 
 export interface SideOpResult {
@@ -226,4 +263,8 @@ export interface SideOpResult {
   wounded: string[];
   /** badly hurt, but a medic at the FOB had them back on their feet (AID STATION) */
   treated: string[];
+  /** campaign: what the district mission brought (or cost), in the player's words */
+  rewards: string[];
+  /** the conditions it was played under and what they added on success */
+  conditions: { ids: ConditionId[]; pct: number; salvage: number; xp: number };
 }

@@ -45,6 +45,7 @@ assert(camp.mission0Done === false && camp.sakRecruited === false, 'new campaign
 const engine = new GameEngine();
 assert(engine.startMission0(), 'startMission0() failed');
 
+const drills: string[] = [];
 const beats: string[] = [];
 let didHospital = false;
 let didSandbags = false;
@@ -74,9 +75,23 @@ for (let tick = 0; tick < 5000; tick++) {
     continue;
   }
 
+  // the two lessons hold the fight until the player has pointed at a target / thrown the grenade
+  const at = m0.drill && [...engine.enemies].sort((a, b) => a.z - b.z)[0];
+  if (m0.drill) {
+    if (!drills.includes(m0.drill)) {
+      drills.push(m0.drill);
+      const before = JSON.stringify(engine.enemies.map((e) => [e.x, e.z, e.hp]));
+      for (let k = 0; k < 20; k++) engine.advanceFrame(0.1);
+      assert(before === JSON.stringify(engine.enemies.map((e) => [e.x, e.z, e.hp])), `the fight did not wait for the ${m0.drill} lesson`);
+    }
+    if (m0.drill === 'grenade') engine.armGrenade('frag');
+    engine.onPointerDown(at!.x, at!.z);
+  } else engine.onPointerUp();
+
   engine.advanceFrame(0.1);
 }
 
+assert(drills.join() === 'aim,grenade', `both lessons should run once, in order: ${drills.join()}`);
 const finalSnap = engine.getSnapshot();
 const expectedBeats = ['hospital_start', 'riverside_escort', 'intersection_sak', 'wave2_cop_kia', 'wave3_miniboss', 'heli_crash'];
 

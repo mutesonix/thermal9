@@ -4,6 +4,7 @@ import App from './App.tsx';
 import './index.css';
 import './styles/aaa-hud.css';
 import './styles/feel.css';
+import './styles/guns.css';
 import { watchForUpdates } from './pwa';
 import { initDisplay } from './display';
 import { initUiFeel } from './uiFeel';

@@ -65,7 +65,9 @@ export function TopTelemetryBar({
   const hpColor =
     hpPct <= 30 ? 'var(--signal-danger)' : hpPct <= 60 ? 'var(--signal-amber)' : 'var(--text-main)';
   const isCombat = snap.phase === 'COMBAT';
-  const lowAmmo = snap.ammoStock < 6;
+  // กระสุนจำกัด: the team has only what it brought along
+  const carried = snap.sideOp?.mags ?? null;
+  const lowAmmo = carried !== null ? carried < 3 : snap.ammoStock < 6;
 
   const day = useReact<HTMLDivElement, number>(snap.wave, () => 'pop');
   const fob = useReact<HTMLDivElement, number>(snap.baseHp, (was, now) => (now < was ? 'hit' : now > was + 5 && 'good'));
@@ -115,8 +117,8 @@ export function TopTelemetryBar({
         <HudCell guide="hud-salvage" label="SALVAGE" value={snap.scrap} color="var(--signal-amber)" title="ใช้ซื้อของ เรียกยิงสนับสนุน และเลื่อนยศ" />
         <HudCell label="PARTS" value={snap.parts} title="ชิ้นส่วนอัปเกรดปืน" />
         <HudCell
-          label={snap.ammoStock < 1 ? 'แม็กหมด' : 'แม็กในคลัง'}
-          value={`${Math.floor(snap.ammoStock)}/${snap.ammoCap}`}
+          label={(carried ?? snap.ammoStock) < 1 ? 'แม็กหมด' : carried !== null ? 'แม็กที่พกมา' : 'แม็กในคลัง'}
+          value={carried !== null ? carried : `${Math.floor(snap.ammoStock)}/${snap.ammoCap}`}
           color={lowAmmo ? 'var(--signal-danger)' : undefined}
           title="แม็กสำรองในคลัง (ซื้อเพิ่มใน ARMORY → FOB)"
         />

@@ -6,6 +6,9 @@ import { buildMission0Arena } from './mission0';
 
 export type ArenaKind = 'alley' | 'street' | 'plaza' | 'compound' | 'mission0';
 export const ARENA_X = 2000;
+/** what a map is built out of (render/procedural/districtKit.ts); the layout does not depend on it */
+export type MapTheme = 'residential' | 'market' | 'industrial' | 'harbor' | 'hospital' | 'downtown' | 'hive';
+export const MAP_THEMES: readonly MapTheme[] = ['residential', 'market', 'industrial', 'harbor', 'hospital', 'downtown', 'hive'];
 
 export interface Rect {
   x0: number;
@@ -75,6 +78,8 @@ export interface Spawn extends Pt {
 export interface ArenaLayout {
   kind: ArenaKind;
   seed: number;
+  /** the district this map lies in; absent on Mission 0 */
+  theme?: MapTheme;
   walk: Rect[];
   route: Pt[];
   routeLen: number;

@@ -1,14 +1,17 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { loadOptionalGlb } from './glbWorld';
-import { createBeveledPlate, createFastHelmetGeo, type SharedModelMaterials } from './models';
+import { loadGuns } from './glbWeapons';
+import type { SoldierClassId } from '../config/balance';
 import type { DualMaterialPair, MaterialRegistry } from './thermalShaders';
+import { throwClipTime, throwGunShift } from '../game/throwTiming';
+import { cutBody, type Gib } from './fx/gore';
 
 // ============================================================================
-// Skinned soldiers (Tawan's Mixamo "Basic Shooter Pack": X Bot + rifle clips).
-// public/models/src/soldier.glb is built by scripts/build-soldier-glb.py. The mannequin body gets
-// procedural kit (helmet, plate carrier, pack) on its bones; the weapon is placed every frame between
-// the two hands so it follows every clip. Falls back to the procedural rig if the GLB is missing.
+// Skinned soldiers: our own sculpted model (tools/soldiers, docs/SOLDIER_MODELS.md) on the skeleton and rifle
+// clips of Tawan's Mixamo "Basic Shooter Pack". public/models/src/soldier.glb holds a body in uniform and plate
+// carrier plus separate headgear and packs; KIT says which class wears what. The weapon is placed every frame
+// between the two hands so it follows every clip. Falls back to the procedural rig if the GLB is missing.
 // ============================================================================
 
 export type SoldierClip =
@@ -44,6 +47,8 @@ const UPPER_BONE = /(Spine|Neck|Head|Shoulder|Arm|Hand)/;
 /** feet stay planted until the aim is this far off the hips, then the soldier steps round */
 const TURN_START = 1.05;
 const TURN_STOP = 0.12;
+/** a throw needs the whole body behind it: the feet step round for much less */
+const TURN_START_THROW = 0.3;
 /** how fast the hips swing round when stepping in place (rad/s) */
 const TURN_SPEED = 4.2;
 /** the spine can twist this far off the hips before the hips have to follow */
@@ -56,7 +61,16 @@ interface Layer {
   hold: number;
 }
 
+/** in the left hand bone's frame: right-hand grip point (m), barrel direction, gun's up */
+interface ThrowGrip {
+  grip: THREE.Vector3;
+  dir: THREE.Vector3;
+  up: THREE.Vector3;
+}
+
 export interface SoldierBody {
+  /** whose kit he wears: a promotion to another class needs a new body */
+  cls: SoldierClassId;
   body: THREE.Object3D;
   mixer: THREE.AnimationMixer;
   /** legs + hips: follow the direction of travel */
@@ -73,6 +87,10 @@ export interface SoldierBody {
   offsets: Map<SoldierClip, number>;
   /** chest heading the current upper clip has on its own, relative to the body (smoothed between clips) */
   chestOff: number;
+  /** chest heading through the throw, sampled evenly over the clip: it winds up and whips round, not a fixed offset */
+  throwChest: number[];
+  /** how the left hand holds the gun while the right one throws (measured at the start of the clip) */
+  throwGrip: ThrowGrip | null;
   /** yaw of the hips / feet in world space; the aim yaw comes from the game */
   legYaw: number;
   turning: boolean;
@@ -102,24 +120,41 @@ function findBone(root: THREE.Object3D, suffix: string): THREE.Object3D | null {
   return hit;
 }
 
+/** which kit meshes of soldier.glb each class wears over the body (just the helmet unless it says otherwise) */
+const KIT: Partial<Record<SoldierClassId, string[]>> = {
+  MARKSMAN: ['boonie'],
+  GUNNER: ['helmet', 'pack'],
+  ENGINEER: ['helmet', 'pack'],
+  DEMO: ['helmet', 'pack'],
+  MEDIC: ['helmet', 'medbag'],
+};
+const KIT_MESH = /^(helmet|boonie|pack|medbag)$/;
 /**
- * Child of `bone` with world scale 1 (the Mixamo skeleton lives in centimetres) whose axes match the
- * character's (+Y up, +Z forward) in the bind pose, so kit can be placed in plain body coordinates.
- * Call before any clip has posed the skeleton.
+ * How the baked heat picture becomes a temperature: `mid` in the picture reads as `temp`, `amp` spreads the rest.
+ * PLAIN takes it as it is (guns). BODY keeps faces and hands hot and pulls cloth and gear down, because at drone
+ * height the sensor's gain washes a whole warm body out to one white shape.
  */
-function holderOn(bone: THREE.Object3D, top: THREE.Object3D) {
-  top.updateMatrixWorld(true);
-  const ws = new THREE.Vector3();
-  const bq = new THREE.Quaternion();
-  const tq = new THREE.Quaternion();
-  bone.getWorldScale(ws);
-  bone.getWorldQuaternion(bq);
-  top.getWorldQuaternion(tq);
-  const h = new THREE.Group();
-  h.scale.set(1 / ws.x, 1 / ws.y, 1 / ws.z);
-  h.quaternion.copy(bq.invert().multiply(tq));
-  bone.add(h);
-  return h;
+export const PLAIN = { temp: 0.5, mid: 0.5, amp: 1 };
+export const BODY = { temp: 0.84, mid: 0.86, amp: 1.2 };
+
+/**
+ * Sensor pair for a model from tools/soldiers: its colour texture is what a camera sees (NVG, CCTV) and its
+ * emissive slot carries the baked heat picture, which the thermal shader reads as the temperature.
+ */
+export function bakedPair(reg: MaterialRegistry, original: THREE.Material, read = BODY): DualMaterialPair {
+  const src = original as THREE.MeshStandardMaterial;
+  const heat = src.emissiveMap;
+  for (const t of [src.map, src.normalMap, heat]) if (t) t.anisotropy = 4;
+  const pair = reg.createDualMaterial({ temp: read.temp, nvgColor: 0xffffff, noiseAmp: 0.02, solar: 0.09 });
+  pair.thermal.uniforms.uDetailMap.value = heat;
+  pair.thermal.uniforms.uDetailAmp.value = read.amp;
+  pair.thermal.uniforms.uDetailMid.value = read.mid;
+  pair.nvg.dispose();
+  pair.nvg = src.clone();
+  pair.nvg.emissiveMap = null;
+  pair.nvg.emissive.set(0x000000);
+  pair.nvg.envMapIntensity = 0.35;
+  return pair;
 }
 
 export class GlbSoldierKit {
@@ -128,9 +163,27 @@ export class GlbSoldierKit {
   private clips = new Map<SoldierClip, THREE.AnimationClip>();
   private chestOffset = new Map<SoldierClip, number>();
   private chestFwd = new THREE.Vector3(0, 0, 1);
+  private throwChest: number[] = [];
+  private throwGrip: ThrowGrip | null = null;
+  /** one material for the whole squad */
+  private pair: DualMaterialPair | null = null;
+  private original: THREE.Material | null = null;
+  private cut: Gib[] | null = null;
+
+  /** the body and every piece of kit, cut at the joints */
+  public gibs(): Gib[] {
+    return (this.cut ??= this.template ? cutBody(this.template) : []);
+  }
+  public get look(): DualMaterialPair | null {
+    return this.pair;
+  }
+  /** the same look, able to cool on its own: for one who died */
+  public ownLook(reg: MaterialRegistry): DualMaterialPair | null {
+    return this.original && bakedPair(reg, this.original);
+  }
 
   async load() {
-    const gltf = await loadOptionalGlb('soldier.glb');
+    const [gltf] = await Promise.all([loadOptionalGlb('soldier.glb'), loadGuns()]);
     if (!gltf) return;
     gltf.scene.updateMatrixWorld(true);
     for (const clip of gltf.animations) {
@@ -138,7 +191,8 @@ export class GlbSoldierKit {
       // The hips' parent (armature) is rotated Z-up -> Y-up, so "horizontal" has to be worked out in the
       // parent's local frame; stripping local X/Z only left the forward travel in, and soldiers walked
       // ahead then snapped back every loop (Tawan, v0.20.0).
-      for (const tr of clip.tracks) {
+      // The throw keeps its step: it ends where it began, and the planted foot would slide without it.
+      for (const tr of clip.name === 'grenade' ? [] : clip.tracks) {
         if (/Hips\.position$/.test(tr.name)) {
           const nodeName = tr.name.slice(0, tr.name.lastIndexOf('.'));
           const hips = gltf.scene.getObjectByName(nodeName);
@@ -230,19 +284,45 @@ export class GlbSoldierKit {
           sz += f.z;
         }
         this.chestOffset.set(name, Math.atan2(sx, sz));
+        if (name === 'grenade') {
+          const N = 64;
+          for (let i = 0; i <= N; i++) {
+            mx.setTime((clip.duration * i * 0.999) / N);
+            probe.updateMatrixWorld(true);
+            f.copy(this.chestFwd).applyQuaternion(probeChest.getWorldQuaternion(q));
+            this.throwChest.push(Math.atan2(f.x, f.z));
+          }
+        }
         a.stop();
       }
       mx.stopAllAction();
       mx.uncacheRoot(probe);
     }
     const idle = this.clips.get('idle');
+    const toss = this.clips.get('grenade');
+    const pr = findBone(probe, 'RightHand');
+    const pl = findBone(probe, 'LeftHand');
+    if (toss && pr && pl) {
+      const mx = new THREE.AnimationMixer(probe);
+      mx.clipAction(toss).play();
+      mx.setTime(0.01);
+      probe.updateMatrixWorld(true);
+      const l = pl.getWorldPosition(new THREE.Vector3());
+      const grip = pr.getWorldPosition(new THREE.Vector3()).sub(l);
+      const inv = pl.getWorldQuaternion(new THREE.Quaternion()).invert();
+      const dir = grip.clone().negate().normalize().multiplyScalar(0.65).add(new THREE.Vector3(0, 0, 0.35)).normalize();
+      this.throwGrip = { grip: grip.applyQuaternion(inv), dir: dir.applyQuaternion(inv), up: new THREE.Vector3(0, 1, 0).applyQuaternion(inv) };
+      mx.stopAllAction();
+      mx.uncacheRoot(probe);
+    }
     if (idle) {
       const mx = new THREE.AnimationMixer(probe);
       mx.clipAction(idle).play();
       mx.update(0.01);
     }
     probe.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(probe, true);
+    // the man himself: headgear and the pack's antenna don't count as height
+    const box = new THREE.Box3().setFromObject(probe.getObjectByName('body') ?? probe, true);
     const size = box.getSize(new THREE.Vector3());
     const s = HEIGHT / Math.max(0.001, size.y);
     const centre = box.getCenter(new THREE.Vector3());
@@ -259,22 +339,27 @@ export class GlbSoldierKit {
   }
 
   /** Builds one soldier into `root` (already a rig root): body + kit, returns the animation state */
-  create(root: THREE.Group, mats: SharedModelMaterials, reg: MaterialRegistry): SoldierBody | null {
+  create(root: THREE.Group, reg: MaterialRegistry, cls: SoldierClassId): SoldierBody | null {
     if (!this.template) return null;
     const body = SkeletonUtils.clone(this.template);
     root.add(body);
-    const bind = (m: THREE.Mesh, pair: DualMaterialPair) => {
-      m.material = pair.thermal;
-      m.castShadow = true;
-      m.receiveShadow = true;
-      reg.bind(m, pair);
-    };
+    const wears = KIT[cls] ?? ['helmet'];
+    const spare: THREE.Object3D[] = [];
     body.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
+      if (KIT_MESH.test(m.name) && !wears.includes(m.name)) {
+        spare.push(m);
+        return;
+      }
       m.frustumCulled = false;
-      bind(m, /joint/i.test(m.name) ? mats.soldierGear : mats.soldierTorso);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      this.original ??= m.material as THREE.Material;
+      this.pair ??= bakedPair(reg, this.original);
+      reg.bind(m, this.pair);
     });
+    for (const m of spare) m.removeFromParent();
 
     // two layers on one mixer: each clip is split into an upper (spine up) and a lower (hips + legs) half,
     // so the legs can walk one way while the torso aims, fires or reloads another
@@ -293,53 +378,16 @@ export class GlbSoldierKit {
     };
     const up = mkLayer('up', (b) => UPPER_BONE.test(b));
     const lo = mkLayer('lo', (b) => !UPPER_BONE.test(b));
-    const head = findBone(body, 'Head');
-    const spine = findBone(body, 'Spine2');
     const rHand = findBone(body, 'RightHand') ?? body;
     const lHand = findBone(body, 'LeftHand') ?? body;
     root.updateMatrixWorld(true);
-
-    const add = (parent: THREE.Object3D, geo: THREE.BufferGeometry, pair: DualMaterialPair) => {
-      const m = new THREE.Mesh(geo, pair.thermal);
-      bind(m, pair);
-      parent.add(m);
-      return m;
-    };
-    if (head) {
-      const h = holderOn(head, root);
-      const helmet = add(h, createFastHelmetGeo(), mats.soldierGear);
-      helmet.position.set(0, 0.06, -0.005);
-      helmet.scale.setScalar(0.86);
-      const cup = new THREE.CylinderGeometry(0.05, 0.05, 0.04, 8);
-      for (const x of [-0.095, 0.095]) {
-        const c = add(h, cup, mats.soldierDarkGear);
-        c.rotation.z = Math.PI / 2;
-        c.position.set(x, 0.08, 0.0);
-      }
-      const nvg = add(h, createBeveledPlate(0.09, 0.06, 0.07, 0.012), mats.soldierDarkGear);
-      nvg.position.set(0, 0.17, 0.12);
-    }
-    if (spine) {
-      const h = holderOn(spine, root);
-      const front = add(h, createBeveledPlate(0.32, 0.34, 0.08, 0.025), mats.soldierGear);
-      front.position.set(0, 0.0, 0.1);
-      const back = add(h, createBeveledPlate(0.32, 0.34, 0.08, 0.025), mats.soldierGear);
-      back.position.set(0, 0.0, -0.1);
-      for (const px of [-0.1, 0, 0.1]) {
-        const p = add(h, createBeveledPlate(0.075, 0.14, 0.07, 0.012), mats.soldierDarkGear);
-        p.position.set(px, -0.12, 0.14);
-      }
-      const pack = add(h, createBeveledPlate(0.25, 0.3, 0.12, 0.03), mats.soldierGear);
-      pack.position.set(0, 0.0, -0.18);
-      const ant = add(h, new THREE.CylinderGeometry(0.007, 0.01, 0.5, 5), mats.weaponBody);
-      ant.position.set(-0.1, 0.26, -0.19);
-    }
 
     up.actions.get('idle')!.play();
     lo.actions.get('idle')!.play();
     mixer.setTime(Math.random() * 2);
     const spineBones = ['Spine', 'Spine1', 'Spine2'].map((n) => findBone(body, n)).filter((b): b is THREE.Object3D => !!b);
     return {
+      cls,
       body,
       mixer,
       lo,
@@ -350,6 +398,8 @@ export class GlbSoldierKit {
       chestFwd: this.chestFwd.clone(),
       offsets: this.chestOffset,
       chestOff: this.chestOffset.get('idle') ?? 0,
+      throwChest: this.throwChest,
+      throwGrip: this.throwGrip,
       legYaw: NaN,
       turning: false,
       fireT: 0,
@@ -383,7 +433,8 @@ export interface SoldierDrive {
   handgun: boolean;
   recoil: number;
   lowered: boolean;
-  throwing: boolean;
+  /** seconds into a grenade throw, or null */
+  throwT: number | null;
 }
 
 /** cross-fades a layer to `want` (keeps the current clip for a short beat unless `force`) */
@@ -439,11 +490,10 @@ export function driveSoldier(s: SoldierBody, root: THREE.Group, weaponPivot: THR
 
   // ---- upper body: what the hands are doing ----
   let upWant: SoldierClip | null = null;
-  if (d.throwing) upWant = 'grenade';
+  if (d.throwT !== null) upWant = 'grenade';
   else if (d.reloading) upWant = 'reload';
   else if (s.hitT > 0) upWant = 'hit';
   else if (s.fireT > 0) upWant = 'fire';
-  if (s.up.cur === 'grenade' && d.throwing) upWant = 'grenade';
 
   // ---- lower body: where the feet are going ----
   let loWant: SoldierClip = 'idle';
@@ -475,7 +525,7 @@ export function driveSoldier(s: SoldierBody, root: THREE.Group, weaponPivot: THR
   } else {
     // standing: feet stay planted while the torso swings; past TURN_START they step round to the aim
     const off = wrap(d.yaw - s.legYaw);
-    if (!s.turning && Math.abs(off) > TURN_START) s.turning = true;
+    if (!s.turning && Math.abs(off) > (d.throwT !== null ? TURN_START_THROW : TURN_START)) s.turning = true;
     if (s.turning && Math.abs(off) < TURN_STOP) s.turning = false;
     if (s.turning) {
       legTarget = d.yaw;
@@ -509,6 +559,13 @@ export function driveSoldier(s: SoldierBody, root: THREE.Group, weaponPivot: THR
   loAct.timeScale = LOCO.has(s.lo.cur) || TURN.has(s.lo.cur) ? rate : 1;
   const upAct = s.up.actions.get(s.up.cur)!;
   upAct.timeScale = LOCO.has(s.up.cur) ? loAct.timeScale : 1;
+  // the throw follows the game's clock, so the hand opens exactly when the grenade leaves it
+  for (const l of [s.up, s.lo]) {
+    if (l.cur !== 'grenade') continue;
+    const a = l.actions.get('grenade')!;
+    a.timeScale = 0;
+    if (d.throwT !== null) a.time = throwClipTime(d.throwT);
+  }
   s.mixer.update(dt);
   // arms swing in step with the legs when both halves play the same walk cycle
   if (s.up.cur === s.lo.cur && LOCO.has(s.up.cur)) {
@@ -519,7 +576,14 @@ export function driveSoldier(s: SoldierBody, root: THREE.Group, weaponPivot: THR
   // ---- hips face the legs' way, the spine turns the chest onto the aim ----
   root.rotation.y = s.legYaw;
   root.updateMatrixWorld(true);
-  s.chestOff += wrap((s.offsets.get(s.up.cur) ?? 0) - s.chestOff) * (1 - Math.exp(-12 * dt));
+  let chestWant = s.offsets.get(s.up.cur) ?? 0;
+  let chestRate = 12;
+  if (s.up.cur === 'grenade' && s.throwChest.length) {
+    const n = s.throwChest.length - 1;
+    chestWant = s.throwChest[Math.min(n, Math.round((upAct.time / upAct.getClip().duration) * n))];
+    chestRate = 40;
+  }
+  s.chestOff += wrap(chestWant - s.chestOff) * (1 - Math.exp(-chestRate * dt));
   if (s.spine.length) {
     const chest = s.spine[s.spine.length - 1];
     _fwd.copy(s.chestFwd).applyQuaternion(chest.getWorldQuaternion(_q));
@@ -559,6 +623,21 @@ export function driveSoldier(s: SoldierBody, root: THREE.Group, weaponPivot: THR
   if (d.handgun) _r.lerp(_l, 0.5);
   _r.addScaledVector(_dir, -grip - d.recoil * 0.6);
   _m.makeBasis(_x, _y, _dir).setPosition(_r);
+  // throwing: the left hand keeps the gun and carries it along while the right hand is busy
+  const shift = d.throwT !== null && s.throwGrip ? throwGunShift(d.throwT) : 0;
+  if (shift > 0) {
+    const g = s.throwGrip!;
+    s.lHand.getWorldQuaternion(_q);
+    _dir.copy(g.dir).applyQuaternion(_q);
+    _y.copy(g.up).applyQuaternion(_q);
+    _x.crossVectors(_y, _dir).normalize();
+    _y.crossVectors(_dir, _x);
+    if (d.handgun) _l.addScaledVector(_dir, -grip);
+    else _l.add(_fwd.copy(g.grip).applyQuaternion(_q)).addScaledVector(_dir, -grip);
+    _pq.setFromRotationMatrix(_m);
+    _tq.setFromRotationMatrix(_inv.makeBasis(_x, _y, _dir));
+    _m.compose(_r.lerp(_l, shift), _pq.slerp(_tq, shift), _x.set(1, 1, 1));
+  }
   _inv.copy(root.matrixWorld).invert();
   _m.premultiply(_inv);
   _m.decompose(weaponPivot.position, weaponPivot.quaternion, weaponPivot.scale);

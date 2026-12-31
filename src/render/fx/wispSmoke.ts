@@ -6,7 +6,7 @@ import * as THREE from 'three';
  * and thins out, not a string of balls (Tawan, Mission 0 round 8: "the flare smoke is round lumps").
  * Shared: any map's smoke can use these (DroneRenderer.spawnSmokePuff opts.map).
  */
-export function createWispySmokeTextures(count = 4, size = 128): THREE.CanvasTexture[] {
+export function createWispySmokeTextures(count = 6, size = 128): THREE.CanvasTexture[] {
   const out: THREE.CanvasTexture[] = [];
   for (let v = 0; v < count; v++) {
     let seed = 9301 + v * 4271;
@@ -30,28 +30,33 @@ export function createWispySmokeTextures(count = 4, size = 128): THREE.CanvasTex
       }
       return s;
     };
-    // a few off-centre lobes make the outline lopsided
-    const lobes = Array.from({ length: 3 }, () => ({ x: (rnd() - 0.5) * 0.36, y: (rnd() - 0.5) * 0.36, r: 0.2 + rnd() * 0.12 }));
+    const lobes = Array.from({ length: 4 }, () => ({ x: (rnd() - 0.5) * 0.4, y: (rnd() - 0.5) * 0.4, r: 0.16 + rnd() * 0.12 }));
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d')!;
     const img = ctx.createImageData(size, size);
+    const ox = v * 7.3, oy = v * 3.9;
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         const u = x / size - 0.5, w = y / size - 0.5;
-        // soft union of the lobes (a max() left creases where two met)
+        // soft union of a few lobes gives a lopsided outline
         let keep = 1;
         for (const l of lobes) keep *= 1 - Math.max(0, 1 - Math.hypot(u - l.x, w - l.y) / l.r);
         const body = 1 - keep;
-        const n = fbm((x / size) * 4 + v * 7, (y / size) * 4);
-        // fade to nothing well inside the square so no sprite edge ever shows
+        // domain-warped noise: the warp drags the fbm into curling filaments and torn edges (round 9: the
+        // plain fbm still read as a ball from the drone)
+        const px = (x / size) * 3 + ox, py = (y / size) * 3 + oy;
+        const qx = fbm(px, py), qy = fbm(px + 5.2, py + 1.3);
+        const n = fbm(px + 3.2 * qx, py + 3.2 * qy);
         const r = Math.hypot(u, w);
-        const win = Math.max(0, Math.min(1, (0.48 - r) / 0.16));
-        // the noise eats into the body: torn, see-through wisps, a few denser curls
-        const t = Math.max(0, Math.min(1, body * 1.1 + (n - 0.55) * 1.8));
-        const a = win * win * t * t * (0.3 + n * 0.7);
+        // only a thin guard at the very edge: the outline comes from the lobes, so it is never a circle
+        const win = Math.max(0, Math.min(1, (0.49 - r) / 0.06));
+        // a band of the noise, not all of it: strands with holes between them
+        const band = Math.max(0, 1 - Math.abs(n - 0.52) / 0.16);
+        const t = Math.max(0, Math.min(1, body * 1.6 + (n - 0.5) * 1.4 - 0.15));
+        const a = win * win * t * (0.25 + band * 0.9) * (0.4 + 0.6 * body);
         const k = (y * size + x) * 4;
-        const shade = 200 + n * 55;
+        const shade = 190 + band * 65;
         img.data[k] = img.data[k + 1] = img.data[k + 2] = shade;
         img.data[k + 3] = Math.round(Math.min(1, a) * 255);
       }

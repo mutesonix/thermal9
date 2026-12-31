@@ -77,3 +77,52 @@ side-op maps and the FOB avenue. Rules for adding a prop:
 - Keep repeated props under about 15k triangles.
 - Small detail goes in `streetDetail.ts`. On the ground it must stay flat or lower than a kerb.
 - Roofs stay darker than walls (Tawan). A surface that repeats across a whole roof or road needs `breakUp` in `worldDetail()` / `skin()`.
+
+## Narrow alley: the old neighbourhood (FOB avenue, `narrow` districts)
+
+`buildNarrowStreet()` in `src/render/procedural/districtScene.ts` lines both sides of the avenue with Thai houses, stalls,
+motorbikes, power poles and cables, from the models in `public/models/src/village/` (loaded by `villageKit.ts`).
+While the district lasts, `clearAvenue()` hides the avenue's own wrecks, barriers, lamps and wires on that strip and puts them back after.
+
+- The lane stays `NARROW.ROAD_HALF_W` (6.75 m) either way. Props stand between 5.6 and 6.65 m and are in the walking grid.
+- Between two alley mouths the whole strip is solid in the walking grid, so nobody walks behind the houses. What no house
+  fills gets a fence. The mouths stay open.
+- The drone's usual seat looks over the +x roofs: keep that side one storey high, or the lane disappears behind it.
+- Same district seed, same street.
+
+Models are written in `tools/village/houses.py` (metres, +Y up, street front on z = 0 towards +Z), helpers in `vkit.py`,
+paints in `build_village.py`. The thermal picture uses the brightness of the paint, so contrast matters and hue does not.
+The corrugation is wider than life (0.32 m): at the drone's distance real ridges blur into a flat sheet.
+
+```sh
+pip install bpy
+python tools/village/build_village.py build/village wood2a --fast   # shape check, about 15 s
+python tools/village/build_village.py build/village                 # all, painted and baked, 1 to 2 min each
+sh tools/village/compress.sh build/village                          # into public/models/src/village
+```
+
+A new house also needs its plot size in `HOUSE_PLOT`. A new prop goes in `PropId` and in `PROPS` in `districtScene.ts`.
+
+## Districts: one look per kind of district
+
+`districtKit.ts` holds what a Thai district is made of: `THEMES` (building styles, vehicles, fence, ground), `putBuilding()`
+(any footprint out of 4 x 3 m facade modules, with a tin gable or a cluttered flat roof) and `Stage` (place pieces by name).
+
+- **FOB avenue** (`districtAvenue.ts`): one function per archetype. Keyed on the archetype, not on the forced rule.
+  Keep the lane passable and the alley mouths open, call `block()` for every obstacle in the lane, and keep things on the
+  +x side low (about 2 m at x = 15, 8 m at x = 20, 13 m at x = 24): the drone looks over them. Leave either no gap or a
+  walkable one between a parked car and what stands behind it, or infected get caught there.
+- **Side ops** (`districtArena.ts`): draws the blocks and streets of a layout in `ArenaLayout.theme`. It must never put
+  anything solid outside the layout's own blocks, because the walking grid does not know about it.
+- **Signs** (`signs.ts`): `putBuilding()` hangs them by itself, `Stage.put('billboard')` picks one of eleven hoardings, and
+  `Stage.put('sg_...')` places any other (names: `tools/village/signs.py`). No real brands on a sign.
+- Mission 0 has no theme. Without the models both fall back to the old look.
+
+Models: `tools/village/districts.py`, one function per piece, grouped in `SETS`. The front looks towards +Z.
+
+```sh
+blender -b -P tools/village/build_village.py -- build/districts harbor --fast   # shape check of one set
+blender -b -P tools/village/build_village.py -- build/districts harbor          # painted and baked
+blender -b -P tools/village/signs.py -- build/districts                         # the signs, from signs_atlas.png
+sh tools/village/compress.sh build/districts                                    # into public/models/src/districts
+```

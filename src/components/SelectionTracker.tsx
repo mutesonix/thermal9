@@ -78,7 +78,7 @@ export function SelectionTracker({
         // the selected soldier already has the full tag beside the track box
         text.style.display = free && !(leader && o.id === engine.selectedOperatorId) ? '' : 'none';
         if (free) named.push({ x: p!.x, y: p!.y, w });
-        const note = o.wounded && !engine.sideOp ? ' · บาดเจ็บ' : o.treating ? ' · ทำแผล' : o.acidDebuffTimer > 0 ? ' · พิษ' : o.reloading > 0 ? ' · รีโหลด' : '';
+        const note = o.wounded && !engine.sideOp ? ' · บาดเจ็บ' : o.resting ? ' · พัก' : o.treating ? ' · ทำแผล' : o.acidDebuffTimer > 0 ? ' · พิษ' : o.reloading > 0 ? ' · รีโหลด' : '';
         if (text.textContent !== label + note) text.textContent = label + note;
       }
       const op = leader ? engine.operators.find((o) => o.id === engine.selectedOperatorId) : undefined;

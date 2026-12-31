@@ -3,8 +3,9 @@ import { SoundEngine, type UiSound } from './game/audio';
 
 /**
  * How every button in the game feels, from one listener on the document (no code in the buttons themselves):
+ *   over   : a very soft tick when the mouse reaches a button (never on touch)
  *   down   : the button sinks a few pixels
- *   click  : it springs back, the finger leaves a heat print that cools off, a metal click, a short vibration (Android)
+ *   click  : it springs back, the finger leaves a heat print that cools off, a soft key click, a short vibration (Android)
  *   locked : it shakes its head with a dull knock
  *
  * The kind is read from the button: the amber one = "go", picked / tab-like ones = "tab". Say it yourself with
@@ -22,6 +23,8 @@ let held: { el: HTMLElement; anim: Animation | null; from: number; x: number; y:
 /** last pointer position on a button: the heat print starts there */
 let at: { x: number; y: number; t: number; touch: boolean } | null = null;
 let lastDeny = 0;
+/** last hover: when, and where the mouse was */
+let hover = { t: 0, x: -1, y: -1 };
 
 const buttonOf = (t: EventTarget | null) => (t instanceof Element ? t.closest<HTMLElement>('button, [role="button"], a[href]') : null);
 const isOff = (b: HTMLElement) => (b as HTMLButtonElement).disabled === true || b.getAttribute('aria-disabled') === 'true';
@@ -188,6 +191,24 @@ export function initUiFeel() {
   );
   document.addEventListener('pointercancel', () => release(false), true);
   window.addEventListener('blur', () => release(false));
+
+  document.addEventListener(
+    'pointerover',
+    (e) => {
+      if (e.pointerType !== 'mouse' || e.buttons) return;
+      const still = e.clientX === hover.x && e.clientY === hover.y;
+      hover.x = e.clientX;
+      hover.y = e.clientY;
+      const b = buttonOf(e.target);
+      // moving inside one button, or a new screen opening under a mouse that didn't move
+      if (still || !b || b === buttonOf(e.relatedTarget) || b.dataset.feel === 'none' || isOff(b)) return;
+      const now = performance.now();
+      if (now - hover.t < 60) return;
+      hover.t = now;
+      SoundEngine.playUi('hover');
+    },
+    { capture: true, passive: true },
+  );
 
   // before React's own handler, so the button is still there to be measured
   document.addEventListener(
