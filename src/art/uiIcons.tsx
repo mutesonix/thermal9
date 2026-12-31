@@ -40,6 +40,7 @@ export type IconName =
   | 'signal'
   | 'task'
   | 'back'
+  | 'swap'
   | 'acid'
   | 'flame'
   | 'rapid'
@@ -302,6 +303,12 @@ const P: Record<string, React.ReactNode> = {
     <>
       <path d="M12 3 V21 M3 12 H21" />
       <circle cx="12" cy="12" r="6" />
+    </>
+  ),
+  swap: (
+    <>
+      <path d="M4 8.5 H19 M15 4.5 L19 8.5 L15 12.5" />
+      <path d="M20 16.5 H5 M9 12.5 L5 16.5 L9 20.5" />
     </>
   ),
   back: <path d="M15 5 L8 12 L15 19" />,

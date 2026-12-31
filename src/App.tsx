@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { GameEngine } from './game/engine';
+import { GameEngine, NOBODY } from './game/engine';
 import { SoundEngine, type MusicKey } from './game/audio';
 import { PSX_CHARACTERS, startPreload } from './preload';
 import type { UISnapshot } from './game/types';
@@ -158,6 +158,10 @@ function GameApp() {
   const [drawer, setDrawer] = useState<'squad' | 'unit' | null>(null);
   // opens when a soldier is picked, so the break starts with a clear view
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  // the picked soldier is waiting for someone to trade places with
+  const [swapping, setSwapping] = useState(false);
+  const swappingRef = useRef(swapping);
+  swappingRef.current = swapping;
   const prevPhaseRef = useRef(snap.phase);
   const [dismissRotate, setDismissRotate] = useState(false);
   const [booted, setBooted] = useState(false);
@@ -414,6 +418,10 @@ function GameApp() {
         if (!anyOpen) {
           if (engine.armedSupport) {
             cancelArmedSupport(engine, engine.armedSupport);
+          } else if (swappingRef.current) {
+            setSwapping(false);
+          } else if (engine.selectedOperatorId !== NOBODY) {
+            engine.deselectOperator();
           } else {
             setMenuMode('pause');
           }
@@ -425,7 +433,15 @@ function GameApp() {
   }, [engine]);
 
   overlaysRef.current = { armory: showArmory, briefing: showBriefing, debug: showDebug, sideOps: showSideOps || showTutorial || showIntel };
-  const selectedOp = snap.operators.find((o) => o.id === snap.selectedOperatorId) ?? snap.operators[0];
+  const selectedOp = snap.operators.find((o) => o.id === snap.selectedOperatorId);
+  const picked = selectedOp?.id;
+  // nobody picked: no dossier; a swap also ends when the phone roster is shut
+  useEffect(() => {
+    if (picked === undefined) setInspectorOpen(false);
+  }, [picked]);
+  useEffect(() => {
+    if (picked === undefined || (compact && drawer !== 'squad')) setSwapping(false);
+  }, [picked, compact, drawer]);
 
   return (
     <div className={`c2-shell aaa-shell ${compact ? 'c2-compact' : ''} ${IS_TOUCH ? 'c2-touch' : ''}`}>
@@ -443,9 +459,11 @@ function GameApp() {
             <button className="c2-edge-tab" data-guide="edge-squad" data-side="left" onClick={() => setDrawer((d) => (d === 'squad' ? null : 'squad'))}>
               SQUAD {snap.operators.length}
             </button>
-            <button className="c2-edge-tab" data-guide="edge-unit" data-side="right" onClick={() => setDrawer((d) => (d === 'unit' ? null : 'unit'))}>
-              UNIT
-            </button>
+            {selectedOp && (
+              <button className="c2-edge-tab" data-guide="edge-unit" data-side="right" onClick={() => setDrawer((d) => (d === 'unit' ? null : 'unit'))}>
+                UNIT
+              </button>
+            )}
           </>
         )}
 
@@ -601,7 +619,14 @@ function GameApp() {
           engine={engine}
           compact={compact}
           drawerOpen={drawer === 'squad'}
-          onSelectOperator={(id) => {
+          swapping={swapping}
+          onSwapping={setSwapping}
+          onTapOperator={(id) => {
+            if (id === picked) return swapping ? setSwapping(false) : engine.deselectOperator();
+            if (swapping && picked !== undefined) {
+              if (engine.swapPosts(picked, id)) setSwapping(false);
+              return;
+            }
             engine.selectOperator(id);
             if (!compact) setInspectorOpen(true);
           }}

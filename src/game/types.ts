@@ -70,6 +70,8 @@ export interface OperatorEntity {
   wounded?: boolean;
   /** narrow district: waits in the yard today, someone else mans the wall */
   resting?: boolean;
+  /** on the way to a post traded with another soldier: from, to, metres done, how far behind the wall to pass */
+  postWalk?: { fromX: number; fromZ: number; x: number; z: number; yaw: number; done: number; lane: number };
   /** ENGINEER: turret under construction (finishes after this many more cleared main waves) */
   build?: { turret: import('../config/fob').TurretId; wavesLeft: number } | null;
   /** RIFLEMAN 'adrenaline' stacks this wave */

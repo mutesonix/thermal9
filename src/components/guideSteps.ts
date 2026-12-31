@@ -184,6 +184,9 @@ export const GUIDE_STEPS: GuideStep[] = [
       { sel: g('prio'), text: 'เลือกว่าให้ทหารคนนี้ยิงเป้าแบบไหนก่อน' },
       { sel: g('edge-unit'), when: (c) => c.compact, text: 'กดเพื่อเปิดข้อมูลทหารที่เลือก', more: true },
       { sel: g('open-unit'), text: 'กดเพื่อเปิดข้อมูลทหารที่เลือก', more: true },
+      // nobody is picked (any more)
+      { sel: '[data-op-card]', text: 'แตะการ์ดเพื่อเลือกทหาร', more: true },
+      { sel: g('edge-squad'), when: (c) => c.compact, text: 'กดเพื่อเปิดรายชื่อทีม', more: true },
     ],
   },
   {

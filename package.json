@@ -19,6 +19,7 @@
     "check:medic": "tsx scripts/check-medic.ts",
     "check:throw": "tsx scripts/check-throw.ts",
     "check:turrets": "tsx scripts/check-turrets.ts",
+    "check:posts": "tsx scripts/check-squad-posts.ts",
     "check:playtest": "tsx scripts/check-playtest-fixes.ts",
     "check:conditions": "tsx scripts/check-conditions.ts",
     "check:districts": "tsx scripts/check-districts.ts",
