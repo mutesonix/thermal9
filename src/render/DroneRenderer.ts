@@ -60,6 +60,7 @@ import { THROW_TOTAL, throwClipTime, throwGunShift } from '../game/throwTiming';
 import { palmOf, preloadPsxHuman, spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
 import { MAP_THEMES, buildArena, type ArenaKind, type ArenaLayout } from '../game/arena';
 import { buildFobDressing, type StreetDressing } from './procedural/streetDressing';
+import { buildFobYard } from './procedural/fobTextures';
 import { getStreetKit, loadStreetKit } from './procedural/streetKit';
 import { buildDistrictAvenue } from './procedural/districtAvenue';
 import { getDistrictKit, loadDistrictKit } from './procedural/districtKit';
@@ -714,6 +715,7 @@ export class DroneRenderer {
     this.modelMats = createSharedModelMaterials(this.reg);
     this.envHandles = buildEnvironment3D(this.scene, this.reg);
     // Procedural fortification kit + seeded map layout (HESCO, jersey, tyres, sandbags)
+    buildFobYard(this.scene, this.reg);
     buildMapFortifications(this.scene, this.reg, MAP_HIGHWAY_FOB, fobFortKit());
     this.dressing = buildSceneDressing(this.scene, this.reg);
     this.envHandles.fobWall.forEach((m) => (m.visible = false));

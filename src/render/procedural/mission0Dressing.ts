@@ -12,6 +12,7 @@ import { ARENA_X, type Block } from '../../game/arena';
 import { M0, buildMission0Arena, mission0Furniture, pushOutOfMission0Obstacles } from '../../game/mission0';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { surfaceTexture } from './cityKit';
+import { MARK_KINDS, markLook, markSize } from './fobTextures';
 import { getDistrictKit } from './districtKit';
 
 const X = ARENA_X;
@@ -95,6 +96,18 @@ export function createMission0Dressing(reg: MaterialRegistry, root: THREE.Object
     list.forEach((p, i) => {
       const sz = k === 2 ? 0.9 + R() * 1.1 : k === 3 ? 1.4 + R() * 1.8 : 2.2 + R() * 3.2;
       put(m, i, p.x, 0.035 + k * 0.002, p.z, R() * Math.PI * 2, sz, 1, sz * (0.7 + R() * 0.6));
+    });
+  });
+
+  // blood, tyre and blast marks (Tawan's sheet of 2026-12-31), on dice of their own so nothing else moves
+  const markR = rng(0x3a7c);
+  MARK_KINDS.forEach((kind, k) => {
+    const list = onRoad.filter((_, i) => i % 16 === k * 4 + 1);
+    const m = inst(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), reg.createDualMaterial(markLook(kind)), list.length);
+    m.renderOrder = 1;
+    list.forEach((p, i) => {
+      const size = markSize(kind, markR());
+      put(m, i, p.x, 0.045 + k * 0.001, p.z, markR() * Math.PI * 2, size, 1, size);
     });
   });
 

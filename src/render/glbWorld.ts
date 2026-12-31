@@ -13,6 +13,7 @@ import { WAVE_CONFIG } from '../config/balance';
 import type { EnemyEntity } from '../game/types';
 import type { Alley } from '../game/nav';
 import { footpathSurface, roadSurface } from './procedural/cityKit';
+import { canvasDetail } from './procedural/fobTextures';
 import { instanceStreetPieces, type StreetKit, type StreetPlacement } from './procedural/streetKit';
 import type { DualMaterialPair, MaterialRegistry } from './thermalShaders';
 
@@ -1488,6 +1489,8 @@ export const TENT_SPOTS: [number, number, number][] = [
 export async function loadFobProps(scene: THREE.Scene, reg: MaterialRegistry): Promise<{ tents: boolean; crates: boolean }> {
   const out = { tents: false, crates: false };
   const canvasPair = reg.createDualMaterial({ temp: 0.34, nvgColor: 0x56604f, noiseAmp: 0.04, side: THREE.DoubleSide });
+  const windowPair = reg.createDualMaterial({ temp: 0.34, nvgColor: 0x56604f, noiseAmp: 0.04, side: THREE.DoubleSide });
+  canvasDetail(canvasPair);
   const framePair = reg.createDualMaterial({ temp: 0.26, nvgColor: 0x3b3f38, metalness: 0.4 });
   const woodPair = reg.createDualMaterial({ temp: 0.27, nvgColor: 0x5a5444, noiseAmp: 0.05 });
   const plasticPair = reg.createDualMaterial({ temp: 0.25, nvgColor: 0x444a44 });
@@ -1527,8 +1530,9 @@ export async function loadFobProps(scene: THREE.Scene, reg: MaterialRegistry): P
         if (!m.isMesh) return;
         m.castShadow = true;
         m.receiveShadow = true;
-        const pair = /balki|frame/i.test(m.name) ? framePair : canvasPair;
-        reg.bind(m, pairWithOriginal(pair, firstMaterial(m), 0.3));
+        const cloth = !/balki|frame|virezka/i.test(m.name);
+        const pair = cloth ? canvasPair : /virezka/i.test(m.name) ? windowPair : framePair;
+        reg.bind(m, pairWithOriginal(pair, firstMaterial(m), cloth ? 0 : 0.3));
       });
       scene.add(holder);
       site.markRect(x, z, (size.x * s) / 2 + 0.5, (size.z * s) / 2 + 0.5, yaw, Cell.Building);

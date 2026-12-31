@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { FobState, StructId } from '../../game/fobState';
 import { pairWithOriginal } from '../glbWorld';
+import { canvasDetail } from '../procedural/fobTextures';
 import { makeRng, type FortKind } from '../procedural/fortifications';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { Draft, mergeParts, type FobAssets, type FobMat, type FobPart } from './fobParts';
@@ -217,7 +218,12 @@ export class FobField {
     skin(assets.twall, this.bases.concrete, 0.4);
     skin(assets.tetrapod, this.bases.concrete, 0.4);
     for (const h of assets.hedgehogs) skin(h, this.bases.steel, 0.4);
-    skin(assets.tent, this.bases.canvas, 0.3);
+    // tent cloth carries the canvas picture, its poles and windows their own (as on the command tents, glbWorld)
+    canvasDetail(this.bases.canvas);
+    const cloth = (q: { material: THREE.Material }) => !/balki|virezka/i.test(q.material.name);
+    skin(assets.tent && { parts: assets.tent.parts.filter(cloth) }, this.bases.canvas, 0);
+    skin(assets.tent, this.bases.steel, 0.3);
+    canvasDetail(this.pairs.get('canvas')!);
     skin(assets.truck, this.bases.vehicle, 0.35);
     // the patrol drone flies, so it stays a group of its own
     const d = new Draft(assets);
