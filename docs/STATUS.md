@@ -4,6 +4,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
+| claude/project-thread-q4k73s | claude | #PRNUM | Mission 0 civilians: feet grip the road, no jerking, looks back, no passing through each other | open |
 | claude/project-thread-6v3rka | claude | #110 | New blood, bodies that fall or are torn apart instead of exploding, no clipping in the helicopter crash | open |
 | claude/project-thread-htr13b | claude | #109 | Rare guns: one of each, supply truck, named guns, Sak's revolver, slower reloads, searching the alleys | open |
 | claude/project-thread-i5trqi | claude | #105 | Smoke, fire and blasts follow the wind and the impact; light shafts, water ripples and foam | open |
