@@ -1,7 +1,7 @@
 # FOB models: gabions, sandbags, squad tents, burn barrel
 - Date: 2026-12-31
 - Agent: claude
-- Branch / PR: claude/project-thread-839dfw · #PRNUM (on top of #116)
+- Branch / PR: claude/project-thread-839dfw · #117 (on top of #116)
 - สรุป: ปั้นกำแพงบังเกอร์ กระสอบทราย เต็นท์ และถังก่อไฟใหม่ด้วย Blender ใช้ภาพกำแพงกับผ้าใบของ Tawan ถังก่อไฟมีเปลวไฟจริง
 
 ## What changed
