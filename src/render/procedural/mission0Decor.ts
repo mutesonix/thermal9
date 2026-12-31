@@ -635,7 +635,7 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     c.state = 'run';
     c.stateT = 0;
     if (!c.human) {
-      c.human = spawnPsxHuman(`${c.cast}.fbx`, `${c.cast}.png`, reg, civPair, 'sprint', R() * 0.6);
+      c.human = spawnPsxHuman(c.cast, reg, civPair, 'sprint', R() * 0.6);
       c.human.root.scale.setScalar(c.height);
       root.add(c.human.root);
     }

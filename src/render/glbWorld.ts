@@ -477,8 +477,11 @@ export class GlbZombieHorde {
     });
   }
 
-  /** one of them died: it falls where it stood, or `tear` throws the pieces. False when it is not drawn here */
-  public die(id: number | undefined, dx: number, dz: number, blow: number, lift: number, fallen: FallenBodies, tear?: Omit<Tear, 'look'>): boolean {
+  /**
+   * one of them died: it falls where it stood, or `tear` throws the pieces. False when it is not drawn here.
+   * `flung`: a blast throws the whole body (`blow` along, `lift` up, m/s); it tells where walls are
+   */
+  public die(id: number | undefined, dx: number, dz: number, blow: number, lift: number, fallen: FallenBodies, tear?: Omit<Tear, 'look'>, flung?: (x: number, z: number) => boolean): boolean {
     const inst = id === undefined ? undefined : this.active.get(id);
     if (!inst) return false;
     inst.root.updateMatrixWorld(true);
@@ -501,7 +504,10 @@ export class GlbZombieHorde {
     const doll = Ragdoll.from(inst.body);
     if (!doll) return false;
     this.active.delete(id!);
-    doll.push(inst.vx, inst.vz, dx, dz, blow, lift);
+    if (flung) {
+      doll.solid = flung;
+      doll.fling(dx, dz, blow, lift);
+    } else doll.push(inst.vx, inst.vz, dx, dz, blow, lift);
     let step = -1;
     const cold = inst.pool.startsWith('COLD');
     fallen.add(

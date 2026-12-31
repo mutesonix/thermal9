@@ -78,7 +78,7 @@ export const clash = (a: ConditionId, b: ConditionId) => a === b || (NEVER.inclu
  * slows a team that has somewhere to go (holding a junction, it would just be a gift).
  */
 export function conditionsFor(op: SideOpId): ConditionId[] {
-  const holds = op === 'hunt' || op === 'blacksite';
+  const holds = op === 'hunt' || op === 'blacksite' || op === 'drums';
   return CONDITION_ORDER.filter((c) => !(op === 'blacksite' && c === 'fog') && !(holds && (c === 'hunted' || c === 'flood')));
 }
 
@@ -105,7 +105,7 @@ export const conditionBonus = (count: number) => R.BONUS[Math.min(count, R.BONUS
 
 /** loot class of the attachment card, one class up when the extra condition was taken */
 const TIERS: AttachmentTier[] = ['basic', 'tactical', 'spec', 'elite', 'proto'];
-const CARD_TIER: Record<SideOpId, AttachmentTier> = { salvage: 'tactical', scavenge: 'tactical', home: 'tactical', convoy: 'spec', hunt: 'spec', blacksite: 'elite' };
+const CARD_TIER: Record<SideOpId, AttachmentTier> = { salvage: 'tactical', scavenge: 'tactical', home: 'tactical', convoy: 'spec', hunt: 'spec', blacksite: 'elite', vet: 'tactical', riot: 'tactical', dock: 'tactical', roof: 'tactical', ward: 'tactical', drums: 'tactical' };
 export const cardTier = (op: SideOpId, extra: boolean): AttachmentTier => TIERS[TIERS.indexOf(CARD_TIER[op]) + (extra ? 1 : 0)];
 
 /** the supply card and the personnel card at this day */

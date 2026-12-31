@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { FINDS, SEARCH_RULES, foundText, riskLabel, type FindKind, type SearchState } from '../game/search';
+import { FINDS, PAPERS, SEARCH_RULES, foundText, riskLabel, type FindKind, type SearchState } from '../game/search';
 import type { GameEngine } from '../game/engine';
 import type { UISnapshot } from '../game/types';
 import { ClassIcon } from '../art/classIcon';
@@ -7,7 +7,7 @@ import { Icon, type IconName } from '../art/uiIcons';
 import { soldierName } from './hud/soldierName';
 import { TacAlt } from './Tac';
 
-const FIND_ICON: Record<FindKind, IconName> = { car: 'salvage', cupboard: 'medkit', shop: 'shop', crate: 'mods' };
+const FIND_ICON: Record<FindKind, IconName> = { car: 'salvage', cupboard: 'medkit', shop: 'shop', crate: 'mods', box: 'storage', stairs: 'range' };
 const RISK_COLOR = { 1: 'var(--signal-ok)', 2: 'var(--signal-amber)', 3: 'var(--signal-danger)' } as const;
 
 /**
@@ -61,12 +61,15 @@ export function SearchPanel({ snap, engine }: { snap: UISnapshot; engine: GameEn
           </span>
           <div className="min-w-0 flex-1">
             <div className="text-[19px] leading-tight">{def.th}</div>
-            <div className="text-[13.5px] mt-1">{def.may}</div>
+            <div className="text-[13.5px] mt-1">
+              {spot.note ? `ใบกำกับแจ้งว่าเป็น${PAPERS[spot.note]}` : def.may}
+              {spot.note === 'cargo' && ' มักมี Salvage กับ Parts'}
+            </div>
             <div className="text-[13px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
               {def.danger}
             </div>
           </div>
-          <div className="shrink-0 text-right">
+          {!def.must && <div className="shrink-0 text-right">
             <div className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
               เสี่ยง
             </div>
@@ -78,11 +81,11 @@ export function SearchPanel({ snap, engine }: { snap: UISnapshot; engine: GameEn
                 <i key={i} className="w-3.5 h-[3px]" style={{ background: i <= risk.level ? RISK_COLOR[risk.level] : 'rgba(255,255,255,0.14)' }} />
               ))}
             </div>
-          </div>
+          </div>}
         </div>
         <div className="border-t px-4 py-3 short:py-2" style={{ borderColor: 'var(--border-hair)' }}>
           <div className="text-[13px] mb-2" style={{ color: 'var(--text-muted)' }}>
-            ให้ใครเปิด ใช้เวลา {def.secs} วิ ระหว่างนั้นคนเปิดยิงไม่ได้
+            {def.must ? `ส่งใครขึ้นไป ใช้เวลา ${Math.ceil(q.hold ?? 0)} วิ ระหว่างนั้นเขาช่วยยิงไม่ได้` : `ให้ใครเปิด ใช้เวลา ${def.secs} วิ ระหว่างนั้นคนเปิดยิงไม่ได้`}
           </div>
           <div className="flex flex-wrap gap-2">
             {snap.operators.map((op, i) => {
@@ -103,9 +106,11 @@ export function SearchPanel({ snap, engine }: { snap: UISnapshot; engine: GameEn
                 </button>
               );
             })}
-            <TacAlt icon="wave" onClick={() => engine.chooseSearch(null)} className="!min-h-[48px]">
-              ไม่ค้น เดินต่อ
-            </TacAlt>
+            {!def.must && (
+              <TacAlt icon="wave" onClick={() => engine.chooseSearch(null)} className="!min-h-[48px]">
+                ไม่ค้น เดินต่อ
+              </TacAlt>
+            )}
           </div>
         </div>
       </div>
@@ -115,14 +120,16 @@ export function SearchPanel({ snap, engine }: { snap: UISnapshot; engine: GameEn
 
 /** the op panel's line about the finds: what is in the bags, how loud it has been, what the last one brought */
 export function SearchLine({ s, slim = false }: { s: SearchState; slim?: boolean }) {
-  const left = s.spots.filter((p) => p.state === 'waiting').length;
+  const left = s.spots.filter((p) => p.state === 'waiting' && p.kind !== 'stairs').length;
   const loud = s.noise >= 3 ? 3 : s.noise >= 1.5 ? 2 : s.noise > 0 ? 1 : 0;
   if (slim)
     return (
       <span key={s.last?.seq ?? 0} className="min-w-0 flex-1 truncate text-[12px]" style={{ color: !s.last ? 'var(--text-muted)' : s.last.bad ? 'var(--signal-danger)' : loud >= 2 ? 'var(--signal-amber)' : 'var(--signal-ok)' }}>
-        {s.last?.text ?? `มีของให้ค้น ${left} จุด`}
+        {s.last?.text ?? (left ? `มีของให้ค้น ${left} จุด` : '')}
       </span>
     );
+  // nothing on the way here
+  if (!s.last && !s.spots.some((p) => p.kind !== 'stairs')) return null;
   return (
     <div className="px-3 pt-2 text-[12px] leading-[1.6]">
       <div className="flex justify-between gap-3">

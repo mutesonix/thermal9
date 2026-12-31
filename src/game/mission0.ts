@@ -58,8 +58,8 @@ export function mission0Posts(): { sak: Pt; cop: Pt; extra: { x: number; z: numb
     extra: L?.squad.extra.length ? L.squad.extra.map((e) => ({ x: e.x, z: e.z, model: e.model })) : MISSION0_POSTS.extra,
   };
 }
-/** Characters_PSX models for the Mission 0 squad (no army kit: Thana is out of the army, Sak is traffic police) */
-export const MISSION0_MODELS = { thana: 'Character_03', sak: 'Character_17_Police' };
+/** who is drawn for the Mission 0 squad (CAST in psxHumanRig.ts; no army kit: Thana is out of the army, Sak is traffic police) */
+export const MISSION0_MODELS = { thana: 'thana', sak: 'sak' };
 
 export const MISSION0_EXTRACT_SECONDS = 6;
 /** Distance along route where the Police-Car Intersection fight happens; final leg leads to the heli pad. */

@@ -2,6 +2,7 @@ import { CLASSES, CLASS_STYLE, DOCTRINE_BY_ID, ECONOMY } from '../../config/bala
 import { MEDKIT } from '../../config/fob';
 import { computeEffectiveWeaponStats, getRankDef, getXpProgress } from '../../game/combat';
 import type { GameEngine } from '../../game/engine';
+import { TIRED } from '../../game/tired';
 import type { OperatorEntity, UISnapshot } from '../../game/types';
 import { ClassIcon } from '../../art/classIcon';
 import { Icon } from '../../art/uiIcons';
@@ -16,7 +17,11 @@ interface SquadDockProps {
   engine: GameEngine;
   compact: boolean;
   drawerOpen: boolean;
-  onSelectOperator: (id: number) => void;
+  /** a card was tapped: pick this soldier, let go of them, or finish a swap */
+  onTapOperator: (id: number) => void;
+  /** the picked soldier is waiting for someone to trade places with */
+  swapping: boolean;
+  onSwapping: (on: boolean) => void;
   onOpenArmory: () => void;
 }
 
@@ -26,10 +31,11 @@ interface SquadDockProps {
  *  - effects on the whole squad are listed once, above the cards
  *  - keeps `data-op-card={op.id}` for SelectionTracker's leader line
  */
-export function SquadDock({ snap, engine, compact, drawerOpen, onSelectOperator, onOpenArmory }: SquadDockProps) {
+export function SquadDock({ snap, engine, compact, drawerOpen, onTapOperator, swapping, onSwapping, onOpenArmory }: SquadDockProps) {
   const recruitCost = ECONOMY.recruitCost(snap.operators.length);
   const full = snap.operators.length >= snap.squadCap;
   const canRecruit = !full && snap.scrap >= recruitCost;
+  const picked = snap.operators.find((o) => o.id === snap.selectedOperatorId);
   // doctrines never run out: one chip here, spelled out in the dossier
   const squadFx = squadEffects(snap, engine).filter((fx) => !fx.id.startsWith('doc-'));
   if (snap.doctrines.length) {
@@ -60,9 +66,27 @@ export function SquadDock({ snap, engine, compact, drawerOpen, onSelectOperator,
         </div>
       )}
 
+      {swapping && picked && (
+        <div className="tac-drop px-2.5 py-2 border-b shrink-0 flex items-center gap-2 text-[12px] leading-[1.45]" style={{ borderColor: 'var(--border-hair)', color: 'var(--signal-amber)' }} role="status">
+          <Icon name="swap" size={14} />
+          <span className="flex-1 min-w-0">แตะคนที่จะสลับที่กับ {soldierName(picked.callsign).short}</span>
+        </div>
+      )}
+
       <div className="flex-1 min-h-0 overflow-y-auto aaa-scroll flex flex-col">
         {snap.operators.map((op) => (
-          <SoldierCard key={op.id} op={op} snap={snap} engine={engine} selected={op.id === snap.selectedOperatorId} onSelect={() => onSelectOperator(op.id)} onOpenArmory={onOpenArmory} />
+          <SoldierCard
+            key={op.id}
+            op={op}
+            snap={snap}
+            engine={engine}
+            selected={op.id === snap.selectedOperatorId}
+            swapping={swapping}
+            onTap={() => onTapOperator(op.id)}
+            onSwapping={onSwapping}
+            onOpenArmory={onOpenArmory}
+            compact={compact}
+          />
         ))}
       </div>
 
@@ -90,16 +114,24 @@ function SoldierCard({
   snap,
   engine,
   selected,
-  onSelect,
+  swapping,
+  onTap,
+  onSwapping,
   onOpenArmory,
+  compact,
 }: {
   op: OperatorEntity;
   snap: UISnapshot;
   engine: GameEngine;
   selected: boolean;
-  onSelect: () => void;
+  swapping: boolean;
+  onTap: () => void;
+  onSwapping: (on: boolean) => void;
   onOpenArmory: () => void;
+  compact: boolean;
 }) {
+  const tall = compact ? 'h-[34px]' : 'h-[26px]'; // thumbs need more room
+
   const { name, tag } = soldierName(op.callsign);
   const rank = getRankDef(op.level);
   const xp = getXpProgress(op.level, op.xp);
@@ -108,10 +140,13 @@ function SoldierCard({
   const hp = soldierHealth(op, !!snap.sideOp);
   const fx = soldierEffects(op, snap, st);
   // hurt on a side op, or sitting the day out at the FOB (no kits there: the button leads to the shop)
-  const canPatch = snap.sideOp ? !engine.medkitBlock(op.id) && hp.pct < 80 : !!op.wounded && snap.phase === 'PREP';
+  const canPatch = snap.sideOp ? !engine.medkitBlock(op.id) && hp.pct < (snap.sideOp.tired.includes(op.id) ? TIRED.START_HP : 80) : !!op.wounded && snap.phase === 'PREP';
   const reloading = op.reloading > 0;
   const ammoPct = !st ? 0 : reloading ? (1 - op.reloading / Math.max(0.1, op.reloadDuration)) * 100 : (op.ammo / Math.max(1, st.mag)) * 100;
   const ammoColor = reloading ? 'var(--signal-amber)' : ammoPct <= 25 ? 'var(--signal-danger)' : 'var(--text-main)';
+
+  // picking someone to trade places with: fade those who can't
+  const swapBlock = swapping && !selected ? engine.swapPostsBlock(snap.selectedOperatorId, op.id) : null;
 
   const card = useReact<HTMLDivElement, number>(hp.pct, (was, now) => (now < was - 0.5 ? 'hit' : now > was + 4 && 'good'));
   useReact(op.level, (was, now) => now > was && 'good', card);
@@ -124,9 +159,11 @@ function SoldierCard({
       className="hud-card tac-left"
       role="button"
       tabIndex={0}
-      onClick={onSelect}
-      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && onSelect()}
-      title={tag ? `${tag} · ${name}` : name}
+      onClick={onTap}
+      aria-pressed={selected}
+      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && onTap()}
+      title={swapBlock ?? (tag ? `${tag} · ${name}` : name)}
+      style={swapBlock ? { opacity: 0.45 } : undefined}
     >
       <OperatorPortraitSvg seed={op.portraitSeed} level={op.level} unitClass={op.unitClass} optic={snap.optic} className="w-[46px] h-[58px] shrink-0" />
 
@@ -205,6 +242,37 @@ function SoldierCard({
             <Icon name="medkit" size={12} />
             {snap.medkits > 0 ? `ใช้ medkit (เหลือ ${snap.medkits})` : 'ซื้อ medkit ที่ ARMORY'}
           </button>
+        )}
+
+        {selected && (
+          <div className="flex gap-1.5 mt-1.5">
+            {snap.operators.length > 1 && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSwapping(!swapping);
+                }}
+                className={`flex-1 px-1.5 text-[11.5px] flex items-center justify-center gap-1.5 whitespace-nowrap ${tall} ${swapping ? 'aaa-btn-amber' : 'aaa-btn'}`}
+                aria-pressed={swapping}
+              >
+                <Icon name="swap" size={12} />
+                {swapping ? 'ยกเลิกสลับ' : 'สลับที่'}
+              </button>
+            )}
+            {!swapping && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onTap();
+                }}
+                className={`flex-1 px-1.5 text-[11.5px] flex items-center justify-center gap-1.5 whitespace-nowrap aaa-btn ${tall}`}
+                title="แตะการ์ดซ้ำ หรือกด ESC ก็ได้"
+              >
+                <Icon name="close" size={10} />
+                เลิกเลือก
+              </button>
+            )}
+          </div>
         )}
 
         {fx.length > 0 && (

@@ -18,8 +18,8 @@ import { FlameSystem } from './fx/flames';
 import { FireFlipbook } from './fx/fireFlipbook';
 import { FilmicDofPass, SceneDepthPass } from './fx/filmicDof';
 import { depthOfFieldOn, onDepthOfField } from '../lens';
-import { SIDE_OP_RULES } from '../game/sideops';
-import { MISSION0_CRASH } from '../game/mission0';
+import { SIDE_OP_RULES, isAlley } from '../game/sideops';
+import { MISSION0_CRASH, MISSION0_MODELS } from '../game/mission0';
 import type { ThermalEvent } from '../game/types';
 import type { Alley } from '../game/nav';
 import { buildEnvironment3D, type EnvironmentHandles } from './environment';
@@ -53,12 +53,14 @@ import { createMission0Decor, type Mission0Decor } from './procedural/mission0De
 import { rotorWash } from './fx/rotorWash';
 import { airLight } from './fx/airLight';
 import { AirPass, BlastFronts } from './fx/airPass';
+import { BlastRubble } from './fx/blastRubble';
+import { VolumeBlasts, VolumePass } from './fx/volumeBlast';
 import { PuffMaterial } from './fx/puffMaterial';
 import { windField } from './fx/windField';
 import { createWispySmokeTextures } from './fx/wispSmoke';
 import { ThrownNades } from './fx/thrownNades';
 import { THROW_TOTAL, throwClipTime, throwGunShift } from '../game/throwTiming';
-import { palmOf, preloadPsxHuman, spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
+import { CAST_NAMES, palmOf, preloadPsxHuman, spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
 import { MAP_THEMES, buildArena, type ArenaKind, type ArenaLayout } from '../game/arena';
 import { buildFobDressing, type StreetDressing } from './procedural/streetDressing';
 import { buildFobYard } from './procedural/fobTextures';
@@ -88,7 +90,9 @@ import {
   type SharedModelMaterials,
 } from './models';
 import { IS_PHONE, LITE_RENDER } from '../game/device';
+import { EventProps } from './eventProps';
 import { GlbSoldierKit, driveSoldier } from './glbSoldier';
+import { addGun } from './glbWeapons';
 import { FallenBodies } from './fallen';
 import { BloodField } from './fx/blood';
 import { tearApart, type Tear } from './fx/gore';
@@ -411,6 +415,11 @@ export class DroneRenderer {
   private blastFronts!: BlastFronts;
   private thermalAir!: AirPass;
   private nvgAir!: AirPass;
+  private volumes = new VolumeBlasts();
+  private volumePasses: VolumePass[] = [];
+  private rubble!: BlastRubble;
+  /** blasts of this moment: whoever dies in one is thrown by it */
+  private throwing: { x: number; z: number; r: number; until: number }[] = [];
 
   // Procedural textures
   /** torn, uneven puffs for smoke that should curl and drift (fx/wispSmoke.ts) */
@@ -744,6 +753,8 @@ export class DroneRenderer {
       }
     );
     this.scene.add(this.debris.group);
+    this.debris.solid = this.solidAt;
+    this.rubble = new BlastRubble(this.reg, this.debris);
     this.turretField = new TurretField(this.scene, this.reg, (type) => TURRETS[type].muzzle);
     this.heavies = new HeavyInfected(this.reg, this.debris, {
       step: (kind, x, z) => {
@@ -821,6 +832,11 @@ export class DroneRenderer {
       aoSkipTransparent(this.thermalAo);
       this.thermalComposer.addPass(this.thermalAo);
     }
+    if (!this.isSoftwareGl && !IS_PHONE) {
+      const pass = new VolumePass(this.volumes, thermalScene, this.camera, true, 640, 512);
+      this.volumePasses.push(pass);
+      this.thermalComposer.addPass(pass);
+    }
     // Filmic depth of field: the look point is sharp, the near wall edge and the far avenue melt into bokeh
     this.thermalDof = new FilmicDofPass(thermalScene, this.camera, 640, 512);
     this.thermalComposer.addPass(this.thermalDof);
@@ -849,6 +865,11 @@ export class DroneRenderer {
       this.nvgAo.blendIntensity = 0.9;
       aoSkipTransparent(this.nvgAo);
       this.nvgComposer.addPass(this.nvgAo);
+    }
+    if (!this.isSoftwareGl && !IS_PHONE) {
+      const pass = new VolumePass(this.volumes, nvgScene, this.camera, false, 640, 512);
+      this.volumePasses.push(pass);
+      this.nvgComposer.addPass(pass);
     }
     this.nvgDof = new FilmicDofPass(nvgScene, this.camera, 640, 512);
     this.nvgComposer.addPass(this.nvgDof);
@@ -1031,7 +1052,7 @@ export class DroneRenderer {
       this.drumField = new DrumField(this.reg);
       this.scene.add(this.drumField.group);
     }
-    this.drumField?.sync(e.sideOp ? [] : e.drums);
+    this.drumField?.sync(e.sideOp && e.sideOp.id !== 'drums' ? [] : e.drums);
   }
 
   private async loadGlbWorld() {
@@ -1084,6 +1105,9 @@ export class DroneRenderer {
       }),
       soft(this.heavies.load(), 'large infected'),
       soft(this.turretField.load(), 'turrets'),
+      !this.isSoftwareGl && !IS_PHONE ? soft((async () => {
+            for (const k of ['he', 'grenade', 'cluster', 'thermo'] as const) await this.volumes.load(k, `/fx/blast-${k}.vol`, this.renderer);
+          })(), 'blast volumes') : Promise.resolve(null),
       soft(
         loadVillageKit().then((k) => {
           // built when a narrow district starts: have its textures on the GPU before that
@@ -1252,7 +1276,7 @@ export class DroneRenderer {
     let dropSwatches = () => {};
     try {
       await step('characters', async () => {
-        await Promise.all([loadMission0Layout(), loadCityKit(), loadStreetKit(), loadDistrictKit(), ...characters.map(preloadPsxHuman)]);
+        await Promise.all([loadMission0Layout(), loadCityKit(), loadStreetKit(), loadDistrictKit(), ...[...new Set([...characters, ...CAST_NAMES])].map(preloadPsxHuman)]);
       });
       await step('mission 0 scene', async () => {
         // phones: too little memory to hold a second scene
@@ -1295,6 +1319,9 @@ export class DroneRenderer {
         // let them burn out (at 20 fps of game time) so nothing is left on the field
         for (let i = 0; i < 400; i++) this.syncParticlesAndDecals(0.05);
         this.blastFronts.clear();
+        this.volumes.clear();
+        this.throwing.length = 0;
+        this.debris.clear();
         this.blood.clear();
         windField.clear();
         airLight.clear();
@@ -1344,6 +1371,10 @@ export class DroneRenderer {
     const comp = mode === 'nvg' ? this.nvgComposer : this.thermalComposer;
     this.applyOpticState(mode);
     this.thermalAir.enabled = this.nvgAir.enabled = true; // off when nothing burns, but it has to link now
+    for (const p of this.volumePasses) {
+      p.warm = true;
+      p.update();
+    }
     await withEverythingVisible(this.scene, async () => {
       // link in parallel first (the page stays alive), against the buffer the real frames are drawn into
       const prev = r.getRenderTarget();
@@ -1354,6 +1385,10 @@ export class DroneRenderer {
       // then the real draw: catches what compile() cannot know (shadow and AO variants) and uploads textures
       comp.render(0);
     }, only);
+    for (const p of this.volumePasses) {
+      p.warm = false;
+      p.update();
+    }
     pinPrograms(r);
     await gpuIdle(r);
   }
@@ -1806,6 +1841,7 @@ export class DroneRenderer {
     this.syncTacticalOverlays(realDt);
     this.updateCameraAndSensors(realDt);
     (this.currentOptic === 'nvg' ? this.nvgAir : this.thermalAir).update(this.elapsed, this.blastFronts.live, this.currentOptic !== 'nvg');
+    for (const p of this.volumePasses) p.update();
 
     if (this.isSoftwareGl) {
       this.renderer.render(this.scene, this.camera);
@@ -2200,19 +2236,30 @@ export class DroneRenderer {
 
     // the air: a pressure front that shoves smoke, fire, fog and paper, bends the picture and rings the water
     const punch = variant === 'thermo' ? 1.35 : variant === 'grenade' ? 0.65 : heavy ? 1.1 : 0.9;
-    windField.blast(ev.x, 0.5, ev.z, radius, punch);
-    if (P.shockwave > 0) this.blastFronts.add(ev.x, ev.z, radius * P.shockwave, punch * P.shockwave);
+    // some go off well above the road (a hit high on a building): light, sparks and pieces start up there, the road stays clean
+    const aloft = ev.y >= 3;
+    const base = aloft ? ev.y : 0;
+    const push = windField.blast(ev.x, base + 0.5, ev.z, radius, punch);
+    if (!aloft) this.throwing.push({ x: ev.x, z: ev.z, r: baseRadius, until: this.elapsed + 0.25 });
+    // a real volume (fx/volumeBlast.ts); the clouds below stand in when it cannot be drawn. Up in the air there is no dust
+    // a small charge throws up more road for its size, and that hangs about longer than its short life in the simulation
+    const body = variant === 'grenade' ? 1.6 : 1;
+    const volumetric =
+      !lite &&
+      FX.air.volume > 0 &&
+      this.volumes.add(variant, ev.x, base, ev.z, radius * P.fireballSize * (variant === 'grenade' ? 1.4 : 1), { own: push, smoke: P.smokeOpacity * body, dust: aloft ? 0 : P.dust * P.smokeOpacity * body, heat: P.fireballHeat, linger: P.smokeLife * body });
+    if (P.shockwave > 0 && !aloft) this.blastFronts.add(ev.x, ev.z, radius * P.shockwave, punch * P.shockwave);
     // the flash lights the smoke from inside, then the burning cloud glows on for a moment
     if (P.flash > 0) {
-      airLight.flash(ev.x, 2.2, ev.z, radius * 4.5, 0.4 * k * P.flash, variant === 'thermo' ? 0.9 : 0.4, GLOW_BLAST);
-      airLight.flash(ev.x, 1.6, ev.z, radius * 3.6, 1.3 * k * P.flash, variant === 'thermo' ? 4.5 : variant === 'grenade' ? 1 : 3, GLOW_FIRE, true);
+      airLight.flash(ev.x, base + 2.2, ev.z, radius * 4.5, 0.4 * k * P.flash, variant === 'thermo' ? 0.9 : 0.4, GLOW_BLAST);
+      airLight.flash(ev.x, base + 1.6, ev.z, radius * 3.6, 1.3 * k * P.flash, variant === 'thermo' ? 4.5 : variant === 'grenade' ? 1 : 3, GLOW_FIRE, true);
     }
 
     // 2. volumetric fireball + smoke column + ground skirt (noise-displaced spheres that cool into smoke)
-    this.spawnBlastClouds(ev.x, ev.z, radius, variant, isNvg, lite, P);
+    if (!volumetric) this.spawnBlastClouds(ev.x, ev.z, radius, variant, isNvg, lite, P);
 
     // 3. a few soft sprite puffs on top for haze between the lumps
-    const lobes = variant === 'grenade' ? 1 : lite ? 2 : 3;
+    const lobes = volumetric ? 0 : variant === 'grenade' ? 1 : lite ? 2 : 3;
     for (let i = 0; i < lobes; i++) {
       const a = Math.random() * Math.PI * 2;
       const r = rnd(0.2, 0.6) * radius * 0.35;
@@ -2232,7 +2279,7 @@ export class DroneRenderer {
     }
 
     // 4. fine ground dust haze riding out under the solid skirt
-    const skirt = n(variant === 'grenade' ? 3 : lite ? 4 : 8, P.dust);
+    const skirt = volumetric ? 0 : n(variant === 'grenade' ? 3 : lite ? 4 : 8, P.dust);
     for (let i = 0; i < skirt; i++) {
       const a = (i / skirt) * Math.PI * 2 + rnd(-0.2, 0.2);
       const spd = rnd(3.5, 7.5) * k;
@@ -2253,13 +2300,20 @@ export class DroneRenderer {
     void smoke;
 
     // 5. debris: dark chunks and clods that tumble out and land
-    const chunks = n(variant === 'grenade' ? 6 : lite ? 8 : 16, P.debris);
+    // a volumetric blast throws rigid pieces of road instead: they tumble, bounce, roll out and stay
+    const rigid = volumetric && !aloft;
+    const lumps = { grenade: { count: 5, big: 0.4, spread: 0.12 }, he: { count: 26, big: 1, spread: 0.22 }, cluster: { count: 22, big: 0.5, spread: 0.95 }, thermo: { count: 20, big: 0.9, spread: 0.3 } }[variant];
+    if (rigid)
+      this.rubble.throw(ev.x, ev.z, radius, n(lumps.count, P.debris), P.debrisSpeed, lumps, (p, vel, dt) => {
+        if (vel.lengthSq() > 9 && Math.random() < dt * 26) this.spawnSmokePuff(p.x, p.y, p.z, vel.x * 0.06, 0.2, vel.z * 0.06, 0.16, 0.75, 1.1, dust, 0.3);
+      });
+    const chunks = rigid ? 0 : n(variant === 'grenade' ? 6 : lite ? 8 : 16, P.debris);
     for (let i = 0; i < chunks && this.particles.length < 260; i++) {
       const m = new THREE.Mesh(this.blastDebrisGeo, isNvg ? this.debrisMatNvg : this.debrisMatThermal);
       const s = rnd(1.0, 3.4) * (variant === 'thermo' ? 1.3 : variant === 'grenade' ? 0.7 : 1);
       m.scale.set(s, s * rnd(0.6, 1.2), s);
       const smoky = i % 4 === 0 && variant !== 'grenade';
-      m.position.set(ev.x, 0.4, ev.z);
+      m.position.set(ev.x, base + 0.4, ev.z);
       m.castShadow = !lite;
       this.scene.add(m);
       const a = Math.random() * Math.PI * 2;
@@ -2289,7 +2343,7 @@ export class DroneRenderer {
       // cluster: chunks come from each bomblet pop across the area, not just the centre
       const off = variant === 'cluster' ? rnd(0, radius * 0.8) : rnd(0, radius * 0.15);
       const oa = Math.random() * Math.PI * 2;
-      m.position.set(ev.x + Math.cos(oa) * off, 0.3, ev.z + Math.sin(oa) * off);
+      m.position.set(ev.x + Math.cos(oa) * off, base + 0.3, ev.z + Math.sin(oa) * off);
       this.scene.add(m);
       const a = Math.random() * Math.PI * 2;
       const spd = rnd(4, 16) * (variant === 'grenade' ? 0.8 : 1) * P.debrisSpeed;
@@ -2318,7 +2372,7 @@ export class DroneRenderer {
       const a = i < frags * 0.7 ? fan + rnd(-0.7, 0.7) : Math.random() * Math.PI * 2;
       const up = crown ? rnd(9, 16) : rnd(6, 12);
       const out = crown ? rnd(9, 18) : rnd(7, 15);
-      this.smokeTrails.spawn(ev.x, 0.8, ev.z, Math.cos(a) * out, up, Math.sin(a) * out, crown ? rnd(1.0, 1.7) : rnd(0.6, 1.2), {
+      this.smokeTrails.spawn(ev.x, base + 0.8, ev.z, Math.cos(a) * out, up, Math.sin(a) * out, crown ? rnd(1.0, 1.7) : rnd(0.6, 1.2), {
         nvg: isNvg,
         cap: lite ? 24 : 48,
         width: crown ? 0.3 : 0.22,
@@ -2327,8 +2381,8 @@ export class DroneRenderer {
     }
 
     // 7. scorch (thermobaric: a long-burning heat pool that cools over a minute)
-    if (P.scorch > 0) this.spawnCoolingDecal(ev.x, ev.z, radius * (variant === 'grenade' ? 0.35 : 0.45) * P.scorch, 0.7, 0.2, 30, this.craterTex, Math.random() * Math.PI * 2, 0x14130f);
-    if (variant === 'thermo' && P.scorch > 0) {
+    if (P.scorch > 0 && !aloft) this.spawnCoolingDecal(ev.x, ev.z, radius * (variant === 'grenade' ? 0.35 : 0.45) * P.scorch, 0.7, 0.2, 30, this.craterTex, Math.random() * Math.PI * 2, 0x14130f);
+    if (variant === 'thermo' && P.scorch > 0 && !aloft) {
       this.spawnCoolingDecal(ev.x, ev.z, radius * 0.55 * P.scorch, 0.95, 0.3, 45, this.craterTex, Math.random() * Math.PI * 2, 0x24301f);
     }
   }
@@ -2624,7 +2678,10 @@ export class DroneRenderer {
         return;
       }
       const gib = !!ev.gib && this.torn < 6;
-      if (this.glbZombies.die(ev.enemyId, dx, dz, ev.gib ? 6.5 : ev.isCrit ? 3.6 : 2.3, ev.gib ? 3.4 : 0, this.fallen, gib ? this.tear(ev, dx, dz) : undefined)) return;
+      const thrown = gib ? null : this.thrownBy(ev.x, ev.z);
+      if (thrown) {
+        if (this.glbZombies.die(ev.enemyId, thrown.dx, thrown.dz, 1.8 + 5 * thrown.k, 1.7 + 3.7 * thrown.k, this.fallen, undefined, this.solidAt)) return;
+      } else if (this.glbZombies.die(ev.enemyId, dx, dz, ev.gib ? 6.5 : ev.isCrit ? 3.6 : 2.3, ev.gib ? 3.4 : 0, this.fallen, gib ? this.tear(ev, dx, dz) : undefined)) return;
       const scale = ev.enemyType === 'TYR' ? 2.35 : ev.enemyType === 'JUG' ? 1.52 : 1.0;
       this.spawnCoolingCorpse(ev.x, ev.z, scale, dx, dz, !!ev.isCrit);
     } else if (ev.type === 'explosion') {
@@ -2729,6 +2786,26 @@ export class DroneRenderer {
     });
 
     this.blood.pool(x + dirX * 0.35, z + dirZ * 0.35, 2 * scale, 0.5);
+  }
+
+  /** walls, houses and wrecks, for whatever a blast throws */
+  private readonly solidAt = (x: number, z: number) => {
+    const nav = this.engine.nav;
+    if (nav.active) return nav.blocked(x, z);
+    return z > -3.4 || site.get(x, z) === Cell.Building;
+  };
+
+  /** died in a blast of this moment: which way it throws the body, k = 1 right beside it */
+  private thrownBy(x: number, z: number) {
+    this.throwing = this.throwing.filter((b) => b.until > this.elapsed);
+    let best: { dx: number; dz: number; k: number } | null = null;
+    for (const b of this.throwing) {
+      const d = Math.hypot(x - b.x, z - b.z);
+      const k = (1 - d / (b.r * 1.6)) * Math.min(1, b.r / 5);
+      if (k <= 0.05 || (best && best.k >= k)) continue;
+      best = { dx: (x - b.x) / (d + 0.1), dz: (z - b.z) / (d + 0.1), k };
+    }
+    return best;
   }
 
   /** a body comes apart at ev.x, ev.z: blood everywhere, and how its pieces fly */
@@ -2871,6 +2948,9 @@ export class DroneRenderer {
   private thrown!: ThrownNades;
   private readonly nadeTmp = new THREE.Vector3();
 
+  private readonly gunEuler = new THREE.Euler();
+  private readonly gunQuat = new THREE.Quaternion();
+
   private syncOperators(dt: number) {
     // Mission 0's people and the FOB squad use the same ids (0, 1, 2...): track them apart, or the old
     // bodies stay standing at the wall once a squad member takes over their id
@@ -2880,29 +2960,33 @@ export class DroneRenderer {
     for (const op of this.engine.renderOperators()) {
       (op.psxModel ? psxIds : soldierIds).add(op.id);
       if (op.psxModel) {
-        // Mission 0's cop: a Characters_PSX policeman (idle at his car, a death fall when he is taken)
+        // Mission 0's squad: Thana, Sgt. Sak and the traffic police (idle at their cars, a death fall when one is taken)
         let p = this.psxOpRigs.get(op.id);
         if (!p) {
           const pair = this.reg.createDualMaterial({ temp: 0.86, nvgColor: 0xc8bcb0, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
           // a pistol held in the right hand (everyone in Mission 0 carries a handgun) + its muzzle flash
           const gun = new THREE.Group();
-          const gunPair = this.reg.createDualMaterial({ temp: 0.5, nvgColor: 0x1c1d1f, roughness: 0.5, metalness: 0.6 });
-          const slide = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.045, 0.19), gunPair.thermal);
-          slide.position.z = 0.06;
-          this.reg.bind(slide, gunPair);
-          const grip = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.1, 0.045), gunPair.thermal);
-          grip.position.set(0, -0.055, 0);
-          grip.rotation.x = 0.25;
-          this.reg.bind(grip, gunPair);
+          const sculpted = !!addGun('HANDGUN', gun, this.reg, 0.5);
+          if (!sculpted) {
+            const gunPair = this.reg.createDualMaterial({ temp: 0.5, nvgColor: 0x1c1d1f, roughness: 0.5, metalness: 0.6 });
+            const slide = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.045, 0.19), gunPair.thermal);
+            slide.position.z = 0.06;
+            this.reg.bind(slide, gunPair);
+            const grip = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.1, 0.045), gunPair.thermal);
+            grip.position.set(0, -0.055, 0);
+            grip.rotation.x = 0.25;
+            this.reg.bind(grip, gunPair);
+            gun.add(slide, grip);
+          }
           const flashPair = this.reg.createDualMaterial({ temp: 1.0, nvgColor: 0xffe2a0, nvgEmissive: 0xffc060, nvgEmissiveIntensity: 4 });
           const flash = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), flashPair.thermal);
-          flash.position.z = 0.2;
+          flash.position.set(0, sculpted ? 0.06 : 0, sculpted ? 0.5 : 0.2);
           flash.visible = false;
           this.reg.bind(flash, flashPair);
-          gun.add(slide, grip, flash);
+          gun.add(flash);
           this.scene.add(gun);
           p = {
-            h: spawnPsxHuman(`${op.psxModel}.fbx`, `${op.psxModel}.png`, this.reg, pair, 'idle', op.id * 0.37),
+            h: spawnPsxHuman(op.psxModel, this.reg, pair, 'idle', op.id * 0.37, (part) => part !== 'cap' || op.id % 3 !== 1),
             yaw: op.yaw,
             gun,
             flash,
@@ -2915,8 +2999,8 @@ export class DroneRenderer {
             hold: 1,
             anim: 'idle',
           };
-          // every PSX model is normalised to one height: give people their own (Thana, ex-army, stands tall)
-          p.h.root.scale.setScalar(op.psxModel === 'Character_03' ? 1.1 : /female/i.test(op.psxModel) ? 0.95 : 1.0 + (op.id % 3) * 0.02);
+          // every model is normalised to one height: give people their own (Thana, ex-army, stands tall)
+          p.h.root.scale.setScalar(op.psxModel === MISSION0_MODELS.thana ? 1.1 : /female/i.test(op.psxModel) ? 0.95 : 1.0 + (op.id % 3) * 0.02);
           this.scene.add(p.h.root);
           this.psxOpRigs.set(op.id, p);
         }
@@ -2996,8 +3080,14 @@ export class DroneRenderer {
           const shift = throwT === null ? 0 : throwGunShift(throwT);
           const left = new THREE.Vector3();
           if (shift > 0 && p.h.getLeftHand(left)) hand.lerp(left, shift);
-          p.gun.position.copy(hand);
-          p.gun.rotation.set(THREE.MathUtils.lerp(ready ? 0 : 0.9, 0.5, shift), p.yaw, 0, 'YXZ');
+          // a sculpted hand holds the pistol by its grip; a PSX hand has it floating at the wrist
+          const held = shift < 1 && p.h.holdGun(p.gun);
+          if (!held || shift > 0) {
+            p.gun.position.copy(hand);
+            const free = this.gunEuler.set(THREE.MathUtils.lerp(ready ? 0 : 0.9, 0.5, shift), p.yaw, 0, 'YXZ');
+            if (held) p.gun.quaternion.slerp(this.gunQuat.setFromEuler(free), shift);
+            else p.gun.rotation.copy(free);
+          }
           p.flash.visible = op.muzzleFlash > 0;
           if (p.flash.visible) p.flash.scale.setScalar(0.7 + Math.random() * 0.8);
         }
@@ -3269,16 +3359,18 @@ export class DroneRenderer {
     /** which model kits it was built with (a kit that arrives late rebuilds the map) */
     kit: string;
   } | null = null;
+  private eventProps: EventProps | null = null;
   private extractionSmoke = 0;
 
   private buildArenaView(arena: ArenaLayout, withCiv: boolean): NonNullable<DroneRenderer['arenaView']> {
-    const meshes = buildArenaMeshes(arena, this.reg, getCityKit(), getStreetKit());
+    // what an event is about is on the map for whoever walks round it, but drawn by EventProps
+    const meshes = buildArenaMeshes(arena.blocks.some((b) => b.event) ? { ...arena, blocks: arena.blocks.filter((b) => !b.event) } : arena, this.reg, getCityKit(), getStreetKit());
     this.scene.add(meshes.group);
     let civ: NonNullable<DroneRenderer['arenaView']>['civ'] = null;
     if (withCiv) {
       if (arena.kind === 'mission0') {
         const daoPair = this.reg.createDualMaterial({ temp: 0.9, nvgColor: 0xd0c2b4, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
-        const handle = spawnPsxHuman('dao.glb', '', this.reg, daoPair, 'idle', 0);
+        const handle = spawnPsxHuman('dao', this.reg, daoPair, 'idle', 0);
         handle.root.scale.setScalar(0.84); // well under Thana (1.1): round 9, Tawan still read her as the bigger one
         this.scene.add(handle.root);
         civ = { kind: 'psx', handle, dispose: () => handle.dispose() };
@@ -3315,6 +3407,12 @@ export class DroneRenderer {
       this.arenaView = null;
       this.cameraSnap = true;
     }
+    const ev = s?.event ?? null;
+    // (rebuilt with the map when a kit arrives late: the ambulance comes out of one)
+    if (this.eventProps && (this.eventProps.ev !== ev || !this.arenaView)) {
+      this.eventProps.dispose();
+      this.eventProps = null;
+    }
     if (this.fobStreet) this.fobStreet.group.visible = !s; // a side op is fought 2 km away
     if (!s) {
       this.fobStreet?.update({ dt: this.engine.pausedByModal ? 0 : dt, elapsed: this.elapsed, x: this.targetX, z: this.targetZ, spawnPuff: this.spawnDecorPuff });
@@ -3343,6 +3441,10 @@ export class DroneRenderer {
         extraction: s.arena.extraction,
         spawnPuff: this.spawnDecorPuff,
       });
+    }
+    if (ev) {
+      this.eventProps ??= new EventProps(ev, this.reg, this.scene);
+      this.eventProps.update(ev, this.engine.pausedByModal ? 0 : dt);
     }
     this.arenaView.meshes.dressing?.update({ dt: this.engine.pausedByModal ? 0 : dt, elapsed: this.elapsed, x: this.targetX, z: this.targetZ, spawnPuff: this.spawnDecorPuff });
     this.arenaView.water?.update(this.engine.pausedByModal ? 0 : dt, this.currentOptic === 'nvg', { x: this.targetX, z: this.targetZ }, this.waders());
@@ -3399,6 +3501,8 @@ export class DroneRenderer {
     for (const o of this.engine.operators) yield { x: o.x, z: o.z, speed: o.moveSpeed ?? 0, yaw: o.yaw };
     const civ = this.engine.sideOp?.civ;
     if (civ) yield { x: civ.x, z: civ.z, speed: civ.speed, yaw: civ.yaw };
+    const by = this.engine.sideOp?.event?.follow;
+    if (by && !by.gone) yield { x: by.x, z: by.z, speed: by.speed, yaw: by.yaw };
     for (const e of this.engine.enemies) yield { x: e.x, z: e.z, speed: e.speedNow ?? 0, yaw: e.faceYaw ?? 0 };
   }
 
@@ -3550,6 +3654,21 @@ export class DroneRenderer {
 
   private syncParticlesAndDecals(dt: number) {
     windField.update(dt);
+    this.volumes.update(dt);
+    if (this.volumes.live.length) {
+      const nvg = this.currentOptic === 'nvg';
+      for (const [kind, { look }] of this.volumes.recordings) {
+        const P = FX.explosion[kind];
+        // on FLIR the grey is a temperature, not a colour: take the number as it is
+        if (nvg) {
+          look.smoke.set(P.smokeColor);
+          look.dust.set(P.dustColor);
+        } else {
+          look.smoke.set(P.smokeColorThermal).convertLinearToSRGB();
+          look.dust.copy(look.smoke).multiplyScalar(0.72);
+        }
+      }
+    }
     airLight.begin(dt);
     this.updateBlastLight(dt);
     this.syncFlares(dt);
@@ -3856,7 +3975,7 @@ export class DroneRenderer {
 
     const isM0Cam = so?.arena.kind === 'mission0';
     const baseFov = isM0Cam ? 22.0 : this.currentFovMode === 'NFOV' ? 18.0 : 34.0;
-    const closeUp = so?.search ? ALLEY_FOV_MULT : 1;
+    const closeUp = so && isAlley(so.id) ? ALLEY_FOV_MULT : 1;
     const targetFov = isM0Cam ? 22.0 :
       THREE.MathUtils.clamp(baseFov * this.zoomMult * closeUp, closeUp < 1 ? 10.0 : 12.0, 44.0);
     this.currentFov = cut ? targetFov : THREE.MathUtils.damp(this.currentFov, targetFov, 8, dt);
@@ -4006,6 +4125,9 @@ export class DroneRenderer {
     for (const t of this.wispTex) t.dispose();
     for (const p of [this.thermalAir, this.nvgAir]) p.dispose();
     this.blastFronts.dispose();
+    for (const p of this.volumePasses) p.dispose();
+    this.volumes.dispose();
+    this.rubble.dispose();
     windField.clear();
     airLight.clear();
     this.acidSplatTex.dispose();

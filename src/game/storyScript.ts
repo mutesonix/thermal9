@@ -162,6 +162,20 @@ export const STORY_SCENES: readonly StoryScene[] = [
     ],
   },
   {
+    id: 'spear_gift',
+    trigger: { kind: 'spear' },
+    delivery: 'mail',
+    subject: 'ศบฟ. · อนุมัติจ่ายอาวุธ',
+    lines: [
+      P('kind', 'คลังอนุมัติให้ท่านหนึ่งกระบอกครับ ดีที่สุดที่เรามี'),
+      T('neutral', 'เดือนก่อนคุณบอกว่าไม่มี'),
+      P('neutral', 'เดือนก่อนท่านยังไม่ได้ไปที่รังครับ'),
+      P('neutral', 'ขอแค่ท่านพาตัวส่งสัญญาณไปให้ถึงแกน'),
+      T('neutral', 'แล้วตอนกลับล่ะ'),
+      P('concerned', 'ตอนกลับ ไว้คุยกันอีกทีครับ'),
+    ],
+  },
+  {
     id: 'rank_5_col',
     trigger: { kind: 'rank', index: 5 },
     delivery: 'mail',
@@ -544,6 +558,261 @@ export const STORY_SCENES: readonly StoryScene[] = [
       T('neutral', 'ไม่มีใครอยู่ ปืนยิงไปสองนัด มีจดหมายวางทับไว้'),
       T('neutral', 'ลูกเขาเขียนว่า พ่อเอาปืนไปเถอะ ผมกับแม่ขึ้นเรือแล้ว ลงไว้ตั้งแต่วันแรก'),
       T('grief', 'เก็บจดหมายไว้ ผมจะเอาไปให้ลูกเขาเอง'),
+    ],
+  },
+
+  // ---- The districts' named guns (optional mission `cache`). Districts come in any order: these hint, they never tell
+  // what an intel file or a promotion reveals later.
+  {
+    id: 'gun_h416_ask',
+    trigger: { kind: 'gun', gun: 'H416', phase: 'ask' },
+    subject: 'โรงพยาบาล · ก่อนออกงาน',
+    lines: [
+      S('worried', 'ผู้พัน ชั้นใต้ดินโรงพยาบาลมีหน่วยพิเศษตายคาประตูอยู่หกคน ปืนยังอยู่'),
+      T('neutral', 'วันแรกผมก็อยู่ที่นั่น ไม่มีใครพูดถึงหน่วยนี้'),
+      S('worried', 'ครับ โรงพยาบาลต้องมีหน่วยนี้ไว้ทำไม'),
+      T('command', 'ไปเอาปืนมา ดูด้วยว่าเขาสังกัดไหน'),
+    ],
+  },
+  {
+    id: 'gun_h416_ask_alone',
+    trigger: { kind: 'gun', gun: 'H416', phase: 'ask', alone: true },
+    subject: 'โรงพยาบาล · ก่อนออกงาน',
+    lines: [
+      T('neutral', 'ชั้นใต้ดินโรงพยาบาลมีหน่วยพิเศษตายคาประตูอยู่หกคน'),
+      T('worried', 'วันแรกผมก็อยู่ที่นั่น ไม่มีใครพูดถึงหน่วยนี้'),
+      T('command', 'ไปเอาปืนมา ดูด้วยว่าเขาสังกัดไหน'),
+    ],
+  },
+  {
+    id: 'gun_h416_after',
+    trigger: { kind: 'gun', gun: 'H416', phase: 'after' },
+    subject: 'โรงพยาบาล · ได้ปืนกลับมา',
+    lines: [
+      S('neutral', 'ได้ปืนมาแล้วครับ ไม่มีป้ายชื่อ ไม่มีสังกัด'),
+      T('neutral', 'ตอนตาย เขาหันปืนไปทางไหน'),
+      S('worried', 'หันเข้าหาประตูครับ ทุกคนเลย'),
+      T('worried', 'เขาไม่ได้กันคนเข้า'),
+    ],
+  },
+  {
+    id: 'gun_h416_after_alone',
+    trigger: { kind: 'gun', gun: 'H416', phase: 'after', alone: true },
+    subject: 'โรงพยาบาล · ได้ปืนกลับมา',
+    lines: [
+      T('neutral', 'ไม่มีป้ายชื่อ ไม่มีสังกัด'),
+      T('worried', 'หกคน หันปืนเข้าหาประตูหมด'),
+      T('worried', 'เขาไม่ได้กันคนเข้า'),
+    ],
+  },
+  {
+    id: 'gun_pkm_ask',
+    trigger: { kind: 'gun', gun: 'PKM', phase: 'ask' },
+    subject: 'นิคมอุตสาหกรรม · ก่อนออกงาน',
+    lines: [
+      S('neutral', 'ท้ายนิคมมีป้อมปืนกลผู้พัน ไม่ใช่ของทหาร'),
+      T('neutral', 'ของใคร'),
+      S('worried', 'รปภ. เอกชนครับ ตั้งไว้เฝ้าลานถังสารเคมี'),
+      T('neutral', 'รปภ. ที่ไหนใช้ปืนกล'),
+    ],
+  },
+  {
+    id: 'gun_pkm_ask_alone',
+    trigger: { kind: 'gun', gun: 'PKM', phase: 'ask', alone: true },
+    subject: 'นิคมอุตสาหกรรม · ก่อนออกงาน',
+    lines: [
+      T('neutral', 'ท้ายนิคมมีป้อมปืนกล ไม่ใช่ของทหาร'),
+      T('neutral', 'รปภ. เอกชนตั้งไว้เฝ้าถังสารเคมี'),
+      T('command', 'ไปเอาปืนมา'),
+    ],
+  },
+  {
+    id: 'gun_pkm_after',
+    trigger: { kind: 'gun', gun: 'PKM', phase: 'after' },
+    subject: 'นิคมอุตสาหกรรม · ได้ปืนกลับมา',
+    lines: [
+      S('worried', 'ในป้อมมีสมุดเวรครับ สั่งไว้ว่าใครเข้าใกล้ถังให้ยิงได้เลย'),
+      T('neutral', 'ลงวันที่เท่าไหร่'),
+      S('worried', 'สองปีก่อนครับ ตอนนั้นยังไม่มีผู้ติดเชื้อสักคน'),
+      T('command', 'เก็บสมุดไว้กับปืน'),
+    ],
+  },
+  {
+    id: 'gun_pkm_after_alone',
+    trigger: { kind: 'gun', gun: 'PKM', phase: 'after', alone: true },
+    subject: 'นิคมอุตสาหกรรม · ได้ปืนกลับมา',
+    lines: [
+      T('neutral', 'ในป้อมมีสมุดเวร สั่งว่าใครเข้าใกล้ถังให้ยิง'),
+      T('worried', 'ลงวันที่ไว้สองปีก่อน ตอนนั้นยังไม่มีผู้ติดเชื้อ'),
+      T('command', 'เก็บสมุดไว้กับปืน'),
+    ],
+  },
+  {
+    id: 'gun_ben_ask',
+    trigger: { kind: 'gun', gun: 'BEN', phase: 'ask' },
+    subject: 'ท่าเรือ · ก่อนออกงาน',
+    lines: [
+      S('neutral', 'มีตู้สินค้าใบหนึ่งแจ้งไว้ว่าเป็นเครื่องมือแพทย์ ผู้รับคือ ศบฟ.'),
+      T('neutral', 'แล้วไม่ใช่เหรอ'),
+      S('worried', 'คนขับเครนบอกว่าหนักเกิน แล้วมีคนถือปืนมาคุมตอนยกลง'),
+      T('command', 'ไปเปิดดู'),
+    ],
+  },
+  {
+    id: 'gun_ben_ask_alone',
+    trigger: { kind: 'gun', gun: 'BEN', phase: 'ask', alone: true },
+    subject: 'ท่าเรือ · ก่อนออกงาน',
+    lines: [
+      T('neutral', 'มีตู้สินค้าใบหนึ่งแจ้งว่าเป็นเครื่องมือแพทย์ ผู้รับคือ ศบฟ.'),
+      T('neutral', 'ตอนยกลงมีคนถือปืนมาคุม'),
+      T('command', 'ไปเปิดดู'),
+    ],
+  },
+  {
+    id: 'gun_ben_after',
+    trigger: { kind: 'gun', gun: 'BEN', phase: 'after' },
+    subject: 'ท่าเรือ · ได้ปืนกลับมา',
+    lines: [
+      S('neutral', 'ชั้นวางปืนทั้งตู้เลยครับ สี่สิบช่อง เหลือลูกซองกระบอกเดียว'),
+      T('neutral', 'ที่เหลือไปไหน'),
+      S('worried', 'มีคนเซ็นรับไปแล้วครับ ก่อนวันแรกสองอาทิตย์'),
+      T('worried', 'ก่อนวันแรก'),
+    ],
+  },
+  {
+    id: 'gun_ben_after_alone',
+    trigger: { kind: 'gun', gun: 'BEN', phase: 'after', alone: true },
+    subject: 'ท่าเรือ · ได้ปืนกลับมา',
+    lines: [
+      T('neutral', 'ปืนสี่สิบช่อง เหลืออยู่กระบอกเดียว'),
+      T('neutral', 'ที่เหลือมีคนเซ็นรับไปแล้ว ก่อนวันแรกสองอาทิตย์'),
+      T('worried', 'ก่อนวันแรก'),
+    ],
+  },
+  {
+    id: 'gun_m82_ask',
+    trigger: { kind: 'gun', gun: 'M82', phase: 'ask' },
+    subject: 'ใจกลางเมือง · ก่อนออกงาน',
+    lines: [
+      S('neutral', 'บนดาดฟ้าตึกข่าวมีปืนซุ่มยิงทิ้งไว้ หันลงไปที่แนวกั้น'),
+      T('neutral', 'แนวกั้นนั้นมีแต่คนอพยพ'),
+      S('worried', 'ครับผู้พัน'),
+      T('command', 'ขึ้นไปเอาลงมา'),
+    ],
+  },
+  {
+    id: 'gun_m82_ask_alone',
+    trigger: { kind: 'gun', gun: 'M82', phase: 'ask', alone: true },
+    subject: 'ใจกลางเมือง · ก่อนออกงาน',
+    lines: [
+      T('neutral', 'บนดาดฟ้าตึกข่าวมีปืนซุ่มยิงทิ้งไว้ หันลงไปที่แนวกั้น'),
+      T('worried', 'แนวกั้นนั้นมีแต่คนอพยพ'),
+      T('command', 'ขึ้นไปเอาลงมา'),
+    ],
+  },
+  {
+    id: 'gun_m82_after',
+    trigger: { kind: 'gun', gun: 'M82', phase: 'after' },
+    subject: 'ใจกลางเมือง · ได้ปืนกลับมา',
+    lines: [
+      S('worried', 'มีใบคำสั่งอยู่ข้างปืนครับ ใครข้ามแนวกั้นให้ยิง ไม่ต้องดูว่าติดเชื้อหรือยัง'),
+      T('neutral', 'เขายิงไปกี่นัด'),
+      S('neutral', 'กระสุนอยู่ครบครับ เขาวางปืนแล้วเดินลงไปเลย'),
+      T('neutral', 'ถ้าเจอตัว ชวนมาอยู่กับเรา'),
+    ],
+  },
+  {
+    id: 'gun_m82_after_alone',
+    trigger: { kind: 'gun', gun: 'M82', phase: 'after', alone: true },
+    subject: 'ใจกลางเมือง · ได้ปืนกลับมา',
+    lines: [
+      T('neutral', 'มีใบคำสั่งอยู่ข้างปืน ใครข้ามแนวกั้นให้ยิง'),
+      T('neutral', 'กระสุนอยู่ครบ เขาไม่ได้ยิงสักนัด'),
+      T('neutral', 'ถ้าเจอตัว ชวนมาอยู่กับเรา'),
+    ],
+  },
+  {
+    id: 'gun_m79_ask',
+    trigger: { kind: 'gun', gun: 'M79', phase: 'ask' },
+    subject: 'ย่านที่พักอาศัย · ก่อนออกงาน',
+    lines: [
+      S('neutral', 'ลุงคนหนึ่งที่ศูนย์พักพิงเป็นทหารผ่านศึก บ้านแกอยู่ซอยนี้ แกฝากไปเอาของ'),
+      T('neutral', 'ของอะไร'),
+      S('laugh', 'เครื่องยิงลูกระเบิดครับ เก็บไว้ในห้องนอนหลายสิบปี เมียแกเพิ่งรู้เมื่อเช้า'),
+      T('neutral', 'ไปเอามาให้แก'),
+    ],
+  },
+  {
+    id: 'gun_m79_ask_alone',
+    trigger: { kind: 'gun', gun: 'M79', phase: 'ask', alone: true },
+    subject: 'ย่านที่พักอาศัย · ก่อนออกงาน',
+    lines: [
+      T('neutral', 'ลุงคนหนึ่งที่ศูนย์พักพิงเป็นทหารผ่านศึก บ้านแกอยู่ซอยนี้'),
+      T('neutral', 'แกเก็บเครื่องยิงลูกระเบิดไว้ในห้องนอน'),
+      T('command', 'ไปเอามาให้แก'),
+    ],
+  },
+  {
+    id: 'gun_m79_after',
+    trigger: { kind: 'gun', gun: 'M79', phase: 'after' },
+    subject: 'ย่านที่พักอาศัย · ได้ปืนกลับมา',
+    lines: [
+      S('neutral', 'ห่อผ้าขาวม้าไว้อย่างดีเลยครับ ไม่มีสนิมสักจุด'),
+      T('neutral', 'แกว่าไง'),
+      S('neutral', 'แกไม่เอาคืนครับ บอกว่าแบกไม่ไหวแล้ว ให้เราใช้'),
+      T('faint_smile', 'บอกแกว่าจะดูแลให้เหมือนเดิม'),
+    ],
+  },
+  {
+    id: 'gun_m79_after_alone',
+    trigger: { kind: 'gun', gun: 'M79', phase: 'after', alone: true },
+    subject: 'ย่านที่พักอาศัย · ได้ปืนกลับมา',
+    lines: [
+      T('neutral', 'แกไม่เอาคืน บอกว่าแบกไม่ไหวแล้ว ให้เราใช้'),
+      T('neutral', 'แกดูแลมาหลายสิบปี ไม่มีสนิมสักจุด'),
+      T('command', 'อย่าให้มันมาขึ้นสนิมที่เรา'),
+    ],
+  },
+  {
+    id: 'gun_m32_ask',
+    trigger: { kind: 'gun', gun: 'M32', phase: 'ask' },
+    subject: 'ย่านที่พักอาศัย · ก่อนออกงาน',
+    lines: [
+      S('neutral', 'มีรถปราบจลาจลติดอยู่ในซอย ท้ายรถมีลังยังไม่ได้เปิด'),
+      T('neutral', 'คนในรถล่ะ'),
+      S('worried', 'ไม่มีใครได้ลงจากรถเลยครับ'),
+      T('command', 'ไปเอาลังมา แล้วจดชื่อพวกเขาไว้ด้วย'),
+    ],
+  },
+  {
+    id: 'gun_m32_ask_alone',
+    trigger: { kind: 'gun', gun: 'M32', phase: 'ask', alone: true },
+    subject: 'ย่านที่พักอาศัย · ก่อนออกงาน',
+    lines: [
+      T('neutral', 'มีรถปราบจลาจลติดอยู่ในซอย ท้ายรถมีลังยังไม่ได้เปิด'),
+      T('neutral', 'ไม่มีใครได้ลงจากรถ'),
+      T('command', 'ไปเอาลังมา แล้วจดชื่อพวกเขาไว้ด้วย'),
+    ],
+  },
+  {
+    id: 'gun_m32_after',
+    trigger: { kind: 'gun', gun: 'M32', phase: 'after' },
+    subject: 'ย่านที่พักอาศัย · ได้ปืนกลับมา',
+    lines: [
+      S('worried', 'ผู้พัน ในลังไม่ใช่แก๊สน้ำตา ลูกระเบิดจริงทั้งลัง'),
+      T('neutral', 'เขาส่งไปไหน'),
+      S('worried', 'ใบเบิกเขียนว่า ควบคุมฝูงชน จุดแจกน้ำ'),
+      T('rage', 'คนพวกนั้นแค่มารอน้ำ'),
+    ],
+  },
+  {
+    id: 'gun_m32_after_alone',
+    trigger: { kind: 'gun', gun: 'M32', phase: 'after', alone: true },
+    subject: 'ย่านที่พักอาศัย · ได้ปืนกลับมา',
+    lines: [
+      T('neutral', 'ในลังไม่ใช่แก๊สน้ำตา ลูกระเบิดจริงทั้งลัง'),
+      T('neutral', 'ใบเบิกเขียนว่า ควบคุมฝูงชน จุดแจกน้ำ'),
+      T('rage', 'คนพวกนั้นแค่มารอน้ำ'),
     ],
   },
 

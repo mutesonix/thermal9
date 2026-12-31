@@ -4,17 +4,22 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
+| claude/project-thread-98m2qz | claude | #119 | #111, #112, #113, #114, #116, #117 and #118 combined, conflicts solved | open |
+| claude/project-thread-htr13b (2) | claude | #114 | A mission for every district's named gun, SPEAR handed over before the Hive, tired soldiers | open |
 | claude/project-thread-839dfw | claude | #117 | Modelled gabions, sandbags, squad tents and burn barrels in the FOB (on top of #116) | open |
 | claude/project-thread-r8zkj7 | claude | #116 | Tawan's textures on the FOB yard, barrier wall and tents; blood, tyre and blast marks on every map | open |
 | claude/project-thread-q4k73s | claude | #115 | Mission 0 civilians: feet grip the road, no jerking, looks back, no passing through each other | merged |
+| claude/project-thread-i5trqi (2) | claude | #113 | All explosions (HE, grenade, cluster, thermobaric) as real volumes from a gas simulation, rigid road chunks, infected thrown by the blast | open |
+| claude/project-thread-yo4m5d | claude | #118 | Soldiers can be deselected, and two soldiers can trade places | open |
 | claude/project-thread-6v3rka | claude | #110 | New blood, bodies that fall or are torn apart instead of exploding, no clipping in the helicopter crash | open |
-| claude/project-thread-htr13b | claude | #109 | Rare guns: one of each, supply truck, named guns, Sak's revolver, slower reloads, searching the alleys | open |
-| claude/project-thread-i5trqi | claude | #105 | Smoke, fire and blasts follow the wind and the impact; light shafts, water ripples and foam | open |
+| claude/project-thread-l6qk9s (4) | claude | #111 | Mid-mission events: one choice on the way, six kinds | open |
+| claude/project-thread-htr13b | claude | #109 | Rare guns: one of each, supply truck, named guns, Sak's revolver, slower reloads, searching the alleys | merged |
+| claude/project-thread-i5trqi | claude | #105 | Smoke, fire and blasts follow the wind and the impact; light shafts, water ripples and foam | merged |
 | claude/project-thread-5metyg | claude | #103 | Interface sounds redesigned: one modern set for buttons and stingers | open |
 | claude/project-thread-98hb6k | claude | #97 | Realistic grenade throw: full animation, grenade leaves the hand, Sak throws in Mission 0 | open |
 | claude/project-thread-hato5l (2) | claude | #102 | Loading screen: PC download button, one line on the game, version | open |
 | claude/project-thread-hato5l | claude | #98 | Minimal loading screen: the logo is the progress bar | merged |
-| claude/project-thread-l6qk9s (3) | claude | #95 | SMG and shotgun stats raised to match the other guns | open |
+| claude/project-thread-l6qk9s (3) | claude | #95 | SMG and shotgun stats raised to match the other guns | merged |
 | claude/project-thread-l6qk9s (2) | claude | #94 | Mission conditions, optional second one, pick 1 of 3 rewards | merged |
 | claude/project-thread-tforlh | claude | #93 | Each district gets its own Thai road, cars, fences and buildings, on the FOB maps and the side ops | merged |
 | claude/project-thread-tforlh (2) | claude | #100 | Thai signs modelled from Tawan's texture sheets, on every map built from the district kit | open |
@@ -112,3 +117,4 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-k2pz7p | claude | — | Large "next" button in the tutorial and dialogue, skip button for the cutscene after Mission 0 | open |
 | claude/project-thread-9u82e4 | claude | — | Rounds stop at containers, lorries, crane legs and buildings on every FOB map | open |
 | claude/project-thread-g02bkx | claude | #108 | New sculpted soldiers with kit by class, guns in their hands, and Dao | open |
+| claude/project-thread-g02bkx (2) | claude | #112 | Thana, Sgt. Sak and the Mission 0 police remodelled to match the new soldiers, pistols held in the hand | open |

@@ -4,10 +4,9 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { glbLoader, loadOptionalGlb, pairWithOriginal } from '../glbWorld';
 import { bakedPair } from '../glbSoldier';
-import { MISSION0_MODELS } from '../../game/mission0';
 
 // ============================================================================
-// PSX HUMANS (Mission 0) — "Characters_PSX" FBX models (Mixamo rig) driven by the
+// MISSION 0's PEOPLE — our own sculpts (CAST: Dao, Thana, Sgt. Sak, the police) and, for the crowd, "Characters_PSX" FBX models (Mixamo rig) driven by the
 // Quaternius "Universal Animation Library" clips (UE-mannequin rig, UAL1_Standard.glb).
 // The two rigs have different bone axes and the FBX models face +X while UAL faces +Z, so the
 // clips are baked onto each model once at load: every frame the source bone's WORLD rotation change
@@ -31,6 +30,8 @@ export interface PsxHumanHandle {
   /** world position of the right palm (for something held in it) */
   getPalm: (out: THREE.Vector3) => boolean;
   getLeftHand: (out: THREE.Vector3) => boolean;
+  /** puts a pistol (glbWeapons HANDGUN) into the closed right hand; false on a model without a sculpted grip */
+  holdGun: (gun: THREE.Object3D) => boolean;
   /** seconds into the `throw` clip (its time is set from outside, frame by frame) */
   setThrowTime: (clipTime: number) => void;
   /** play the current one-shot clip (death / roll) backwards from where it is: lying -> standing up */
@@ -59,6 +60,30 @@ interface CharacterTemplate {
   /** our own sculpt (tools/soldiers): its material carries a baked heat picture */
   baked: boolean;
 }
+
+/**
+ * The sculpted people (tools/soldiers/people.py): file in models/src, and the PSX model that stands in without it.
+ * The police keep the PSX names because the Blender layout places them by those. `hand`: size of the hands.
+ */
+const CAST: Record<string, { glb: string; psx: string; throws?: boolean; hand?: number }> = {
+  dao: { glb: 'dao.glb', psx: 'Character_Female_08' },
+  thana: { glb: 'thana.glb', psx: 'Character_03', hand: 1 },
+  // Mission 0: only Sgt. Sak throws, so only he gets the grenade throw baked
+  sak: { glb: 'sak.glb', psx: 'Character_17_Police', hand: 1, throws: true },
+  Character_17_Police: { glb: 'cop_m.glb', psx: 'Character_17_Police', hand: 1 },
+  Character_17_Female_Police: { glb: 'cop_f.glb', psx: 'Character_17_Female_Police', hand: 0.86 },
+};
+export const CAST_NAMES = Object.keys(CAST);
+/** warmer than the squad's armour (BODY): they wear plain clothes and must stand out on Mission 0's hot, crowded streets */
+const CAST_HEAT = { temp: 0.9, mid: 0.86, amp: 0.8 };
+
+/** where the pistol sits in the right hand bone of a sculpt (its axes are the T-pose's: arm along -X, palm down) */
+const GRIP_POS = new THREE.Vector3(0.006, -0.028, 0.03);
+const GRIP_ROT = new THREE.Quaternion().setFromRotationMatrix(
+  new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0)),
+);
+/** weapons.glb is stored divided by this (tools/soldiers/weapons.py SCALE) */
+const GUN_SCALE = 0.6;
 
 const TARGET_HEIGHT = 1.72;
 /**
@@ -184,9 +209,6 @@ function loadUalLibrary(): Promise<UalLibrary | null> {
   });
   return ualPromise;
 }
-
-/** who gets the grenade throw baked (Mission 0: only Sgt. Sak throws) */
-const THROWERS = new Set([`${MISSION0_MODELS.sak}.fbx`]);
 
 let throwPromise: Promise<UalLibrary | null> | null = null;
 
@@ -441,35 +463,34 @@ function fitTemplate(wrapper: THREE.Group) {
   return template;
 }
 
-/** One of our own sculpts from models/src (Dao); without the file the closest PSX model stands in */
-async function loadSculpt(file: string): Promise<CharacterTemplate | null> {
-  const [ual, gltf] = await Promise.all([loadUalLibrary(), loadOptionalGlb(file)]);
+/** One of our own sculpts from models/src; without the file the closest PSX model stands in */
+async function loadSculpt({ glb, psx, throws }: (typeof CAST)[string]): Promise<CharacterTemplate | null> {
+  const [ual, gltf, toss] = await Promise.all([loadUalLibrary(), loadOptionalGlb(glb), throws ? loadThrowLibrary() : null]);
   const skinned = gltf && findSkinned(gltf.scene);
-  if (!skinned) return loadCharacterTemplate('Character_Female_08.fbx', 'Character_Female_08.png');
+  if (!skinned) return loadPsx(psx, toss);
   const wrapper = new THREE.Group();
   wrapper.add(gltf.scene);
-  const clips = ual ? bakeClips(wrapper, ual, restPose(gltf.scene)) : {};
+  const rest = restPose(gltf.scene);
+  const clips = { ...(ual ? bakeClips(wrapper, ual, rest) : {}), ...(toss ? bakeClips(wrapper, toss, rest) : {}) };
   return { template: fitTemplate(wrapper), clips, stdMat: skinned.material as THREE.MeshStandardMaterial, baked: true };
 }
 
-function loadCharacterTemplate(fbxFile: string, texFile: string): Promise<CharacterTemplate | null> {
-  const cacheKey = `${fbxFile}|${texFile}`;
-  const existing = templatePromises.get(cacheKey);
-  if (existing) return existing;
-  if (fbxFile.endsWith('.glb')) {
-    const own = loadSculpt(fbxFile);
-    templatePromises.set(cacheKey, own);
-    return own;
-  }
+/** `name`: someone in CAST, or a Characters_PSX model */
+function loadCharacterTemplate(name: string): Promise<CharacterTemplate | null> {
+  let p = templatePromises.get(name);
+  if (!p) templatePromises.set(name, (p = CAST[name] ? loadSculpt(CAST[name]) : loadPsx(name)));
+  return p;
+}
 
-  const p = Promise.all([
+function loadPsx(name: string, toss: UalLibrary | null = null): Promise<CharacterTemplate | null> {
+  return Promise.all([
     loadUalLibrary(),
     new Promise<THREE.Group | null>((res) => {
-      new FBXLoader().load(`/models/mission0/chars/${fbxFile}`, (fbx) => res(fbx), undefined, () => res(null));
+      new FBXLoader().load(`/models/mission0/chars/${name}.fbx`, (fbx) => res(fbx), undefined, () => res(null));
     }),
     new Promise<THREE.Texture | null>((res) => {
       new THREE.TextureLoader().load(
-        `/models/mission0/chars/${texFile}`,
+        `/models/mission0/chars/${name}.png`,
         (t) => {
           t.colorSpace = THREE.SRGBColorSpace;
           t.magFilter = THREE.NearestFilter;
@@ -479,8 +500,7 @@ function loadCharacterTemplate(fbxFile: string, texFile: string): Promise<Charac
         () => res(null),
       );
     }),
-    THROWERS.has(fbxFile) ? loadThrowLibrary() : null,
-  ]).then(([ual, fbx, tex, toss]) => {
+  ]).then(([ual, fbx, tex]) => {
     if (!fbx) return null;
     // the FBX ships a 1-frame "mixamo.com" take; drop it so it never fights the baked clips
     fbx.animations = [];
@@ -490,25 +510,23 @@ function loadCharacterTemplate(fbxFile: string, texFile: string): Promise<Charac
     const stdMat = new THREE.MeshStandardMaterial({ map: tex ?? undefined, color: tex ? 0xffffff : 0xc8c0b8, roughness: 0.72, metalness: 0.04 });
     return { template: fitTemplate(wrapper), clips, stdMat, baked: false };
   });
-
-  templatePromises.set(cacheKey, p);
-  return p;
 }
 
 /** Load a character and bake its clips ahead of time, so its first spawn does not stall the game */
-export const preloadPsxHuman = (name: string) => loadCharacterTemplate(`${name}.fbx`, `${name}.png`).then(() => undefined);
+export const preloadPsxHuman = (name: string) => loadCharacterTemplate(name).then(() => undefined);
 
 /**
- * A rigged Characters_PSX model with its pixel texture, playing the baked UAL clips.
+ * One of the CAST or a rigged Characters_PSX model with its pixel texture, playing the baked UAL clips.
+ * `wears`: which of a sculpt's loose parts are on (the police's `cap`).
  * `root` faces +Z (yaw = atan2(dx, dz) like every other unit in the game).
  */
 export function spawnPsxHuman(
-  fbxFile: string,
-  texFile: string,
+  name: string,
   reg: MaterialRegistry,
   dualPair: DualMaterialPair,
   initialAnim: PsxClipName = 'sprint',
   phaseOffset = 0,
+  wears: (part: string) => boolean = () => true,
 ): PsxHumanHandle {
   const root = new THREE.Group();
   const boundMeshes: THREE.Mesh[] = [];
@@ -544,6 +562,8 @@ export function spawnPsxHuman(
   let look = 0;
   let aimWant = 0;
   let aimW = 0;
+  /** hands of a sculpt: their bones share one set of axes, so they can be turned to a pose */
+  let handSize = 0;
   let rig: {
     spine: THREE.Bone; head: THREE.Bone;
     armL: THREE.Bone; foreL: THREE.Bone; handL: THREE.Bone;
@@ -570,6 +590,14 @@ export function spawnPsxHuman(
     qA.setFromUnitVectors(cur, want);
     rotateWorld(bone, qId.identity().slerp(qA, w));
   };
+  const m4 = new THREE.Matrix4();
+  /** turns a sculpted hand so the arm axis points along `fwd` with the thumb up */
+  const pointHand = (hand: THREE.Bone, side: 1 | -1, fwd: THREE.Vector3, w: number) => {
+    const x = fwd.clone().multiplyScalar(side);
+    const want = new THREE.Quaternion().setFromRotationMatrix(m4.makeBasis(x, new THREE.Vector3().crossVectors(up, x), up));
+    const now = hand.getWorldQuaternion(new THREE.Quaternion());
+    rotateWorld(hand, now.clone().slerp(want, w).multiply(now.invert()));
+  };
   const applyAim = () => {
     if (!rig || aimW < 0.01) return;
     root.updateMatrixWorld(true);
@@ -585,7 +613,10 @@ export function spawnPsxHuman(
       const sh = side > 0 ? shL : shR;
       const elbow = sh.clone().addScaledVector(fwd, 0.26).addScaledVector(lat, side * 0.05).addScaledVector(up, -0.1);
       aim(arm, fore, elbow, aimW);
-      aim(fore, hand, grip.clone().addScaledVector(lat, side * 0.03), aimW);
+      // the support hand of a sculpt closes over the firing hand from the left
+      const wrap = handSize && side > 0;
+      aim(fore, hand, grip.clone().addScaledVector(lat, side * (wrap ? 0.055 : handSize ? 0.012 : 0.03)).addScaledVector(up, wrap ? -0.03 : 0).addScaledVector(fwd, wrap ? -0.03 : 0), aimW);
+      if (handSize) pointHand(hand, side, wrap ? fwd.clone().addScaledVector(lat, -0.45).normalize() : fwd, aimW);
     }
   };
   const applyLook = () => {
@@ -618,7 +649,7 @@ export function spawnPsxHuman(
     }
   };
 
-  void loadCharacterTemplate(fbxFile, texFile).then((tpl) => {
+  void loadCharacterTemplate(name).then((tpl) => {
     if (disposed || !tpl) return;
     const instance = SkeletonUtils.clone(tpl.template) as THREE.Group;
     const b = (k: string) => findBone(instance, (n) => mixamoKey(n) === k);
@@ -628,10 +659,12 @@ export function spawnPsxHuman(
       armR: b('rightarm'), foreR: b('rightforearm'), handR: b('righthand'),
     };
     if (Object.values(parts).every(Boolean)) rig = parts as NonNullable<typeof rig>;
-    const own = tpl.baked ? bakedPair(reg, tpl.stdMat) : null;
+    if (tpl.baked) handSize = CAST[name].hand ?? 0;
+    const own = tpl.baked ? bakedPair(reg, tpl.stdMat, CAST_HEAT) : null;
     instance.traverse((obj) => {
       const m = obj as THREE.Mesh;
       if (!m.isMesh) return;
+      if (tpl.baked) m.visible = wears(m.name);
       m.frustumCulled = false;
       m.castShadow = true;
       m.receiveShadow = true;
@@ -671,6 +704,15 @@ export function spawnPsxHuman(
     getLeftHand(out) {
       if (!rig) return false;
       rig.handL.getWorldPosition(out);
+      return true;
+    },
+    holdGun(gun) {
+      if (!rig || !handSize) return false;
+      rig.handR.updateWorldMatrix(true, false);
+      rig.handR.matrixWorld.decompose(gun.position, gun.quaternion, gun.scale);
+      gun.position.copy(GRIP_POS).multiplyScalar(handSize).applyMatrix4(rig.handR.matrixWorld);
+      gun.quaternion.multiply(GRIP_ROT);
+      gun.scale.multiplyScalar(GUN_SCALE);
       return true;
     },
     setThrowTime(clipTime) {

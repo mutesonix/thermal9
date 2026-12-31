@@ -2,8 +2,10 @@ import { type AttachmentTier, type EnemyTypeId } from '../config/balance';
 import { isOldCallsign, nameForOldSoldier } from './names';
 import { advanceBase, baseEffects, newBase, type BaseState } from './fobBase';
 import type { SideOpId } from './sideops';
+import { GUN_MISSIONS } from './gunMissions';
 import { DISTRICTS, type DistrictRule } from './districts';
 import { SAK_GUN, districtGun, newGunState, ownsGun, rollTruck, withoutFallen, type GunHolders, type GunState } from './guns';
+import { noteSeen, type EventId } from './events';
 import { rollConditions, type ConditionId, type MissionConditions } from './conditions';
 
 // ============================================================================
@@ -30,7 +32,7 @@ import { rollConditions, type ConditionId, type MissionConditions } from './cond
 
 export type Archetype = 'residential' | 'market' | 'industrial' | 'harbor' | 'hospital' | 'downtown' | 'hive' | 'lz';
 export type Hazard = 'flood' | 'fire' | null;
-export type ZoneMission = 'rescue' | 'intel' | 'demo' | 'recon' | 'scavenge' | 'home';
+export type ZoneMission = 'rescue' | 'intel' | 'demo' | 'recon' | 'scavenge' | 'home' | 'cache';
 export type ZoneStatus = 'player' | 'enemy' | 'contested';
 export type OpKind = 'capture' | 'defend';
 
@@ -106,7 +108,23 @@ export const MISSIONS: Record<ZoneMission, { code: string; name: string; th: str
     reward: 'ลูกโม่ของจ่าศักดิ์',
     risk: 2,
   },
+  // the district's own named gun: another place and another way to play for each (gunMissions.ts), see missionInfo
+  cache: {
+    code: 'NG',
+    name: 'Named Gun',
+    th: 'ปืนของเขตนี้',
+    base: 'vet',
+    brief: 'มีปืนอยู่ในเขตนี้หนึ่งกระบอก',
+    reward: 'ปืนที่มีกระบอกเดียว',
+    risk: 2,
+  },
 };
+
+/** a mission as it is played in a district whose named gun is `gun` */
+export function missionInfo(m: ZoneMission, gun?: string | null): (typeof MISSIONS)[ZoneMission] {
+  const g = m === 'cache' && gun ? GUN_MISSIONS[gun] : null;
+  return g ? { ...MISSIONS.cache, code: g.code, name: g.name, th: g.th, base: g.op, brief: g.brief, reward: g.reward } : MISSIONS[m];
+}
 
 export interface Zone {
   id: number;
@@ -157,6 +175,8 @@ export interface CampaignOp {
   /** missions the player may take on top (scavenge, home), and the ones already played, won or lost; missing = older save */
   optional?: ZoneMission[];
   optionalDone?: ZoneMission[];
+  /** the named gun that lies in this district (guns.ts); null = none, missing = older save */
+  gun?: string | null;
   /** enemy count multiplier for main waves (demolition success) */
   countMult: number;
   /** the first district of the campaign: a lighter boss */
@@ -202,12 +222,19 @@ export interface CampaignState {
   guns?: GunState;
   /** forced condition of the last mission played: the next one gets another */
   lastCondition?: ConditionId | null;
+  /** mid-mission events met in this round of the six, and how many of Dr. Pim's calls were heard (events.ts) */
+  eventsSeen?: EventId[];
+  pimCalls?: number;
   /** Story scene ids already seen in this campaign (migrated to [] for old saves) */
   storySeen: string[];
   /** Number of intel missions succeeded (drives intel story triggers & ending check) */
   intelFound: number;
   /** จ่าศักดิ์ has been home (the scene plays, and later lines may refer to it) */
   homeVisited?: boolean;
+  /** named guns brought home by the districts' `cache` missions (their scenes play) */
+  gunMissionsDone?: string[];
+  /** campaign day of the last conversation in a prep break: small talk waits for the next one */
+  talkDay?: number;
   /** Campaign days fought so far, across all districts (drives the 'day' story conversations) */
   daysStarted?: number;
   /** Whether Mission 0 tutorial has been completed or skipped on this campaign */
@@ -291,6 +318,7 @@ export const MISSION_FAIL: Record<ZoneMission, string> = {
   recon: 'ไม่ได้รางวัล ELITE',
   scavenge: 'ไม่ได้ของที่ค้นไว้',
   home: 'ลูกโม่จะไปโผล่บนรถเสบียงในราคาแพง',
+  cache: 'ปืนจะไปโผล่บนรถเสบียงในราคาแพง',
 };
 
 /**
@@ -744,6 +772,19 @@ export function buyFromTruck(id: string) {
   saveCampaign();
   return true;
 }
+/**
+ * ศบฟ. sends its best rifle once the Hive assault is approved: it wants Thana to get to the core. Paid between ops
+ * only, because a running op brings its own roster home.
+ */
+export function issueSpear() {
+  const c = getCampaign();
+  if (!c || c.won || c.active || currentRank() < HIVE_RANK) return false;
+  const g = campaignGuns();
+  if (g.spear || campaignOwns('SPEAR') || !deliverGun('SPEAR', 'ศบฟ. ส่งให้ก่อนบุกรัง')) return false;
+  g.spear = true;
+  saveCampaign();
+  return true;
+}
 export function dismissGunReveal() {
   campaignGuns().reveals.shift();
   saveCampaign();
@@ -798,14 +839,14 @@ export function zoneRule(zoneId: number): DistrictRule | null {
 }
 
 /** tonight's conditions for the district's missions: fixed for this turn, none in the first district and in the Hive */
-function opConditions(z: Zone, missions: ZoneMission[]): CampaignOp['conditions'] {
+function opConditions(z: Zone, missions: ZoneMission[], gun: string | null): CampaignOp['conditions'] {
   const c = getCampaign()!;
   if (z.archetype === 'hive' || isFirstDistrict()) return undefined;
   const out: CampaignOp['conditions'] = {};
   const taken: (ConditionId | null | undefined)[] = [c.lastCondition];
   missions.forEach((m, i) => {
     const seed = (z.mapSeed ^ Math.imul(c.turn * 8 + i, 0x85ebca6b)) >>> 0;
-    out[m] = rollConditions(MISSIONS[m].base, seed, taken, z.hazard === 'flood' ? 'flood' : undefined);
+    out[m] = rollConditions(missionInfo(m, gun).base, seed, taken, z.hazard === 'flood' ? 'flood' : undefined);
     taken.push(out[m]!.forced);
   });
   return out;
@@ -819,6 +860,15 @@ export function noteCondition(id: ConditionId) {
   saveCampaign();
 }
 
+/** a mid-mission event was met: it does not come back until the others have been */
+export function noteEvent(id: EventId, heardPim = false) {
+  const c = getCampaign();
+  if (!c) return;
+  c.eventsSeen = noteSeen(c.eventsSeen ?? [], id);
+  if (heardPim) c.pimCalls = (c.pimCalls ?? 0) + 1;
+  saveCampaign();
+}
+
 export function buildOp(zoneId: number): CampaignOp {
   const c = getCampaign()!;
   const z = getCity()!.zones[zoneId];
@@ -829,8 +879,9 @@ export function buildOp(zoneId: number): CampaignOp {
   // defending: the counterattack comes in at the strength of the district's last waves
   const firstWave = kind === 'defend' ? first + CAMPAIGN_RULES.TIER_WAVES[z.tier] - 1 : first;
   const missions = kind === 'capture' ? z.missions.filter((m) => !s.missionsDone.includes(m)) : [];
-  // on top of those, if the player wants to: one alley to search, and in the market the way to Sgt. Sak's door
-  const optional: ZoneMission[] = kind === 'capture' && z.archetype !== 'hive' ? [...(z.archetype === 'market' && !campaignOwns(SAK_GUN) ? (['home'] as const) : []), 'scavenge'] : [];
+  // on top of those, if the player wants to: the way to the district's named gun until it is ours, and one alley to search
+  const gun = kind === 'capture' ? districtGun(getCity()!, zoneId) : null;
+  const optional: ZoneMission[] = kind === 'capture' && z.archetype !== 'hive' ? [...(gun && !campaignOwns(gun) ? [gun === SAK_GUN ? ('home' as const) : ('cache' as const)] : []), 'scavenge'] : [];
   return {
     zoneId,
     kind,
@@ -850,7 +901,8 @@ export function buildOp(zoneId: number): CampaignOp {
     first: kind === 'capture' && isFirstDistrict(),
     rule: zoneRule(zoneId),
     signature: DISTRICTS[z.archetype]?.signature ?? null,
-    conditions: opConditions(z, [...missions, ...optional]),
+    gun,
+    conditions: opConditions(z, [...missions, ...optional], gun),
   };
 }
 
@@ -913,7 +965,7 @@ export function recordMission(zoneId: number, mission: ZoneMission, bonus = 0) {
   const c = getCampaign();
   if (!c) return [];
   if (mission === 'intel') c.intelFound = (c.intelFound ?? 0) + 1;
-  c.log.unshift(`T${c.turn} · ${getCity()!.zones[zoneId].name}: ${MISSIONS[mission].th} สำเร็จ`);
+  c.log.unshift(`T${c.turn} · ${getCity()!.zones[zoneId].name}: ${missionInfo(mission, districtGun(getCity()!, zoneId)).th} สำเร็จ`);
   return grantXp(missionXp(mission, bonus));
 }
 
@@ -925,11 +977,20 @@ export function noteHome() {
   saveCampaign();
 }
 
+/** a district's named gun came home through its own mission */
+export function noteGunMission(gun: string) {
+  const c = getCampaign();
+  if (!c) return;
+  const done = (c.gunMissionsDone ??= []);
+  if (!done.includes(gun)) done.push(gun);
+  saveCampaign();
+}
+
 /** a forced district mission was lost: no XP, logged; it stays open on the district for a later op */
 export function recordMissionFailed(zoneId: number, mission: ZoneMission) {
   const c = getCampaign();
   if (!c) return;
-  c.log.unshift(`T${c.turn} · ${getCity()!.zones[zoneId].name}: ${MISSIONS[mission].th} ล้มเหลว (${MISSION_FAIL[mission]})`);
+  c.log.unshift(`T${c.turn} · ${getCity()!.zones[zoneId].name}: ${missionInfo(mission, districtGun(getCity()!, zoneId)).th} ล้มเหลว (${MISSION_FAIL[mission]})`);
   saveCampaign();
 }
 
@@ -1028,6 +1089,7 @@ export function finishOp(won: boolean, roster: unknown | null, live?: CampaignOp
     lines.push('THE HIVE IS DOWN — เมืองถูกยึดคืนแล้ว');
   }
   c.active = null;
+  if (issueSpear()) lines.push('ศบฟ. ส่งปืนมาให้ก่อนบุกรัง');
   c.log.unshift(...lines.map((l) => `T${c.turn - (c.won ? 0 : 1)} · ${l}`));
   c.log = c.log.slice(0, 40);
   saveCampaign();

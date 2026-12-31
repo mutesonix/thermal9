@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { ATTACHMENTS, ATTACHMENT_BY_ID, ATTACHMENT_TIERS, CLASS_STYLE, SLOT_LABELS, TIER_ORDER, WEAPON_BY_ID } from '../config/balance';
 import { ClassIcon } from '../art/classIcon';
 import { OpGlyph, OpIcon } from '../art/opGlyphs';
+import { EVENTS } from '../game/events';
+import { SPEAKER_META, storyPortraitUrl } from '../game/story';
 import { CONDITIONS } from '../game/conditions';
 import { DoctrineBadgeSvg, OperatorPortraitSvg, WeaponCardSvg } from '../art/tacticalSvg';
 import { Icon, type IconName } from '../art/uiIcons';
@@ -364,6 +366,8 @@ export function SideOpResultModal({ snap, engine }: { snap: UISnapshot; engine: 
     { names: r.kia, icon: 'kills', color: RED, text: 'เสียชีวิต' },
     { names: r.wounded, icon: 'medkit', color: AMBER, text: 'บาดเจ็บ พัก 1 วัน หรือใช้ชุดปฐมพยาบาล' },
     { names: r.treated, icon: 'hp', color: OK, text: 'หน่วยแพทย์รักษาแล้ว ออกรบได้เลย' },
+    // quiet: it is expected, and the next op puts it right
+    { names: r.tired, icon: 'tired', color: 'var(--text-muted)', text: 'ล้า · เฝ้าฐานได้ตามปกติ พักภารกิจหน้าแล้วหาย' },
   ];
   return (
     <TacFrame size="md" z={60} label="ผลภารกิจ" tone={o.color === RED ? RED : undefined}>
@@ -408,6 +412,26 @@ export function SideOpResultModal({ snap, engine }: { snap: UISnapshot; engine: 
                 </li>
               ))}
             </ul>
+          </TacBlock>
+        )}
+        {r.event && (
+          <TacBlock title="ระหว่างทาง">
+            <div className="tac-left flex gap-3 text-[14px] leading-snug" style={{ ['--i' as string]: 5 }}>
+              <span style={{ color: AMBER }}>
+                <OpIcon name={EVENTS[r.event.id].icon} size={20} />
+              </span>
+              <span>
+                {EVENTS[r.event.id].th} <span style={{ color: r.event.bad ? RED : 'var(--text-muted)' }}>{r.event.text}</span>
+              </span>
+            </div>
+            {r.event.quote && (
+              <div className="tac-left flex items-center gap-3 mt-3" style={{ ['--i' as string]: 6 }}>
+                <img src={storyPortraitUrl(r.event.quote.speaker, r.event.quote.mood) ?? ''} alt="" className="shrink-0 w-[52px] h-[52px] object-cover object-top border" style={HAIR} />
+                <span className="text-[14px] leading-snug">
+                  <span style={{ color: SPEAKER_META[r.event.quote.speaker].accent }}>{SPEAKER_META[r.event.quote.speaker].name}</span> {r.event.quote.th}
+                </span>
+              </div>
+            )}
           </TacBlock>
         )}
         {people.some((p) => p.names.length > 0) && (

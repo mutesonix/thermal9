@@ -102,21 +102,23 @@ import {
   blackSiteReady,
   buildSideOpQueue,
   sideOpHpBonus,
+  sideOpGuard,
   sideOpJuggernaut,
   sideOpSalvage,
   markBlackSiteUsed,
-  SIDE_OP_ARENA,
   ALL_SIDE_OPS,
   isAlley,
+  isGunRun,
+  isOptionalOp,
   type SideOpId,
   type SideOpResult,
   type SideOpView,
 } from './sideops';
+import { TIRED, isTired, settleTired } from './tired';
 import { mission0LayoutVersion } from './mission0Layout';
 import { MAP_THEMES, buildArena, clampToWalk, navPath, pointAlong, segmentClear, type ArenaLayout } from './arena';
 import {
   CAMPAIGN_RULES,
-  MISSIONS,
   MISSION_FAIL,
   HAZARDS,
   beginOp,
@@ -132,8 +134,11 @@ import {
   markFallen,
   missionXp,
   noteCondition,
+  noteEvent,
   recordMission,
   noteHome,
+  noteGunMission,
+  missionInfo,
   recordMissionFailed,
   hiveHorde,
   missionDue,
@@ -172,8 +177,29 @@ import {
   type HiveBossView,
 } from './bossStory';
 import { markSeen } from './story';
-import { FINDS, SEARCH_RULES, foundText, nothingFound, openFind, placeFinds, type SearchSpot, type SearchState } from './search';
-import { GUN_LORE, GUN_RULES, SAK_GUN, districtGun, gunGroup, noteHolder, noteKill, oneOfAKind, ownsGun, recoverGun, withoutFallen, type GunReveal } from './guns';
+import {
+  EVENT_RULES,
+  PASSED_SAK,
+  alarmPack,
+  armouryMags,
+  armouryRiots,
+  eventHalts,
+  eventPauses,
+  holdPack,
+  knockSalvage,
+  noteSeen,
+  packType,
+  pimCall,
+  placeEvent,
+  rollEvent,
+  tipSalvage,
+  type EventId,
+  type EventLine,
+  type EventState,
+} from './events';
+import { FINDS, SEARCH_RULES, TRUCK_CRATES, foundText, nothingFound, opArena, opHold, openFind, placeFinds, yardDrums, type SearchSpot, type SearchState } from './search';
+import { GUN_MISSIONS } from './gunMissions';
+import { GUN_RULES, SAK_GUN, gunGroup, noteHolder, noteKill, oneOfAKind, ownsGun, recoverGun, withoutFallen, type GunReveal } from './guns';
 import {
   MISSION0_EXTRACT_SECONDS,
   MISSION0_INTERSECTION_ALONG,
@@ -212,6 +238,10 @@ export const FIXED_DT = 1 / 30;
 
 /** how fast a soldier can swing his body/rifle (rad/s): ~150°/s, a brisk but human turn */
 const OP_TURN_RATE = 2.6;
+/** soldiers trading posts on the wall: metres per second */
+const POST_WALK_SPEED = 3.4;
+/** selectedOperatorId when no soldier is picked */
+export const NOBODY = -1;
 
 /** RUN-style movers (round 19: brood spawn and riot runners too) */
 function isRunnerType(t: EnemyTypeId) {
@@ -331,6 +361,9 @@ export interface SaveData {
   runSeed?: number;
   sideOpsRun?: number;
   lastCondition?: ConditionId | null;
+  /** mid-mission events met this run (events.ts), and Dr. Pim's calls heard */
+  eventsSeen?: EventId[];
+  pimCalls?: number;
 }
 
 export interface SaveSummary {
@@ -432,7 +465,10 @@ export class GameEngine {
 
   public doctrines: DoctrineId[] = [];
   public operators: OperatorEntity[] = [];
-  public selectedOperatorId = 0;
+  /** the soldier the player picked; NOBODY until they pick one, and again when they let go */
+  public selectedOperatorId = NOBODY;
+  /** wall order while part of the squad is on a side op (the team may trade places out there) */
+  private squadOrder: number[] = [];
 
   public inventoryWeapons: WeaponInstance[] = [];
   public inventoryAttachments: { uid: string; baseId: string }[] = [];
@@ -457,6 +493,8 @@ export class GameEngine {
   public agcWhiteoutPulse = 0;
 
   // ---- side ops (see sideops.ts)
+  /** answers a mid-mission event by itself (headless checks): get involved, or go on */
+  public autoEvent: ((e: EventState) => boolean) | null = null;
   /** answers the finds by itself (headless checks): the soldier who opens it, or null to walk on */
   public autoSearch: ((spot: SearchSpot) => number | null) | null = null;
   public sideOp: {
@@ -476,6 +514,8 @@ export class GameEngine {
     /** campaign: the district mission this op is played for, and its flood / fire clock (s) */
     mission: ZoneMission | null;
     hazardLeft: number | null;
+    /** ids of those who set out tired: slower reloads until it is over (tired.ts) */
+    tired: number[];
     /** medkits the team may still use, and whether a medic's STABILIZE is spent */
     kitsLeft: number;
     stabilized: boolean;
@@ -489,11 +529,15 @@ export class GameEngine {
     earned: number;
     /** alleys: finds to search, and how far the team goes (search.ts) */
     search: SearchState | null;
+    /** the one thing the team meets on the way (events.ts) */
+    event: EventState | null;
   } | null = null;
   /** endless: what the conditions are rolled from, side ops started this run, the last forced condition */
   private runSeed = (Math.random() * 2 ** 31) >>> 0;
   private sideOpsRun = 0;
   private lastCondition: ConditionId | null = null;
+  private eventsSeen: EventId[] = [];
+  private pimCalls = 0;
   public salvageRunsLeft: number = SIDE_OP_RULES.SALVAGE_RUNS_PER_RUN;
   public sideOpUsedThisBreak = false;
   /** OPERATION RECLAIM: the campaign op being fought (null = endless mode). Map generators read mapSeed/archetype. */
@@ -510,6 +554,8 @@ export class GameEngine {
   private wallIds: number[] = [];
   /** fuel drums standing on the avenue today */
   public drums: FuelDrum[] = [];
+  /** a yard with drums of its own is being fought over: the avenue's wait here */
+  private avenueDrums: FuelDrum[] | null = null;
   /** what the district did today, for the day report */
   private dayLog = { signature: 0, drums: 0, drumKills: 0, drumFob: 0, horde: 1, wall: 0 };
 
@@ -598,6 +644,14 @@ export class GameEngine {
     this.dayLog.drumKills += this.kills - before;
     this.addFire(d.x, d.z, 3.4, 9, MOLOTOV_DPS, 'molotov');
     for (const o of this.drums) if (o.fuse === null && Math.hypot(o.x - d.x, o.z - d.z) < DRUMS.RADIUS) o.fuse = 0.25;
+    if (this.sideOp) {
+      // too close to the team
+      for (const op of [...this.operators]) {
+        const near = 1 - Math.hypot(op.x - d.x, op.z - d.z) / (DRUMS.RADIUS + 1);
+        if (near > 0) this.hurtOperator(op, DRUMS.TEAM_DMG * near, d);
+      }
+      return;
+    }
     const reach = 1 - -d.z / DRUMS.FOB_REACH;
     if (reach > 0) {
       const dmg = Math.round(DRUMS.FOB_DMG * reach);
@@ -663,6 +717,8 @@ export class GameEngine {
   }
   /** everyone to draw: the squad plus the men waiting (or lying) at the Mission 0 roadblock */
   public renderOperators(): OperatorEntity[] {
+    const guest = this.sideOp?.event?.guest;
+    if (guest) return [...this.operators, guest];
     return this.m0Standby.length ? [...this.operators, ...this.m0Standby] : this.operators;
   }
 
@@ -803,6 +859,8 @@ export class GameEngine {
     this.runSeed = (Math.random() * 2 ** 31) >>> 0;
     this.sideOpsRun = 0;
     this.lastCondition = null;
+    this.eventsSeen = [];
+    this.pimCalls = 0;
     this.pendingPromotionModal = null;
     this.promotionQueue = [];
     this.pendingDebrief = null;
@@ -841,7 +899,8 @@ export class GameEngine {
     this.fires = [];
     this.cooldowns.uav = 0;
     this.lastRunIntel = 0;
-    this.selectedOperatorId = 0;
+    this.selectedOperatorId = NOBODY;
+    this.squadOrder = [];
     this.repositionOperators();
 
     // Small starter kit in storage + every permanently recovered (vault) weapon is re-issued
@@ -904,6 +963,12 @@ export class GameEngine {
   }
 
   public repositionOperators() {
+    for (const op of this.operators) {
+      if (!op.postWalk) continue;
+      op.yaw = op.postWalk.yaw;
+      op.postWalk = undefined;
+      op.moveSpeed = 0;
+    }
     if (this.sideOp) {
       const team = this.operators.length;
       // dropped straight into formation on the op's own map
@@ -1431,6 +1496,99 @@ export class GameEngine {
     this.selectedOperatorId = id;
     SoundEngine.playClick(760);
     this.notifyUI(true);
+  }
+
+  public deselectOperator() {
+    if (this.selectedOperatorId === NOBODY) return;
+    this.selectedOperatorId = NOBODY;
+    this.notifyUI(true);
+  }
+
+  /** the picked soldier died or stayed behind: nobody is picked, never somebody else in their place */
+  private dropStaleSelection() {
+    if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = NOBODY;
+  }
+
+  /** why these two can't trade places right now (Thai, for the player), or null when they can */
+  public swapPostsBlock(aId: number, bId: number): string | null {
+    const a = this.operators.find((o) => o.id === aId);
+    const b = this.operators.find((o) => o.id === bId);
+    if (!a || !b || a === b || this.mission0) return 'สลับตำแหน่งไม่ได้';
+    if (this.sideOp) return null;
+    if (a.weapon?.baseId === 'M2' || b.weapon?.baseId === 'M2') return 'ปืน M2 ตั้งอยู่กลางป้อม ย้ายที่ไม่ได้';
+    if (a.resting !== b.resting) {
+      if (this.phase !== 'PREP') return 'เปลี่ยนคนเฝ้าป้อมได้เฉพาะช่วงพัก';
+      const up = a.resting ? a : b;
+      if (up.wounded || !up.weapon) return `${shortName(up.callsign)} ${up.wounded ? 'บาดเจ็บ ขึ้นป้อมไม่ได้' : 'ไม่มีปืน ขึ้นป้อมไม่ได้'}`;
+    }
+    return null;
+  }
+
+  /**
+   * Two soldiers trade places: their posts on the FOB wall (or wall and yard in a narrow district), or their spots
+   * in the formation on a side op. They walk there, and hold fire on the way. The order of `operators` is the order
+   * on the wall from left to right, so it is saved with the squad.
+   */
+  public swapPosts(aId: number, bId: number): boolean {
+    const why = this.swapPostsBlock(aId, bId);
+    if (why) {
+      this.showRadio(why);
+      return false;
+    }
+    const i = this.operators.findIndex((o) => o.id === aId);
+    const j = this.operators.findIndex((o) => o.id === bId);
+    const a = this.operators[i];
+    const b = this.operators[j];
+    [this.operators[i], this.operators[j]] = [b, a];
+    if (!this.sideOp) {
+      this.wallIds = this.wallIds.map((id) => (id === aId ? bId : id === bId ? aId : id));
+      // anyone still on the way from an earlier swap keeps walking
+      const was = this.operators.filter((o) => o === a || o === b || o.postWalk).map((o) => ({ o, x: o.x, z: o.z, yaw: o.yaw }));
+      this.repositionOperators();
+      for (const w of was) {
+        const { o } = w;
+        // behind the others on the wall, and not through each other
+        o.postWalk = { fromX: w.x, fromZ: w.z, x: o.x, z: o.z, yaw: o.resting ? o.yaw : Math.PI, done: 0, lane: o === b ? 1.75 : 0.95 };
+        o.x = w.x;
+        o.z = w.z;
+        o.yaw = w.yaw;
+      }
+      if (this.phase === 'PREP') this.saveGame('auto');
+    }
+    this.showRadio(`${shortName(a.callsign)} สลับตำแหน่งกับ ${shortName(b.callsign)}`);
+    SoundEngine.playClick(880);
+    this.notifyUI(true);
+    return true;
+  }
+
+  /** soldiers on the way to a new post on the wall */
+  private updatePostWalks(dt: number) {
+    for (const op of this.operators) {
+      const w = op.postWalk;
+      if (!w || op.throwing) continue;
+      const len = Math.hypot(w.x - w.fromX, w.z - w.fromZ);
+      const ramp = Math.min(1.4, len / 2);
+      // slower while stepping back from the wall and up to it, which adds to the distance
+      const slow = Math.min(w.done, len - w.done) < ramp ? 0.55 : 1;
+      w.done = Math.min(len, w.done + POST_WALK_SPEED * slow * dt);
+      if (w.done < len) {
+        const k = w.done / len;
+        // step back from the wall, along behind it, and up to it again
+        const edge = Math.min(1, Math.min(w.done, len - w.done) / ramp);
+        const x = w.fromX + (w.x - w.fromX) * k;
+        const z = w.fromZ + (w.z - w.fromZ) * k + w.lane * edge * edge * (3 - 2 * edge);
+        op.yaw = turnToward(op.yaw, Math.atan2(x - op.x, z - op.z), OP_TURN_RATE * 2.5 * dt);
+        op.moveSpeed = Math.hypot(x - op.x, z - op.z) / dt;
+        op.x = x;
+        op.z = z;
+        continue;
+      }
+      op.x = w.x;
+      op.z = w.z;
+      op.moveSpeed = 0;
+      op.yaw = turnToward(op.yaw, w.yaw, OP_TURN_RATE * 2.5 * dt);
+      if (Math.abs(Math.sin((op.yaw - w.yaw) / 2)) < 0.02) op.postWalk = undefined;
+    }
   }
 
   public setOperatorPriority(opId: number, mode: TargetPriority) {
@@ -2224,6 +2382,11 @@ export class GameEngine {
     this.spawnEnemy(type, sp.x, sp.z);
     const e = this.enemies[this.enemies.length - 1];
     if (type === 'JUG') this.scaleOpJuggernaut(e);
+    if (type === 'ARMR' && (s.id === 'ward' || s.id === 'drums')) {
+      const g = sideOpGuard(this.wave);
+      e.hp = e.maxHp = Math.round(e.maxHp * g.hp);
+      e.armor = Math.round(e.armor * g.armor);
+    }
     if (type === 'RUN' && this.hasCondition('frenzy')) e.hp = e.maxHp = Math.max(1, Math.round(e.maxHp * CONDITION_RULES.FRENZY_HP));
     e.route = route;
     e.vx = 0;
@@ -2289,15 +2452,33 @@ export class GameEngine {
     const s = this.sideOp!;
     const L = s.arena;
     const a = pointAlong(L.route, s.progress + lead);
+    if (s.event && isAlley(s.id) && (s.event.stage === 'hold' || s.event.stage === 'work')) {
+      // a half circle in front of it, backs to it
+      const e = s.event;
+      const ang = Math.PI * ((idx + 0.5) / Math.max(1, count)) - Math.PI / 2 + e.yaw;
+      return clampToWalk(L.walk, e.stand.x + Math.sin(ang) * 1.9, e.stand.z + Math.cos(ang) * 1.9, 0.6);
+    }
     if (s.search?.stage === 'hold') {
       // round the front of the house, facing out
       const ang = Math.PI * (0.5 + (idx + 0.5) / Math.max(1, count));
+      const post = s.search.post;
+      if (post) return clampToWalk(L.walk, post.x + post.tx * (idx - (count - 1) / 2) * 2.2, post.z + post.tz * (idx - (count - 1) / 2) * 2.2, 0.6);
       return clampToWalk(L.walk, a.x + Math.cos(ang) * 1.9, a.z + Math.sin(ang) * 2.4 - 0.8, 0.6);
     }
-    if (isAlley(s.id)) {
+    if (s.search) {
       // staggered file down the alley: point man, then left/right pairs
       const row = Math.floor((idx + 1) / 2);
       const side = idx === 0 ? 0 : idx % 2 ? -1 : 1;
+      if (L.kind !== 'alley') {
+        // round the corners of a street the file follows the point man
+        const back = 1 + row * 2.1;
+        const b = pointAlong(L.route, s.progress - back);
+        const c = pointAlong(L.route, s.progress - back + 1);
+        const d = Math.hypot(c.x - b.x, c.z - b.z);
+        const [tx, tz] = d > 0.01 ? [(c.x - b.x) / d, (c.z - b.z) / d] : [0, -1];
+        const late = Math.max(0, back - s.progress);
+        return clampToWalk(L.walk, b.x - tx * late - tz * side * 1.4, b.z - tz * late + tx * side * 1.4, 0.6);
+      }
       return clampToWalk(L.walk, a.x + side * 1.15, a.z + 1.0 + row * 2.1, 0.6);
     }
     if (s.id === 'convoy') {
@@ -2315,8 +2496,9 @@ export class GameEngine {
     const s = this.sideOp!;
     const L = s.arena;
     const ops = this.operators;
-    const maxRoute =
-      this.mission0 === null
+    const maxRoute = eventHalts(s.event)
+      ? s.progress
+      : this.mission0 === null
         ? s.search
           ? s.search.stage === 'walk'
             ? s.search.spots[s.search.at]?.along ?? s.search.end
@@ -2327,7 +2509,8 @@ export class GameEngine {
         : this.mission0.stage === 'heli_extract'
         ? L.routeLen
         : s.progress;
-    if (L.routeLen > 0 && s.progress < maxRoute) {
+    const stop = s.event?.stage === 'wait' && L.routeLen > 0 ? Math.min(maxRoute, s.event.at) : maxRoute;
+    if (L.routeLen > 0 && s.progress < stop) {
       const anchor = pointAlong(L.route, s.progress);
       const guard = s.civ ?? anchor;
       let close = false;
@@ -2340,7 +2523,7 @@ export class GameEngine {
       // the team stops to fight when something is on top of them, except final dash to Bell Huey extract
       const isExtract = this.mission0?.stage === 'heli_extract';
       const escort = this.mission0 ? 1.75 : SIDE_OP_RULES.ESCORT_SPEED;
-      if (!close || isExtract) s.progress = Math.min(maxRoute, s.progress + (isExtract ? (this.mission0 ? 3.6 : 2.4) : s.civ ? escort : SIDE_OP_RULES.SWEEP_SPEED) * this.wading() * dt);
+      if (!close || isExtract) s.progress = Math.min(stop, s.progress + (isExtract ? (this.mission0 ? 3.6 : 2.4) : s.civ ? escort : SIDE_OP_RULES.SWEEP_SPEED) * this.wading() * dt);
     }
     if (s.civ) {
       // Mission 0: Dao runs a few metres ahead, Thana walks backwards behind her shooting what follows
@@ -2383,7 +2566,8 @@ export class GameEngine {
         slot = { x: patient.x + ((op.x - patient.x) / pd) * 0.9, z: patient.z + ((op.z - patient.z) / pd) * 0.9 };
       }
       // hands in the find: this one is out of the fight until it is done
-      const search = s.search?.stage === 'open' && s.search.opener === op.id ? s.search.spots[s.search.at] : null;
+      const search =
+        s.search?.opener === op.id ? s.search.spots[s.search.at] ?? null : s.event?.stage === 'work' && s.event.worker === op.id ? s.event : null;
       if (search && !patient) slot = search.stand;
       if (m0) {
         // the police never leave their cars (Tawan, round 5): they hold the roadblock from the moment Thana arrives
@@ -2625,7 +2809,7 @@ export class GameEngine {
   // ============================================================================
   /** game time (s) passed since the last simulation step: fast motion is drawn between the 30 Hz steps with it */
   public get stepLead() {
-    return this.pausedByModal || this.mission0?.pendingBeat || this.sideOp?.search?.stage === 'ask' ? 0 : Math.min(FIXED_DT, this.accumulator);
+    return this.pausedByModal || this.mission0?.pendingBeat || this.sideOp?.search?.stage === 'ask' || eventPauses(this.sideOp?.event) ? 0 : Math.min(FIXED_DT, this.accumulator);
   }
 
   public advanceFrame(realDt: number) {
@@ -2655,6 +2839,7 @@ export class GameEngine {
   private stepSimulation(dt: number) {
     if (this.mission0?.pendingBeat || this.mission0DrillHolds()) return;
     if (this.sideOp?.search?.stage === 'ask') return; // the player is making up their mind about a find
+    if (eventPauses(this.sideOp?.event)) return;
     if (this.hiveBoss?.activeSceneId) {
       this.hiveBoss.sceneTimer = Math.max(0, this.hiveBoss.sceneTimer - dt);
       if (this.hiveBoss.sceneTimer <= 0) this.hiveBoss.activeSceneId = null;
@@ -2683,11 +2868,13 @@ export class GameEngine {
     this.devTick(dt);
     if (this.phase === 'COMBAT') {
       // nobody new sets out while the team stands at a find waiting for the street to clear
-      if (this.sideOp?.search?.stage !== 'clear') this.spawnElapsed += dt;
+      if (this.sideOp?.search?.stage !== 'clear' && this.sideOp?.event?.stage !== 'clear') this.spawnElapsed += dt;
       while (this.spawnQueue.length > 0 && this.spawnQueue[0].delay <= this.spawnElapsed) {
         const next = this.spawnQueue.shift()!;
         if (this.sideOp) {
-          if (!this.spawnSideOpContact(next.type)) {
+          const ev = this.sideOp.event;
+          const full = !!ev && ev.stage !== 'wait' && this.enemies.length >= (EVENT_RULES.CROWD[this.sideOp.id] ?? Infinity);
+          if (full || !this.spawnSideOpContact(next.type)) {
             // back in line behind whatever is due before then
             const at = this.spawnElapsed + 0.5;
             const i = this.spawnQueue.findIndex((q) => q.delay > at);
@@ -2705,6 +2892,7 @@ export class GameEngine {
 
     // Operators
     this.updateFirstAid(dt);
+    this.updatePostWalks(dt);
     this.updateOperators(dt);
     this.updateTurrets(dt);
     this.updateMines();
@@ -2949,7 +3137,7 @@ export class GameEngine {
 
       if (op.fireCooldown > 0) op.fireCooldown -= dt;
       // escort: the half that is bounding forward runs with the muzzle down
-      if (this.sideOp && op.noFire) {
+      if ((this.sideOp && op.noFire) || op.postWalk) {
         op.currentTargetId = null;
         op.sustainFire = 0;
         continue;
@@ -3112,6 +3300,7 @@ export class GameEngine {
         }
       }
     }
+    if (so?.tired.includes(op.id)) t *= TIRED.RELOAD_MULT;
     op.reloading = t;
     op.reloadDuration = t;
     op.burstRemaining = stats.burst;
@@ -4196,7 +4385,8 @@ export class GameEngine {
         const patient = this.operators
           .filter(
             (o) =>
-              (o.hp ?? max) < MEDIC.BELOW_HP &&
+              // starting out tired is not a wound: the bag stays shut until something hits them
+              (o.hp ?? max) < (this.sideOp!.tired.includes(o.id) ? Math.min(MEDIC.BELOW_HP, TIRED.START_HP) : MEDIC.BELOW_HP) &&
               Math.hypot(o.x - op.x, o.z - op.z) <= MEDIC.RANGE &&
               !o.treating &&
               !this.operators.some((m) => m.treating?.patientId === o.id)
@@ -4610,7 +4800,7 @@ export class GameEngine {
       if (this.campaign.optional?.includes(mission)) {
         // the player's own choice, once the district has had what it asked for
         if (missionDue(this.campaign, this.wave)) return 'ทำภารกิจบังคับของเขตก่อน';
-        if (mission === 'home') {
+        if (mission === 'home' || mission === 'cache') {
           if (this.campaign.missions.length) return 'เปิดหลังทำภารกิจของเขตครบ';
         } else {
           if (this.wave <= this.campaign.firstWave) return 'เปิดหลังผ่านวันแรกของเขต';
@@ -4633,7 +4823,7 @@ export class GameEngine {
 
   /** campaign: the district mission played on this side-op ruleset, if it is still open */
   public campaignMissionFor(id: SideOpId): ZoneMission | null {
-    return [...(this.campaign?.missions ?? []), ...(this.campaign?.optional ?? [])].find((m) => MISSIONS[m].base === id) ?? null;
+    return [...(this.campaign?.missions ?? []), ...(this.campaign?.optional ?? [])].find((m) => missionInfo(m, this.campaign!.gun).base === id) ?? null;
   }
 
   /** endless: the next map of each op, rolled when the board first shows it */
@@ -4647,11 +4837,51 @@ export class GameEngine {
   /** what is different on this op tonight, for the board (null = nothing) */
   public sideOpConditions(id: SideOpId): MissionConditions | null {
     if (this.campaign) {
-      const m = [...this.campaign.missions, ...this.campaign.missionsDone, ...(this.campaign.missionsFailed ?? []), ...(this.campaign.optional ?? []), ...(this.campaign.optionalDone ?? [])].find((x) => MISSIONS[x].base === id);
+      const m = [...this.campaign.missions, ...this.campaign.missionsDone, ...(this.campaign.missionsFailed ?? []), ...(this.campaign.optional ?? []), ...(this.campaign.optionalDone ?? [])].find((x) => missionInfo(x, this.campaign!.gun).base === id);
       return (m && this.campaign.conditions?.[m]) ?? null;
     }
     if (!this.sideOpsRun) return null; // the first op of a run is played straight
     return rollConditions(id, (this.runSeed ^ Math.imul(this.wave * 8 + ALL_SIDE_OPS.indexOf(id), 0x85ebca6b)) >>> 0, [this.lastCondition]);
+  }
+
+  /** what an op started now meets on the way: the same after a reload, nothing on the first op of a run or campaign */
+  private sideOpEvent(id: SideOpId): EventId | null {
+    const c = this.campaign ? getCampaign() : null;
+    if (this.campaign) {
+      const m = this.campaignMissionFor(id);
+      // (the Hive's own mission has no chance in EVENT_RULES; every other compulsory one after the first district may)
+      if (!c || !m || !this.campaign.conditions?.[m] || this.campaign.optional?.includes(m)) return null;
+    } else if (!this.sideOpsRun) return null;
+    const heard = c ? (c.pimCalls ?? 0) : this.pimCalls;
+    // Endless tells no story, so nothing there has to be found out first
+    const ban: EventId[] = pimCall(heard, c ? c.intelFound : 99) < 0 ? ['radio'] : [];
+    return rollEvent(id, this.eventSeed(id), c ? (c.eventsSeen ?? []) : this.eventsSeen, ban);
+  }
+
+  private eventSeed(id: SideOpId) {
+    const at = this.wave * 8 + ALL_SIDE_OPS.indexOf(id);
+    return ((this.campaign ? this.campaign.mapSeed : this.runSeed) ^ Math.imul(at, 0x27d4eb2d)) >>> 0;
+  }
+
+  private setUpEvent(id: EventId, op: SideOpId, arena: ArenaLayout, search: SearchState | null): EventState {
+    const e = placeEvent(id, op, arena, this.eventSeed(op), search);
+    if (id === 'radio') e.call = this.campaign ? (getCampaign()?.pimCalls ?? 0) : this.pimCalls;
+    if (id === 'stray') {
+      // somebody else's rifleman, about as far along as the squad
+      const lv = Math.max(1, Math.round(this.operators.reduce((n, o) => n + o.level, 0) / this.operators.length));
+      const seed = 9000 + Math.floor(e.luck * 1e5);
+      const g = this.createOperator(9000, randomSoldierName(seed, [...this.operators, ...this.reserveOps].map((o) => o.callsign)), this.wave >= 9 ? 'H416' : 'M4', seed);
+      g.guest = true;
+      g.unitClass = 'RIFLEMAN';
+      g.level = lv;
+      g.hp = 20;
+      g.x = e.x;
+      g.z = e.z;
+      g.yaw = e.yaw;
+      g.noFire = true;
+      e.guest = g;
+    }
+    return e;
   }
 
   /** `extra` = the player takes the second condition too, for better rewards */
@@ -4663,21 +4893,24 @@ export class GameEngine {
     SoundEngine.init();
     SoundEngine.playWaveStart();
 
+    this.squadOrder = this.operators.map((o) => o.id);
+    const tired = team.filter((o) => isTired(o, this.operators.length)).map((o) => o.id);
     this.reserveOps = this.operators.filter((o) => !team.includes(o));
     this.operators = team;
     for (const op of team) {
-      op.hp = SIDE_OP_RULES.OP_HP;
+      op.hp = tired.includes(op.id) ? TIRED.START_HP : SIDE_OP_RULES.OP_HP;
       op.currentTargetId = null;
       op.secondWindUsed = false;
       op.treating = null;
       op.aidLeft = hasClassSkill(op, 'field_medic') ? MEDIC.CHARGES : 0;
       op.aidRest = 0;
     }
-    if (!team.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = team[0].id;
+    this.dropStaleSelection();
 
     const mission = this.campaignMissionFor(id);
     const cond = this.sideOpConditions(id);
-    const conditions: ConditionId[] = cond ? (extra || id === 'home' ? [cond.forced, cond.extra] : [cond.forced]) : [];
+    const met = this.sideOpEvent(id);
+    const conditions: ConditionId[] = cond ? (extra || isGunRun(id) ? [cond.forced, cond.extra] : [cond.forced]) : [];
     if (cond && this.campaign) noteCondition(cond.forced);
     if (!this.campaign) {
       this.lastCondition = cond?.forced ?? null;
@@ -4689,11 +4922,14 @@ export class GameEngine {
     this.lastSideOpResult = null;
     this.hpWaveBonus = sideOpHpBonus(id, this.wave);
     // the same map the mission board showed; endless rolls a new one for the next time
-    const arena = buildArena(SIDE_OP_ARENA[id], this.sideOpSeed(id));
+    const arena = opArena(id, this.sideOpSeed(id));
     // it looks like the district it lies in; endless is somewhere else every time
     const zone = this.campaign?.archetype;
     arena.theme = zone && zone !== 'lz' ? zone : MAP_THEMES[arena.seed % (MAP_THEMES.length - 1)];
-    const search = isAlley(id) ? placeFinds(arena, id === 'home') : null;
+    const search = placeFinds(arena, id);
+    const event = met ? this.setUpEvent(met, id, arena, search) : null;
+    this.avenueDrums = id === 'drums' ? this.drums : null;
+    if (id === 'drums') this.drums = yardDrums(arena);
     delete this.opSeeds[id];
     this.carNav = buildCarNav(arena);
     this.droneView = null;
@@ -4720,6 +4956,7 @@ export class GameEngine {
       boundTimer: SIDE_OP_RULES.BOUND_TIME,
       mission,
       hazardLeft: this.campaign?.hazard ? CAMPAIGN_RULES.HAZARD_SECONDS[id] ?? null : null,
+      tired,
       kitsLeft: Math.min(MEDKIT.PER_OP, this.medkits),
       stabilized: false,
       conditions,
@@ -4727,6 +4964,7 @@ export class GameEngine {
       hunterDue: conditions.includes('hunted'),
       earned: 0,
       search,
+      event,
     };
     this.repositionOperators();
     this.phase = 'COMBAT';
@@ -4745,7 +4983,7 @@ export class GameEngine {
     this.spawnElapsed = 0;
     const hz = this.sideOp.hazardLeft !== null && this.campaign?.hazard ? ` · ${HAZARDS[this.campaign.hazard].name}: EXFIL IN ${this.sideOp.hazardLeft}s` : '';
     this.showRadio(
-      mission ? `${MISSIONS[mission].name.toUpperCase()} // ${this.campaign!.name.toUpperCase()} — ${MISSIONS[mission].th}${hz}` : `SIDE OP // ${def.name.toUpperCase()} — ${def.objective}`
+      mission ? `${missionInfo(mission, this.campaign!.gun).name.toUpperCase()} // ${this.campaign!.name.toUpperCase()} — ${missionInfo(mission, this.campaign!.gun).th}${hz}` : `SIDE OP // ${def.name.toUpperCase()} — ${def.objective}`
     );
     this.notifyUI(true);
     return true;
@@ -4778,6 +5016,14 @@ export class GameEngine {
       this.showRadio(`${saver.callsign.split(' ')[0]}: GOT ${op.callsign.split(' ')[0]} STABILIZED — STILL WITH US!`);
       return;
     }
+    if (op.guest) {
+      this.operators = this.operators.filter((o) => o !== op);
+      this.thermalEvents.push({ type: 'corpse', x: op.x, y: 0.15, z: op.z, dirX: Math.sin(op.yaw), dirZ: Math.cos(op.yaw), operatorId: op.id, gib: tears });
+      if (this.sideOp.event) this.sideOp.event.note = { text: `${shortName(op.callsign)} ทหารหน่วยอื่นที่ช่วยเรา ไม่รอด`, bad: true };
+      this.showRadio(`MAN DOWN — ${op.callsign}, THE SOLDIER WE PICKED UP.`);
+      this.dropStaleSelection();
+      return;
+    }
     // KIA — permanent. The weapon (and everything mounted on it) is lost with them, unless it is a named one.
     this.operators = this.operators.filter((o) => o !== op);
     const saved = recoverGun(op.weapon, op.callsign);
@@ -4796,7 +5042,7 @@ export class GameEngine {
       { type: 'corpse', x: op.x, y: 0.15, z: op.z, dirX: dx / d, dirZ: dz / d, operatorId: op.id, gib: tears }
     );
     this.showRadio(`MAN DOWN — ${op.callsign} KIA. ${this.operators.length} REMAINING.`);
-    if (this.operators.length && !this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
+    this.dropStaleSelection();
   }
 
   // ------------------------------------------------------------------ Mission 0 (S5)
@@ -4810,7 +5056,6 @@ export class GameEngine {
     thana.psxModel = MISSION0_MODELS.thana;
     if (thana.weapon) thana.weapon.mk = 2;
     this.operators = [thana];
-    this.selectedOperatorId = thana.id;
 
     const arena = buildArena('mission0', 0);
     this.carNav = null; // Mission 0 has its own cars (chaseField)
@@ -4835,6 +5080,7 @@ export class GameEngine {
       boundTimer: SIDE_OP_RULES.BOUND_TIME,
       mission: null,
       hazardLeft: null,
+      tired: [],
       kitsLeft: 0,
       stabilized: false,
       conditions: [],
@@ -4842,6 +5088,7 @@ export class GameEngine {
       hunterDue: false,
       earned: 0,
       search: null,
+      event: null,
     };
     // Sgt. Sak and the cop already hold the roadblock: visible from the start, they open fire once Thana gets there
     const posts = mission0Posts();
@@ -5154,9 +5401,14 @@ export class GameEngine {
     if (q.stage === 'walk') {
       if (spot && s.progress >= spot.along - 0.05) this.searchStage('clear');
       else if (!spot && s.progress >= q.end - 0.1) {
+        if (q.gun === false) {
+          // walked past it: out with what there is
+          this.finishSideOp('withdraw');
+          return false;
+        }
         if (q.hold === null) return true;
         this.searchStage('hold');
-        this.showRadio('AT THE HOUSE — HOLD THE STREET WHILE IT IS SEARCHED!');
+        this.showRadio(s.id === 'riot' ? 'AT THE TRUCK — HOLD WHILE IT IS UNLOADED!' : s.id === 'ward' ? 'AT THE DOOR — HOLD IT!' : 'AT THE HOUSE — HOLD THE STREET WHILE IT IS SEARCHED!');
       }
     } else if (q.stage === 'clear') {
       if (q.timer < 0.7 || (near(R.CLEAR) && q.timer < R.CLEAR_WAIT)) return false;
@@ -5173,10 +5425,34 @@ export class GameEngine {
       q.work += dt;
       if (q.work >= FINDS[spot.kind].secs) this.openSpot(op, spot);
     } else if (q.stage === 'hold') {
-      q.hold = Math.max(0, q.hold! - dt);
+      if (spot && !this.operators.some((o) => o.id === q.opener)) {
+        // the one on the stairs is down: somebody else has to go
+        this.searchStage('clear');
+        return false;
+      }
+      const was = q.hold!;
+      q.hold = Math.max(0, was - dt);
+      if (s.id === 'riot') {
+        const crate = opHold('riot') / TRUCK_CRATES;
+        const n = TRUCK_CRATES - Math.ceil(q.hold / crate);
+        if (n < TRUCK_CRATES && n > TRUCK_CRATES - Math.ceil(was / crate)) this.unloadCrate(n);
+      }
       if (q.hold <= 0) return true;
     }
     return false;
+  }
+
+  /** another crate off the riot truck; the last one is the gun's */
+  private unloadCrate(n: number) {
+    const s = this.sideOp!;
+    const q = s.search!;
+    const mags = 4;
+    if (s.mags !== null) s.mags += mags;
+    else q.found.mags += mags;
+    q.found.salvage += 25 + this.wave * 3;
+    q.last = { seq: (q.last?.seq ?? 0) + 1, text: `ลังที่ ${n} จาก ${TRUCK_CRATES}: ${mags} แม็ก`, bad: false };
+    SoundEngine.playUpgrade();
+    this.notifyUI(true);
   }
 
   private searchStage(stage: SearchState['stage']) {
@@ -5192,14 +5468,18 @@ export class GameEngine {
   public chooseSearch(opId: number | null) {
     const q = this.sideOp?.search;
     if (!q || q.stage !== 'ask') return;
-    const op = opId === null ? null : this.operators.find((o) => o.id === opId);
+    const spot = q.spots[q.at];
+    // somebody has to: whoever is in the best shape
+    const best = FINDS[spot.kind].must ? [...this.operators].sort((a, b) => (b.hp ?? 0) - (a.hp ?? 0))[0] : null;
+    const op = (opId === null ? null : this.operators.find((o) => o.id === opId)) ?? best;
     if (!op) {
       q.spots[q.at].state = 'skipped';
       q.at++;
       this.searchStage('walk');
       return;
     }
-    this.searchStage('open');
+    this.searchStage(spot.kind === 'stairs' ? 'hold' : 'open');
+    if (spot.kind === 'stairs') this.showRadio('ONE MAN UP TO THE ROOF — HOLD THE ENTRANCE!');
     q.opener = op.id;
     op.treating = null;
     this.notifyUI(true);
@@ -5209,6 +5489,8 @@ export class GameEngine {
     const s = this.sideOp!;
     const q = s.search!;
     const r = openFind(spot.kind, this.wave, q.noise);
+    if (spot.gun) Object.assign(r, nothingFound());
+    else if (spot.note === 'medical') Object.assign(r, nothingFound(), { medkits: 1 });
     spot.state = 'done';
     q.noise += FINDS[spot.kind].noise;
     for (const k of ['salvage', 'parts', 'mags', 'medkits'] as const) q.found[k] += r[k];
@@ -5223,7 +5505,7 @@ export class GameEngine {
       s.haul.push({ attachmentId: att.id, tier: att.tier });
       this.lootFeed = [{ id: ++this.lootSeq, attachmentId: att.id, tier: att.tier, source: FINDS[spot.kind].th, at: performance.now() }, ...this.lootFeed].slice(0, 5);
     }
-    const got = [att?.name, foundText(r)].filter(Boolean).join(', ') || 'ไม่มีอะไรเหลือแล้ว';
+    const got = [spot.gun && 'เจอปืนแล้ว', att?.name, foundText(r)].filter(Boolean).join(', ') || 'ไม่มีอะไรเหลือแล้ว';
     let bad = '';
     if (r.trouble === 'bite') {
       // it was in there all along
@@ -5245,7 +5527,220 @@ export class GameEngine {
     q.last = { seq: (q.last?.seq ?? 0) + 1, text: bad ? `${got} · ${bad}` : got, bad: !!bad };
     if (r.trouble === 'none') SoundEngine.playUpgrade();
     q.at++;
+    if (spot.gun) {
+      // that is what they came for: out by the shortest way
+      q.gun = true;
+      for (const p of q.spots.slice(q.at)) p.state = 'skipped';
+      q.at = q.spots.length;
+      q.end = Math.min(q.end, s.progress + 20);
+      this.showRadio('GOT IT — MOVE OUT!');
+    }
     this.searchStage('walk');
+  }
+
+  private eventStage(stage: EventState['stage'], secs = 0) {
+    const e = this.sideOp!.event!;
+    e.stage = stage;
+    e.timer = 0;
+    e.left = e.total = secs;
+    e.worker = null;
+    this.notifyUI(true);
+  }
+
+  /** the thing on the way: halt, wait for quiet, ask, and play out the answer. True = the team is busy with it */
+  private updateEvent(dt: number): boolean {
+    const s = this.sideOp!;
+    const e = s.event!;
+    const R = EVENT_RULES;
+    e.timer += dt;
+    if (e.stage === 'wait') {
+      if (s.search && s.search.stage !== 'walk') return false;
+      if (s.arena.routeLen > 0 ? s.progress < e.at - 0.05 : s.elapsed < e.at) return false;
+      this.eventStage('clear');
+    } else if (e.stage === 'clear') {
+      const near = this.enemies.some((q) => this.nearestTeamDist(q.x, q.z) < R.CLEAR);
+      if (e.timer < 0.7 || (near && e.timer < R.CLEAR_WAIT)) return true;
+      this.eventStage('ask');
+      if (this.autoEvent) this.chooseEvent(this.autoEvent(e));
+    } else if (e.stage === 'work') {
+      // the healthiest one does it; if they go down, the next
+      let op = this.operators.find((o) => o.id === e.worker);
+      if (!op) {
+        op = [...this.operators].sort((a, b) => (b.hp ?? 0) - (a.hp ?? 0))[0];
+        e.worker = op.id;
+        op.treating = null;
+        e.timer = 0;
+      }
+      if (Math.hypot(op.x - e.stand.x, op.z - e.stand.z) > 1.2 && e.timer < 8) return true;
+      e.left -= dt;
+      if (e.left <= 0) this.eventWorked();
+    } else if (e.stage === 'hold') {
+      e.left -= dt;
+      if (e.left <= 0) this.eventHeld();
+    } else if (e.follow && !e.follow.gone) this.updateFollower(dt);
+    return eventHalts(e);
+  }
+
+  /** the player's answer */
+  public chooseEvent(go: boolean) {
+    const s = this.sideOp;
+    const e = s?.event;
+    if (!s || !e || e.stage !== 'ask') return;
+    const R = EVENT_RULES;
+    if (go && e.id === 'stray' && s.kitsLeft <= 0) go = false;
+    if (!go) {
+      this.eventStage('passed');
+      return;
+    }
+    if (e.id === 'knock' || e.id === 'radio') {
+      const secs = e.id === 'knock' ? R.KNOCK_HOLD : R.RADIO_HOLD;
+      this.eventStage('hold', secs);
+      // somebody always comes to look, even when the op has nobody left to send
+      const due = this.spawnQueue.filter((q) => q.delay < this.spawnElapsed + secs).length;
+      const more = Math.max(0, holdPack(this.wave) - due);
+      this.callPack(more, (secs * 0.6) / Math.max(1, more));
+      return;
+    }
+    if (e.id === 'bitten') {
+      e.follow = { x: e.x, z: e.z, yaw: e.yaw, speed: 0, stride: 0, gone: false };
+      this.eventStage('done', R.BITTEN_WALK);
+      return;
+    }
+    if (e.id === 'stray') {
+      s.kitsLeft--;
+      this.medkits--;
+    }
+    this.eventStage('work', e.id === 'ambulance' ? R.AMBULANCE_WORK : e.id === 'stray' ? R.STRAY_WORK : R.ARMOURY_WORK);
+  }
+
+  /** Dr. Pim has said what she had to say */
+  public closeEventTalk() {
+    if (this.sideOp?.event?.stage === 'tell') this.eventStage('done');
+  }
+
+  /** `n` more infected on their way, `gap` seconds apart; `instead` = whoever was coming next hangs back meanwhile */
+  private callPack(n: number, gap: number, instead = false) {
+    if (instead) for (const q of this.spawnQueue) q.delay += n * gap;
+    for (let i = 0; i < n; i++) this.spawnQueue.push({ type: packType(this.wave, Math.random()), delay: this.spawnElapsed + 0.8 + i * gap });
+    this.spawnQueue.sort((a, b) => a.delay - b.delay);
+  }
+
+  /** the hands-on ones are finished */
+  private eventWorked() {
+    const s = this.sideOp!;
+    const e = s.event!;
+    const R = EVENT_RULES;
+    if (e.id === 'ambulance') {
+      const n = Math.max(0, Math.min(R.AMBULANCE_KITS, MEDKIT.CAP - this.medkits));
+      this.medkits += n;
+      s.kitsLeft += n;
+      this.callPack(alarmPack(this.wave), 0.8, true);
+      e.note = { text: n ? `ได้ชุดปฐมพยาบาล ${n} ชุดจากรถพยาบาล` : 'ชุดปฐมพยาบาลเต็มคลังอยู่แล้ว', bad: false };
+      this.showRadio('CAR ALARM — PACK INBOUND!');
+    } else if (e.id === 'armoury') {
+      const mags = armouryMags(this.wave);
+      if (s.mags !== null) s.mags += mags;
+      else this.ammoStock = Math.min(this.ammoCap(), this.ammoStock + mags);
+      this.grenades.frag += R.ARMOURY_FRAGS;
+      const n = armouryRiots(this.wave);
+      for (let i = 0; i < n; i++) {
+        // out of the back door, round both sides of the box
+        const side = i % 2 ? -1 : 1;
+        const c = this.carNav?.grid.nearestOpen(e.x + Math.cos(e.yaw) * side * (2 + i * 0.5), e.z - Math.sin(e.yaw) * side * (2 + i * 0.5)) ?? -1;
+        this.spawnEnemy('RIOT', c < 0 ? e.x : this.carNav!.grid.cellX(c), c < 0 ? e.z : this.carNav!.grid.cellZ(c));
+        const q = this.enemies[this.enemies.length - 1];
+        q.hp = q.maxHp = Math.round(q.maxHp * R.RIOT_HP);
+        q.route = [];
+        q.vx = q.vz = 0;
+      }
+      e.note = { text: `ได้ ${mags} แม็ก และระเบิด ${R.ARMOURY_FRAGS} ลูกจากป้อมตำรวจ`, bad: false };
+      this.showRadio('RIOT OFFICERS INSIDE — THEY ARE UP!');
+    } else if (e.id === 'stray' && e.guest) {
+      const g = e.guest;
+      g.hp = R.STRAY_HP;
+      g.noFire = false;
+      const st = computeEffectiveWeaponStats(g.weapon!, g, this.doctrines, false);
+      g.ammo = st.mag;
+      g.burstRemaining = st.burst;
+      e.guest = null;
+      this.operators = [...this.operators, g];
+      e.note = { text: `${shortName(g.callsign)} จากหน่วยอื่นช่วยยิงจนจบ แล้วกลับหน่วยของเขา`, bad: false };
+      this.showRadio(`${shortName(g.callsign)} IS BACK ON HIS FEET — FIGHTING WITH US.`);
+    }
+    SoundEngine.playUpgrade();
+    this.eventStage('done');
+  }
+
+  /** the spot was held long enough */
+  private eventHeld() {
+    const e = this.sideOp!.event!;
+    if (e.id === 'radio') {
+      e.note = { text: 'รับสัญญาณของหมอพิมได้', bad: false };
+      this.eventStage('tell');
+      if (this.autoEvent) this.closeEventTalk();
+      return;
+    }
+    const soldier = e.luck < EVENT_RULES.KNOCK_SOLDIER && this.operators.filter((o) => !o.guest).length + this.reserveOps.length < this.squadCap();
+    if (soldier) e.loot.soldier = true;
+    else e.loot.salvage += knockSalvage(this.wave);
+    e.note = { text: soldier ? 'คนที่ติดอยู่ในตึกเป็นทหาร เขาขอเข้าหน่วยเรา' : `คนในตึกออกมาได้ และยกของที่ซ่อนไว้ให้ +${knockSalvage(this.wave)} Salvage`, bad: false };
+    e.follow = { x: e.stand.x, z: e.stand.z, yaw: e.yaw, speed: 0, stride: 0, gone: false };
+    SoundEngine.playUpgrade();
+    this.eventStage('done');
+  }
+
+  /** somebody walks along behind the team; with the bitten man it is a question of time */
+  private updateFollower(dt: number) {
+    const s = this.sideOp!;
+    const e = s.event!;
+    const f = e.follow!;
+    const team = this.operators.filter((o) => !o.guest);
+    const a = s.arena.routeLen > 0 ? pointAlong(s.arena.route, Math.max(0, s.progress - (s.civ ? 1.6 : 0))) : s.arena.route[0];
+    const goal = isAlley(s.id) ? clampToWalk(s.arena.walk, a.x + 0.7, a.z + 2.2, 0.5) : { x: a.x + (s.civ ? 0.9 : 0), z: a.z };
+    const dx = goal.x - f.x;
+    const dz = goal.z - f.z;
+    const d = Math.hypot(dx, dz);
+    f.speed += ((d < 0.15 ? 0 : Math.min(2.3, d * 2)) - f.speed) * (1 - Math.exp(-6 * dt));
+    const step = Math.min(d, f.speed * dt);
+    if (step > 0 && d > 0) {
+      f.x += (dx / d) * step;
+      f.z += (dz / d) * step;
+      f.stride += step * 3.4;
+      if (f.speed > 0.25) f.yaw = turnToward(f.yaw, Math.atan2(dx, dz), 3.2 * dt);
+    }
+    if (e.id !== 'bitten' || e.left <= 0) return;
+    e.left -= dt;
+    if (e.left > 0) return;
+    this.settleBitten();
+    if (!e.loot.intel && !e.loot.salvage) {
+      // he turns where he stands, right among them
+      f.gone = true;
+      this.spawnEnemy(this.wave >= 4 ? 'RUN' : 'SHAM', f.x, f.z);
+      const q = this.enemies[this.enemies.length - 1];
+      q.route = [];
+      q.vx = q.vz = 0;
+      const near = [...team].sort((m, n) => Math.hypot(m.x - f.x, m.z - f.z) - Math.hypot(n.x - f.x, n.z - f.z))[0];
+      if (near) {
+        this.hurtOperator(near, Math.min(EVENT_RULES.BITTEN_HIT, Math.max(0, (near.hp ?? 100) - 1)), f);
+        e.note = { text: `พลเรือนที่ถูกกัดกลายร่างกลางทีม ${shortName(near.callsign)}โดนก่อนใคร`, bad: true };
+      }
+      this.agcWhiteoutPulse = 0.25;
+      this.showRadio('HE TURNED — INSIDE THE TEAM!');
+    } else SoundEngine.playUpgrade();
+    this.notifyUI(true);
+  }
+
+  /** whether the bitten man got to tell what he saw */
+  private settleBitten() {
+    const e = this.sideOp!.event!;
+    if (e.luck >= EVENT_RULES.BITTEN_HOLDS) return;
+    if (this.campaign) {
+      e.loot.intel = true;
+      e.note = { text: 'เขาชี้ทางที่พวกมันใช้ให้เราก่อนหมดแรง', bad: false };
+    } else {
+      e.loot.salvage += tipSalvage(this.wave);
+      e.note = { text: `เขาบอกที่ซ่อนของให้ก่อนหมดแรง +${tipSalvage(this.wave)} Salvage`, bad: false };
+    }
   }
 
   private updateSideOp(dt: number) {
@@ -5255,15 +5750,16 @@ export class GameEngine {
       return;
     }
     s.elapsed += dt;
-    if (this.operators.length === 0) return this.finishSideOp('wiped');
+    if (!this.operators.some((o) => !o.guest)) return this.finishSideOp('wiped');
     if (s.convoyHp !== null && s.convoyHp <= 0) return this.finishSideOp('failed');
-    if (s.hazardLeft !== null) {
+    if (s.hazardLeft !== null && !eventHalts(s.event)) {
       // flood / fire: out by the time it closes in, or the team is forced out and the haul is lost
       s.hazardLeft = Math.max(0, s.hazardLeft - dt);
       if (s.hazardLeft <= 0) return this.finishSideOp('failed');
     }
     if (s.hunterDue && s.elapsed >= CONDITION_RULES.HUNTER_AFTER) s.hunterDue = !this.spawnHunter();
     this.moveSideOpTeam(dt);
+    if (s.event && this.updateEvent(dt)) return;
     if (s.civ) {
       // escort ends at the pickup point, whatever is still chasing
       const ex = s.arena.extraction;
@@ -5285,6 +5781,11 @@ export class GameEngine {
   private finishSideOp(outcome: SideOpResult['outcome']) {
     const s = this.sideOp!;
     const def = SIDE_OPS[s.id];
+    const met = s.event && s.event.stage !== 'wait' && s.event.stage !== 'clear' && s.event.stage !== 'ask' ? s.event : null;
+    const guest = this.operators.some((o) => o.guest);
+    this.operators = this.operators.filter((o) => !o.guest);
+    // (the wounded soldier who joined on the way is not one of ours: never tired)
+    const went = new Set(this.operators.map((o) => o.id));
     let gained: { attachmentId: string; tier: AttachmentTier }[] = [];
     let salvage = 0;
     let vaultWeapon: SideOpResult['vaultWeapon'] = null;
@@ -5325,6 +5826,13 @@ export class GameEngine {
       this.ammoStock = Math.min(this.ammoCap(), this.ammoStock + kept.mags);
       this.medkits = Math.min(MEDKIT.CAP, this.medkits + kept.medkits);
     }
+    // what came of the event: whoever it was gets back with the team, or not at all
+    const home = outcome === 'success' || outcome === 'withdraw';
+    if (met && home) {
+      if (met.id === 'bitten' && met.follow && met.left > 0) this.settleBitten(); // back before it was decided
+      salvage += met.loot.salvage;
+      if (met.loot.intel && this.campaign) this.campaign.countMult *= EVENT_RULES.INTEL_COUNT;
+    }
     for (const g of gained) this.inventoryAttachments.push(this.createAttachment(g.attachmentId));
     this.scrap += salvage;
 
@@ -5349,6 +5857,19 @@ export class GameEngine {
         } else {
           rewards.push(MISSION_FAIL.home);
           recordMissionFailed(op.zoneId, 'home');
+        }
+      } else if (s.mission === 'cache' && op.gun) {
+        if (outcome === 'success') {
+          this.gainGun(this.createWeapon(op.gun, 1), GUN_MISSIONS[op.gun].place);
+          rewards.push(`ได้ ${WEAPON_BY_ID[op.gun].name}`);
+          const promo = recordMission(op.zoneId, 'cache', bonus);
+          rewards.push(`+${missionXp('cache', bonus)} XP ยศผู้บัญชาการ`);
+          if (promo.length) campaignNote = promo[0];
+          noteGunMission(op.gun);
+        } else {
+          if (s.search?.gun === false && outcome === 'withdraw') rewards.push('ออกมาโดยไม่ได้ปืน');
+          rewards.push(MISSION_FAIL.cache);
+          recordMissionFailed(op.zoneId, 'cache');
         }
       }
     } else if (this.campaign && s.mission && outcome === 'success') {
@@ -5416,7 +5937,12 @@ export class GameEngine {
         op.burstRemaining = st.burst;
       }
     }
-    this.operators = [...this.operators, ...this.reserveOps].sort((a, b) => a.id - b.id);
+    // (a rescued recruit already stands with the team here, but was not on the op)
+    const everyone = [...this.operators, ...this.reserveOps];
+    const tired = settleTired(everyone.filter((o) => went.has(o.id)), everyone.filter((o) => !went.has(o.id))).map((o) => o.callsign);
+    // back to their own posts; someone rescued on the op was not there before and takes the last one
+    const post = (o: OperatorEntity) => (this.squadOrder.includes(o.id) ? this.squadOrder.indexOf(o.id) : this.squadOrder.length);
+    this.operators = everyone.sort((a, b) => post(a) - post(b));
     this.reserveOps = [];
     // never leave the FOB empty: a wiped full squad gets one green replacement
     if (this.operators.length === 0) {
@@ -5424,7 +5950,8 @@ export class GameEngine {
       this.addSoldier(id, 'G19', id * 7);
       this.showRadio('REPLACEMENT RECRUIT ASSIGNED TO THE FOB.');
     }
-    if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
+    this.dropStaleSelection();
+    const event = met ? this.eventResult(met, home, guest) : null;
 
     this.lastSideOpResult = {
       id: s.id,
@@ -5435,10 +5962,14 @@ export class GameEngine {
       kia: [...s.kia],
       wounded,
       treated,
+      tired,
       rewards,
+      event,
       conditions: { ids: [...s.conditions], pct: Math.round(bonus * 100), salvage: bonusSalvage, xp: s.mission && bonus ? missionXp(s.mission, bonus) - missionXp(s.mission) : 0 },
     };
     this.sideOp = null;
+    if (this.avenueDrums) this.drums = this.avenueDrums;
+    this.avenueDrums = null;
     this.hpWaveBonus = 0;
     this.enemies = [];
     this.projectiles = [];
@@ -5451,7 +5982,7 @@ export class GameEngine {
     this.phase = 'PREP';
     this.repositionOperators();
     // what the optional ones bring is what was in the alley
-    if (outcome === 'success' && s.id !== 'scavenge' && s.id !== 'home') this.openMissionReward(s.id, s.conditions.length > 1);
+    if (outcome === 'success' && !isOptionalOp(s.id)) this.openMissionReward(s.id, s.conditions.length > 1);
     if (outcome === 'success' || gained.length) SoundEngine.playUpgrade(true);
     this.showRadio(
       outcome === 'success'
@@ -5467,6 +5998,34 @@ export class GameEngine {
     if (campaignNote) this.showRadio(`${this.radioMessage} · ${campaignNote}`);
     this.saveGame('auto'); // KIA and loot are final
     this.notifyUI(true);
+  }
+
+  /** the event's line on the result screen; it is ticked off here, so quitting halfway does not bring another one */
+  private eventResult(e: EventState, home: boolean, guest: boolean): NonNullable<SideOpResult['event']> {
+    const heard = e.id === 'radio' && e.stage !== 'passed' && !!e.note;
+    if (this.campaign) noteEvent(e.id, heard);
+    else {
+      this.eventsSeen = noteSeen(this.eventsSeen, e.id);
+      if (heard) this.pimCalls++;
+    }
+    let text = e.note?.text ?? 'ภารกิจจบก่อนจะได้ช่วยอะไร';
+    let bad = !!e.note?.bad;
+    let quote: EventLine | null = null;
+    if (e.stage === 'passed') {
+      text = 'เดินผ่านไป';
+      const sak = this.operators.some((o) => o.callsign === SAK_CALLSIGN);
+      quote = sak ? (PASSED_SAK[e.id] ?? null) : null;
+    } else if (!home && (e.loot.salvage || e.loot.soldier || e.loot.intel || guest)) {
+      text = 'ทีมไม่ได้กลับมา เขาก็เช่นกัน';
+      bad = true;
+    } else if (e.loot.soldier) {
+      const before = new Set(this.operators.map((o) => o.id));
+      this.addCampaignRecruit();
+      const recruit = this.operators.find((o) => !before.has(o.id));
+      text = recruit ? `คนที่ติดอยู่ในตึกเข้าหน่วยเรา: ${shortName(recruit.callsign)}` : 'ทีมเต็มแล้ว ได้ +200 Salvage แทน';
+    } else if (e.loot.intel) text = `${text} ศัตรูทุกวันที่เหลือในเขตนี้ลดลง ${Math.round((1 - EVENT_RULES.INTEL_COUNT) * 100)}%`;
+    else if (e.id === 'bitten' && !e.note) text = 'เขาหมดแรงก่อนจะบอกอะไร';
+    return { id: e.id, text, bad, quote };
   }
 
   /** the mission is won: one attachment for a gun the squad has, supplies, or its people */
@@ -5558,6 +6117,7 @@ export class GameEngine {
       convoyMaxHp: SIDE_OP_RULES.CONVOY_HP,
       haul: [...s.haul],
       team: this.operators.map((o) => ({ id: o.id, callsign: o.callsign, hp: Math.round(o.hp ?? 100) })),
+      tired: [...s.tired],
       kia: [...s.kia],
       // the alley queue is longer than anybody takes: only those on the street count there
       hostiles: s.search ? this.enemies.length : this.enemies.length + this.spawnQueue.length,
@@ -5568,6 +6128,7 @@ export class GameEngine {
       conditions: [...s.conditions],
       mags: s.mags === null ? null : Math.floor(s.mags),
       search: s.search && { ...s.search, spots: s.search.spots.map((p) => ({ ...p })), found: { ...s.search.found } },
+      event: s.event && { ...s.event },
     };
   }
 
@@ -5702,6 +6263,8 @@ export class GameEngine {
       runSeed: this.runSeed,
       sideOpsRun: this.sideOpsRun,
       lastCondition: this.lastCondition,
+      eventsSeen: [...this.eventsSeen],
+      pimCalls: this.pimCalls,
     };
   }
 
@@ -5736,7 +6299,7 @@ export class GameEngine {
     this.operators = data.operators.map((o) => ({ ...o }));
     fixSquadNames(this); // endless saves are not converted anywhere else
     for (const op of this.operators) op.pendingPromotion = !!this.nextPick(op);
-    this.selectedOperatorId = data.selectedOperatorId;
+    this.selectedOperatorId = NOBODY; // a loaded squad starts with nobody picked
     this.inventoryWeapons = data.inventoryWeapons;
     this.inventoryAttachments = data.inventoryAttachments;
     this.uidCounter = Math.max(this.uidCounter, data.uidCounter);
@@ -5763,6 +6326,8 @@ export class GameEngine {
     this.runSeed = data.runSeed ?? data.savedAt >>> 0;
     this.sideOpsRun = data.sideOpsRun ?? (data.wave > 2 ? 1 : 0);
     this.lastCondition = data.lastCondition ?? null;
+    this.eventsSeen = [...(data.eventsSeen ?? [])];
+    this.pimCalls = data.pimCalls ?? 0;
     this.fieldIdCounter = 1 + Math.max(0, ...this.turrets.map((t) => t.id), ...this.mines.map((m) => m.id));
     // refill magazines with the (possibly upgraded) weapon stats
     for (const op of this.operators) {
@@ -5792,7 +6357,7 @@ export class GameEngine {
       this.operators[1].callsign = SAK_CALLSIGN;
     }
     if (!this.operators.length) this.addCampaignRecruit(); // the whole squad fell: one green replacement
-    if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
+    this.dropStaleSelection();
     this.wave = op.firstWave;
     this.phase = 'PREP';
     this.baseHp = this.baseMaxHp;
@@ -5839,7 +6404,7 @@ export class GameEngine {
     this.applySaveData(withoutFallen(data, kia));
     this.campaign = { ...a.op, missions: [...a.op.missions], missionsDone: [...a.op.missionsDone], kia: [...kia] };
     if (!this.operators.length) this.addCampaignRecruit();
-    if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
+    this.dropStaleSelection();
     this.repositionOperators();
     this.resetDrums();
     this.showRadio(`OPERATION RECLAIM // ${a.op.name.toUpperCase()} RESUMED — DAY ${this.dayLabel()} READY`);
@@ -5866,14 +6431,20 @@ export class GameEngine {
     return out;
   }
 
+  /** an id nobody in the squad has, nor anyone who fell in this op (those ids are struck off the roster) */
+  private freeSoldierId() {
+    const used = new Set([...[...this.operators, ...this.reserveOps].map((o) => o.id), ...(this.campaign?.kia ?? [])]);
+    let id = 0;
+    while (used.has(id)) id++;
+    return id;
+  }
+
   private addCampaignRecruit(): string {
     if (this.operators.length + this.reserveOps.length >= this.squadCap()) {
       this.scrap += 200;
       return 'SQUAD FULL: +200 SALVAGE';
     }
-    const used = new Set([...this.operators, ...this.reserveOps].map((o) => o.id));
-    let id = 0;
-    while (used.has(id)) id++;
+    const id = this.freeSoldierId();
     const recruit = this.addSoldier(id, 'G19', 101 + id * 137);
     this.repositionOperators();
     return `${shortName(recruit.callsign)} JOINED THE SQUAD`;
@@ -5904,7 +6475,7 @@ export class GameEngine {
   // XCOM PROGRESSION (§B2 & §B3)
   // ============================================================================
   private grantOperatorXp(op: OperatorEntity, amount: number) {
-    if (op.level >= RANKS.length) return;
+    if (op.level >= RANKS.length || op.guest) return;
     op.xp += Math.round(amount * (1 + metaXpPct() / 100));
     let next = getNextRankDef(op.level);
     while (next && op.xp >= next.xpCumulative) {
@@ -6050,9 +6621,8 @@ export class GameEngine {
     if (this.scrap < cost) return;
     this.scrap -= cost;
 
-    const idx = this.operators.length;
-    const op = this.addSoldier(idx, 'G19', 101 + idx * 137);
-    this.selectedOperatorId = op.id;
+    const id = this.freeSoldierId();
+    const op = this.addSoldier(id, 'G19', 101 + id * 137);
     this.repositionOperators();
     SoundEngine.playClick(950);
     this.showRadio(`${shortName(op.callsign)} DEPLOYED TO BARRICADE.`);
@@ -6386,10 +6956,6 @@ export class GameEngine {
   private openBossAirdrop(isMajorBoss: boolean) {
     const choices: AirdropChoice[] = [];
     const usedIds = new Set<string>();
-    // the campaign: the district's own named gun lies with its boss, and is the only gun on offer
-    const city = this.campaign && getCity();
-    const own = city ? districtGun(city, this.campaign!.zoneId) : null;
-    const prize = !this.campaign ? null : own && own !== SAK_GUN && this.gunFree(own) ? own : this.campaign.tier >= 3 && this.campaign.kind === 'capture' && this.gunFree('SPEAR') ? 'SPEAR' : null;
 
     const pickCategory = (): 'PROTOTYPE_GEAR' | 'DOCTRINE' | 'ATTACHMENT' => {
       const canDoctrine = this.doctrines.length < CAPS.MAX_DOCTRINES && DOCTRINES.some((d) => !this.doctrines.includes(d.id));
@@ -6405,21 +6971,6 @@ export class GameEngine {
 
     for (let i = 0; i < 3; i++) {
       // Ensure variety across the 3 cards while honoring weights
-      if (i === 0 && prize) {
-        const w = WEAPON_BY_ID[prize];
-        choices.push({
-          id: `drop_w_${w.id}`,
-          category: 'PROTOTYPE_GEAR',
-          tag: 'NAMED GUN',
-          title: w.name,
-          subtitle: `${w.caliber} · DMG ${w.dmg} · PEN ${w.pen}`,
-          desc: `${GUN_LORE[w.id].story} มีกระบอกเดียวในแคมเปญ`,
-          svgKey: `weapon:${w.id}`,
-          weaponId: w.id,
-          weaponMk: 1,
-        });
-        continue;
-      }
       let cat = pickCategory();
       if (i === 1 && !choices.some((c) => c.category === 'DOCTRINE') && this.doctrines.length < CAPS.MAX_DOCTRINES) {
         cat = 'DOCTRINE';
@@ -6630,7 +7181,7 @@ export class GameEngine {
             missionsDone: [...this.campaign.missionsDone],
             missionsFailed: [...(this.campaign.missionsFailed ?? [])],
             missionDue: this.campaignMissionDue(),
-            optionalOpen: (this.campaign.optional ?? []).filter((m) => !this.sideOpBlock(MISSIONS[m].base)),
+            optionalOpen: (this.campaign.optional ?? []).filter((m) => !this.sideOpBlock(missionInfo(m, this.campaign!.gun).base)),
             nextMissionWave: nextMissionWave(this.campaign),
             waveIndex: Math.min(this.campaign.finalWave, this.wave) - this.campaign.firstWave + 1,
             waveCount: this.campaign.finalWave - this.campaign.firstWave + 1,
