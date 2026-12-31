@@ -123,6 +123,24 @@ const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
   g.withdrawSideOp();
   ok('down to 5 after the op: nobody is tired', tiredIds(g) === '');
 }
+// ---- somebody borrowed on the way (mid-mission events), a team that traded places, nobody picked
+{
+  const e = unit(6);
+  e.swapPosts(1, 6);
+  start(e, [6, 2, 3]);
+  const g = e.createOperator(9000, 'GUEST', 'M4', 3);
+  g.guest = true;
+  e.operators.push(g);
+  e.withdrawSideOp();
+  ok('the borrowed soldier leaves and is not among the tired', !e.operators.some((o: any) => o.guest) && e.lastSideOpResult.tired.length === 3 && !e.lastSideOpResult.tired.includes('GUEST'));
+  ok('only the team is tired, and the wall order is kept', e.operators.map((o: any) => o.id).join() === '6,2,3,4,5,1' && tiredIds(e) === '6,2,3');
+  ok('the game picked nobody', e.selectedOperatorId === -1);
+  const f = unit(5);
+  start(f, [1, 2]);
+  f.operators.push(Object.assign(f.createOperator(9000, 'GUEST', 'M4', 3), { guest: true }));
+  f.withdrawSideOp();
+  ok('and does not make a unit of 5 count as 6', tiredIds(f) === '');
+}
 // ---- saves
 {
   const e = unit(6);
