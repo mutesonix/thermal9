@@ -212,6 +212,10 @@ export const FIXED_DT = 1 / 30;
 
 /** how fast a soldier can swing his body/rifle (rad/s): ~150°/s, a brisk but human turn */
 const OP_TURN_RATE = 2.6;
+/** soldiers trading posts on the wall: metres per second */
+const POST_WALK_SPEED = 3.4;
+/** selectedOperatorId when no soldier is picked */
+export const NOBODY = -1;
 
 /** RUN-style movers (round 19: brood spawn and riot runners too) */
 function isRunnerType(t: EnemyTypeId) {
@@ -432,7 +436,10 @@ export class GameEngine {
 
   public doctrines: DoctrineId[] = [];
   public operators: OperatorEntity[] = [];
-  public selectedOperatorId = 0;
+  /** the soldier the player picked; NOBODY until they pick one, and again when they let go */
+  public selectedOperatorId = NOBODY;
+  /** wall order while part of the squad is on a side op (the team may trade places out there) */
+  private squadOrder: number[] = [];
 
   public inventoryWeapons: WeaponInstance[] = [];
   public inventoryAttachments: { uid: string; baseId: string }[] = [];
@@ -841,7 +848,8 @@ export class GameEngine {
     this.fires = [];
     this.cooldowns.uav = 0;
     this.lastRunIntel = 0;
-    this.selectedOperatorId = 0;
+    this.selectedOperatorId = NOBODY;
+    this.squadOrder = [];
     this.repositionOperators();
 
     // Small starter kit in storage + every permanently recovered (vault) weapon is re-issued
@@ -904,6 +912,12 @@ export class GameEngine {
   }
 
   public repositionOperators() {
+    for (const op of this.operators) {
+      if (!op.postWalk) continue;
+      op.yaw = op.postWalk.yaw;
+      op.postWalk = undefined;
+      op.moveSpeed = 0;
+    }
     if (this.sideOp) {
       const team = this.operators.length;
       // dropped straight into formation on the op's own map
@@ -1431,6 +1445,99 @@ export class GameEngine {
     this.selectedOperatorId = id;
     SoundEngine.playClick(760);
     this.notifyUI(true);
+  }
+
+  public deselectOperator() {
+    if (this.selectedOperatorId === NOBODY) return;
+    this.selectedOperatorId = NOBODY;
+    this.notifyUI(true);
+  }
+
+  /** the picked soldier died or stayed behind: nobody is picked, never somebody else in their place */
+  private dropStaleSelection() {
+    if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = NOBODY;
+  }
+
+  /** why these two can't trade places right now (Thai, for the player), or null when they can */
+  public swapPostsBlock(aId: number, bId: number): string | null {
+    const a = this.operators.find((o) => o.id === aId);
+    const b = this.operators.find((o) => o.id === bId);
+    if (!a || !b || a === b || this.mission0) return 'สลับตำแหน่งไม่ได้';
+    if (this.sideOp) return null;
+    if (a.weapon?.baseId === 'M2' || b.weapon?.baseId === 'M2') return 'ปืน M2 ตั้งอยู่กลางป้อม ย้ายที่ไม่ได้';
+    if (a.resting !== b.resting) {
+      if (this.phase !== 'PREP') return 'เปลี่ยนคนเฝ้าป้อมได้เฉพาะช่วงพัก';
+      const up = a.resting ? a : b;
+      if (up.wounded || !up.weapon) return `${shortName(up.callsign)} ${up.wounded ? 'บาดเจ็บ ขึ้นป้อมไม่ได้' : 'ไม่มีปืน ขึ้นป้อมไม่ได้'}`;
+    }
+    return null;
+  }
+
+  /**
+   * Two soldiers trade places: their posts on the FOB wall (or wall and yard in a narrow district), or their spots
+   * in the formation on a side op. They walk there, and hold fire on the way. The order of `operators` is the order
+   * on the wall from left to right, so it is saved with the squad.
+   */
+  public swapPosts(aId: number, bId: number): boolean {
+    const why = this.swapPostsBlock(aId, bId);
+    if (why) {
+      this.showRadio(why);
+      return false;
+    }
+    const i = this.operators.findIndex((o) => o.id === aId);
+    const j = this.operators.findIndex((o) => o.id === bId);
+    const a = this.operators[i];
+    const b = this.operators[j];
+    [this.operators[i], this.operators[j]] = [b, a];
+    if (!this.sideOp) {
+      this.wallIds = this.wallIds.map((id) => (id === aId ? bId : id === bId ? aId : id));
+      // anyone still on the way from an earlier swap keeps walking
+      const was = this.operators.filter((o) => o === a || o === b || o.postWalk).map((o) => ({ o, x: o.x, z: o.z, yaw: o.yaw }));
+      this.repositionOperators();
+      for (const w of was) {
+        const { o } = w;
+        // behind the others on the wall, and not through each other
+        o.postWalk = { fromX: w.x, fromZ: w.z, x: o.x, z: o.z, yaw: o.resting ? o.yaw : Math.PI, done: 0, lane: o === b ? 1.75 : 0.95 };
+        o.x = w.x;
+        o.z = w.z;
+        o.yaw = w.yaw;
+      }
+      if (this.phase === 'PREP') this.saveGame('auto');
+    }
+    this.showRadio(`${shortName(a.callsign)} สลับตำแหน่งกับ ${shortName(b.callsign)}`);
+    SoundEngine.playClick(880);
+    this.notifyUI(true);
+    return true;
+  }
+
+  /** soldiers on the way to a new post on the wall */
+  private updatePostWalks(dt: number) {
+    for (const op of this.operators) {
+      const w = op.postWalk;
+      if (!w || op.throwing) continue;
+      const len = Math.hypot(w.x - w.fromX, w.z - w.fromZ);
+      const ramp = Math.min(1.4, len / 2);
+      // slower while stepping back from the wall and up to it, which adds to the distance
+      const slow = Math.min(w.done, len - w.done) < ramp ? 0.55 : 1;
+      w.done = Math.min(len, w.done + POST_WALK_SPEED * slow * dt);
+      if (w.done < len) {
+        const k = w.done / len;
+        // step back from the wall, along behind it, and up to it again
+        const edge = Math.min(1, Math.min(w.done, len - w.done) / ramp);
+        const x = w.fromX + (w.x - w.fromX) * k;
+        const z = w.fromZ + (w.z - w.fromZ) * k + w.lane * edge * edge * (3 - 2 * edge);
+        op.yaw = turnToward(op.yaw, Math.atan2(x - op.x, z - op.z), OP_TURN_RATE * 2.5 * dt);
+        op.moveSpeed = Math.hypot(x - op.x, z - op.z) / dt;
+        op.x = x;
+        op.z = z;
+        continue;
+      }
+      op.x = w.x;
+      op.z = w.z;
+      op.moveSpeed = 0;
+      op.yaw = turnToward(op.yaw, w.yaw, OP_TURN_RATE * 2.5 * dt);
+      if (Math.abs(Math.sin((op.yaw - w.yaw) / 2)) < 0.02) op.postWalk = undefined;
+    }
   }
 
   public setOperatorPriority(opId: number, mode: TargetPriority) {
@@ -2705,6 +2812,7 @@ export class GameEngine {
 
     // Operators
     this.updateFirstAid(dt);
+    this.updatePostWalks(dt);
     this.updateOperators(dt);
     this.updateTurrets(dt);
     this.updateMines();
@@ -2949,7 +3057,7 @@ export class GameEngine {
 
       if (op.fireCooldown > 0) op.fireCooldown -= dt;
       // escort: the half that is bounding forward runs with the muzzle down
-      if (this.sideOp && op.noFire) {
+      if ((this.sideOp && op.noFire) || op.postWalk) {
         op.currentTargetId = null;
         op.sustainFire = 0;
         continue;
@@ -4663,6 +4771,7 @@ export class GameEngine {
     SoundEngine.init();
     SoundEngine.playWaveStart();
 
+    this.squadOrder = this.operators.map((o) => o.id);
     this.reserveOps = this.operators.filter((o) => !team.includes(o));
     this.operators = team;
     for (const op of team) {
@@ -4673,7 +4782,7 @@ export class GameEngine {
       op.aidLeft = hasClassSkill(op, 'field_medic') ? MEDIC.CHARGES : 0;
       op.aidRest = 0;
     }
-    if (!team.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = team[0].id;
+    this.dropStaleSelection();
 
     const mission = this.campaignMissionFor(id);
     const cond = this.sideOpConditions(id);
@@ -4796,7 +4905,7 @@ export class GameEngine {
       { type: 'corpse', x: op.x, y: 0.15, z: op.z, dirX: dx / d, dirZ: dz / d, operatorId: op.id, gib: tears }
     );
     this.showRadio(`MAN DOWN — ${op.callsign} KIA. ${this.operators.length} REMAINING.`);
-    if (this.operators.length && !this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
+    this.dropStaleSelection();
   }
 
   // ------------------------------------------------------------------ Mission 0 (S5)
@@ -4810,7 +4919,6 @@ export class GameEngine {
     thana.psxModel = MISSION0_MODELS.thana;
     if (thana.weapon) thana.weapon.mk = 2;
     this.operators = [thana];
-    this.selectedOperatorId = thana.id;
 
     const arena = buildArena('mission0', 0);
     this.carNav = null; // Mission 0 has its own cars (chaseField)
@@ -5416,7 +5524,9 @@ export class GameEngine {
         op.burstRemaining = st.burst;
       }
     }
-    this.operators = [...this.operators, ...this.reserveOps].sort((a, b) => a.id - b.id);
+    // back to their own posts; someone rescued on the op was not there before and takes the last one
+    const post = (o: OperatorEntity) => (this.squadOrder.includes(o.id) ? this.squadOrder.indexOf(o.id) : this.squadOrder.length);
+    this.operators = [...this.operators, ...this.reserveOps].sort((a, b) => post(a) - post(b));
     this.reserveOps = [];
     // never leave the FOB empty: a wiped full squad gets one green replacement
     if (this.operators.length === 0) {
@@ -5424,7 +5534,7 @@ export class GameEngine {
       this.addSoldier(id, 'G19', id * 7);
       this.showRadio('REPLACEMENT RECRUIT ASSIGNED TO THE FOB.');
     }
-    if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
+    this.dropStaleSelection();
 
     this.lastSideOpResult = {
       id: s.id,
@@ -5736,7 +5846,7 @@ export class GameEngine {
     this.operators = data.operators.map((o) => ({ ...o }));
     fixSquadNames(this); // endless saves are not converted anywhere else
     for (const op of this.operators) op.pendingPromotion = !!this.nextPick(op);
-    this.selectedOperatorId = data.selectedOperatorId;
+    this.selectedOperatorId = NOBODY; // a loaded squad starts with nobody picked
     this.inventoryWeapons = data.inventoryWeapons;
     this.inventoryAttachments = data.inventoryAttachments;
     this.uidCounter = Math.max(this.uidCounter, data.uidCounter);
@@ -5792,7 +5902,7 @@ export class GameEngine {
       this.operators[1].callsign = SAK_CALLSIGN;
     }
     if (!this.operators.length) this.addCampaignRecruit(); // the whole squad fell: one green replacement
-    if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
+    this.dropStaleSelection();
     this.wave = op.firstWave;
     this.phase = 'PREP';
     this.baseHp = this.baseMaxHp;
@@ -5839,7 +5949,7 @@ export class GameEngine {
     this.applySaveData(withoutFallen(data, kia));
     this.campaign = { ...a.op, missions: [...a.op.missions], missionsDone: [...a.op.missionsDone], kia: [...kia] };
     if (!this.operators.length) this.addCampaignRecruit();
-    if (!this.operators.some((o) => o.id === this.selectedOperatorId)) this.selectedOperatorId = this.operators[0].id;
+    this.dropStaleSelection();
     this.repositionOperators();
     this.resetDrums();
     this.showRadio(`OPERATION RECLAIM // ${a.op.name.toUpperCase()} RESUMED — DAY ${this.dayLabel()} READY`);
@@ -5866,14 +5976,20 @@ export class GameEngine {
     return out;
   }
 
+  /** an id nobody in the squad has, nor anyone who fell in this op (those ids are struck off the roster) */
+  private freeSoldierId() {
+    const used = new Set([...[...this.operators, ...this.reserveOps].map((o) => o.id), ...(this.campaign?.kia ?? [])]);
+    let id = 0;
+    while (used.has(id)) id++;
+    return id;
+  }
+
   private addCampaignRecruit(): string {
     if (this.operators.length + this.reserveOps.length >= this.squadCap()) {
       this.scrap += 200;
       return 'SQUAD FULL: +200 SALVAGE';
     }
-    const used = new Set([...this.operators, ...this.reserveOps].map((o) => o.id));
-    let id = 0;
-    while (used.has(id)) id++;
+    const id = this.freeSoldierId();
     const recruit = this.addSoldier(id, 'G19', 101 + id * 137);
     this.repositionOperators();
     return `${shortName(recruit.callsign)} JOINED THE SQUAD`;
@@ -6050,9 +6166,8 @@ export class GameEngine {
     if (this.scrap < cost) return;
     this.scrap -= cost;
 
-    const idx = this.operators.length;
-    const op = this.addSoldier(idx, 'G19', 101 + idx * 137);
-    this.selectedOperatorId = op.id;
+    const id = this.freeSoldierId();
+    const op = this.addSoldier(id, 'G19', 101 + id * 137);
     this.repositionOperators();
     SoundEngine.playClick(950);
     this.showRadio(`${shortName(op.callsign)} DEPLOYED TO BARRICADE.`);
