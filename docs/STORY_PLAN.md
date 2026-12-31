@@ -32,7 +32,6 @@ Antigravity can start S3–S7 with placeholder lines; S2 drops the real text int
 - Why guns are scarce (2026-12-27): ศบฟ. orders every gun in the city into a central store. Told in day scenes `depot_1_order`
   (day 2), `depot_2_driver` (day 6, CPT: the supply truck sells what fell off the books) and `depot_3_ledger` (day 9, MAJ: the store is full and stamped "งดจ่ายหน่วยธนา").
 - Sak's house is in the market district: his wife and child got on a boat on day one and left his revolver behind (`home_ask`, `home_after`, and `_alone` versions when Sak is dead). Trigger `{kind:'home'}` in `prepScene`.
-- Evidence (papers and photos that come with a scene) lives in `src/game/evidence.ts`, apart from the dialogue. Photo prompts: `docs/EVIDENCE_ART_PROMPTS.md`; add pictures with `scripts/add-evidence-art.py`. Check: `npx tsx scripts/check-evidence.ts`.
 - Music: intro/ending = Neon Elegy (`elegy`), boss = existing boss tracks (`SoundEngine.playMusic`).
 
 ## Briefs for Antigravity
@@ -90,3 +89,7 @@ Antigravity can start S3–S7 with placeholder lines; S2 drops the real text int
 ## Art Tawan makes
 
 Stills for each cutscene background (prompts from S2), Dao / Pakorn / Pim / Sak portraits, Hive boss concept.
+
+## Evidence
+
+- Evidence (papers and photos that come with a scene) lives in `src/game/evidence.ts`, apart from the dialogue. Photo prompts: `docs/EVIDENCE_ART_PROMPTS.md`; add pictures with `scripts/add-evidence-art.py`. Check: `npx tsx scripts/check-evidence.ts`.
