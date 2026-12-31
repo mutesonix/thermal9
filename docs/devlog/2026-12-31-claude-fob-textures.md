@@ -1,7 +1,7 @@
 # FOB textures: yard ground, barrier wall, tent canvas, ground marks
 - Date: 2026-12-31
 - Agent: claude
-- Branch / PR: claude/project-thread-r8zkj7 · #PRNUM
+- Branch / PR: claude/project-thread-r8zkj7 · #116
 - สรุป: ใส่เท็กซ์เจอร์ 4 ภาพของ Tawan: พื้นในฐาน กำแพงบังเกอร์ ผ้าใบเต็นท์ และรอยเลือด รอยล้อ รอยระเบิดบนถนนทุกด่าน
 
 ## What changed
