@@ -25,6 +25,7 @@ import type { Alley } from '../game/nav';
 import { buildEnvironment3D, type EnvironmentHandles } from './environment';
 import { buildMapFortifications, MAP_HIGHWAY_FOB } from './procedural/maps';
 import { fobFortKit, loadFobAssets } from './fob/fobAssets';
+import { fobModelPair, loadFobModels } from './fob/fobModels';
 import { FobField, SHOW_TIME, type FobEvent } from './fob/fobField';
 import { fobState, type FobState } from '../game/fobState';
 import { buildSceneDressing, type DressingHandles } from './procedural/dressing';
@@ -60,6 +61,7 @@ import { THROW_TOTAL, throwClipTime, throwGunShift } from '../game/throwTiming';
 import { CAST_NAMES, palmOf, preloadPsxHuman, spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
 import { MAP_THEMES, buildArena, type ArenaKind, type ArenaLayout } from '../game/arena';
 import { buildFobDressing, type StreetDressing } from './procedural/streetDressing';
+import { buildFobYard } from './procedural/fobTextures';
 import { getStreetKit, loadStreetKit } from './procedural/streetKit';
 import { buildDistrictAvenue } from './procedural/districtAvenue';
 import { getDistrictKit, loadDistrictKit } from './procedural/districtKit';
@@ -360,6 +362,7 @@ export class DroneRenderer {
   private thermalAo: GTAOPass | null = null;
   private nvgAo: GTAOPass | null = null;
   private dressing: DressingHandles;
+  private fortGroup: THREE.Group;
   private nvgDof: FilmicDofPass;
   private nvgComposer: EffectComposer;
   private nvgBloomPass: UnrealBloomPass;
@@ -715,7 +718,8 @@ export class DroneRenderer {
     this.modelMats = createSharedModelMaterials(this.reg);
     this.envHandles = buildEnvironment3D(this.scene, this.reg);
     // Procedural fortification kit + seeded map layout (HESCO, jersey, tyres, sandbags)
-    buildMapFortifications(this.scene, this.reg, MAP_HIGHWAY_FOB, fobFortKit());
+    buildFobYard(this.scene, this.reg);
+    this.fortGroup = buildMapFortifications(this.scene, this.reg, MAP_HIGHWAY_FOB, fobFortKit());
     this.dressing = buildSceneDressing(this.scene, this.reg);
     this.envHandles.fobWall.forEach((m) => (m.visible = false));
     this.envHandles.jerseyBarriers.visible = false;
@@ -1114,6 +1118,14 @@ export class DroneRenderer {
       this.scene.add(this.fobField.group);
       this.syncFobUpgrades(0);
     }
+    const fobModels = await loadFobModels();
+    if (this.disposed) return;
+    // same layout again, now with the modelled gabions and sandbags in the kit
+    this.fortGroup.traverse((o) => this.reg.unbind(o as THREE.Mesh));
+    this.fortGroup.removeFromParent();
+    this.fortGroup = buildMapFortifications(this.scene, this.reg, MAP_HIGHWAY_FOB, fobFortKit());
+    const [barrel] = fobModels.barrel;
+    if (barrel) this.dressing.dressBarrels(barrel.parts[0].geometry, fobModelPair(this.reg, 'barrel', barrel));
     const kit = await loadStreetKit().catch(() => null);
     if (this.disposed) return;
     this.glbVehicles.populate(this.scene, kit, this.alleys);
@@ -1763,8 +1775,8 @@ export class DroneRenderer {
         0.24
       );
       // burn barrels: thin, warm, wavering smoke threads
-      for (const p of this.dressing.smokeSources) {
-        if (Math.random() < 0.55) {
+      for (const [i, p] of this.dressing.smokeSources.entries()) {
+        if (this.dressing.barrels[i].visible && Math.random() < 0.55) {
           this.spawnSmokePuff(
             p.x + (Math.random() - 0.5) * 0.2,
             p.y,
@@ -2085,6 +2097,12 @@ export class DroneRenderer {
       const s = (e.isBoss ? 3.4 : e.isMiniBoss ? 2.4 : 1.7) * (0.6 + 0.4 * k);
       this.fireBookAdd(this.fireSmall, e.x, 0.05, e.z, (e.id % 2 ? 1 : -1) * s * 0.8, s, (e.id * 0.137) % 1, 11, 0.85 * k);
     }
+
+    // burn barrels: a low flame licking over the rim
+    if (!this.engine.sideOp)
+      this.dressing.smokeSources.forEach((p, i) => {
+        if (this.dressing.barrels[i].visible) this.fireBookAdd(this.fireSmall, p.x, 0.72, p.z, i % 2 ? 0.95 : -0.95, 1.3 + 0.15 * Math.sin(this.elapsed * 5 + i * 2), i * 0.31, 10, 1);
+      });
 
     // molotov: the burning rag, in the hand and tumbling along its arc
     for (const n of this.engine.pendingNades) {

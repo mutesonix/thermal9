@@ -191,7 +191,7 @@ export class FobHoloView {
       for (const q of kit.variants[p.kind][p.variant].parts) parts.push({ geo: q.geometry, mat: 'steel', m: p.matrix, lv: 0 });
     }
     const d = new Draft(a);
-    for (const [x, z, yaw] of TENT_SPOTS) d.piece(a.tent, x, z, yaw);
+    TENT_SPOTS.forEach(([x, z, yaw], i) => d.piece(a.tents[i % a.tents.length], x, z, yaw));
     const car = await loadOptionalGlb('humvee.glb');
     if (car) {
       const size = new THREE.Box3().setFromObject(car.scene).getSize(new THREE.Vector3());

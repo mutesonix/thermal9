@@ -5,7 +5,7 @@ Fortification props are generated in code (no model files):
 
 | kind | what | size |
 |---|---|---|
-| `hesco` | wire-mesh gabion filled with sand (bulging faces, mounded top) | 1.06 × 1.37 × 1.06 m |
+| `hesco` | wire-mesh gabion filled with sand (bulging faces, mounded top); drawn with the Blender model of `tools/fob` once loaded, like the sandbag | 1.06 × 1.37 × 1.06 m |
 | `jersey` | F-shape concrete barrier with forklift slots | 3.0 × 0.81 m |
 | `tyre` | truck tyre with tread blocks, stackable | Ø 0.98 m |
 | `sandbag` | filled bag, pinched ends, settled bottom | 0.62 × 0.15 × 0.36 m |

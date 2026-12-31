@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WAVE_CONFIG } from '../../config/balance';
-import type { MaterialRegistry } from '../thermalShaders';
+import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
 import { makeRng } from './fortifications';
 
 // ============================================================================
@@ -113,6 +113,10 @@ export interface DressingHandles {
   group: THREE.Group;
   /** world positions that should emit smoke (burn barrels) */
   smokeSources: THREE.Vector3[];
+  /** the burn barrels standing at them; hidden where a district builds over the street */
+  barrels: THREE.Mesh[];
+  /** the modelled barrel, once it has loaded */
+  dressBarrels: (geometry: THREE.BufferGeometry, pair: DualMaterialPair) => void;
 }
 
 export function buildSceneDressing(scene: THREE.Scene, reg: MaterialRegistry, seed = 3141): DressingHandles {
@@ -198,6 +202,8 @@ export function buildSceneDressing(scene: THREE.Scene, reg: MaterialRegistry, se
   const fireGeo = new THREE.IcosahedronGeometry(0.27, 1);
   fireGeo.scale(1, 0.5, 1);
   const smokeSources: THREE.Vector3[] = [];
+  const drums: THREE.Mesh[] = [];
+  const glows: THREE.Mesh[] = [];
   const barrels: [number, number][] = [
     [-7.5, 7.6], // FOB warming barrel
     [9.5, 15.5],
@@ -212,10 +218,12 @@ export function buildSceneDressing(scene: THREE.Scene, reg: MaterialRegistry, se
     b.receiveShadow = true;
     reg.bind(b, steel);
     group.add(b);
+    drums.push(b);
     const f = new THREE.Mesh(fireGeo, embers.thermal);
     f.position.set(x, 0.74, z);
     reg.bind(f, embers);
     group.add(f);
+    glows.push(f);
     smokeSources.push(new THREE.Vector3(x, 1.1, z));
   }
   // firelight for NVG
@@ -313,5 +321,14 @@ export function buildSceneDressing(scene: THREE.Scene, reg: MaterialRegistry, se
   group.add(brass);
 
   scene.add(group);
-  return { group, smokeSources };
+  const dressBarrels: DressingHandles['dressBarrels'] = (geometry, pair) => {
+    drums.forEach((m, i) => {
+      m.geometry = geometry;
+      m.rotation.y = i * 2.1;
+      reg.rebind(m, pair);
+      reg.unbind(glows[i]);
+      glows[i].removeFromParent(); // the model has embers of its own
+    });
+  };
+  return { group, smokeSources, barrels: drums, dressBarrels };
 }

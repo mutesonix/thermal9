@@ -21,7 +21,8 @@ export interface FobPart {
 /** models shared with the rest of the map; anything that failed to load is left out */
 export interface FobAssets {
   fort: FortificationKit;
-  tent: StreetPiece | null;
+  /** squad tents, one look after another */
+  tents: StreetPiece[];
   twall: StreetPiece | null;
   hedgehogs: StreetPiece[];
   tetrapod: StreetPiece | null;

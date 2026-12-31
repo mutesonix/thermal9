@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
+import { fobDetail, fobTexture } from './fobTextures';
 
 // ============================================================================
 // PROCEDURAL FORTIFICATION KIT
@@ -82,46 +83,6 @@ function speckle(g: CanvasRenderingContext2D, s: number, n: number, rgb: string,
   }
 }
 
-/** Geotextile liner behind a welded wire grid (HESCO face). One texture tile = one face. */
-function hescoFaceTexture() {
-  return canvasTex(512, (g, s) => {
-    g.fillStyle = '#b9b2a2';
-    g.fillRect(0, 0, s, s);
-    speckle(g, s, 2600, '90,84,70', 0.16, 5, 11); // dust / grime on the fabric
-    // Liner seams & sag shading
-    const grad = g.createLinearGradient(0, 0, 0, s);
-    grad.addColorStop(0, 'rgba(255,255,255,0.08)');
-    grad.addColorStop(0.85, 'rgba(0,0,0,0.0)');
-    grad.addColorStop(1, 'rgba(40,30,20,0.35)'); // splash-up dirt at the base
-    g.fillStyle = grad;
-    g.fillRect(0, 0, s, s);
-    // Welded wire mesh: 8 x 10 cells, wire shadow + highlight
-    const cols = 8, rows = 10;
-    for (let i = 0; i <= cols; i++) {
-      const x = (i / cols) * s;
-      g.fillStyle = 'rgba(20,20,18,0.55)';
-      g.fillRect(x - 3, 0, 6, s);
-      g.fillStyle = 'rgba(205,200,190,0.9)';
-      g.fillRect(x - 1.5, 0, 3, s);
-    }
-    for (let j = 0; j <= rows; j++) {
-      const y = (j / rows) * s;
-      g.fillStyle = 'rgba(20,20,18,0.55)';
-      g.fillRect(0, y - 3, s, 6);
-      g.fillStyle = 'rgba(205,200,190,0.9)';
-      g.fillRect(0, y - 1.5, s, 3);
-    }
-    // Corner coil (vertical joint) on both edges
-    g.fillStyle = 'rgba(60,58,52,0.9)';
-    g.fillRect(0, 0, 10, s);
-    g.fillRect(s - 10, 0, 10, s);
-    // Stencilled unit marking, faded
-    g.fillStyle = 'rgba(70,64,56,0.25)';
-    g.font = 'bold 34px sans-serif';
-    g.fillText('MIL 1', s * 0.33, s * 0.42);
-  });
-}
-
 function sandFillTexture() {
   return canvasTex(256, (g, s) => {
     g.fillStyle = '#b59a6e';
@@ -200,18 +161,31 @@ function hescoGeometry(seed: number): { body: THREE.BufferGeometry; fill: THREE.
     const n = (noise3(x * 3, y * 3, z * 3, seed) - 0.5) * 0.02;
     pos.setXYZ(i, x + ex + n * Math.sign(x), y, z + ez + n * Math.sign(z));
   }
+  // the barrier picture is a sheet of four panels: every side of every variant shows another one
+  const uv = body.attributes.uv as THREE.BufferAttribute;
+  const perFace = [9 * 11, 9 * 11, 9 * 9, 9 * 9, 9 * 11, 9 * 11];
+  for (let f = 0, i = 0; f < 6; f++) {
+    const panel = (f + (f >> 2) + seed) % 4;
+    for (let k = 0; k < perFace[f]; k++, i++) uv.setXY(i, ((panel & 1) + 0.006 + uv.getX(i) * 0.988) / 2, ((panel >> 1) + 0.006 + uv.getY(i) * 0.988) / 2);
+  }
+  // open top: the sand shows inside the rim (the lid used to hide it)
+  const lid = body.groups[2];
+  const index = Array.from(body.index!.array);
+  index.splice(lid.start, lid.count);
+  body.setIndex(index);
+  body.clearGroups();
   body.translate(0, h / 2, 0);
   body.computeVertexNormals();
 
-  // Sand fill: mounded, sitting just under the rim
-  const fill = new THREE.PlaneGeometry(w * 0.97, d * 0.97, 10, 10);
+  // Sand fill: mounded, level with the rim
+  const fill = new THREE.PlaneGeometry(w, d, 10, 10);
   fill.rotateX(-Math.PI / 2);
   const fp = fill.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < fp.count; i++) {
     const x = fp.getX(i), z = fp.getZ(i);
     const edge = Math.max(Math.abs(x) / (w / 2), Math.abs(z) / (d / 2));
     const mound = 0.05 * (1 - edge * edge) + (noise3(x * 6, 0, z * 6, seed + 7) - 0.5) * 0.04;
-    fp.setY(i, h - 0.07 + mound);
+    fp.setY(i, h - (edge > 0.99 ? 0.004 : 0.03) + mound * (edge > 0.99 ? 0 : 1));
   }
   fill.computeVertexNormals();
   return { body, fill };
@@ -328,7 +302,6 @@ export class FortificationKit {
 
   constructor(reg: MaterialRegistry, variantsPerKind = 3) {
     const tex = {
-      hesco: hescoFaceTexture(),
       sand: sandFillTexture(),
       concrete: concreteTexture(),
       burlap: burlapTexture(),
@@ -336,7 +309,7 @@ export class FortificationKit {
     };
     // Thermal: sand-filled walls hold the day's heat, concrete slightly cooler, rubber absorbs most
     const mats = {
-      hesco: detailPair(reg, { temp: 0.3, nvgColor: 0xb9b2a2, roughness: 0.95, noiseAmp: 0.03 }, tex.hesco, 0.3),
+      hesco: fobDetail(detailPair(reg, { temp: 0.3, nvgColor: 0xb9b2a2, roughness: 0.95, noiseAmp: 0.03 }, fobTexture('barrier_wall'), 0), 'barrier_wall', 0.7),
       sand: detailPair(reg, { temp: 0.34, nvgColor: 0xb59a6e, roughness: 1, noiseAmp: 0.04 }, tex.sand, 0.22),
       concrete: detailPair(reg, { temp: 0.27, nvgColor: 0xc9c5bd, roughness: 0.9, noiseAmp: 0.03 }, tex.concrete, 0.3),
       burlap: detailPair(reg, { temp: 0.31, nvgColor: 0xb8ab84, roughness: 1, noiseAmp: 0.04 }, tex.burlap, 0.25),
