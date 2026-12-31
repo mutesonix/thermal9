@@ -89,3 +89,8 @@ Antigravity can start S3–S7 with placeholder lines; S2 drops the real text int
 ## Art Tawan makes
 
 Stills for each cutscene background (prompts from S2), Dao / Pakorn / Pim / Sak portraits, Hive boss concept.
+
+## Evidence
+
+- Evidence (papers and photos that come with a scene) lives in `src/game/evidence.ts`, apart from the dialogue. Photo prompts: `docs/EVIDENCE_ART_PROMPTS.md`; add pictures with `scripts/add-evidence-art.py`. Check: `npx tsx scripts/check-evidence.ts`.
+- Government papers (`official` in evidence.ts) carry the seal `public/assets/emblem/state-seal.svg`, drawn for this game. Never use the Garuda or a near copy (Garuda Emblem Act B.E. 2534). Typed papers use Trirong (OFL); Angsana New may not ship in a game.

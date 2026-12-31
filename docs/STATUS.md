@@ -6,6 +6,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 |---|---|---|---|---|
 | claude/project-thread-839dfw | claude | #117 | Modelled gabions, sandbags, squad tents and burn barrels in the FOB (on top of #116) | open |
 | claude/project-thread-r8zkj7 | claude | #116 | Tawan's textures on the FOB yard, barrier wall and tents; blood, tyre and blast marks on every map | open |
+| claude/project-thread-q4k73s | claude | #115 | Mission 0 civilians: feet grip the road, no jerking, looks back, no passing through each other | merged |
 | claude/project-thread-6v3rka | claude | #110 | New blood, bodies that fall or are torn apart instead of exploding, no clipping in the helicopter crash | open |
 | claude/project-thread-htr13b | claude | #109 | Rare guns: one of each, supply truck, named guns, Sak's revolver, slower reloads, searching the alleys | open |
 | claude/project-thread-i5trqi | claude | #105 | Smoke, fire and blasts follow the wind and the impact; light shafts, water ripples and foam | open |
@@ -23,6 +24,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-030f7i | claude | #80 | Mission 0 characters no longer left standing at the FOB wall | open |
 | claude/project-thread-qh70m2 | claude | #83 | Test stage shown to players is now Alpha Test (was Beta) | open |
 | claude/project-thread-aajvoy | claude | #78 | Real Blender models for the engineer turrets | open |
+| claude/project-thread-df5imp | claude | #88 | Evidence in the story: 14 papers shown in scenes and Comms, slots for 14 photos; dialogue unchanged | open |
 | procedural-city | claude | #1 | Procedural downtown maps for Escort and Hunt side ops | open |
 | claude/project-thread-8bricg | claude | #41 | Wave counter shown as days (one wave = one day), text only | open |
 | claude/project-thread-it81m8 | claude | #51 | Infected no longer get stuck on cars (main map + Mission 0) | merged |

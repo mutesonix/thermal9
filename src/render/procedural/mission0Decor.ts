@@ -23,7 +23,7 @@ import { surfaceTexture } from './cityKit';
 import { createMission0Dressing } from './mission0Dressing';
 import { rotorWash } from '../fx/rotorWash';
 import { windField } from '../fx/windField';
-import { spawnPsxHuman, type PsxClipName, type PsxHumanHandle } from './psxHumanRig';
+import { PSX_GAIT_SPEED, spawnPsxHuman, type PsxClipName, type PsxHumanHandle } from './psxHumanRig';
 
 // ============================================================================
 // MISSION 0 DRESSING — everything the hand-made tutorial map shows on top of the city kit:
@@ -574,7 +574,22 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     /** run | roll (tripped, tumbling forward) | fall (knocked flat) | getup */
     state: 'run' | 'roll' | 'fall' | 'getup';
     stateT: number;
+    /** ground speed really covered (m/s, eased): the legs are played to match it */
+    pace: number;
+    /** seconds until the next look back over a shoulder (below 0: looking now) */
+    lookT: number;
+    lookSide: number;
   }
+  /** a panicked run: jog clip below, sprint clip from here up (m/s) */
+  const CIV_SPRINT = 5.6;
+  /** runners closer than this (m) push apart, at up to CIV_SHOVE m/s */
+  const CIV_ROOM = 1.1;
+  const CIV_SHOVE = 2.4;
+  const civRun = (c: Civ) => {
+    const anim = c.speed >= CIV_SPRINT ? 'sprint' : 'jog';
+    // legs in step with the ground they cover, so the feet grip the road (Tawan: the run looked wrong)
+    c.human!.setAnim(anim, THREE.MathUtils.clamp(c.pace / (PSX_GAIT_SPEED[anim] * c.height), 0.4, 1.1));
+  };
   const civPair = reg.createDualMaterial({ temp: 0.88, nvgColor: 0xc2b9ae, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
   // everyone runs along the footpaths (Tawan), clear of the lamp posts at ±8.3
   const LANES = [-7.4, 7.3, -6.8, 6.9, -7.8, 7.7];
@@ -586,7 +601,8 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     x: 0,
     z: 0,
     yaw: Math.PI,
-    speed: 2.6 + R() * 1.9,
+    // fast enough for the run clips to look like running at the matching leg speed
+    speed: 4.3 + R() * 2.4,
     lane: LANES[i % LANES.length] + (R() - 0.5) * 1.1,
     exitX: R() < 0.5 ? 1 : -1,
     active: false,
@@ -599,6 +615,9 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
     crossZ: M0.junctionZ + 7.1 + (R() - 0.5) * 0.7,
     state: 'run' as const,
     stateT: 0,
+    pace: 0,
+    lookT: 0.8 + Math.random() * 4,
+    lookSide: 1,
   }));
   const camVP = new THREE.Matrix4();
   const ndc = new THREE.Vector3();
@@ -621,7 +640,9 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
       root.add(c.human.root);
     }
     c.human.root.visible = true;
-    c.human.setAnim(c.speed > 3.6 ? 'sprint' : 'jog', 1);
+    c.pace = c.speed;
+    c.human.setLookBack(0);
+    civRun(c);
   };
   // the doorways themselves: lit lobbies (warm in FLIR) behind open glass doors, with a canopy over each
   {
@@ -1501,7 +1522,6 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
           const dur = h.clipSeconds('roll') / 1.15 || 1;
           if (c.stateT > dur * 0.92) {
             c.state = 'run';
-            h.setAnim(c.speed > 3.6 ? 'sprint' : 'jog', 1);
           }
         } else if (c.state === 'fall') {
           speedK = Math.max(0, 1 - c.stateT * 2.2);
@@ -1514,7 +1534,6 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
           speedK = 0;
           if (c.stateT > (h.clipSeconds('death') / 1.9 || 0.8) * 0.85) {
             c.state = 'run';
-            h.setAnim(c.speed > 3.6 ? 'sprint' : 'jog', 1);
           }
         }
         let tx: number;
@@ -1561,11 +1580,37 @@ export function createMission0Decor(reg: MaterialRegistry, scene: THREE.Scene): 
           }
           if (Number.isNaN(heading)) heading = base + c.dodge * 1.57;
         }
-        const p = pushOutOfMission0Obstacles(c.x + Math.sin(heading) * step, c.z + Math.cos(heading) * step, 0.42);
+        // elbow room: runners drift apart instead of passing through each other
+        let sx = 0;
+        let sz = 0;
+        if (speedK > 0) {
+          for (const o of civs) {
+            if (o === c || !o.active) continue;
+            const ox = c.x - o.x;
+            const oz = c.z - o.z;
+            const od = Math.hypot(ox, oz);
+            if (od > CIV_ROOM || od < 1e-4) continue;
+            const w = (1 - od / CIV_ROOM) / od;
+            sx += ox * w;
+            sz += oz * w;
+          }
+          const k = (CIV_SHOVE * dt) / Math.max(1, Math.hypot(sx, sz));
+          sx *= k;
+          sz *= k;
+        }
+        const p = pushOutOfMission0Obstacles(c.x + Math.sin(heading) * step + sx, c.z + Math.cos(heading) * step + sz, 0.42);
         const mx = p.x - c.x;
         const mz = p.z - c.z;
         c.x = p.x;
         c.z = p.z;
+        if (dt > 0) c.pace = THREE.MathUtils.damp(c.pace, Math.hypot(mx, mz) / dt, 10, dt);
+        c.lookT -= dt;
+        if (c.lookT < -0.75) {
+          c.lookT = 2 + Math.random() * 4.5;
+          c.lookSide = Math.random() < 0.5 ? 1 : -1;
+        }
+        h.setLookBack(c.state === 'run' && c.lookT < 0 ? c.lookSide : 0);
+        if (c.state === 'run') civRun(c);
         if (Math.hypot(mx, mz) > 0.002 && c.state !== 'fall' && c.state !== 'getup') {
           const want = Math.atan2(mx, mz);
           let diff = want - c.yaw;
