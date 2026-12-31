@@ -4,6 +4,7 @@ import { pairWithOriginal } from '../glbWorld';
 import { canvasDetail } from '../procedural/fobTextures';
 import { makeRng, type FortKind } from '../procedural/fortifications';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
+import { fobModelPair } from './fobModels';
 import { Draft, mergeParts, type FobAssets, type FobMat, type FobPart } from './fobParts';
 import { FOB_STRUCTURES, FOB_STRUCTURE, focusOf, partsOf, patrolDrone, scaffold } from './fobStructures';
 
@@ -211,7 +212,8 @@ export class FobField {
       this.pairs.set(k, pair);
     }
     for (const k of ['hesco', 'jersey', 'tyre', 'sandbag'] as FortKind[]) this.pairs.set(k, assets.fort.variants[k][0].parts[0].pair);
-    this.pairs.set('sandfill', assets.fort.variants.hesco[0].parts[1].pair);
+    const gabion = assets.fort.variants.hesco[0].parts;
+    this.pairs.set('sandfill', (gabion[1] ?? gabion[0]).pair); // the modelled gabion is one piece, fill and all
     const skin = (p: { parts: { material: THREE.Material }[] } | null | undefined, base: DualMaterialPair, amp: number) => {
       for (const q of p?.parts ?? []) if (!this.pairs.has(q.material)) this.pairs.set(q.material, pairWithOriginal(base, q.material, amp));
     };
@@ -221,8 +223,11 @@ export class FobField {
     // tent cloth carries the canvas picture, its poles and windows their own (as on the command tents, glbWorld)
     canvasDetail(this.bases.canvas);
     const cloth = (q: { material: THREE.Material }) => !/balki|virezka/i.test(q.material.name);
-    skin(assets.tent && { parts: assets.tent.parts.filter(cloth) }, this.bases.canvas, 0);
-    skin(assets.tent, this.bases.steel, 0.3);
+    for (const t of assets.tents) {
+      if (/^fob_tents/.test(t.parts[0].material.name)) this.pairs.set(t.parts[0].material, fobModelPair(reg, 'tents', t));
+      skin({ parts: t.parts.filter(cloth) }, this.bases.canvas, 0);
+      skin(t, this.bases.steel, 0.3);
+    }
     canvasDetail(this.pairs.get('canvas')!);
     skin(assets.truck, this.bases.vehicle, 0.35);
     // the patrol drone flies, so it stays a group of its own

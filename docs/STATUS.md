@@ -4,6 +4,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
+| claude/project-thread-839dfw | claude | #PRNUM | Modelled gabions, sandbags, squad tents and burn barrels in the FOB (on top of #116) | open |
 | claude/project-thread-r8zkj7 | claude | #116 | Tawan's textures on the FOB yard, barrier wall and tents; blood, tyre and blast marks on every map | open |
 | claude/project-thread-6v3rka | claude | #110 | New blood, bodies that fall or are torn apart instead of exploding, no clipping in the helicopter crash | open |
 | claude/project-thread-htr13b | claude | #109 | Rare guns: one of each, supply truck, named guns, Sak's revolver, slower reloads, searching the alleys | open |

@@ -3,14 +3,16 @@ import { loadOptionalGlb } from '../glbWorld';
 import { FortificationKit } from '../procedural/fortifications';
 import { bakeCentred, loadStreetKit, type StreetPiece } from '../procedural/streetKit';
 import { MaterialRegistry } from '../thermalShaders';
+import { dressFortKit, loadFobModels } from './fobModels';
 import type { FobAssets } from './fobParts';
 
 /** Models the FOB structures are assembled from, loaded once and shared by the battlefield and the hologram */
 let fort: FortificationKit | null = null;
 let loading: Promise<FobAssets> | null = null;
+const fortReg = new MaterialRegistry();
 
 /** the sandbag / gabion / tyre kit the battlefield's own walls use (its materials belong to no registry) */
-export const fobFortKit = () => (fort ??= new FortificationKit(new MaterialRegistry()));
+export const fobFortKit = () => (fort ??= new FortificationKit(fortReg));
 
 function pieceNamed(root: THREE.Object3D, name: string): StreetPiece | null {
   const o = root.getObjectByName(name);
@@ -39,11 +41,13 @@ async function loadTent(): Promise<StreetPiece | null> {
 
 export function loadFobAssets(): Promise<FobAssets> {
   loading ??= (async () => {
-    const [kit, tent, street] = await Promise.all([loadOptionalGlb('fobkit.glb'), loadTent(), loadStreetKit().catch(() => null)]);
+    const [kit, models, street] = await Promise.all([loadOptionalGlb('fobkit.glb'), loadFobModels(), loadStreetKit().catch(() => null)]);
+    dressFortKit(fobFortKit(), models, fortReg);
+    const old = models.tents.length ? null : await loadTent();
     const get = (n: string) => (kit ? pieceNamed(kit.scene, n) : null);
     return {
       fort: fobFortKit(),
-      tent,
+      tents: models.tents.length ? models.tents : old ? [old] : [],
       twall: get('twall'),
       hedgehogs: [get('hedgehog'), get('hedgehog_b')].filter((p): p is StreetPiece => !!p),
       tetrapod: get('tetrapod'),

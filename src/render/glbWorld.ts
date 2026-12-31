@@ -13,6 +13,7 @@ import { WAVE_CONFIG } from '../config/balance';
 import type { EnemyEntity } from '../game/types';
 import type { Alley } from '../game/nav';
 import { footpathSurface, roadSurface } from './procedural/cityKit';
+import { fobModelPair, loadFobModels } from './fob/fobModels';
 import { canvasDetail } from './procedural/fobTextures';
 import { instanceStreetPieces, type StreetKit, type StreetPlacement } from './procedural/streetKit';
 import type { DualMaterialPair, MaterialRegistry } from './thermalShaders';
@@ -1496,7 +1497,22 @@ export async function loadFobProps(scene: THREE.Scene, reg: MaterialRegistry): P
   const plasticPair = reg.createDualMaterial({ temp: 0.25, nvgColor: 0x444a44 });
 
   // --- tents: an occupied tent radiates (heaters / bodies inside): canvas warmer than the ground
-  const tent = await loadOptionalGlb('tent.glb');
+  const { tents } = await loadFobModels();
+  if (tents.length) {
+    TENT_SPOTS.forEach(([x, z, yaw], i) => {
+      const t = tents[i % tents.length];
+      const m = new THREE.Mesh(t.parts[0].geometry);
+      m.name = 'FobTent';
+      m.position.set(x, 0, z);
+      m.rotation.y = yaw;
+      m.castShadow = m.receiveShadow = true;
+      reg.bind(m, fobModelPair(reg, 'tents', t));
+      scene.add(m);
+      site.markRect(x, z, 3.4, 3.6, yaw, Cell.Building); // with its ropes
+    });
+    out.tents = true;
+  }
+  const tent = out.tents ? null : await loadOptionalGlb('tent.glb');
   if (tent) {
     tent.scene.updateMatrixWorld(true);
     // drop the stray 2x2 ground card (non-ascii node holding mesh "prost")
