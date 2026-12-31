@@ -1,7 +1,7 @@
 # Mission 0 civilians: feet grip the road, no jerking, looks over the shoulder
 - Date: 2026-12-31
 - Agent: claude
-- Branch / PR: claude/project-thread-q4k73s · #PRNUM
+- Branch / PR: claude/project-thread-q4k73s · #115
 - สรุป: พลเรือนใน Mission 0 วิ่งแล้วเท้าเกาะพื้น ตัวไม่กระตุก หันมองหลังเป็นระยะ และไม่วิ่งทะลุตัวกัน
 
 ## What changed
