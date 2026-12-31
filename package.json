@@ -22,6 +22,7 @@
     "check:posts": "tsx scripts/check-squad-posts.ts",
     "check:playtest": "tsx scripts/check-playtest-fixes.ts",
     "check:conditions": "tsx scripts/check-conditions.ts",
+    "check:events": "tsx scripts/check-events.ts",
     "check:districts": "tsx scripts/check-districts.ts",
     "sim:campaign": "tsx scripts/sim-campaign.ts",
     "m0:export": "tsx scripts/export-mission0-layout.ts",

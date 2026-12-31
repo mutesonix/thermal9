@@ -20,6 +20,8 @@ export function opView(snap: UISnapshot, id: SideOpId): SideOpDef {
 }
 import { useReact } from './motion';
 import { SearchLine } from './SearchPanel';
+import { EventLineHud } from './EventPanel';
+import { eventPauses } from '../game/events';
 import { OpIcon } from '../art/opGlyphs';
 import { CONDITIONS } from '../game/conditions';
 import type { UISnapshot } from '../game/types';
@@ -39,6 +41,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
   const bar = s.progress;
   // on a phone the panel must not cover the alley: its finds take one line, and none while the question is up
   const slim = compact && !!s.search;
+  const asking = s.search?.stage === 'ask' || eventPauses(s.event);
   const holding = s.search?.stage === 'hold' ? s.search.hold : null;
   const counts = TIER_ORDER.map((t) => [t, s.haul.filter((h) => h.tier === t).length] as const).filter(([, n]) => n > 0);
   const conditions = s.conditions.length > 0 && (
@@ -103,6 +106,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
         </div>
       )}
       {s.search && !slim && <SearchLine s={s.search} />}
+      {s.event && <EventLineHud e={s.event} />}
       {s.convoyHp !== null && (
         <div ref={vip} className="px-3 pt-2">
           <div className="flex justify-between hud-label">
@@ -115,7 +119,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
         </div>
       )}
       {/* on a PC the roster panel already shows the team's health */}
-      {((compact && s.search?.stage !== 'ask') || s.kia.length > 0) && (
+      {((compact && !asking) || s.kia.length > 0) && (
       <div className="px-3 py-2 grid grid-cols-3 gap-2">
         {compact && s.team.map((t) => (
           <div key={t.id} className="min-w-0">
@@ -132,7 +136,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
         ))}
       </div>
       )}
-      <div className={`px-3 border-t flex items-center gap-2 ${slim ? 'py-1' : 'py-2 flex-wrap'} ${slim && s.search?.stage === 'ask' ? 'hidden' : ''}`} style={{ borderColor: 'var(--border-hair)' }}>
+      <div className={`px-3 border-t flex items-center gap-2 ${slim ? 'py-1' : 'py-2 flex-wrap'} ${compact && asking ? 'hidden' : ''}`} style={{ borderColor: 'var(--border-hair)' }}>
         {slim ? <SearchLine s={s.search!} slim /> : <span className="hud-label">ของที่เก็บได้</span>}
         {!slim && counts.length === 0 && <span className="text-[11px]" style={{ color: 'var(--text-dim)' }}>—</span>}
         {counts.map(([t, n]) => (

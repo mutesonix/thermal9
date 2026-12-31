@@ -90,6 +90,7 @@ import {
   type SharedModelMaterials,
 } from './models';
 import { IS_PHONE, LITE_RENDER } from '../game/device';
+import { EventProps } from './eventProps';
 import { GlbSoldierKit, driveSoldier } from './glbSoldier';
 import { addGun } from './glbWeapons';
 import { FallenBodies } from './fallen';
@@ -3358,10 +3359,12 @@ export class DroneRenderer {
     /** which model kits it was built with (a kit that arrives late rebuilds the map) */
     kit: string;
   } | null = null;
+  private eventProps: EventProps | null = null;
   private extractionSmoke = 0;
 
   private buildArenaView(arena: ArenaLayout, withCiv: boolean): NonNullable<DroneRenderer['arenaView']> {
-    const meshes = buildArenaMeshes(arena, this.reg, getCityKit(), getStreetKit());
+    // what an event is about is on the map for whoever walks round it, but drawn by EventProps
+    const meshes = buildArenaMeshes(arena.blocks.some((b) => b.event) ? { ...arena, blocks: arena.blocks.filter((b) => !b.event) } : arena, this.reg, getCityKit(), getStreetKit());
     this.scene.add(meshes.group);
     let civ: NonNullable<DroneRenderer['arenaView']>['civ'] = null;
     if (withCiv) {
@@ -3404,6 +3407,12 @@ export class DroneRenderer {
       this.arenaView = null;
       this.cameraSnap = true;
     }
+    const ev = s?.event ?? null;
+    // (rebuilt with the map when a kit arrives late: the ambulance comes out of one)
+    if (this.eventProps && (this.eventProps.ev !== ev || !this.arenaView)) {
+      this.eventProps.dispose();
+      this.eventProps = null;
+    }
     if (this.fobStreet) this.fobStreet.group.visible = !s; // a side op is fought 2 km away
     if (!s) {
       this.fobStreet?.update({ dt: this.engine.pausedByModal ? 0 : dt, elapsed: this.elapsed, x: this.targetX, z: this.targetZ, spawnPuff: this.spawnDecorPuff });
@@ -3432,6 +3441,10 @@ export class DroneRenderer {
         extraction: s.arena.extraction,
         spawnPuff: this.spawnDecorPuff,
       });
+    }
+    if (ev) {
+      this.eventProps ??= new EventProps(ev, this.reg, this.scene);
+      this.eventProps.update(ev, this.engine.pausedByModal ? 0 : dt);
     }
     this.arenaView.meshes.dressing?.update({ dt: this.engine.pausedByModal ? 0 : dt, elapsed: this.elapsed, x: this.targetX, z: this.targetZ, spawnPuff: this.spawnDecorPuff });
     this.arenaView.water?.update(this.engine.pausedByModal ? 0 : dt, this.currentOptic === 'nvg', { x: this.targetX, z: this.targetZ }, this.waders());
@@ -3488,6 +3501,8 @@ export class DroneRenderer {
     for (const o of this.engine.operators) yield { x: o.x, z: o.z, speed: o.moveSpeed ?? 0, yaw: o.yaw };
     const civ = this.engine.sideOp?.civ;
     if (civ) yield { x: civ.x, z: civ.z, speed: civ.speed, yaw: civ.yaw };
+    const by = this.engine.sideOp?.event?.follow;
+    if (by && !by.gone) yield { x: by.x, z: by.z, speed: by.speed, yaw: by.yaw };
     for (const e of this.engine.enemies) yield { x: e.x, z: e.z, speed: e.speedNow ?? 0, yaw: e.faceYaw ?? 0 };
   }
 

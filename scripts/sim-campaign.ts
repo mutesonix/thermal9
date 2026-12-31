@@ -178,6 +178,7 @@ function mission(e: any, optional?: string) {
   const id = C.MISSIONS[m as keyof typeof C.MISSIONS].base;
   const team = [...e.operators].filter((o: any) => o.weapon && !o.wounded).sort((a: any, b: any) => b.level - a.level).slice(0, 4).map((o: any) => o.id);
   // at a find: the healthiest soldier opens it, unless the whole team is hurt
+  e.autoEvent = () => e.sideOp.kitsLeft > 0;
   e.autoSearch = () => {
     const best = [...e.operators].sort((a: any, b: any) => b.hp - a.hp)[0];
     return best.hp > 55 ? best.id : null;

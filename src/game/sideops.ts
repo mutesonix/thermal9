@@ -1,5 +1,6 @@
 import type { AttachmentTier, EnemyTypeId } from '../config/balance';
 import type { ConditionId } from './conditions';
+import type { EventId, EventLine, EventState } from './events';
 import type { SearchState } from './search';
 
 /**
@@ -251,6 +252,8 @@ export interface SideOpView {
   mags: number | null;
   /** alleys: the finds on the way and what the team is doing about them */
   search: SearchState | null;
+  /** what the team met on the way (events.ts) */
+  event: EventState | null;
 }
 
 export interface SideOpResult {
@@ -265,6 +268,8 @@ export interface SideOpResult {
   treated: string[];
   /** campaign: what the district mission brought (or cost), in the player's words */
   rewards: string[];
+  /** what the team met on the way and how it went; `quote` = somebody has not let go of it */
+  event: { id: EventId; text: string; bad: boolean; quote: EventLine | null } | null;
   /** the conditions it was played under and what they added on success */
   conditions: { ids: ConditionId[]; pct: number; salvage: number; xp: number };
 }

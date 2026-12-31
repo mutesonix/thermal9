@@ -1,12 +1,13 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import type { DroneRenderer } from '../render/DroneRenderer';
 import type { GameEngine } from '../game/engine';
+import { EVENTS } from '../game/events';
 import { FINDS } from '../game/search';
 import { frameDue } from '../frameCap';
 
-const MAX = 6;
+const MAX = 7;
 
-/** amber marks over the finds that are still shut (and Sgt. Sak's door), set on the picture every frame */
+/** amber marks over what waits on the way (a mid-mission event), the finds that are still shut (and Sgt. Sak's door), set on the picture every frame */
 export function SearchMarks({ engine, rendererRef, hidden }: { engine: GameEngine; rendererRef: RefObject<DroneRenderer | null>; hidden: boolean }) {
   const refs = useRef<(SVGGElement | null)[]>([]);
   useEffect(() => {
@@ -24,6 +25,10 @@ export function SearchMarks({ engine, rendererRef, hidden }: { engine: GameEngin
         });
         if (q.hold !== null) marks.push({ x: s.arena.route[0].x - 3, y: 2.2, z: s.arena.route[0].z - q.end, label: 'บ้านจ่าศักดิ์', on: q.stage === 'hold' });
       }
+      const ev = s?.event;
+      if (ev && r && ev.stage !== 'done' && ev.stage !== 'passed' && Math.hypot(ev.x - (engine.operators[0]?.x ?? 0), ev.z - (engine.operators[0]?.z ?? 0)) < 40)
+        marks.push({ x: ev.x, y: ev.id === 'bitten' || ev.id === 'stray' || ev.id === 'radio' ? 2 : 3.1, z: ev.z, label: EVENTS[ev.id].th, on: ev.stage !== 'wait' });
+      else if (ev?.id === 'bitten' && ev.follow && !ev.follow.gone && ev.left > 0 && r) marks.push({ x: ev.follow.x, y: 2, z: ev.follow.z, label: 'ถูกกัด', on: true });
       for (let i = 0; i < MAX; i++) {
         const el = refs.current[i];
         if (!el) continue;

@@ -86,6 +86,8 @@ export interface OperatorEntity {
   /** side ops: ground speed this tick (drives the walk cycle) and "bounding, not shooting" */
   moveSpeed?: number;
   noFire?: boolean;
+  /** a wounded soldier of another unit who fights along until the op is over (events.ts): not on the squad's books */
+  guest?: boolean;
   /** seconds left of a grenade-throw animation (round 19); the soldier holds fire meanwhile */
   throwing?: number;
 }

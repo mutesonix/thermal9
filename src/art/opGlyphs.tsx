@@ -106,10 +106,12 @@ export function OpGlyph({ id, size = 48, className, strokeWidth = 1.8 }: { id: S
 
 export type OpIconName =
   | 'clock' | 'crate' | 'exfil' | 'walk' | 'guard' | 'skull' | 'jug' | 'flood' | 'fire' | 'fog' | 'vault' | 'weak' | 'dayMinus' | 'recruit' | 'less' | 'more' | 'coin'
-  | 'dark' | 'frenzy' | 'ammo' | 'gunLost' | 'half' | 'blast' | 'doc' | 'insert' | 'none' | 'sweep' | 'star' | 'home';
+  | 'dark' | 'frenzy' | 'ammo' | 'gunLost' | 'half' | 'blast' | 'doc' | 'insert' | 'none' | 'sweep' | 'star' | 'home' | 'kit' | 'signal';
 
 /** Small 24×24 pictograms: steps, rewards and losses on the board and the pins on its map */
 const I: Record<OpIconName, ReactNode> = {
+  kit: <><path d="M3 8 H21 V20 H3 Z M8 8 V4.5 H16 V8 M12 10.5 V17.5 M8.5 14 H15.5" /></>,
+  signal: <><path d="M12 11 V21 M8 21 H16 M8.5 14 A5 5 0 0 1 8.5 6 M15.5 6 A5 5 0 0 1 15.5 14 M5.5 17 A9.5 9.5 0 0 1 5.5 3 M18.5 3 A9.5 9.5 0 0 1 18.5 17" /><circle cx="12" cy="10" r="1.6" fill="currentColor" /></>,
   clock: <><circle cx="12" cy="13" r="8" /><path d="M12 8 V13 L15.5 15 M9.5 2.5 H14.5" /></>,
   crate: <><path d="M3 8 H21 V20 H3 Z M3 12.5 H21 M10 12.5 V15.5 H14 V12.5 M6 8 L8 4 H16 L18 8" /></>,
   exfil: <><circle cx="12" cy="12" r="9" /><path d="M9 7.5 V16.5 M15 7.5 V16.5 M9 12 H15" /></>,
