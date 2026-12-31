@@ -1,7 +1,7 @@
 # Let go of a soldier, and let two soldiers trade places
 - Date: 2026-12-31
 - Agent: claude
-- Branch / PR: claude/project-thread-yo4m5d · #PRNUM
+- Branch / PR: claude/project-thread-yo4m5d · #118
 - สรุป: เลิกเลือกทหารได้แล้ว (แตะการ์ดซ้ำ ปุ่ม "เลิกเลือก" หรือ ESC) เกมไม่เลือกใครให้เอง และมีปุ่ม "สลับที่" ให้ทหารสองคนเดินไปแลกจุดยืนกัน
 
 ## What changed
