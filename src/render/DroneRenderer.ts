@@ -19,7 +19,7 @@ import { FireFlipbook } from './fx/fireFlipbook';
 import { FilmicDofPass, SceneDepthPass } from './fx/filmicDof';
 import { depthOfFieldOn, onDepthOfField } from '../lens';
 import { SIDE_OP_RULES } from '../game/sideops';
-import { MISSION0_CRASH } from '../game/mission0';
+import { MISSION0_CRASH, MISSION0_MODELS } from '../game/mission0';
 import type { ThermalEvent } from '../game/types';
 import type { Alley } from '../game/nav';
 import { buildEnvironment3D, type EnvironmentHandles } from './environment';
@@ -57,7 +57,7 @@ import { windField } from './fx/windField';
 import { createWispySmokeTextures } from './fx/wispSmoke';
 import { ThrownNades } from './fx/thrownNades';
 import { THROW_TOTAL, throwClipTime, throwGunShift } from '../game/throwTiming';
-import { palmOf, preloadPsxHuman, spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
+import { CAST_NAMES, palmOf, preloadPsxHuman, spawnPsxHuman, type PsxHumanHandle } from './procedural/psxHumanRig';
 import { MAP_THEMES, buildArena, type ArenaKind, type ArenaLayout } from '../game/arena';
 import { buildFobDressing, type StreetDressing } from './procedural/streetDressing';
 import { getStreetKit, loadStreetKit } from './procedural/streetKit';
@@ -87,6 +87,7 @@ import {
 } from './models';
 import { IS_PHONE, LITE_RENDER } from '../game/device';
 import { GlbSoldierKit, driveSoldier } from './glbSoldier';
+import { addGun } from './glbWeapons';
 import { FallenBodies } from './fallen';
 import { BloodField } from './fx/blood';
 import { tearApart, type Tear } from './fx/gore';
@@ -1240,7 +1241,7 @@ export class DroneRenderer {
     let dropSwatches = () => {};
     try {
       await step('characters', async () => {
-        await Promise.all([loadMission0Layout(), loadCityKit(), loadStreetKit(), loadDistrictKit(), ...characters.map(preloadPsxHuman)]);
+        await Promise.all([loadMission0Layout(), loadCityKit(), loadStreetKit(), loadDistrictKit(), ...[...new Set([...characters, ...CAST_NAMES])].map(preloadPsxHuman)]);
       });
       await step('mission 0 scene', async () => {
         // phones: too little memory to hold a second scene
@@ -2853,6 +2854,9 @@ export class DroneRenderer {
   private thrown!: ThrownNades;
   private readonly nadeTmp = new THREE.Vector3();
 
+  private readonly gunEuler = new THREE.Euler();
+  private readonly gunQuat = new THREE.Quaternion();
+
   private syncOperators(dt: number) {
     // Mission 0's people and the FOB squad use the same ids (0, 1, 2...): track them apart, or the old
     // bodies stay standing at the wall once a squad member takes over their id
@@ -2862,29 +2866,33 @@ export class DroneRenderer {
     for (const op of this.engine.renderOperators()) {
       (op.psxModel ? psxIds : soldierIds).add(op.id);
       if (op.psxModel) {
-        // Mission 0's cop: a Characters_PSX policeman (idle at his car, a death fall when he is taken)
+        // Mission 0's squad: Thana, Sgt. Sak and the traffic police (idle at their cars, a death fall when one is taken)
         let p = this.psxOpRigs.get(op.id);
         if (!p) {
           const pair = this.reg.createDualMaterial({ temp: 0.86, nvgColor: 0xc8bcb0, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
           // a pistol held in the right hand (everyone in Mission 0 carries a handgun) + its muzzle flash
           const gun = new THREE.Group();
-          const gunPair = this.reg.createDualMaterial({ temp: 0.5, nvgColor: 0x1c1d1f, roughness: 0.5, metalness: 0.6 });
-          const slide = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.045, 0.19), gunPair.thermal);
-          slide.position.z = 0.06;
-          this.reg.bind(slide, gunPair);
-          const grip = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.1, 0.045), gunPair.thermal);
-          grip.position.set(0, -0.055, 0);
-          grip.rotation.x = 0.25;
-          this.reg.bind(grip, gunPair);
+          const sculpted = !!addGun('HANDGUN', gun, this.reg, 0.5);
+          if (!sculpted) {
+            const gunPair = this.reg.createDualMaterial({ temp: 0.5, nvgColor: 0x1c1d1f, roughness: 0.5, metalness: 0.6 });
+            const slide = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.045, 0.19), gunPair.thermal);
+            slide.position.z = 0.06;
+            this.reg.bind(slide, gunPair);
+            const grip = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.1, 0.045), gunPair.thermal);
+            grip.position.set(0, -0.055, 0);
+            grip.rotation.x = 0.25;
+            this.reg.bind(grip, gunPair);
+            gun.add(slide, grip);
+          }
           const flashPair = this.reg.createDualMaterial({ temp: 1.0, nvgColor: 0xffe2a0, nvgEmissive: 0xffc060, nvgEmissiveIntensity: 4 });
           const flash = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), flashPair.thermal);
-          flash.position.z = 0.2;
+          flash.position.set(0, sculpted ? 0.06 : 0, sculpted ? 0.5 : 0.2);
           flash.visible = false;
           this.reg.bind(flash, flashPair);
-          gun.add(slide, grip, flash);
+          gun.add(flash);
           this.scene.add(gun);
           p = {
-            h: spawnPsxHuman(`${op.psxModel}.fbx`, `${op.psxModel}.png`, this.reg, pair, 'idle', op.id * 0.37),
+            h: spawnPsxHuman(op.psxModel, this.reg, pair, 'idle', op.id * 0.37, (part) => part !== 'cap' || op.id % 3 !== 1),
             yaw: op.yaw,
             gun,
             flash,
@@ -2897,8 +2905,8 @@ export class DroneRenderer {
             hold: 1,
             anim: 'idle',
           };
-          // every PSX model is normalised to one height: give people their own (Thana, ex-army, stands tall)
-          p.h.root.scale.setScalar(op.psxModel === 'Character_03' ? 1.1 : /female/i.test(op.psxModel) ? 0.95 : 1.0 + (op.id % 3) * 0.02);
+          // every model is normalised to one height: give people their own (Thana, ex-army, stands tall)
+          p.h.root.scale.setScalar(op.psxModel === MISSION0_MODELS.thana ? 1.1 : /female/i.test(op.psxModel) ? 0.95 : 1.0 + (op.id % 3) * 0.02);
           this.scene.add(p.h.root);
           this.psxOpRigs.set(op.id, p);
         }
@@ -2978,8 +2986,14 @@ export class DroneRenderer {
           const shift = throwT === null ? 0 : throwGunShift(throwT);
           const left = new THREE.Vector3();
           if (shift > 0 && p.h.getLeftHand(left)) hand.lerp(left, shift);
-          p.gun.position.copy(hand);
-          p.gun.rotation.set(THREE.MathUtils.lerp(ready ? 0 : 0.9, 0.5, shift), p.yaw, 0, 'YXZ');
+          // a sculpted hand holds the pistol by its grip; a PSX hand has it floating at the wrist
+          const held = shift < 1 && p.h.holdGun(p.gun);
+          if (!held || shift > 0) {
+            p.gun.position.copy(hand);
+            const free = this.gunEuler.set(THREE.MathUtils.lerp(ready ? 0 : 0.9, 0.5, shift), p.yaw, 0, 'YXZ');
+            if (held) p.gun.quaternion.slerp(this.gunQuat.setFromEuler(free), shift);
+            else p.gun.rotation.copy(free);
+          }
           p.flash.visible = op.muzzleFlash > 0;
           if (p.flash.visible) p.flash.scale.setScalar(0.7 + Math.random() * 0.8);
         }
@@ -3260,7 +3274,7 @@ export class DroneRenderer {
     if (withCiv) {
       if (arena.kind === 'mission0') {
         const daoPair = this.reg.createDualMaterial({ temp: 0.9, nvgColor: 0xd0c2b4, noiseScale: 0.8, noiseAmp: 0.03, solar: 0.02 });
-        const handle = spawnPsxHuman('dao.glb', '', this.reg, daoPair, 'idle', 0);
+        const handle = spawnPsxHuman('dao', this.reg, daoPair, 'idle', 0);
         handle.root.scale.setScalar(0.84); // well under Thana (1.1): round 9, Tawan still read her as the bigger one
         this.scene.add(handle.root);
         civ = { kind: 'psx', handle, dispose: () => handle.dispose() };
