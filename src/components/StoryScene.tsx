@@ -125,6 +125,8 @@ export function StorySceneOverlay({
   const [lineIdx, setLineIdx] = useState(0);
   const [charCount, setCharCount] = useState(0);
   const [bgFailed, setBgFailed] = useState(false);
+  /** the paper is open full width (upright phone) */
+  const [zoomed, setZoomed] = useState(false);
 
   const line = scene.lines[Math.min(lineIdx, Math.max(0, scene.lines.length - 1))];
   const graphemes = useMemo(() => splitGraphemes(line?.th ?? ''), [line?.th]);
@@ -137,6 +139,7 @@ export function StorySceneOverlay({
     setLineIdx(0);
     setCharCount(0);
     setBgFailed(false);
+    setZoomed(false);
   }, [scene.id]);
 
   // Preload every expression in the scene so the portrait never blinks between lines
@@ -196,7 +199,11 @@ export function StorySceneOverlay({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
-      if (e.key === 'Escape') {
+      if (zoomed && (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setZoomed(false);
+      } else if (e.key === 'Escape') {
         e.preventDefault();
         e.stopImmediatePropagation();
         skip();
@@ -209,7 +216,7 @@ export function StorySceneOverlay({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [advance, hasChoices, skip]);
+  }, [advance, hasChoices, skip, zoomed]);
 
   const visibleText = graphemes.slice(0, charCount).join('');
   const showFullCutscene = delivery === 'cutscene';
@@ -218,10 +225,13 @@ export function StorySceneOverlay({
 
   return (
     <div
-      className={`fixed inset-0 z-[96] select-none flex flex-col justify-end ${
+      className={`fixed inset-0 z-[96] select-none flex flex-col justify-end transition-[padding] duration-300 ${
+        evidence?.kind === 'paper' ? 'desk:pl-[calc(var(--sheet)+1.5rem)]' : ''
+      } ${
         showFullCutscene ? (hasBgMedia ? 'bg-black' : 'bg-black/25') : 'bg-black/15'
       }`}
-      style={{ fontFamily: 'var(--font-ui)' }}
+      // --sheet: width of an A4 page between the two letterbox bars
+      style={{ fontFamily: 'var(--font-ui)', ['--sheet' as string]: 'min(calc((86vh - 32px) * 0.707), 640px)' }}
       onClick={() => {
         if (!hasChoices) advance();
       }}
@@ -265,11 +275,12 @@ export function StorySceneOverlay({
       )}
 
       {/* The paper or photo being talked about. No room for it on a phone held sideways: it stays readable in Comms */}
-      {evidence && <EvidenceOnTable key={evidence.id} item={evidence} />}
+      {evidence && <EvidenceOnTable key={evidence.id} item={evidence} zoomed={zoomed} onZoom={setZoomed} />}
 
       {/* PSX RPG Codec / Dialogue box */}
       <div
         className="relative z-10 w-full max-w-[920px] mx-auto px-3 sm:px-6 pb-4 sm:pb-8"
+        data-dialogue
         style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
         onClick={(e) => e.stopPropagation()}
       >
