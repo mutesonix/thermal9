@@ -23,31 +23,14 @@ function pieceNamed(root: THREE.Object3D, name: string): StreetPiece | null {
   return piece;
 }
 
-async function loadTent(): Promise<StreetPiece | null> {
-  const gltf = await loadOptionalGlb('tent.glb');
-  if (!gltf) return null;
-  gltf.scene.updateMatrixWorld(true);
-  const g = new THREE.Group();
-  gltf.scene.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh || /prost/i.test(m.name)) return; // "prost" is a stray ground card
-    const c = new THREE.Mesh(m.geometry, m.material);
-    m.matrixWorld.decompose(c.position, c.quaternion, c.scale);
-    g.add(c);
-  });
-  const size = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3());
-  return bakeCentred(g, 0, (7.2 * size.z) / Math.max(size.x, size.z)); // same size as the command tents (glbWorld)
-}
-
 export function loadFobAssets(): Promise<FobAssets> {
   loading ??= (async () => {
     const [kit, models, street] = await Promise.all([loadOptionalGlb('fobkit.glb'), loadFobModels(), loadStreetKit().catch(() => null)]);
     dressFortKit(fobFortKit(), models, fortReg);
-    const old = models.tents.length ? null : await loadTent();
     const get = (n: string) => (kit ? pieceNamed(kit.scene, n) : null);
     return {
       fort: fobFortKit(),
-      tents: models.tents.length ? models.tents : old ? [old] : [],
+      tents: models.tents,
       twall: get('twall'),
       hedgehogs: [get('hedgehog'), get('hedgehog_b')].filter((p): p is StreetPiece => !!p),
       tetrapod: get('tetrapod'),

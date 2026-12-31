@@ -14,7 +14,6 @@ import type { EnemyEntity } from '../game/types';
 import type { Alley } from '../game/nav';
 import { footpathSurface, roadSurface } from './procedural/cityKit';
 import { fobModelPair, loadFobModels } from './fob/fobModels';
-import { canvasDetail } from './procedural/fobTextures';
 import { instanceStreetPieces, type StreetKit, type StreetPlacement } from './procedural/streetKit';
 import type { DualMaterialPair, MaterialRegistry } from './thermalShaders';
 
@@ -1489,10 +1488,6 @@ export const TENT_SPOTS: [number, number, number][] = [
 
 export async function loadFobProps(scene: THREE.Scene, reg: MaterialRegistry): Promise<{ tents: boolean; crates: boolean }> {
   const out = { tents: false, crates: false };
-  const canvasPair = reg.createDualMaterial({ temp: 0.34, nvgColor: 0x56604f, noiseAmp: 0.04, side: THREE.DoubleSide });
-  const windowPair = reg.createDualMaterial({ temp: 0.34, nvgColor: 0x56604f, noiseAmp: 0.04, side: THREE.DoubleSide });
-  canvasDetail(canvasPair);
-  const framePair = reg.createDualMaterial({ temp: 0.26, nvgColor: 0x3b3f38, metalness: 0.4 });
   const woodPair = reg.createDualMaterial({ temp: 0.27, nvgColor: 0x5a5444, noiseAmp: 0.05 });
   const plasticPair = reg.createDualMaterial({ temp: 0.25, nvgColor: 0x444a44 });
 
@@ -1510,49 +1505,6 @@ export async function loadFobProps(scene: THREE.Scene, reg: MaterialRegistry): P
       scene.add(m);
       site.markRect(x, z, 3.4, 3.6, yaw, Cell.Building); // with its ropes
     });
-    out.tents = true;
-  }
-  const tent = out.tents ? null : await loadOptionalGlb('tent.glb');
-  if (tent) {
-    tent.scene.updateMatrixWorld(true);
-    // drop the stray 2x2 ground card (non-ascii node holding mesh "prost")
-    const parts: THREE.Mesh[] = [];
-    tent.scene.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh && !/prost/i.test(m.name)) parts.push(m);
-    });
-    const g = new THREE.Group();
-    for (const src of parts) {
-      const m = new THREE.Mesh(src.geometry, src.material);
-      m.name = src.name;
-      src.matrixWorld.decompose(m.position, m.quaternion, m.scale);
-      g.add(m);
-    }
-    g.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(g);
-    const size = box.getSize(new THREE.Vector3());
-    const c = box.getCenter(new THREE.Vector3());
-    const s = 7.2 / Math.max(size.x, size.z); // ~7 m long squad tent
-    for (const [x, z, yaw] of TENT_SPOTS) {
-      const inst = g.clone(true);
-      inst.position.set(-c.x, -box.min.y, -c.z);
-      const holder = new THREE.Group();
-      holder.add(inst);
-      holder.scale.setScalar(s);
-      holder.position.set(x, 0, z);
-      holder.rotation.y = yaw;
-      inst.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (!m.isMesh) return;
-        m.castShadow = true;
-        m.receiveShadow = true;
-        const cloth = !/balki|frame|virezka/i.test(m.name);
-        const pair = cloth ? canvasPair : /virezka/i.test(m.name) ? windowPair : framePair;
-        reg.bind(m, pairWithOriginal(pair, firstMaterial(m), cloth ? 0 : 0.3));
-      });
-      scene.add(holder);
-      site.markRect(x, z, (size.x * s) / 2 + 0.5, (size.z * s) / 2 + 0.5, yaw, Cell.Building);
-    }
     out.tents = true;
   }
 
