@@ -22,6 +22,8 @@ export interface PsxHumanHandle {
   setAnim: (anim: PsxClipName, speedScale?: number) => void;
   /** 0..1: hunched forward with both hands over the head (layered on top of the clip, eased) */
   setCower: (amount: number) => void;
+  /** -1..1: head and shoulders turned back over the left (+) / right (-) shoulder while running (layered on the clip, eased) */
+  setLookBack: (amount: number) => void;
   /** 0..1: both arms out in front at shoulder height, a two-handed pistol grip (layered on the clip) */
   setAim: (amount: number) => void;
   /** world position of the right hand after the last update (for a held pistol); false until loaded */
@@ -59,6 +61,13 @@ interface CharacterTemplate {
 }
 
 const TARGET_HEIGHT = 1.72;
+/**
+ * How fast the planted foot passes under the body in the baked run clips at playback rate 1, in m/s, on a
+ * TARGET_HEIGHT model (measured). Play a run at (ground speed / this) or the feet skate over the road.
+ */
+export const PSX_GAIT_SPEED = { jog: 6, sprint: 9 } as const;
+/** how far both feet may leave the floor in a run's flight phase (m on a TARGET_HEIGHT model) */
+const MAX_FLIGHT = 0.08;
 const BAKE_FPS = 30;
 const USE_TPOSE_CLIP = false;
 
@@ -372,10 +381,12 @@ function bakeClips(wrapper: THREE.Group, ual: UalLibrary, toRest?: () => void): 
     // keep the feet on the ground: the lowest the feet get in the clip is where the floor is (the rest pose
     // reference alone left every model floating about a metre up, so their shadows fell well away from them)
     // Run cycles have a flight phase where both feet leave the road: from the drone that reads as a hop
-    // (Tawan, round 7), so locomotion clips pin the lowest foot to the floor on every frame instead.
+    // (Tawan, round 7), so locomotion clips are held to the floor all the way round, with a flight of
+    // a few centimetres at most (smoothFloor).
     const pinned = key === 'sprint' || key === 'jog' || key === 'walk';
+    const floor = pinned ? smoothFloor(lowestAt, (MAX_FLIGHT / TARGET_HEIGHT) * (box.max.y - box.min.y)) : null;
     for (let f = 0; f < frames; f++) {
-      const dy = !feet.length ? 0 : (pinned ? lowestAt[f] : lowest) - restFootY;
+      const dy = !feet.length ? 0 : (floor ? floor[f] : lowest) - restFootY;
       hipsWorld[f].y -= dy;
       hipsWorld[f].applyMatrix4(hipsParentInv).toArray(hv, f * 3);
     }
@@ -388,6 +399,29 @@ function bakeClips(wrapper: THREE.Group, ual: UalLibrary, toRest?: () => void): 
   }
   ual.mixer.stopAllAction();
   pose();
+  return out;
+}
+
+/**
+ * How much to lower each frame of a looping run so that it stays on the road without jerking. `low` is the lowest
+ * foot of every frame (last frame = first). The smoothest curve is searched for that never pushes a foot into the
+ * floor (<= low) and never leaves both feet more than `flight` above it (>= low - flight): lowering every frame by
+ * exactly `low` dropped the hips up to 10 cm in one frame each time a foot landed.
+ */
+function smoothFloor(low: Float32Array, flight: number): Float32Array {
+  const n = low.length - 1;
+  let cur = low.slice(0, n);
+  for (let pass = 0; pass < 200; pass++) {
+    const next = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const avg = (cur[(i + n - 1) % n] + 2 * cur[i] + cur[(i + 1) % n]) / 4;
+      next[i] = Math.min(low[i], Math.max(low[i] - flight, avg));
+    }
+    cur = next;
+  }
+  const out = new Float32Array(n + 1);
+  out.set(cur);
+  out[n] = cur[0];
   return out;
 }
 
@@ -506,6 +540,8 @@ export function spawnPsxHuman(
   // works whatever the bone axes of the model are)
   let cowerWant = 0;
   let cower = 0;
+  let lookWant = 0;
+  let look = 0;
   let aimWant = 0;
   let aimW = 0;
   let rig: {
@@ -551,6 +587,13 @@ export function spawnPsxHuman(
       aim(arm, fore, elbow, aimW);
       aim(fore, hand, grip.clone().addScaledVector(lat, side * 0.03), aimW);
     }
+  };
+  const applyLook = () => {
+    if (!rig || Math.abs(look) < 0.01) return;
+    root.updateMatrixWorld(true);
+    // shoulders first, the head goes on from there
+    rotateWorld(rig.spine, qA.setFromAxisAngle(up, look * 0.6));
+    rotateWorld(rig.head, qA.setFromAxisAngle(up, look * 1.05));
   };
   const applyCower = () => {
     if (!rig || cower < 0.01) return;
@@ -609,6 +652,9 @@ export function spawnPsxHuman(
     setCower(amount) {
       cowerWant = THREE.MathUtils.clamp(amount, 0, 1);
     },
+    setLookBack(amount) {
+      lookWant = THREE.MathUtils.clamp(amount, -1, 1);
+    },
     setAim(amount) {
       aimWant = THREE.MathUtils.clamp(amount, 0, 1);
     },
@@ -644,6 +690,8 @@ export function spawnPsxHuman(
       mixer.update(dt);
       cower = THREE.MathUtils.damp(cower, cowerWant, 6, dt);
       aimW = THREE.MathUtils.damp(aimW, aimWant, 8, dt);
+      look = THREE.MathUtils.damp(look, lookWant, 7, dt);
+      applyLook();
       applyCower();
       applyAim();
     },
