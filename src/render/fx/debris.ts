@@ -67,6 +67,8 @@ export class DebrisField {
   public readonly group = new THREE.Group();
   private bodies: Body[] = [];
   private acc = 0;
+  /** walls and wrecks pieces bounce off (none = open road) */
+  public solid: ((x: number, z: number) => boolean) | null = null;
 
   constructor(
     private bind: (m: THREE.Mesh) => void,
@@ -220,6 +222,17 @@ export class DebrisField {
     if (hit > 1.2) b.struck = true;
     if (hit > 2.4) this.onImpact?.(b.pos.x, b.pos.z, hit);
 
+    if (this.solid && b.pos.y < 2.8 && b.vel.x * b.vel.x + b.vel.z * b.vel.z > 0.2) {
+      const nx = b.pos.x + b.vel.x * STEP;
+      const nz = b.pos.z + b.vel.z * STEP;
+      if (this.solid(nx, nz) && !this.solid(b.pos.x, b.pos.z)) {
+        const across = this.solid(nx, b.pos.z);
+        const along = this.solid(b.pos.x, nz);
+        if (across || !along) b.vel.x *= -0.35;
+        if (along || !across) b.vel.z *= -0.35;
+        b.spin.multiplyScalar(0.7);
+      }
+    }
     b.pos.addScaledVector(b.vel, STEP);
     const w = b.spin.length();
     if (w > 1e-5) {

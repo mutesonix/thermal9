@@ -179,6 +179,27 @@ export class Ragdoll {
     this.old[this.p.indexOf(knee)].addScaledVector(v1, -1.6 * STEP);
   }
 
+  /** walls and wrecks a flying body stops at (none = open road) */
+  public solid: ((x: number, z: number) => boolean) | null = null;
+
+  /** a blast picks the whole body up: every joint flies along dx, dz (m/s) and up, and it turns over on the way */
+  public fling(dx: number, dz: number, speed: number, lift: number) {
+    this.asleep = false;
+    this.still = this.age = 0;
+    const c = this.p[N.Hips];
+    // the pressure hits the legs and the belly first: heels over head, now and then the other way
+    const roll = (0.5 + Math.random() * 0.6) * speed * 0.45 * (Math.random() < 0.75 ? 1 : -0.6);
+    const twist = (Math.random() - 0.5) * speed * 0.5;
+    this.p.forEach((p, i) => {
+      const along = (p.x - c.x) * dx + (p.z - c.z) * dz;
+      const h = p.y - c.y;
+      const loose = 0.9 + Math.random() * 0.2; // limbs flail
+      const f = (speed - roll * h) * loose;
+      const vy = (lift + roll * along) * loose;
+      this.old[i].set(p.x - (dx * f - (p.z - c.z) * twist) * STEP, p.y - vy * STEP, p.z - (dz * f + (p.x - c.x) * twist) * STEP);
+    });
+  }
+
   /** an explosion near a body that is already down */
   public blast(x: number, z: number, radius: number) {
     const c = this.p[N.Spine2];
@@ -228,6 +249,13 @@ export class Ragdoll {
       const dz = (p.z - o.z) * grip;
       o.copy(p);
       p.set(p.x + dx, p.y + dy - GRAVITY * STEP * STEP, p.z + dz);
+      if (this.solid && p.y < 2.8 && Math.abs(dx) + Math.abs(dz) > 0.004 && this.solid(p.x, p.z) && !this.solid(o.x, o.z)) {
+        // it slams into the wall and drops off it
+        p.x = o.x;
+        p.z = o.z;
+        o.x += dx * 0.2;
+        o.z += dz * 0.2;
+      }
       most = Math.max(most, Math.abs(dx) + Math.abs(dy) + Math.abs(dz));
     }
     this.forward(v1);
@@ -241,6 +269,15 @@ export class Ragdoll {
       this.hinge(N.RightArm, N.RightForeArm, N.RightHand, -1);
       for (let i = 0; i < this.p.length; i++) if (this.p[i].y < this.floor[i]) this.p[i].y = this.floor[i];
     }
+    if (this.solid)
+      for (let i = 0; i < this.p.length; i++) {
+        // the other joints may have pulled it into the wall
+        const p = this.p[i];
+        const o = this.old[i];
+        if (p.y > 2.8 || !this.solid(p.x, p.z) || this.solid(o.x, o.z)) continue;
+        p.x = o.x;
+        p.z = o.z;
+      }
     return most;
   }
 
