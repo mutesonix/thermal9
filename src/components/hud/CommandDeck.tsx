@@ -1,3 +1,4 @@
+import { missionInfo } from '../../game/campaign';
 import { ECONOMY, SUPPORTS } from '../../config/balance';
 import { MEDKIT, MINES } from '../../config/fob';
 import { GRENADES, type GameEngine } from '../../game/engine';
@@ -58,6 +59,8 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
   const rapidCdPct = Math.min(100, (snap.cooldowns.flare / SUPPORTS.FIRE_DISCIPLINE.cooldown) * 100);
   const uavCdPct = Math.min(100, (snap.cooldowns.uav / SUPPORTS.UAV.cooldown) * 100);
 
+  /** the way to the district's named gun is open */
+  const gunRun = snap.campaign?.optionalOpen.find((m) => m === 'home' || m === 'cache');
   return (
     <footer className="aaa-layer hud-panel hud-strip hud-strip-bottom z-30">
       <div className="flex items-stretch flex-1 min-w-0 aaa-scroll-x" onWheel={(e) => (e.currentTarget.scrollLeft += e.deltaY + e.deltaX)}>
@@ -285,10 +288,10 @@ export function CommandDeck({ snap, engine, onOpenArmory, onOpenSideOps }: Comma
 
         {/* campaign: missions nobody has to go on, once the compulsory one is out of the way */}
         {snap.phase === 'PREP' && !snap.campaign?.missionDue && !!snap.campaign?.optionalOpen.length && (
-          <button onClick={onOpenSideOps} data-guide="deck-optional" className="hud-tile !min-w-0" style={snap.campaign.optionalOpen.includes('home') ? { background: 'var(--signal-amber-bg)', color: 'var(--signal-amber)' } : undefined}>
+          <button onClick={onOpenSideOps} data-guide="deck-optional" className="hud-tile !min-w-0" style={gunRun ? { background: 'var(--signal-amber-bg)', color: 'var(--signal-amber)' } : undefined}>
             <span className="flex items-center gap-2 text-[12px]">
               <Icon name="task" size={18} />
-              {snap.campaign.optionalOpen.includes('home') ? 'กลับบ้านจ่า' : 'ค้นของในซอย'}
+              {gunRun ? missionInfo(gunRun, snap.campaign.gun).th : 'ค้นของในซอย'}
             </span>
             <span className="text-[10.5px]">ไม่บังคับ</span>
           </button>

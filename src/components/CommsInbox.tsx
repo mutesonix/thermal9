@@ -15,6 +15,7 @@ function isUnlockedMail(scene: StoryScene): boolean {
   if (!c) return false;
   const t = scene.trigger;
   if (t.kind === 'rank') return t.index <= Math.max(c.rankPaid, rankIndex(c.xp));
+  if (t.kind === 'spear') return c.guns?.spear === true;
   if (t.kind === 'firstCapture') {
     const city = getCity();
     return !!city?.zones.some((z) => z.archetype === t.archetype && c.zones[z.id]?.everCaptured);

@@ -4,12 +4,14 @@ import { MountedGunPhoto } from '../art/mountedGun';
 import { OpGlyph, OpIcon, type OpIconName } from '../art/opGlyphs';
 import { OperatorPortraitSvg, tintClass } from '../art/tacticalSvg';
 import { Icon } from '../art/uiIcons';
+import { opHold } from '../game/search';
 import { ATTACHMENT_TIERS, ENEMIES, WEAPON_BY_ID, type EnemyTypeId } from '../config/balance';
-import { CAMPAIGN_RULES, HAZARDS, MISSIONS, type ZoneMission } from '../game/campaign';
+import { CAMPAIGN_RULES, HAZARDS, missionInfo, type ZoneMission } from '../game/campaign';
 import { MEDKIT } from '../config/fob';
 import { CONDITIONS, CONDITION_RULES, cardTier, type ConditionId } from '../game/conditions';
 import type { GameEngine } from '../game/engine';
-import { ALL_SIDE_OPS, SIDE_OP_ORDER, SIDE_OP_RULES, buildSideOpQueue, sideOpSalvage, type SideOpId } from '../game/sideops';
+import { ALL_SIDE_OPS, SIDE_OP_ORDER, SIDE_OP_RULES, buildSideOpQueue, isGunRun, isOptionalOp, sideOpSalvage, type SideOpId } from '../game/sideops';
+import { TIRED_TH, isTired, restedFirst } from '../game/tired';
 import type { UISnapshot } from '../game/types';
 import { Count, GlideMark, Roll } from './motion';
 import { OpMap, type OpPin } from './OpMap';
@@ -43,6 +45,12 @@ interface Visual {
 
 const JUG_PIN: OpPin = { key: 'jug', at: 'jug', icon: 'jug', label: 'Juggernaut', tone: 'red' };
 const START_PIN: OpPin = { key: 'start', at: 'start', icon: 'insert', label: 'จุดเริ่ม', tone: 'white' };
+
+/** what a named gun's mission brings, and what missing it costs */
+const gunTiles = (name: string, more?: Tile): Pick<Visual, 'win' | 'lose'> => ({
+  win: [{ icon: 'star', big: name, label: 'มีกระบอกเดียว' }, ...(more ? [more] : [])],
+  lose: { icon: 'gunLost', big: '2,500', label: 'ต้องซื้อจากรถเสบียงแทน' },
+});
 
 const BASE: Record<SideOpId, Visual> = {
   salvage: {
@@ -91,6 +99,60 @@ const BASE: Record<SideOpId, Visual> = {
     ],
     lose: { icon: 'gunLost', big: '2,500', label: 'ต้องซื้อจากรถเสบียงแทน' },
   },
+  vet: {
+    steps: [
+      { icon: 'insert', label: 'เข้าซอย' },
+      { icon: 'crate', label: 'เจอของ 4 จุด เลือกค้นได้' },
+      { icon: 'guard', label: `คุมหน้าบ้าน ${opHold('vet')} วิ` },
+    ],
+    pins: [START_PIN, { key: 'l1', at: 0.55, icon: 'crate', label: 'มีของให้ค้นตลอดทาง', tone: 'amber' }, { key: 'end', at: 'end', icon: 'home', label: 'บ้านทหารผ่านศึก', tone: 'amber' }],
+    ...gunTiles('M79'),
+  },
+  riot: {
+    steps: [
+      { icon: 'insert', label: 'เข้าซอย' },
+      { icon: 'walk', label: 'ไปให้ถึงรถ' },
+      { icon: 'guard', label: `คุมไว้ ${opHold('riot')} วิ ขนลง 3 ลัง` },
+    ],
+    pins: [START_PIN, { key: 'end', at: 'end', icon: 'crate', label: 'รถปราบจลาจล', tone: 'amber' }],
+    ...gunTiles('M32', { icon: 'crate', big: '2 ลัง', label: 'แม็กกับ Salvage' }),
+  },
+  dock: {
+    steps: [
+      { icon: 'doc', label: 'ดูใบกำกับหน้าตู้' },
+      { icon: 'crate', label: 'เปิดตู้เครื่องมือแพทย์' },
+      { icon: 'exfil', label: 'ได้ปืนแล้วรีบออก' },
+    ],
+    pins: [START_PIN, { key: 'l1', at: 0.5, icon: 'crate', label: 'ปืนอยู่ 1 ใน 3 ตู้', tone: 'amber' }, { key: 'end', at: 'end', icon: 'exfil', label: 'ท้ายถนน', tone: 'amber' }],
+    ...gunTiles('Benelli'),
+  },
+  roof: {
+    steps: [
+      { icon: 'walk', label: 'ไปตึกสำนักข่าว' },
+      { icon: 'recruit', label: 'เลือกคนขึ้นดาดฟ้า' },
+      { icon: 'guard', label: `ที่เหลือคุมทางเข้า ${opHold('roof')} วิ` },
+    ],
+    pins: [START_PIN, { key: 'end', at: 'end', icon: 'star', label: 'ตึกสำนักข่าว', tone: 'amber' }],
+    ...gunTiles('M82'),
+  },
+  ward: {
+    steps: [
+      { icon: 'insert', label: 'เข้าทางถนน' },
+      { icon: 'skull', label: 'ฝ่าหน่วยพิเศษที่ติดเชื้อ' },
+      { icon: 'guard', label: `คุมประตู ${opHold('ward')} วิ` },
+    ],
+    pins: [START_PIN, { key: 'end', at: 'end', icon: 'guard', label: 'ประตูชั้นใต้ดิน', tone: 'amber' }],
+    ...gunTiles('HK416'),
+  },
+  drums: {
+    steps: [
+      { icon: 'insert', label: 'ยึดกลางลาน' },
+      { icon: 'blast', label: 'กดค้างที่ถังให้ทีมยิง' },
+      { icon: 'skull', label: 'เคลียร์ยามให้หมด' },
+    ],
+    pins: [{ key: 'hub', at: 'hub', icon: 'guard', label: 'ทีมตั้งรับ', tone: 'amber' }],
+    ...gunTiles('PKM'),
+  },
   convoy: {
     steps: [
       { icon: 'guard', label: 'ล้อม VIP ไว้' },
@@ -128,6 +190,7 @@ const BASE: Record<SideOpId, Visual> = {
 const MISSION: Record<ZoneMission, Partial<Visual>> = {
   scavenge: {},
   home: {},
+  cache: {},
   rescue: {
     win: [
       { icon: 'recruit', big: '+1 นาย', label: 'ทหารใหม่ฟรี' },
@@ -189,36 +252,37 @@ function contacts(id: SideOpId, wave: number) {
 export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engine: GameEngine; onClose: () => void }) {
   const c = snap.campaign;
   // campaign: only the district's own missions are on the board
-  const order = c ? ALL_SIDE_OPS.filter((id) => allMissions(c).some((m) => MISSIONS[m].base === id)) : SIDE_OP_ORDER;
+  const order = c ? ALL_SIDE_OPS.filter((id) => allMissions(c).some((m) => missionInfo(m, c.gun).base === id)) : SIDE_OP_ORDER;
   const [sel, setSel] = useState<SideOpId>(() => order.find((id) => !engine.sideOpBlock(id)) ?? order[0] ?? 'salvage');
   const def = opView(snap, sel);
-  const missionOf = (id: SideOpId) => (c ? allMissions(c).find((m) => MISSIONS[m].base === id) ?? null : null);
+  const missionOf = (id: SideOpId) => (c ? allMissions(c).find((m) => missionInfo(m, c.gun).base === id) ?? null : null);
   const mission = missionOf(sel);
   const vis: Visual = { ...BASE[sel], ...(mission ? MISSION[mission] : null) };
   const fit = (o: UISnapshot['operators'][number]) => !!o.weapon && !o.wounded && !heavyLauncher(o.weapon.baseId);
   const ready = snap.operators.filter(fit);
-  const [team, setTeam] = useState<number[]>(() => ready.slice(0, def.maxTeam).map((o) => o.id));
+  const unit = snap.operators.length;
+  const [team, setTeam] = useState<number[]>(() => restedFirst(ready, unit).slice(0, def.maxTeam).map((o) => o.id));
   const [mapFailed, setMapFailed] = useState(false);
   const cond = engine.sideOpConditions(sel);
   // the extra condition is an offer per mission; walking away from the board drops it
   const [extraFor, setExtraFor] = useState<SideOpId | null>(null);
-  // Sgt. Sak's street always has both
-  const both = sel === 'home';
+  // the way to a named gun always has both
+  const both = isGunRun(sel);
   const extra = !!cond && (both || extraFor === sel);
   const pct = cond ? Math.round(CONDITION_RULES.BONUS[extra ? 2 : 1] * 100) : 0;
   const tier = ATTACHMENT_TIERS[cardTier(sel, extra)];
   const salvage = sideOpSalvage(sel, snap.wave);
   const win: Tile[] = [
-    ...(sel === 'scavenge' || sel === 'home' ? [] : [{ icon: 'crate', big: '1 ใน 3', label: `เลือกรางวัล · ${tier.th}` } as Tile]),
+    ...(isOptionalOp(sel) ? [] : [{ icon: 'crate', big: '1 ใน 3', label: `เลือกรางวัล · ${tier.th}` } as Tile]),
     // intel right before the boss day: no day is left to skip, the boss day gets lighter instead
     ...vis.win.map((t): Tile => (t.icon === 'dayMinus' && c && c.finalWave <= snap.wave ? { icon: 'less', big: `−${Math.round((1 - CAMPAIGN_RULES.LATE_INTEL_BOSS_MULT) * 100)}%`, label: 'ศัตรูวันบอส' } : t)),
     ...(salvage ? [{ icon: 'coin', big: `+${salvage}`, label: 'Salvage' } as Tile] : []),
     ...(c && sel !== 'scavenge' ? [{ icon: 'star', big: '+XP', label: 'ยศผู้บัญชาการ' } as Tile] : []),
   ];
   const block = engine.sideOpBlock(sel);
-  const optional = !!c && (sel === 'scavenge' || sel === 'home');
+  const optional = !!c && isOptionalOp(sel);
   const threat = useMemo(() => contacts(sel, snap.wave), [sel, snap.wave]);
-  const clearAll = sel === 'hunt' || sel === 'blacksite';
+  const clearAll = sel === 'hunt' || sel === 'blacksite' || sel === 'drums';
   const hazardSecs = c?.hazard ? CAMPAIGN_RULES.HAZARD_SECONDS[sel] : undefined;
   const pick = (id: SideOpId) => {
     setSel(id);
@@ -292,7 +356,7 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                     >
                       {on && <GlideMark />}
                       <span style={{ opacity: locked ? 0.35 : 1 }}>
-                        <OpGlyph id={m ?? id} size={58} />
+                        <OpGlyph id={m === 'cache' ? id : m ?? id} size={58} />
                       </span>
                       <span className="text-[14px] leading-tight" style={{ opacity: locked ? 0.55 : 1 }}>
                         {m ? d.th : SHORT[id]}
@@ -313,7 +377,7 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                 <div className="relative flex-1 min-h-0">
                   {mapFailed ? (
                     <div className="absolute inset-0 flex items-center justify-center" style={{ color: 'var(--text-dim)' }}>
-                      <OpGlyph id={mission ?? sel} size={180} strokeWidth={1} />
+                      <OpGlyph id={mission === 'cache' ? sel : mission ?? sel} size={180} strokeWidth={1} />
                     </div>
                   ) : (
                     <OpMap id={sel} seed={engine.sideOpSeed(sel)} pins={vis.pins} team={team.length} onFail={() => setMapFailed(true)} />
@@ -458,13 +522,15 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                 </span>
               </div>
               <div className="flex-1 min-w-0 flex gap-2 overflow-x-auto aaa-scroll px-3 lg:px-0 py-2.5">
-                {snap.operators.map((op) => {
+                {/* rested first, so the team that is picked for you is in view */}
+                {restedFirst(snap.operators, unit).map((op) => {
                   const slot = team.indexOf(op.id);
                   const on = slot >= 0;
                   const heavy = !!op.weapon && heavyLauncher(op.weapon.baseId);
                   const can = fit(op);
                   const patch = !engine.medkitBlock(op.id);
                   const full = !on && team.length >= def.maxTeam;
+                  const tired = can && isTired(op, unit);
                   const why = op.wounded ? (patch ? `แตะ: ใช้ medkit (${snap.medkits})` : 'บาดเจ็บ พัก 1 วัน') : !op.weapon ? 'ไม่มีปืน' : heavy ? 'เปลี่ยนปืนก่อน' : null;
                   return (
                     <button
@@ -488,6 +554,11 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                         <span className="text-[12.5px] truncate">{op.callsign}</span>
                         <span className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
                           <ClassIcon cls={op.unitClass} size={14} /> LV {op.level}
+                          {tired && (
+                            <span className="ml-auto flex items-center gap-1" style={{ color: AMBER }} title={`${TIRED_TH.label} · ${TIRED_TH.effect}`}>
+                              <Icon name="tired" size={13} /> {TIRED_TH.label}
+                            </span>
+                          )}
                         </span>
                         {why ? (
                           <span className="mt-auto text-[11px] flex items-center gap-1" style={{ color: patch ? 'var(--signal-ok)' : RED }}>
@@ -517,7 +588,7 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                   onClick={() => engine.startSideOp(sel, team, extra) && onClose()}
                   className="aaa-btn-amber tac-go w-full h-[64px] px-4 flex items-center justify-center gap-3 disabled:opacity-35"
                 >
-                  <OpGlyph id={mission ?? sel} size={38} strokeWidth={2} />
+                  <OpGlyph id={mission === 'cache' ? sel : mission ?? sel} size={38} strokeWidth={2} />
                   <span className="text-[17px] tracking-[0.06em]">ออกปฏิบัติการ</span>
                 </button>
                 <div className="flex items-center gap-2 mt-2 text-[12px]">
@@ -538,6 +609,11 @@ export function SideOpBoard({ snap, engine, onClose }: { snap: UISnapshot; engin
                 {(block || team.length === 0) && (
                   <div className="flex items-center gap-1.5 mt-1.5 text-[12px]" style={{ color: 'var(--text-muted)' }}>
                     <Icon name="lock" size={13} /> {block ?? 'เลือกทหารอย่างน้อย 1 คน'}
+                  </div>
+                )}
+                {!block && snap.operators.some((o) => team.includes(o.id) && isTired(o, unit)) && (
+                  <div className="flex items-center gap-1.5 mt-1.5 text-[11.5px]" style={{ color: AMBER }}>
+                    <Icon name="tired" size={13} /> {TIRED_TH.label} · {TIRED_TH.effect}
                   </div>
                 )}
                 {!block && team.length > 0 && (
@@ -568,7 +644,7 @@ function Condition({ id, dim }: { id: ConditionId; dim?: boolean }) {
   );
 }
 
-const SHORT: Record<SideOpId, string> = { salvage: 'เก็บของในซอย', convoy: 'คุ้มกันพลเรือน', hunt: 'ล่า Juggernaut', blacksite: 'บุกฐานลับ', scavenge: 'ค้นของในซอย', home: 'กลับบ้านจ่า' };
+const SHORT: Record<SideOpId, string> = { salvage: 'เก็บของในซอย', convoy: 'คุ้มกันพลเรือน', hunt: 'ล่า Juggernaut', blacksite: 'บุกฐานลับ', scavenge: 'ค้นของในซอย', home: 'กลับบ้านจ่า', vet: 'บ้านทหารผ่านศึก', riot: 'รถปราบจลาจล', dock: 'หาปืนในตู้สินค้า', roof: 'ปืนบนดาดฟ้า', ward: 'ประตูชั้นใต้ดิน', drums: 'ลานถังสารเคมี' };
 const ENEMY_TH: Partial<Record<EnemyTypeId, string>> = { SHAM: 'เดินช้า', RUN: 'วิ่งเร็ว', SPIT: 'พ่นพิษ', BOMB: 'ระเบิดตัว', ARMR: 'เกราะหนา', JUG: 'มินิบอส' };
 
 function Threat({ n }: { n: number }) {

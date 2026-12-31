@@ -366,6 +366,8 @@ export function SideOpResultModal({ snap, engine }: { snap: UISnapshot; engine: 
     { names: r.kia, icon: 'kills', color: RED, text: 'เสียชีวิต' },
     { names: r.wounded, icon: 'medkit', color: AMBER, text: 'บาดเจ็บ พัก 1 วัน หรือใช้ชุดปฐมพยาบาล' },
     { names: r.treated, icon: 'hp', color: OK, text: 'หน่วยแพทย์รักษาแล้ว ออกรบได้เลย' },
+    // quiet: it is expected, and the next op puts it right
+    { names: r.tired, icon: 'tired', color: 'var(--text-muted)', text: 'ล้า · เฝ้าฐานได้ตามปกติ พักภารกิจหน้าแล้วหาย' },
   ];
   return (
     <TacFrame size="md" z={60} label="ผลภารกิจ" tone={o.color === RED ? RED : undefined}>

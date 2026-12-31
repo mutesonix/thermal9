@@ -26,11 +26,13 @@ import {
   type CampaignState,
   type Zone,
 } from '../game/campaign';
-import { campaignGuns, dismissGunReveal, gunLeft } from '../game/campaign';
+import { campaignGuns, dismissGunReveal, gunLeft, issueSpear, missionInfo } from '../game/campaign';
+import { markSeen, spearScenes } from '../game/story';
 import { SAK_GUN } from '../game/guns';
 import { WeaponCardSvg } from '../art/tacticalSvg';
 import { Icon } from '../art/uiIcons';
 import { GunReveal } from './GunReveal';
+import { StorySceneOverlay } from './StoryScene';
 import { SupplyTruck } from './SupplyTruck';
 import { DISTRICTS, DISTRICT_RULES, SHORT_TH } from '../game/districts';
 
@@ -77,9 +79,12 @@ export function CampaignScreen({
   const [showTruck, setShowTruck] = useState(false);
   const [, setTick] = useState(0);
   const refresh = () => setTick((t) => t + 1);
+  useState(issueSpear); // a save already past the rank gets the SPEAR here
   const camp = getCampaign();
   const city = getCity();
   const reveal = camp ? campaignGuns().reveals[0] : undefined;
+  // the SPEAR comes with its letters: they are read before the gun is shown
+  const letter = reveal?.id === 'SPEAR' ? spearScenes()[0] : undefined;
   const truck = camp ? campaignGuns().truck : null;
   const [sel, setSel] = useState<number | null>(() => focusZone ?? firstActionable());
   const [showLog, setShowLog] = useState(false);
@@ -266,7 +271,17 @@ export function CampaignScreen({
           }}
         />
       )}
-      {reveal && (
+      {letter && (
+        <StorySceneOverlay
+          key={letter.id}
+          scene={letter}
+          onDone={() => {
+            markSeen(letter.id);
+            refresh();
+          }}
+        />
+      )}
+      {reveal && !letter && (
         <GunReveal
           key={reveal.id}
           reveal={reveal}
@@ -544,7 +559,7 @@ function DistrictCard({ zone, gun, optic, camp, onLaunch, onClose }: { zone: Zon
                 <WeaponCardSvg weaponId={gun} optic={optic} className="w-[96px] h-[32px]" />
               </span>
               <span>
-                <span style={{ color: 'var(--signal-amber)' }}>มีปืนอยู่ในเขตนี้หนึ่งกระบอก</span> · {gun === SAK_GUN ? 'ภารกิจกลับบ้านจ่า' : zone.archetype === 'hive' ? 'ภารกิจเจาะรัง' : 'บอสของเขตเฝ้าอยู่'}
+                <span style={{ color: 'var(--signal-amber)' }}>มีปืนอยู่ในเขตนี้หนึ่งกระบอก</span> · {`ภารกิจ${missionInfo(gun === SAK_GUN ? 'home' : zone.archetype === 'hive' ? 'recon' : 'cache', gun).th}`}
               </span>
             </div>
           )}

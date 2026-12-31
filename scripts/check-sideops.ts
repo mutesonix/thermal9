@@ -20,7 +20,8 @@ Math.random = () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 const { GameEngine } = await import('../src/game/engine');
-const { SIDE_OPS, ALL_SIDE_OPS: SIDE_OP_ORDER } = await import('../src/game/sideops');
+const { rollConditions } = await import('../src/game/conditions');
+const { SIDE_OPS, isGunRun, isOptionalOp, ALL_SIDE_OPS: SIDE_OP_ORDER } = await import('../src/game/sideops');
 
 // the campaign plays them earlier than Endless offers them
 for (const o of SIDE_OP_ORDER) SIDE_OPS[o].unlockWave = 1;
@@ -35,14 +36,26 @@ const TALL = new Set(['bldg', 'shed', 'container', 'fence', 'wall']);
 const LOW = new Set(['car', 'dumpster', 'crate', 'barrel', 'planter', 'jersey', 'fountain']);
 
 /** a careful player at the finds: the healthiest soldier opens it, unless the team is hurt */
-const openIt = (e: any) => () => {
+const openIt = (e: any) => (spot: any) => {
   const best = [...e.operators].sort((a: any, b: any) => b.hp - a.hp)[0];
+  if (spot.note) return spot.note === 'medical' ? best.id : null; // containers: by their papers
   return best.hp > 55 ? best.id : null;
 };
-function start(id: string, day: number, guns: string[], level = 1, mk = 1, search = true) {
+/** the one thing the player does here: points at a drum when a pack is around it and the team is not */
+function useDrums(e: any) {
+  const d = e.drums.find((d: any) => e.enemies.filter((x: any) => Math.hypot(x.x - d.x, x.z - d.z) < 5).length >= 3 && e.operators.every((o: any) => Math.hypot(o.x - d.x, o.z - d.z) > 7));
+  e.laserActive = !!d;
+  if (d) e.setLaserCoords(d.x, d.z);
+}
+function start(id: string, day: number, guns: string[], level = 1, mk = 1, search = true, conditions = false) {
   const e: any = new GameEngine();
   e.wave = day;
-  if (id === 'scavenge' || id === 'home') e.sideOpBlock = () => null; // campaign only
+  if (isOptionalOp(id as any)) e.sideOpBlock = () => null; // campaign only
+  // the way to a named gun is always under both conditions
+  if (isGunRun(id as any) && conditions) {
+    const cond = rollConditions(id as any, Math.floor(Math.random() * 1e9));
+    e.sideOpConditions = () => cond;
+  }
   store['thermal9.blacksite.day'] = '';
   e.operators = guns.map((g, i) => e.createOperator(i + 1, `T-${i}`, g, i * 7 + 3));
   for (const o of e.operators) {
@@ -121,17 +134,18 @@ const KIT: [number, string[], number, number][] = [
   [18, ['SPEAR', 'SPEAR', 'PKM'], 7, 2],
 ];
 if (what !== 'move') {
-  console.log('\nwon / team left / seconds, nobody helping the squad');
+  console.log('\nwon / team left / seconds, nobody helping the squad (named guns: under two conditions, and somebody pointing at the drums)');
   for (const id of OPS)
     for (const [day, guns, level, mk] of KIT) {
       let won = 0, alive = 0, secs = 0, kills = 0, hurt = 0, salvage = 0, parts = 0, bits = 0;
       const n = N * 4;
       for (let s = 0; s < n; s++) {
-        const e = start(id, day, guns, level, mk, OPEN);
+        const e = start(id, day, guns, level, mk, OPEN, true);
         const parts0 = e.parts;
         let t = 0;
         let low = 100;
         for (; t < 300 && e.sideOp; t += DT) {
+          if (id === 'drums') useDrums(e);
           e.advanceFrame(DT);
           if (e.sideOp) low = Math.min(low, ...e.operators.map((o: any) => o.hp));
         }

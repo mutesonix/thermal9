@@ -2,9 +2,9 @@ import { useEffect, useRef, type RefObject } from 'react';
 import * as THREE from 'three';
 import { OpIcon, type OpIconName } from '../art/opGlyphs';
 import { frameDue } from '../frameCap';
-import { buildArena, navPath, pointAlong, rng, routeLength, type ArenaLayout, type Pt } from '../game/arena';
-import { SEARCH_RULES } from '../game/search';
-import { SIDE_OP_ARENA, isAlley, type SideOpId } from '../game/sideops';
+import { navPath, pointAlong, rng, routeLength, type ArenaLayout, type Pt } from '../game/arena';
+import { opArena, opLength, yardDrums } from '../game/search';
+import { type SideOpId } from '../game/sideops';
 import { createGlassMaterial, createGridPlane, createHoloPass, syncGlassFog } from '../render/holoMap';
 import { gpuIdle, pinPrograms, withEverythingVisible } from '../render/warmup';
 import { claimMapRenderer, mapRendererBusy, releaseMapRenderer } from './CityMap3D';
@@ -25,11 +25,6 @@ export interface OpPin {
   icon: OpIconName;
   label: string;
   tone: 'amber' | 'red' | 'white';
-}
-
-/** how far along its route the team is expected to get (an alley goes on past the last find) */
-export function opReach(id: SideOpId, routeLen: number) {
-  return isAlley(id) ? Math.min(routeLen, id === 'home' ? SEARCH_RULES.HOME_LENGTH : SEARCH_RULES.LENGTH) : routeLen;
 }
 
 export function OpMap({ id, seed, pins, team, onFail }: { id: SideOpId; seed: number; pins: OpPin[]; team: number; onFail: () => void }) {
@@ -100,8 +95,11 @@ function createOpView(id: SideOpId, seed: number) {
   const gl = claimMapRenderer(owner);
   if (!gl) return null;
   const renderer = gl;
-  const L = buildArena(SIDE_OP_ARENA[id], seed);
-  const reach = opReach(id, L.routeLen);
+  const L = opArena(id, seed);
+  /** drums stand where the engine will put them */
+  const drums = id === 'drums' ? yardDrums(L) : [];
+  // how far along its route the team gets (an alley goes on past the last find)
+  const reach = opLength(id, L.routeLen);
   const hold = L.routeLen === 0;
   const { scene, glass, grid, dispose: disposeScene } = buildScene(L);
   const holo = createHoloPass(renderer);
@@ -279,6 +277,10 @@ function createOpView(id: SideOpId, seed: number) {
       ring(teamAt, 9, 'rgba(212,162,76,0.9)', 2, [10, 7]);
       ring(teamAt, 22, 'rgba(255,255,255,0.22)', 1);
       ring(teamAt, 3 + ((t * 5) % 9), `rgba(212,162,76,${(0.5 * (1 - ((t * 5) % 9) / 9)).toFixed(3)})`, 1.4);
+    }
+    for (const d of drums) {
+      ring(d, 1.3, RED, 2.5);
+      ring(d, 6.5, 'rgba(224,86,79,0.3)', 1, [3, 5]);
     }
     // team tokens, one per picked soldier, round the civilian on an escort
     const n = live.current.team;

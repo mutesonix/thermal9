@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { ATTACHMENT_TIERS, TIER_ORDER } from '../config/balance';
 import type { GameEngine } from '../game/engine';
 import { SIDE_OPS, SIDE_OP_RULES, type SideOpDef, type SideOpId } from '../game/sideops';
-import { HAZARDS, MISSIONS, CAMPAIGN_RULES, type ZoneMission } from '../game/campaign';
+import { HAZARDS, missionInfo, CAMPAIGN_RULES, type ZoneMission } from '../game/campaign';
 
 export const allMissions = (c: NonNullable<UISnapshot['campaign']>): ZoneMission[] => [...c.missions, ...c.missionsDone, ...(c.missionsFailed ?? []), ...(c.optional ?? []), ...(c.optionalDone ?? [])];
 
@@ -11,9 +11,9 @@ export const allMissions = (c: NonNullable<UISnapshot['campaign']>): ZoneMission
 export function opView(snap: UISnapshot, id: SideOpId): SideOpDef {
   const def = SIDE_OPS[id];
   const c = snap.campaign;
-  const m = c ? allMissions(c).find((x) => MISSIONS[x].base === id) : null;
+  const m = c ? allMissions(c).find((x) => missionInfo(x, c.gun).base === id) : null;
   if (!c || !m) return def;
-  const M = MISSIONS[m];
+  const M = missionInfo(m, c.gun);
   const secs = c.hazard ? CAMPAIGN_RULES.HAZARD_SECONDS[id] : undefined;
   const hz = c.hazard && secs ? ` · ${HAZARDS[c.hazard].th}: ต้องจบและออกให้ทันใน ${secs} วินาที ไม่ทันเสียของทั้งหมด` : '';
   return { ...def, code: M.code, name: M.name, th: M.th, brief: M.brief, objective: `${def.objective}${hz}`, reward: M.risk ? `${M.reward} + XP ยศ` : M.reward };
@@ -22,6 +22,7 @@ import { useReact } from './motion';
 import { SearchLine } from './SearchPanel';
 import { EventLineHud } from './EventPanel';
 import { eventPauses } from '../game/events';
+import { GOAL } from '../game/search';
 import { OpIcon } from '../art/opGlyphs';
 import { CONDITIONS } from '../game/conditions';
 import type { UISnapshot } from '../game/types';
@@ -69,7 +70,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
             <div className="tp-num text-[26px] leading-none" style={{ color: 'var(--signal-amber)' }}>
               0:{pad(Math.ceil(holding))}
             </div>
-            <div className="hud-label">คุมหน้าบ้านไว้</div>
+            <div className="hud-label">{GOAL[s.id]?.hold}</div>
           </div>
         ) : s.timeLeft !== null ? (
           <div className="text-right">
@@ -97,7 +98,7 @@ export function SideOpHud({ snap, engine, compact }: { snap: UISnapshot; engine:
       {bar !== null && (
         <div className="px-3 pt-2">
           <div className={slim ? 'hidden' : 'flex justify-between hud-label'}>
-            <span>{s.id === 'home' ? 'ระยะถึงบ้านจ่า' : s.search ? 'ระยะถึงท้ายซอย' : 'ระยะถึงจุดรับ'}</span>
+            <span>{GOAL[s.id]?.way ?? (s.search ? 'ระยะถึงท้ายซอย' : 'ระยะถึงจุดรับ')}</span>
             <span>{Math.round(bar * 100)}%</span>
           </div>
           <div className="h-[5px] mt-1" style={{ background: 'rgba(255,255,255,0.13)' }}>

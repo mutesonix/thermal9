@@ -156,6 +156,87 @@ for (let k = 1; k <= 5; k++) {
 }
 assert(S.pendingScenes().length === 0, 'expected 0 pending scenes after draining rank 1..6 and intel 1..5');
 
+// 6. The districts' named guns: every one has both conversations, with Sgt. Sak and without him
+const DISTRICT_GUNS_TO_TALK = ['H416', 'PKM', 'BEN', 'M82', 'M79', 'M32'];
+for (const gun of DISTRICT_GUNS_TO_TALK) {
+  for (const alive of [true, false]) {
+    const who = `${gun} (Sak ${alive ? 'alive' : 'dead'})`;
+    C.abandonCampaign();
+    const c = C.newCampaign(91);
+    c.daysStarted = 1;
+    for (const s of STORY_SCENES) if (s.trigger.kind === 'day') c.storySeen.push(s.id);
+    const op = { archetype: 'hospital' as const, missionsDone: [], gun, optionalOpen: [] as string[] };
+    const now = () => S.prepScene(op, c, alive);
+    assert(now() === null, `${who}: talked about before its mission is open`);
+    op.optionalOpen = ['cache'];
+    const ask = now();
+    assert(ask?.trigger.kind === 'gun' && ask.trigger.gun === gun && ask.trigger.phase === 'ask', `${who}: no scene before the mission`);
+    if (ask) S.markSeen(ask.id);
+    assert(now() === null && S.prepScene(op, c, !alive) === null, `${who}: asked twice`);
+    c.gunMissionsDone = [gun];
+    const after = now();
+    assert(after?.trigger.kind === 'gun' && after.trigger.gun === gun && after.trigger.phase === 'after', `${who}: no scene after the mission`);
+    if (after) S.markSeen(after.id);
+    assert(now() === null && S.prepScene(op, c, !alive) === null, `${who}: the way back told twice`);
+    for (const s of [ask, after]) {
+      const n = s?.lines.length ?? 0;
+      assert(n >= (s === ask ? 2 : 3) && n <= (s === ask ? 4 : 5), `${who}: ${s?.id} has ${n} lines`);
+      if (!alive) assert(!s?.lines.some((l) => l.speaker === 'sak' || l.th.includes('จ่า')), `${who}: ${s?.id} needs Sak`);
+    }
+    assert(S.pendingScenes().length === 0, `${who}: a gun scene waits at the hub`);
+  }
+}
+{
+  // brought home without the first talk: only the second one plays; small talk waits for the next day
+  C.abandonCampaign();
+  const c = C.newCampaign(92);
+  c.daysStarted = 1;
+  c.gunMissionsDone = ['PKM'];
+  const op = { archetype: 'industrial' as const, missionsDone: [], gun: 'PKM', optionalOpen: ['cache'] };
+  const first = S.prepScene(op, c);
+  assert(first?.id === 'gun_pkm_after', `gun home, first scene is ${first?.id}`);
+  if (first) S.markSeen(first.id);
+  assert(S.prepScene(op, c) === null, 'two conversations in one break');
+  C.noteCampaignDay();
+  assert(S.prepScene(op, c)?.trigger.kind === 'day', 'the day conversation is lost after a gun scene');
+}
+
+// 7. The SPEAR: ศบฟ. hands it over once, when the Hive assault is approved, and the letters come before the gun
+const roster = () => ({ scrap: 100, operators: [], inventoryWeapons: [] as { baseId: string }[], inventoryAttachments: [], uidCounter: 1 });
+const spears = () => (C.getCampaign()!.roster as unknown as ReturnType<typeof roster>).inventoryWeapons.filter((w) => w.baseId === 'SPEAR').length;
+for (const way of ['promotion', 'old save', 'owned'] as const) {
+  C.abandonCampaign();
+  const c = C.newCampaign(93);
+  (c as { roster: unknown }).roster = roster();
+  c.xp = C.COMMANDER_RANKS[C.HIVE_RANK].xp - 1;
+  assert(!C.issueSpear() && spears() === 0, `${way}: the SPEAR comes before the rank`);
+  if (way === 'owned') (c.roster as unknown as ReturnType<typeof roster>).inventoryWeapons.push({ baseId: 'SPEAR' });
+  if (way === 'old save') {
+    c.xp += 1;
+    c.rankPaid = C.HIVE_RANK;
+    for (const s of STORY_SCENES) if (s.trigger.kind === 'rank') c.storySeen.push(s.id);
+    C.issueSpear();
+  } else {
+    const zone = C.getCity()!.zones.find((z) => !C.zoneBlock(z.id))!;
+    C.beginOp(C.buildOp(zone.id));
+    assert(!C.issueSpear(), `${way}: the SPEAR comes during an op`);
+    C.finishOp(true, way === 'owned' ? c.roster : roster());
+  }
+  assert(spears() === 1, `${way}: ${spears()} SPEAR in storage`);
+  const reveals = C.campaignGuns().reveals.filter((r) => r.id === 'SPEAR').length;
+  const letters = S.spearScenes().map((s) => s.id).join();
+  const want = way === 'promotion' ? 'rank_4_ltc,spear_gift' : way === 'old save' ? 'spear_gift' : 'rank_4_ltc';
+  assert(letters === want, `${way}: letters are ${letters}`);
+  assert(reveals === (way === 'owned' ? 0 : 1), `${way}: shown ${reveals} times`);
+  for (const s of S.spearScenes()) S.markSeen(s.id);
+  assert(S.spearScenes().length === 0, `${way}: the letters never end`);
+  // sold or lost: it is not sent again
+  if (way !== 'owned') {
+    (c.roster as unknown as ReturnType<typeof roster>).inventoryWeapons = [];
+    assert(!C.issueSpear() && spears() === 0, `${way}: the SPEAR is sent twice`);
+  }
+}
+
 if (errors.length) {
   console.error(`check-story FAILED (${errors.length} error(s)):`);
   for (const e of errors) console.error(' -', e);

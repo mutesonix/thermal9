@@ -53,6 +53,7 @@ export type IconName =
   | 'molotov'
   | 'mine'
   | 'medkit'
+  | 'tired'
   | 'play'
   | 'save'
   | 'load'
@@ -391,6 +392,13 @@ const P: Record<string, React.ReactNode> = {
     <>
       <path d="M3 18 H21 L18.5 12 H5.5 Z" />
       <path d="M9.5 12 V9.5 H14.5 V12 M12 9.5 V5" />
+    </>
+  ),
+  // two Zs: needs sleep
+  tired: (
+    <>
+      <path d="M4 10 H13 L4 20 H13" />
+      <path d="M14.5 3.5 H20.5 L14.5 10.5 H20.5" />
     </>
   ),
   medkit: (

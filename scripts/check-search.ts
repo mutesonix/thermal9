@@ -20,8 +20,9 @@ Math.random = () => {
 };
 const { GameEngine } = await import('../src/game/engine');
 const { SIDE_OPS } = await import('../src/game/sideops');
-const { FINDS, SEARCH_RULES, openFind, troubleChance } = await import('../src/game/search');
-const { SAK_GUN } = await import('../src/game/guns');
+const { FINDS, SEARCH_RULES, opHold, openFind, troubleChance } = await import('../src/game/search');
+const { SAK_GUN, districtGun } = await import('../src/game/guns');
+const { GUN_MISSIONS } = await import('../src/game/gunMissions');
 const C = await import('../src/game/campaign');
 const S = await import('../src/game/story');
 type Op = import('../src/game/sideops').SideOpId;
@@ -55,16 +56,22 @@ function until(e: any, stage: string, secs = 90) {
 }
 
 // ---- where the finds lie: the same on the same map, on the walkable side of a wall, in order, the crate last
-for (const id of ['salvage', 'home'] as Op[])
+for (const id of ['salvage', 'home', 'vet', 'riot', 'dock', 'roof'] as Op[])
   for (let i = 0; i < 25; i++) {
     const e = start(id);
     const s = e.sideOp;
     const q = s.search;
-    ok(q.spots.length >= (id === 'home' ? SEARCH_RULES.HOME_SPOTS : SEARCH_RULES.SPOTS), `${id}: too few finds`);
+    const least = { salvage: SEARCH_RULES.SPOTS, home: SEARCH_RULES.HOME_SPOTS, vet: 4, riot: 1, dock: 5, roof: 3 } as Record<string, number>;
+    ok(q.spots.length >= least[id], `${id}: too few finds`);
+    if (id === 'dock') {
+      const med = q.spots.filter((p: any) => p.note === 'medical');
+      ok(med.length === 3 && q.spots.filter((p: any) => p.gun).length === 1 && med.some((p: any) => p.gun), 'dock: the gun is not in one of three medical containers');
+      ok(s.arena.blocks.filter((b: any) => b.kind === 'container').length === 5, 'dock: a container is missing');
+    }
     q.spots.forEach((p: any, k: number) => {
       ok(k === 0 || p.along > q.spots[k - 1].along + 2, `${id}: finds on top of each other`);
-      ok(p.along < q.end, `${id}: a find past the end`);
-      ok(Math.hypot(p.stand.x - p.x, p.stand.z - p.z) < 2.2, `${id}: the opener stands away from the find`);
+      ok(p.kind === 'stairs' ? p.along === q.end : p.along < q.end, `${id}: a find past the end`);
+      ok(Math.hypot(p.stand.x - p.x, p.stand.z - p.z) < (id === 'dock' ? 2.6 : 2.2), `${id}: the opener stands away from the find`);
       ok(k === q.spots.length - 1 || p.kind !== 'crate', `${id}: the crate is not last`);
     });
   }
@@ -123,6 +130,8 @@ for (let c = 0; c < 12; c++) {
     const op = C.buildOp(z.id);
     ok(!!op.optional?.includes('scavenge') === (z.archetype !== 'hive'), `${z.archetype}: scavenge offered wrongly`);
     ok(!!op.optional?.includes('home') === (z.archetype === 'market'), `${z.archetype}: the house offered wrongly`);
+    ok(!!op.optional?.includes('cache') === (z.archetype !== 'market' && z.archetype !== 'hive'), `${z.archetype}: the gun's mission offered wrongly`);
+    ok(op.gun === districtGun(city, z.id), `${z.archetype}: the op does not know its gun`);
   }
 }
 for (const alive of [true, false]) {
@@ -134,7 +143,7 @@ for (const alive of [true, false]) {
   e.autoSearch = () => null;
   if (!alive) e.operators = e.operators.map((_: any, i: number) => e.createOperator(i + 1, `T-${i}`, 'M4', i));
   while (e.operators.length < 3) e.operators.push(e.createOperator(90 + e.operators.length, `X-${e.operators.length}`, 'M4', 5));
-  const open = () => (e.campaign.optional ?? []).filter((m: string) => !e.sideOpBlock(C.MISSIONS[m as 'home'].base)) as string[];
+  const open = () => (e.campaign.optional ?? []).filter((m: string) => !e.sideOpBlock(C.missionInfo(m as 'home', e.campaign.gun).base)) as string[];
   const scene = () => S.prepScene({ ...e.campaign, optionalOpen: open() }, undefined, alive);
   ok(!open().includes('home') && !open().includes('scavenge'), 'optional missions open before the compulsory ones');
   ok(scene()?.trigger.kind !== 'home', 'the house is talked about before it can be reached');
@@ -166,6 +175,116 @@ for (const alive of [true, false]) {
   // a lost district puts the team back as it was before: the revolver is in the house again. Won, it is ours
   e.endCampaignOp(alive);
   ok(!!C.buildOp(market.id).optional?.includes('home') === !alive, alive ? 'the house comes back after the revolver is home' : 'the revolver is gone for good with a lost district');
+}
+
+// ---- the other named guns: each has its own mission, from the board to the gun in storage
+function district(gun: string, seed = 601) {
+  C.newCampaign(seed);
+  const city = C.getCity()!;
+  const zone = city.zones.find((z) => z.archetype !== 'lz' && districtGun(city, z.id) === gun)!;
+  // not the first district: that one is played without conditions
+  C.getCampaign()!.zones[city.zones.find((z) => z.archetype !== 'lz' && z.id !== zone.id)!.id].everCaptured = true;
+  const e: any = new GameEngine();
+  e.startCampaignOp(C.buildOp(zone.id));
+  e.operators = ['M4', 'M4', 'M249'].map((g, i) => e.createOperator(i + 1, `T-${i}`, g, i * 7 + 3));
+  e.autoSearch = (spot: any) => (spot.note === 'cargo' ? null : e.operators[0].id);
+  return { e, zone };
+}
+const resolve = (e: any) => {
+  e.campaign.missionsDone = [...e.campaign.missions];
+  e.campaign.missions = [];
+  e.wave = e.campaign.firstWave + 2;
+};
+const play = (e: any, secs = 300) => {
+  let held = 0;
+  let t = 0;
+  for (; t < secs && e.sideOp; t += DT) {
+    for (const o of e.operators) o.hp = 100;
+    if (e.sideOp.search?.stage === 'hold') held += DT;
+    e.advanceFrame(DT);
+  }
+  return { held, t };
+};
+const owns = (e: any, gun: string) => [...e.inventoryWeapons, ...e.operators.map((o: any) => o.weapon)].filter((w: any) => w?.baseId === gun).length;
+for (const [gun, M] of Object.entries(GUN_MISSIONS))
+  for (const won of [true, false]) {
+    const { e, zone } = district(gun);
+    const ids = () => e.operators.map((o: any) => o.id);
+    ok(e.campaign.gun === gun && C.missionInfo('cache', gun).base === M.op, `${gun}: another gun's mission`);
+    ok(!!e.sideOpBlock(M.op), `${gun}: open before the compulsory missions`);
+    resolve(e);
+    e.sideOpUsedThisBreak = true;
+    ok(!e.sideOpBlock(M.op), `${gun}: shut after the compulsory missions (${e.sideOpBlock(M.op)})`);
+    for (const other of Object.values(GUN_MISSIONS)) if (other.op !== M.op) ok(!!e.sideOpBlock(other.op), `${gun}: ${other.op} is open in the wrong district`);
+    const avenue = e.drums;
+    ok(e.startSideOp(M.op, ids()), `${gun}: does not start`);
+    ok(e.sideOp?.conditions.length === 2, `${gun}: not under two conditions`);
+    const xp = C.getCampaign()!.xp;
+    const { held, t } = play(e);
+    ok(Math.abs(held - opHold(M.op)) < 0.5, `${gun}: held for ${held.toFixed(1)} s of ${opHold(M.op)}`);
+    ok(e.lastSideOpResult?.outcome === 'success', `${gun}: ends as ${e.lastSideOpResult?.outcome}`);
+    ok(owns(e, gun) === 1 && e.gunReveals.some((r: any) => r.id === gun && r.from === M.place), `${gun}: not in storage, or not shown`);
+    ok(!!C.getCampaign()!.gunMissionsDone?.includes(gun) && C.getCampaign()!.xp > xp, `${gun}: not noted, or no XP`);
+    ok(!e.pendingAirdrop && e.drums === avenue, `${gun}: a reward card on top, or the avenue's drums are gone`);
+    ok(!e.campaign.optional.includes('cache') && !!e.sideOpBlock(M.op), `${gun}: can be played twice`);
+    console.log(`${gun.padEnd(5)} ${M.op.padEnd(6)} ${t.toFixed(0)} s, held ${held.toFixed(0)} s, ${e.lastSideOpResult?.rewards.join(' · ')}`);
+    e.endCampaignOp(won);
+    ok(!!C.buildOp(zone.id).optional?.includes('cache') === !won, won ? `${gun}: comes back after it is ours` : `${gun}: gone for good with a lost district`);
+  }
+{
+  // given up: nothing but the truck brings it back. The boss does not have it either
+  const { e } = district('PKM');
+  resolve(e);
+  e.startSideOp('drums', e.operators.map((o: any) => o.id));
+  e.withdrawSideOp();
+  ok(!owns(e, 'PKM') && !e.campaign.optional.includes('cache') && !C.getCampaign()!.gunMissionsDone?.length, 'a gun for a mission given up');
+  for (let i = 0; i < 20; i++) {
+    e.openBossAirdrop(false);
+    ok(!e.pendingAirdrop.choices.some((c: any) => c.weaponId === 'PKM'), 'the boss still drops the district\'s gun');
+    e.pendingAirdrop = null;
+  }
+  e.endCampaignOp(true);
+  ok(!!C.campaignGuns().truck?.offers.some((o) => o.id === 'PKM' && o.missed && o.price === 2500), 'a missed gun is not on the truck');
+}
+{
+  // walking past every container
+  const { e } = district('BEN');
+  resolve(e);
+  e.autoSearch = () => null;
+  e.startSideOp('dock', e.operators.map((o: any) => o.id));
+  play(e);
+  ok(e.lastSideOpResult?.outcome === 'withdraw' && !owns(e, 'BEN'), `no container opened, and it ends as ${e.lastSideOpResult?.outcome}`);
+}
+{
+  // whoever is on the stairs falls: somebody else has to go up, and nobody may refuse
+  const { e } = district('M82');
+  resolve(e);
+  e.autoSearch = (spot: any) => (spot.kind === 'stairs' ? e.operators[1].id : null);
+  e.startSideOp('roof', e.operators.map((o: any) => o.id));
+  ok(until(e, 'hold', 150), 'nobody goes up to the roof');
+  const up = e.operators[1];
+  ok(e.sideOp.search.opener === up.id, 'the wrong man goes up');
+  for (let i = 0; i < 60; i++) e.advanceFrame(DT);
+  ok(up.noFire, 'the man on the stairs still shoots');
+  const left = e.sideOp.search.hold;
+  e.autoSearch = () => null;
+  e.hurtOperator(up, 999);
+  ok(until(e, 'clear', 5) && until(e, 'hold', 60), 'nobody takes his place');
+  ok(e.sideOp.search.opener !== up.id && e.sideOp.search.opener !== null && e.sideOp.search.hold <= left, 'the search starts over');
+}
+{
+  // a drum goes up: the pack around it is gone, and so is some of the health of whoever stands too close
+  const { e } = district('PKM');
+  resolve(e);
+  e.startSideOp('drums', e.operators.map((o: any) => o.id));
+  ok(e.drums.length === 6 && e.drums.every((d: any) => e.operators.every((o: any) => Math.hypot(o.x - d.x, o.z - d.z) > 7)), 'the yard has no drums, or one next to the team');
+  const fob = e.baseHp;
+  const d = e.drums[3];
+  e.spawnEnemy('SHAM', d.x + 1, d.z);
+  Object.assign(e.operators[0], { x: d.x + 3, z: d.z, hp: 100 });
+  d.fuse = 0.01;
+  for (let i = 0; i < 3; i++) e.advanceFrame(DT);
+  ok(!e.enemies.some((x: any) => Math.hypot(x.x - d.x, x.z - d.z) < 2) && e.operators[0].hp < 100 && e.baseHp === fob, 'a drum on the yard does the wrong damage');
 }
 
 if (errors.length) {

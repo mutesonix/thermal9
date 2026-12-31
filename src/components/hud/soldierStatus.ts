@@ -5,6 +5,7 @@ import { DISTRICT_RULES, NARROW } from '../../game/districts';
 import type { ComputedWeaponStats } from '../../game/combat';
 import type { GameEngine } from '../../game/engine';
 import { SIDE_OP_RULES } from '../../game/sideops';
+import { TIRED_TH, isTired } from '../../game/tired';
 import type { OperatorEntity, UISnapshot } from '../../game/types';
 
 /**
@@ -52,6 +53,9 @@ export function soldierEffects(op: OperatorEntity, snap: UISnapshot, st: Compute
     });
   }
   if (op.wounded) out.push({ id: 'wounded', icon: 'hp', label: 'บาดเจ็บ', detail: 'พักรักษาตัว ไม่ออกรบวันถัดไป · ใช้ medkit ให้หายทันที', tone: 'debuff' });
+  // in the break: a plan for the next op. On the op: what they are carrying. The wall never feels it.
+  if (snap.sideOp ? snap.sideOp.tired.includes(op.id) : snap.phase === 'PREP' && isTired(op, snap.operators.length))
+    out.push({ id: 'tired', icon: 'tired', label: TIRED_TH.label, detail: snap.sideOp ? TIRED_TH.effect : `ถ้าไปภารกิจต่อ: ${TIRED_TH.effect} · พักหนึ่งภารกิจแล้วหาย เฝ้าฐานได้ตามปกติ`, tone: snap.sideOp ? 'debuff' : 'info' });
   if (op.resting && !snap.sideOp) out.push({ id: 'resting', icon: 'soldier', label: 'พักในฐาน', detail: 'ซอยแคบเฝ้าป้อมได้ไม่ครบทีม · สลับตัวได้ในการ์ดพยากรณ์ช่วงพัก', tone: 'info' });
   else if (closeWork(snap, st)) {
     const pct = Math.round((NARROW.CLOSE_MULT - 1) * 100);

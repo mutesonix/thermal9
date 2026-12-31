@@ -2,6 +2,7 @@ import type { AttachmentTier, EnemyTypeId } from '../config/balance';
 import type { ConditionId } from './conditions';
 import type { EventId, EventLine, EventState } from './events';
 import type { SearchState } from './search';
+import { GUN_MISSIONS, isGunOp } from './gunMissions';
 
 /**
  * Side ops (loot farming between waves). A small hand-picked team leaves the FOB line during the PREP
@@ -12,9 +13,13 @@ import type { SearchState } from './search';
  *   wiped / failed → nothing
  * Only one side op per break.
  */
-export type SideOpId = 'salvage' | 'convoy' | 'hunt' | 'blacksite' | 'scavenge' | 'home';
+export type SideOpId = 'salvage' | 'convoy' | 'hunt' | 'blacksite' | 'scavenge' | 'home' | 'vet' | 'riot' | 'dock' | 'roof' | 'ward' | 'drums';
 /** the ones played down a back alley, with finds to search on the way (search.ts) */
-export const isAlley = (id: SideOpId) => id === 'salvage' || id === 'scavenge' || id === 'home';
+export const isAlley = (id: SideOpId) => id === 'salvage' || id === 'scavenge' || id === 'home' || id === 'vet' || id === 'riot';
+/** the ones for a gun with a story: once, after the compulsory missions, always under both conditions, no reward card */
+export const isGunRun = (id: SideOpId) => id === 'home' || isGunOp(id);
+/** the campaign's optional ones: what they bring is what lies there */
+export const isOptionalOp = (id: SideOpId) => id === 'scavenge' || isGunRun(id);
 
 export interface SideOpDef {
   id: SideOpId;
@@ -112,12 +117,16 @@ export const SIDE_OPS: Record<SideOpId, SideOpDef> = {
     maxTeam: 3,
     hpWaveBonus: 0,
   },
+  // the other named guns (gunMissions.ts)
+  ...(Object.fromEntries(
+    Object.values(GUN_MISSIONS).map((m) => [m.op, { id: m.op, code: m.code, name: m.name, th: m.th, brief: m.brief, objective: m.objective, reward: m.reward, risk: 3, unlockWave: 2, maxTeam: 3, hpWaveBonus: m.op === 'ward' ? 0 : m.op === 'drums' ? 2 : 4 }])
+  ) as Record<import('./gunMissions').GunOpId, SideOpDef>),
 };
 /** the ones Endless offers */
 export const SIDE_OP_ORDER: SideOpId[] = ['salvage', 'convoy', 'hunt', 'blacksite'];
-export const ALL_SIDE_OPS: SideOpId[] = [...SIDE_OP_ORDER, 'home', 'scavenge'];
+export const ALL_SIDE_OPS: SideOpId[] = [...SIDE_OP_ORDER, 'home', 'vet', 'riot', 'dock', 'roof', 'ward', 'drums', 'scavenge'];
 /** which procedural map each op is fought on (arena.ts) */
-export const SIDE_OP_ARENA = { salvage: 'alley', convoy: 'street', hunt: 'plaza', blacksite: 'compound', scavenge: 'alley', home: 'alley' } as const satisfies Record<SideOpId, string>;
+export const SIDE_OP_ARENA = { salvage: 'alley', convoy: 'street', hunt: 'plaza', blacksite: 'compound', scavenge: 'alley', home: 'alley', vet: 'alley', riot: 'alley', dock: 'street', roof: 'street', ward: 'compound', drums: 'plaza' } as const satisfies Record<SideOpId, string>;
 
 /** Salvage paid on success, on top of the haul */
 export const sideOpSalvage = (id: SideOpId, wave: number) => (id === 'salvage' ? 30 + wave * 9 : id === 'convoy' ? 120 + wave * 10 : 0);
@@ -142,8 +151,8 @@ export const SIDE_OP_RULES = {
   /** the team fights out in the open street, well forward of the FOB wall */
   FORWARD_Z: -24,
   /** share of contacts that break out of the side alleys / come in behind the team */
-  FLANK_PCT: { salvage: 0.25, convoy: 0.3, hunt: 0.25, blacksite: 0.35, scavenge: 0.25, home: 0.25 } as Record<SideOpId, number>,
-  REAR_PCT: { salvage: 0.2, convoy: 0.25, hunt: 0.15, blacksite: 0.3, scavenge: 0.2, home: 0.2 } as Record<SideOpId, number>,
+  FLANK_PCT: { salvage: 0.25, convoy: 0.3, hunt: 0.25, blacksite: 0.35, scavenge: 0.25, home: 0.25, vet: 0.25, riot: 0.25, dock: 0.3, roof: 0.3, ward: 0.25, drums: 0.25 } as Record<SideOpId, number>,
+  REAR_PCT: { salvage: 0.2, convoy: 0.25, hunt: 0.15, blacksite: 0.3, scavenge: 0.2, home: 0.2, vet: 0.2, riot: 0.3, dock: 0.2, roof: 0.2, ward: 0.15, drums: 0.15 } as Record<SideOpId, number>,
 };
 
 /**
@@ -166,6 +175,15 @@ export function sideOpJuggernaut(wave: number) {
   return { hp: lerp(0.08, 1, Math.pow(t, 2)), armor: lerp(0.15, 1, t), damage: lerp(0.3, 1, t) };
 }
 
+/** the guards that died in their armour (H416, PKM): what they wear counts for less against the first guns */
+export function sideOpGuard(wave: number) {
+  const t = Math.max(0, Math.min(1, (wave - 2) / 16));
+  return { hp: lerp(0.1, 0.8, t * t), armor: lerp(0.2, 0.9, t) };
+}
+
+/** seconds between two contacts of a search, against the usual alley's */
+const TRICKLE: Partial<Record<SideOpId, number>> = { vet: 1.1, riot: 0.88 };
+
 /** Spawn schedule for an op at the given main-wave number */
 export function buildSideOpQueue(id: SideOpId, wave: number): { type: EnemyTypeId; delay: number }[] {
   const q: { type: EnemyTypeId; delay: number }[] = [];
@@ -179,14 +197,39 @@ export function buildSideOpQueue(id: SideOpId, wave: number): { type: EnemyTypeI
     for (const [k, v] of w) if ((r -= v) <= 0) return k;
     return w[0][0];
   };
-  if (isAlley(id)) {
+  /** the two built round their guards get hard late rather than early: nothing on them can be walked away from */
+  const late = Math.min(0.7, T * T);
+  /** the ones that died in armour: a few every day, spread through what comes first */
+  const armour = (among: number) => {
+    const n = wave < 4 ? 1 : Math.max(2, Math.round(1.5 + 6 * late));
+    const at = Array.from({ length: n }, (_, i) => Math.floor(((i + 0.5 + Math.random() * 0.4) / n) * among));
+    return (i: number) => at.includes(i);
+  };
+  if (id === 'ward') {
+    // the dead of the special unit stand between the team and the door, then whoever hears it comes to the door
+    const guard = Math.round(lerp(8, 15, T));
+    const unit = armour(guard);
+    for (let i = 0; i < guard; i++) q.push({ type: unit(i) ? 'ARMR' : pick([['SHAM', 5], ['RUN', by(3, 2)]]), delay: 0.5 + i * green * 1.6 });
+    let t = 38; // about when they get there
+    for (let i = 0; t < 200; i++) {
+      q.push({ type: pick([['SHAM', 6], ['RUN', by(2, 4)], ['SPIT', by(6, 0.8)], ['ARMR', by(9, 0.6)]]), delay: t });
+      t += i % 4 === 3 ? green * lerp(12, 4, late) : 0.7 + Math.random() * 0.6;
+    }
+  } else if (id === 'drums') {
+    // the guards come in tight packs with a breath between them: a drum is worth waiting for
+    const packs = Math.round(lerp(4, 6, T));
+    const n = Math.round(5 + 9 * late);
+    const guard = armour(packs * n);
+    for (let i = 0; i < packs * n; i++)
+      q.push({ type: guard(i) ? 'ARMR' : pick([['SHAM', 6], ['RUN', by(3, 2)], ['BOMB', by(5, 1)]]), delay: 1 + Math.floor(i / n) * green * lerp(16, 15, T) + (i % n) * 0.45 });
+  } else if (isAlley(id) || id === 'dock' || id === 'roof') {
     // continuous trickle that thickens the longer the team is in there; it stops when they are out (the queue is longer
     // than anybody takes)
     let t = 1.5;
     while (t < 260) {
       const frac = Math.min(1, t / 120);
       q.push({ type: pick([['SHAM', 6], ['RUN', by(2, 4 + frac * 6)], ['SPIT', by(5, 1)], ['BOMB', by(6, frac * 1.5)]]), delay: t });
-      t += green * lerp(2.3, 1.75, T) * (1.25 - frac * 0.5) * (0.8 + Math.random() * 0.4);
+      t += (TRICKLE[id] ?? 1) * green * lerp(2.3, 1.75, T) * (1.25 - frac * 0.5) * (0.8 + Math.random() * 0.4);
     }
   } else if (id === 'convoy') {
     // a steady stream for the whole walk, in small packs out of the cross streets
@@ -239,6 +282,8 @@ export interface SideOpView {
   convoyMaxHp: number;
   haul: { attachmentId: string; tier: AttachmentTier }[];
   team: { id: number; callsign: string; hp: number }[];
+  /** ids of those who set out tired */
+  tired: number[];
   kia: string[];
   hostiles: number;
   /** route ops: 0..1 of the way to the end of the alley / the pickup point */
@@ -266,6 +311,8 @@ export interface SideOpResult {
   wounded: string[];
   /** badly hurt, but a medic at the FOB had them back on their feet (AID STATION) */
   treated: string[];
+  /** who is tired after it (tired.ts); empty while the unit is small */
+  tired: string[];
   /** campaign: what the district mission brought (or cost), in the player's words */
   rewards: string[];
   /** what the team met on the way and how it went; `quote` = somebody has not let go of it */
