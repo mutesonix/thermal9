@@ -1,7 +1,7 @@
 # All open PRs combined into one
 - Date: 2026-12-31
 - Agent: claude
-- Branch / PR: claude/project-thread-98m2qz · #PRNUM
+- Branch / PR: claude/project-thread-98m2qz · #119
 - สรุป: รวม PR ที่ค้างอยู่ทั้งหมด (#111 #112 #113 #114 #116 #117 #118) เป็น PR เดียวและแก้จุดที่ชนกันแล้ว กด merge อันนี้อันเดียวพอ
 
 ## What changed
