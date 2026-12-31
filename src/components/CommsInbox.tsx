@@ -3,6 +3,8 @@ import { Icon } from '../art/uiIcons';
 import { getCampaign, getCity, rankIndex } from '../game/campaign';
 import { SPEAKER_META, allScenes, isSeen, markSeen, type StoryScene } from '../game/story';
 import { StoryPortrait } from './StoryScene';
+import { EvidenceCard } from './EvidenceCard';
+import { evidenceFor } from '../game/evidence';
 import { AMBER, HAIR, TacAlt, TacBar, TacEmpty, TacFrame, TacHead, TacRail, TacRes, useEsc } from './Tac';
 import { GlideMark } from './motion';
 
@@ -172,6 +174,16 @@ export function CommsInbox({
                   );
                 })}
               </div>
+              {evidenceFor(selected.id).length > 0 && (
+                <section className="mt-7">
+                  <h3 className="text-[15px] font-semibold mb-3">สิ่งที่แนบมา</h3>
+                  <div className="flex flex-col items-start gap-4">
+                    {evidenceFor(selected.id).map((e) => (
+                      <EvidenceCard key={e.id} item={e} />
+                    ))}
+                  </div>
+                </section>
+              )}
             </div>
           )}
         </main>
