@@ -8,6 +8,7 @@
 - 3 gabions (swollen sides, bent rim, liner folded over, torn flaps, earth and stones on top) and 5 sandbags replace the code-made shapes everywhere the fortification kit is used.
 - 2 squad tents: sagging roof, creases, ropes and pegs, tied-back door, rolled-up windows, one with a tarpaulin over it. Body 3.5 x 4.1 x 2.6 m; the old one was about 3.3 x 3.3 x 1.8 m, no taller than a soldier. Barracks upgrades use them too.
 - Burn barrel: dented drum with air holes, embers, planks, firewood; a flame above the rim. No flame or smoke where a district removes the barrel.
+- Yard ground fainter and a little lighter, marks in the yard softer: Tawan found it too dark all over.
 ## Why
 - Tawan asked which FOB items needed modelling and picked this set. The Humvees are left for later.
 ## Files

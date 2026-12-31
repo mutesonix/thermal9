@@ -85,8 +85,8 @@ export function buildFobYard(scene: THREE.Scene, reg: MaterialRegistry): THREE.G
 
   const edge = new THREE.CanvasTexture(edgeMask(w, d));
   const pair = fobDetail(
-    reg.createDualMaterial({ temp: 0.17, nvgColor: 0x474747, roughness: 0.97, noiseAmp: 0.03, solar: 0.04, alphaMap: edge, alphaCutoff: 0.5 }),
-    'yard_ground', 0.68, TILE, 0.8
+    reg.createDualMaterial({ temp: 0.2, nvgColor: 0x474747, roughness: 0.97, noiseAmp: 0.03, solar: 0.04, alphaMap: edge, alphaCutoff: 0.5 }),
+    'yard_ground', 0.4, TILE, 0.5 // faint on purpose: at 0.68 / 0.8 the whole yard read as dark (Tawan)
   );
   pair.thermal.uniforms.uShadowCool.value = 0.055; // cut-outs normally take no shadow
   // night vision tiles the colour picture itself; the edge mask spans the whole yard
@@ -104,7 +104,8 @@ export function buildFobYard(scene: THREE.Scene, reg: MaterialRegistry): THREE.G
   const at = new THREE.Object3D();
   MARK_KINDS.forEach((kind, k) => {
     const list = YARD_MARKS.filter((m) => m[0] === kind);
-    const look = reg.createDualMaterial(markLook(kind));
+    const mark = markLook(kind);
+    const look = reg.createDualMaterial({ ...mark, opacity: mark.opacity! * 0.7 }); // softer than on the roads: the yard's ground is fainter
     const marks = new THREE.InstancedMesh(plane, look.thermal, list.length);
     list.forEach(([, x, z, yaw, size], i) => {
       at.position.set(x, 0.006 + k * 0.001, z);
