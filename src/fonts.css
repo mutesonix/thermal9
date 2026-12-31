@@ -11,3 +11,41 @@
   font-display: swap;
   unicode-range: U+0303, U+0331, U+0E01-0E5B;
 }
+
+/*
+ * Story papers (src/components/EvidenceCard.tsx): Trirong, a looped Thai serif in the manner of Angsana New.
+ * SIL Open Font License 1.1 (LICENSE.txt beside the files), so it may ship with a sold game. Angsana New may not:
+ * Microsoft does not allow its Windows fonts to be put in games or turned into web fonts.
+ */
+@font-face {
+  font-family: 'Trirong';
+  src: url('/fonts/trirong/trirong-thai-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0E01-0E5B, U+25CC;
+}
+@font-face {
+  font-family: 'Trirong';
+  src: url('/fonts/trirong/trirong-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+2013-2014, U+2018-201D, U+2022, U+2026;
+}
+@font-face {
+  font-family: 'Trirong';
+  src: url('/fonts/trirong/trirong-thai-600-normal.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0E01-0E5B, U+25CC;
+}
+@font-face {
+  font-family: 'Trirong';
+  src: url('/fonts/trirong/trirong-latin-600-normal.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+2013-2014, U+2018-201D, U+2022, U+2026;
+}

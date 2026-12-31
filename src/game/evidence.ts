@@ -19,7 +19,10 @@ export interface Paper extends EvidenceBase {
   kind: 'paper';
   /** letter = handwritten page, no header */
   look: 'form' | 'letter';
+  /** the office; on a government paper each ' · ' starts a new line */
   from?: string;
+  /** set on government papers only: the document number. It also gives the paper the state seal (see EvidenceCard) */
+  official?: string;
   rows?: readonly (readonly [string, string])[];
   body?: readonly string[];
   stamp?: string;
@@ -42,7 +45,7 @@ export const EVIDENCE: Readonly<Record<string, readonly Evidence[]>> = {
   // ---- rank-ups
   rank_1_1lt: [
     {
-      id: 'bag_list', kind: 'paper', look: 'form', at: 2, title: 'บัญชีของที่เก็บกู้ได้', from: 'ศบฟ. · ทีมเก็บกู้ โรงพยาบาล ชั้น 4',
+      id: 'bag_list', kind: 'paper', look: 'form', at: 2, title: 'บัญชีของที่เก็บกู้ได้', from: 'ศบฟ. ทีมเก็บกู้ · โรงพยาบาล ชั้น 4', official: 'ที่ ศบฟ 0412/88',
       rows: [
         ['กระเป๋าผ้า', '1 ใบ'],
         ['กระเป๋าสตางค์', '1 ใบ มีเงิน 340 บาท'],
@@ -59,7 +62,7 @@ export const EVIDENCE: Readonly<Record<string, readonly Evidence[]>> = {
   ],
   rank_3_maj: [
     {
-      id: 'water_public', kind: 'paper', look: 'form', at: 0, title: 'ผลตรวจน้ำ (ฉบับแถลงข่าว)', from: 'คณะทำงานคุณภาพน้ำ แม่น้ำกาง',
+      id: 'water_public', kind: 'paper', look: 'form', at: 0, title: 'ผลตรวจน้ำ (ฉบับแถลงข่าว)', from: 'คณะทำงานคุณภาพน้ำ · แม่น้ำกาง', official: 'ที่ คทน 214/1',
       rows: [
         ['จุดที่ 1 สะพานในเมือง', 'ผ่าน'],
         ['จุดที่ 2 หน้าที่ว่าการอำเภอ', 'ผ่าน'],
@@ -76,7 +79,7 @@ export const EVIDENCE: Readonly<Record<string, readonly Evidence[]>> = {
   ],
   rank_5_col: [
     {
-      id: 'form_7', kind: 'paper', look: 'form', at: 1, title: 'แบบ ศบฟ.-7', from: 'หนังสือรักษาความลับทางราชการ',
+      id: 'form_7', kind: 'paper', look: 'form', at: 1, title: 'แบบ ศบฟ.-7', from: 'หนังสือรักษาความลับ · ทางราชการ', official: 'ที่ ศบฟ (ลับมาก) 7/17',
       rows: [
         ['ผู้ให้คำมั่น', 'นางดาว ████████'],
         ['เรื่อง', 'การรักษาพยาบาล รหัส ต้นน้ำ-17'],
@@ -125,7 +128,7 @@ export const EVIDENCE: Readonly<Record<string, readonly Evidence[]>> = {
   ],
   intel_3: [
     {
-      id: 'water_real', kind: 'paper', look: 'form', at: 1, title: 'ผลตรวจน้ำ (ฉบับจริง)', from: 'คณะทำงานคุณภาพน้ำ แม่น้ำกาง',
+      id: 'water_real', kind: 'paper', look: 'form', at: 1, title: 'ผลตรวจน้ำ (ฉบับจริง)', from: 'คณะทำงานคุณภาพน้ำ · แม่น้ำกาง', official: 'ที่ คทน 214/1',
       rows: [
         ['จุดที่ 1 ถึง 3 ในเมือง', 'ผ่าน'],
         ['จุดที่ 4 บ่อน้ำ หมู่ 3', 'เกินมาตรฐาน 12 เท่า'],
@@ -153,7 +156,7 @@ export const EVIDENCE: Readonly<Record<string, readonly Evidence[]>> = {
   ],
   intel_5: [
     {
-      id: 'thermal_order', kind: 'paper', look: 'form', at: 1, title: 'คำสั่งปฏิบัติการ THERMAL', from: 'ศบฟ. · ถึงฝูงบินสนับสนุน',
+      id: 'thermal_order', kind: 'paper', look: 'form', at: 1, title: 'คำสั่งปฏิบัติการ THERMAL', from: 'ศบฟ. · ถึงฝูงบินสนับสนุน', official: 'ที่ ศบฟ (ลับที่สุด) 9/1',
       rows: [
         ['อาวุธ', 'เทอร์โมบาริก 2 ลูก'],
         ['เป้าหมาย', 'ตัวส่งสัญญาณของทีมภาคพื้น'],
@@ -175,7 +178,7 @@ export const EVIDENCE: Readonly<Record<string, readonly Evidence[]>> = {
   ],
   capture_industrial: [
     {
-      id: 'customs_form', kind: 'paper', look: 'form', at: 0, title: 'ใบขนสินค้า', from: 'ด่านชายแดน · ช่องทางเร่งด่วน',
+      id: 'customs_form', kind: 'paper', look: 'form', at: 0, title: 'ใบขนสินค้า', from: 'ด่านชายแดน · ช่องทางเร่งด่วน', official: 'เลขที่ 1180/56',
       rows: [
         ['ชนิดสินค้า', 'ปุ๋ย'],
         ['จำนวน', '212 ถัง'],
@@ -218,7 +221,7 @@ export const EVIDENCE: Readonly<Record<string, readonly Evidence[]>> = {
   // ---- the central store, Sgt. Sak's house
   depot_3_ledger: [
     {
-      id: 'depot_ledger', kind: 'paper', look: 'form', at: 1, title: 'บัญชีคลังกลาง (ฉบับจริง)', from: 'ศบฟ. · คลังอาวุธ',
+      id: 'depot_ledger', kind: 'paper', look: 'form', at: 1, title: 'บัญชีคลังกลาง (ฉบับจริง)', from: 'ศบฟ. · คลังอาวุธ', official: 'ที่ ศบฟ 0305/12',
       rows: [
         ['ปืนเล็กยาว', 'รับ 1,840 · จ่าย 96'],
         ['ปืนกล', 'รับ 212 · จ่าย 0'],
