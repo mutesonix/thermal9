@@ -4,7 +4,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
-| claude/project-thread-l6qk9s (5) | claude | #PRNUM | Rainstorm as a mid-mission event; flags, wires, paper, trees and tents move in the wind | open |
+| claude/project-thread-l6qk9s (5) | claude | #120 | Rainstorm as a mid-mission event; flags, wires, paper, trees and tents move in the wind | open |
 | claude/project-thread-98m2qz | claude | #119 | #111, #112, #113, #114, #116, #117 and #118 combined, conflicts solved | open |
 | claude/project-thread-htr13b (2) | claude | #114 | A mission for every district's named gun, SPEAR handed over before the Hive, tired soldiers | open |
 | claude/project-thread-839dfw | claude | #117 | Modelled gabions, sandbags, squad tents and burn barrels in the FOB (on top of #116) | open |
