@@ -4,6 +4,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
+| claude/project-thread-akw5mq | claude | #121 | Draw only what the camera sees: every copy of a prop and every infected is culled, shadows drawn once per frame | open |
 | claude/project-thread-df5imp (2) | claude | #122 | The 14 evidence photos in story scenes and Comms | open |
 | claude/project-thread-l6qk9s (5) | claude | #120 | Rainstorm as a mid-mission event; flags, wires, paper, trees and tents move in the wind; wet ground that reflects | open |
 | claude/project-thread-98m2qz | claude | #119 | #111, #112, #113, #114, #116, #117 and #118 combined, conflicts solved | open |
