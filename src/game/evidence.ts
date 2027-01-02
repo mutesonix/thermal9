@@ -211,7 +211,7 @@ export const EVIDENCE: Readonly<Record<string, readonly Evidence[]>> = {
     { id: 'reefer_door', kind: 'photo', at: 1, title: 'ประตูตู้เย็นที่ท่าเรือ', note: 'เหล็กโป่งออกด้านนอก สลักขาดทั้งสี่ตัว' },
   ],
   capture_hospital: [
-    { id: 'cabinet_17', kind: 'photo', at: 0, title: 'ช่องที่ 17', note: 'ช่องอื่นติดป้ายพิมพ์ มีช่องนี้ช่องเดียวที่เขียนด้วยมือ' },
+    { id: 'cabinet_17', kind: 'photo', at: 0, title: 'ช่องที่ 17', note: 'แตกทุกช่อง เหลือป้ายใบเดียว เขียนด้วยมือ' },
   ],
   capture_downtown: [
     { id: 'newsroom', kind: 'photo', at: 0, title: 'โต๊ะผู้ประกาศข่าว', note: 'ไฟห้องส่งยังเปิดอยู่ สคริปต์วางเรียงไว้เรียบร้อย' },

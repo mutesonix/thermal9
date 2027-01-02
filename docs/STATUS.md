@@ -5,6 +5,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
 | claude/project-thread-akw5mq | claude | #121 | Draw only what the camera sees: every copy of a prop and every infected is culled, shadows drawn once per frame | open |
+| claude/project-thread-df5imp (2) | claude | #122 | The 14 evidence photos in story scenes and Comms | open |
 | claude/project-thread-l6qk9s (5) | claude | #120 | Rainstorm as a mid-mission event; flags, wires, paper, trees and tents move in the wind; wet ground that reflects | open |
 | claude/project-thread-98m2qz | claude | #119 | #111, #112, #113, #114, #116, #117 and #118 combined, conflicts solved | open |
 | claude/project-thread-htr13b (2) | claude | #114 | A mission for every district's named gun, SPEAR handed over before the Hive, tired soldiers | open |
@@ -31,7 +32,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-030f7i | claude | #80 | Mission 0 characters no longer left standing at the FOB wall | open |
 | claude/project-thread-qh70m2 | claude | #83 | Test stage shown to players is now Alpha Test (was Beta) | open |
 | claude/project-thread-aajvoy | claude | #78 | Real Blender models for the engineer turrets | open |
-| claude/project-thread-df5imp | claude | #88 | Evidence in the story: 14 papers shown in scenes and Comms, slots for 14 photos; dialogue unchanged | open |
+| claude/project-thread-df5imp | claude | #88 | Evidence in the story: 14 papers shown in scenes and Comms, slots for 14 photos; dialogue unchanged | merged |
 | procedural-city | claude | #1 | Procedural downtown maps for Escort and Hunt side ops | open |
 | claude/project-thread-8bricg | claude | #41 | Wave counter shown as days (one wave = one day), text only | open |
 | claude/project-thread-it81m8 | claude | #51 | Infected no longer get stuck on cars (main map + Mission 0) | merged |
