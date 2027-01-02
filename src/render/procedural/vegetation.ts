@@ -176,7 +176,6 @@ export function buildGrass(scene: THREE.Scene, reg: MaterialRegistry, site: Site
   im.instanceMatrix.needsUpdate = true;
   im.castShadow = false; // too fine to read in the 4k shadow map; receives instead
   im.receiveShadow = true;
-  im.frustumCulled = false;
   im.name = 'ProceduralGrass';
   reg.bind(im, pair);
   scene.add(im);

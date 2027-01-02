@@ -90,6 +90,7 @@ import {
   type OperatorRig,
   type SharedModelMaterials,
 } from './models';
+import { ViewCuller } from './viewCull';
 import { IS_PHONE, LITE_RENDER } from '../game/device';
 import { EventProps } from './eventProps';
 import { Rainfall } from './fx/rainfall';
@@ -111,7 +112,20 @@ import { TURRETS, TURRET_ORDER } from '../config/fob';
  * occlusion boxes around every shot (Tawan, v0.20.0). Only opaque, depth-writing geometry may occlude.
  */
 function aoSkipTransparent(pass: GTAOPass) {
-  const p = pass as unknown as { scene: THREE.Scene; _visibilityCache: THREE.Object3D[]; _overrideVisibility: () => void };
+  const p = pass as unknown as {
+    scene: THREE.Scene;
+    _visibilityCache: THREE.Object3D[];
+    _overrideVisibility: () => void;
+    _renderOverride: (renderer: THREE.WebGLRenderer, ...rest: unknown[]) => void;
+  };
+  // it draws the scene again for its normals, and three.js would redraw every shadow map with it: this frame's are done
+  const draw = p._renderOverride;
+  p._renderOverride = function (renderer, ...rest) {
+    const auto = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    draw.call(this, renderer, ...rest);
+    renderer.shadowMap.autoUpdate = auto;
+  };
   p._overrideVisibility = function () {
     const cache = this._visibilityCache;
     this.scene.traverse((o) => {
@@ -1829,15 +1843,30 @@ export class DroneRenderer {
     for (const p of this.volumePasses) p.update();
     for (const p of this.wetPasses) p.update(this.elapsed);
 
-    if (this.isSoftwareGl) {
-      this.renderer.render(this.scene, this.camera);
-    } else if (this.currentOptic === 'nvg') {
-      this.nvgComposer.render();
-    } else {
-      this.thermalComposer.render();
-    }
-
+    this.draw();
     this.scheduleNextFrame();
+  }
+
+  /** draws only what the camera sees, see viewCull.ts */
+  private readonly viewCull = new ViewCuller();
+  private draw() {
+    const blast = this.blastLight;
+    this.viewCull.begin(this.scene, this.camera, {
+      sun: this.renderer.shadowMap.enabled && this.moonLight.castShadow,
+      blast: blast?.castShadow && blast.shadow.autoUpdate ? { ...blast.position, reach: blast.shadow.camera.far } : null,
+      creatures: [this.glbZombies.group, this.heavies.group],
+    });
+    try {
+      if (this.isSoftwareGl) {
+        this.renderer.render(this.scene, this.camera);
+      } else if (this.currentOptic === 'nvg') {
+        this.nvgComposer.render();
+      } else {
+        this.thermalComposer.render();
+      }
+    } finally {
+      this.viewCull.end();
+    }
   }
 
   private processThermalEvents() {
