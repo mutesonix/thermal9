@@ -12,13 +12,14 @@ import type { OperatorEntity } from './types';
 //  • About 6 in 10 district missions (and Endless side ops) have one, never more. The first mission of a campaign or
 //    a run has none, and neither have the Hive recon and the optional missions.
 //  • The team halts beside it, the fight waits, and the player picks: get involved, or go on.
-//  • Rolled from a seed, so a reload brings the same one; the six come round before any of them is met again.
+//  • The storm is the exception: nobody is asked, it blows over the fight for a while and the mission goes on in it.
+//  • Rolled from a seed, so a reload brings the same one; they all come round before any of them is met again.
 //
 // Pure data + rules; the engine plays them out (updateEvent). `bun run check:events` checks rolls and win rates.
 // ============================================================================
 
-export type EventId = 'knock' | 'ambulance' | 'stray' | 'bitten' | 'armoury' | 'radio';
-export const EVENT_ORDER: EventId[] = ['knock', 'ambulance', 'stray', 'bitten', 'armoury', 'radio'];
+export type EventId = 'knock' | 'ambulance' | 'stray' | 'bitten' | 'armoury' | 'radio' | 'storm';
+export const EVENT_ORDER: EventId[] = ['knock', 'ambulance', 'stray', 'bitten', 'armoury', 'radio', 'storm'];
 
 export const EVENT_RULES = {
   /** how often an op has one: alleys already stop at every find, so they get fewer */
@@ -54,6 +55,16 @@ export const EVENT_RULES = {
   RIOT_HP: 0.55,
   /** the wounded soldier's health, once bandaged */
   STRAY_HP: 65,
+  /** the storm: how long it blows, and how long it takes to come and to go (s) */
+  STORM_SECS: 45,
+  STORM_RISE: 4,
+  STORM_FALL: 5,
+  /** how far the team sees and shoots in it (m; a flare lights targets out to the gun's own range), hit chance lost */
+  STORM_SIGHT: 26,
+  STORM_HIT: 5,
+  /** what is left of the infected's speed against the wind: on foot, and the ones that run */
+  STORM_WALKER: 0.7,
+  STORM_RUNNER: 0.6,
 } as const;
 const R = EVENT_RULES;
 
@@ -74,8 +85,9 @@ export interface EventDef {
   who: 'team' | 'civ';
   mood?: StoryMood;
   line: string;
-  go: { th: string; effect: (wave: number) => string };
-  pass: { th: string; effect: string };
+  /** the two answers (the storm asks nothing) */
+  go?: { th: string; effect: (wave: number) => string };
+  pass?: { th: string; effect: string };
   /** HUD line while the team is at it */
   busy: string;
 }
@@ -137,6 +149,14 @@ export const EVENTS: Record<EventId, EventDef> = {
     pass: { th: 'ปล่อยผ่าน', effect: 'สัญญาณจะหายไป' },
     busy: 'คุมจุดรับสัญญาณไว้',
   },
+  storm: {
+    th: 'พายุฝน ลมแรง',
+    icon: 'storm',
+    who: 'team',
+    mood: 'worried',
+    line: 'พายุเข้าแล้วครับ พวกมันเดินต้านลมไม่ค่อยไหว แต่เราก็มองไม่เห็นไกลเหมือนกัน',
+    busy: `ศัตรูช้าลง เราเห็นแค่ ${R.STORM_SIGHT} ม.`,
+  },
 };
 
 export interface EventLine {
@@ -180,8 +200,8 @@ export const pimCall = (heard: number, intel: number) => PIM_CALLS.findIndex((c,
 export interface EventState {
   id: EventId;
   /** wait = still ahead · clear = halted, waiting for quiet · ask = the player's turn · work = somebody has their
-   *  hands in it · hold = the team guards the spot · tell = Dr. Pim is talking · done / passed */
-  stage: 'wait' | 'clear' | 'ask' | 'work' | 'hold' | 'tell' | 'done' | 'passed';
+   *  hands in it · hold = the team guards the spot · storm = it blows · tell = Dr. Pim is talking · done / passed */
+  stage: 'wait' | 'clear' | 'ask' | 'work' | 'hold' | 'storm' | 'tell' | 'done' | 'passed';
   /** metres along the route, or seconds into the fight where the team has nowhere to go */
   at: number;
   /** the thing itself, the way it faces, and where whoever deals with it stands */
@@ -208,6 +228,9 @@ export interface EventState {
   note: { text: string; bad: boolean } | null;
 }
 
+/** how hard the storm blows right now, 0..1 */
+export const stormLevel = (e: EventState | null | undefined) => (e?.stage === 'storm' ? Math.max(0, Math.min(1, e.timer / R.STORM_RISE, e.left / R.STORM_FALL)) : 0);
+
 /** the team stands still for it */
 export const eventHalts = (e: EventState | null) => !!e && (e.stage === 'clear' || e.stage === 'ask' || e.stage === 'work' || e.stage === 'hold' || e.stage === 'tell');
 /** the fight waits for the player */
@@ -223,7 +246,7 @@ function hash(seed: number, salt: number) {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
-/** what this op meets on the way (null = nothing). `seen` = met in this round of the six, oldest first */
+/** what this op meets on the way (null = nothing). `seen` = met in this round of them all, oldest first */
 export function rollEvent(op: SideOpId, seed: number, seen: readonly EventId[], ban: readonly EventId[] = []): EventId | null {
   if (hash(seed, 11) >= (R.CHANCE[op] ?? 0)) return null;
   const fits = eventsFor(op).filter((e) => !ban.includes(e));
@@ -233,7 +256,7 @@ export function rollEvent(op: SideOpId, seed: number, seen: readonly EventId[], 
   return seen.length >= 4 ? (seen.find((e) => fits.includes(e)) ?? null) : null;
 }
 
-/** one more met: after all six the round starts again, without the last one straight away */
+/** one more met: after all of them the round starts again, without the last one straight away */
 export function noteSeen(seen: readonly EventId[], id: EventId): EventId[] {
   const next = [...seen.filter((e) => e !== id), id];
   return next.length >= EVENT_ORDER.length ? [id] : next;
@@ -246,6 +269,7 @@ export const EVENT_SIZE: Record<EventId, { w: number; d: number; h: number } | n
   stray: null,
   bitten: null,
   armoury: { w: 2.6, d: 2.2, h: 2.8 },
+  storm: null,
   radio: { w: 0.9, d: 0.7, h: 1 },
 };
 
@@ -300,19 +324,14 @@ export function placeEvent(id: EventId, op: SideOpId, arena: ArenaLayout, seed: 
     if (!best || score > best.score) best = { score, at, x: p.x, z: p.z, nx, nz };
   }
   const { at, x, z, nx, nz } = best!;
-  const half = { x: (nx ? d : w) / 2, z: (nx ? w : d) / 2 };
-  arena.blocks = arena.blocks.filter((b) => !(CLUTTER.has(b.kind) && Math.abs(b.x - x) < half.x + Math.max(b.w, b.d) / 2 + 0.5 && Math.abs(b.z - z) < half.z + Math.max(b.w, b.d) / 2 + 0.5));
-  const yaw = Math.atan2(-nx, -nz);
-  if (size) arena.blocks.push({ kind: 'car', x, z, w: half.x * 2, d: half.z * 2, h: size.h, event: true });
-  const out = d / 2 + 0.9;
-  return {
+  const made = (stand: { x: number; z: number }, yaw: number): EventState => ({
     id,
     stage: 'wait',
     at,
     x,
     z,
     yaw,
-    stand: clampToWalk(arena.walk, x - nx * out, z - nz * out, 0.5),
+    stand,
     timer: 0,
     left: 0,
     total: 0,
@@ -323,7 +342,14 @@ export function placeEvent(id: EventId, op: SideOpId, arena: ArenaLayout, seed: 
     call: -1,
     loot: { salvage: 0, soldier: false, intel: false },
     note: null,
-  };
+  });
+  if (id === 'storm') return made({ x, z }, 0); // it is everywhere: nothing to clear a place for
+  const half = { x: (nx ? d : w) / 2, z: (nx ? w : d) / 2 };
+  arena.blocks = arena.blocks.filter((b) => !(CLUTTER.has(b.kind) && Math.abs(b.x - x) < half.x + Math.max(b.w, b.d) / 2 + 0.5 && Math.abs(b.z - z) < half.z + Math.max(b.w, b.d) / 2 + 0.5));
+  const yaw = Math.atan2(-nx, -nz);
+  if (size) arena.blocks.push({ kind: 'car', x, z, w: half.x * 2, d: half.z * 2, h: size.h, event: true });
+  const out = d / 2 + 0.9;
+  return made(clampToWalk(arena.walk, x - nx * out, z - nz * out, 0.5), yaw);
 }
 
 /** what passing it by leaves behind, told on the way home */

@@ -28,7 +28,7 @@ export function SearchMarks({ engine, rendererRef, hidden }: { engine: GameEngin
         for (const d of engine.drums) marks.push({ x: d.x, y: 1.3, z: d.z, label: 'กดค้างเพื่อยิง', on: d.fuse !== null });
       }
       const ev = s?.event;
-      if (ev && r && ev.stage !== 'done' && ev.stage !== 'passed' && Math.hypot(ev.x - (engine.operators[0]?.x ?? 0), ev.z - (engine.operators[0]?.z ?? 0)) < 40)
+      if (ev && r && ev.id !== 'storm' && ev.stage !== 'done' && ev.stage !== 'passed' && Math.hypot(ev.x - (engine.operators[0]?.x ?? 0), ev.z - (engine.operators[0]?.z ?? 0)) < 40)
         marks.push({ x: ev.x, y: ev.id === 'bitten' || ev.id === 'stray' || ev.id === 'radio' ? 2 : 3.1, z: ev.z, label: EVENTS[ev.id].th, on: ev.stage !== 'wait' });
       else if (ev?.id === 'bitten' && ev.follow && !ev.follow.gone && ev.left > 0 && r) marks.push({ x: ev.follow.x, y: 2, z: ev.follow.z, label: 'ถูกกัด', on: true });
       for (let i = 0; i < MAX; i++) {

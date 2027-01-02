@@ -4,6 +4,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 
 | Branch | Agent | PR | What | State |
 |---|---|---|---|---|
+| claude/project-thread-l6qk9s (5) | claude | #PRNUM | Rainstorm as a mid-mission event; flags, wires, paper, trees and tents move in the wind | open |
 | claude/project-thread-98m2qz | claude | #119 | #111, #112, #113, #114, #116, #117 and #118 combined, conflicts solved | open |
 | claude/project-thread-htr13b (2) | claude | #114 | A mission for every district's named gun, SPEAR handed over before the Hive, tired soldiers | open |
 | claude/project-thread-839dfw | claude | #117 | Modelled gabions, sandbags, squad tents and burn barrels in the FOB (on top of #116) | open |
@@ -12,7 +13,7 @@ Update your own line when you start and when your PR is merged or closed. Keep i
 | claude/project-thread-i5trqi (2) | claude | #113 | All explosions (HE, grenade, cluster, thermobaric) as real volumes from a gas simulation, rigid road chunks, infected thrown by the blast | open |
 | claude/project-thread-yo4m5d | claude | #118 | Soldiers can be deselected, and two soldiers can trade places | open |
 | claude/project-thread-6v3rka | claude | #110 | New blood, bodies that fall or are torn apart instead of exploding, no clipping in the helicopter crash | open |
-| claude/project-thread-l6qk9s (4) | claude | #111 | Mid-mission events: one choice on the way, six kinds | open |
+| claude/project-thread-l6qk9s (4) | claude | #111 | Mid-mission events: one choice on the way, six kinds | merged |
 | claude/project-thread-htr13b | claude | #109 | Rare guns: one of each, supply truck, named guns, Sak's revolver, slower reloads, searching the alleys | merged |
 | claude/project-thread-i5trqi | claude | #105 | Smoke, fire and blasts follow the wind and the impact; light shafts, water ripples and foam | merged |
 | claude/project-thread-5metyg | claude | #103 | Interface sounds redesigned: one modern set for buttons and stingers | open |

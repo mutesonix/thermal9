@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { FX } from './fxPresets';
 import { rotorWash } from './rotorWash';
+import { WIND, WIND_TIME } from './sway';
 
 interface Blast {
   x: number;
@@ -33,6 +34,8 @@ const RING_LIFE = 6;
 const DIR_X = 0.92;
 const DIR_Z = -0.39;
 const BREEZE = 0.75;
+/** a full storm blows this many times harder */
+const GALE = 7;
 
 // ---- the noise of noiseGlsl.ts on the CPU, with a table for the hash
 const TABLE = new Float32Array(4096);
@@ -68,6 +71,10 @@ function addCurl(x: number, y: number, z: number, amp: number, out: THREE.Vector
 const blasts: Blast[] = [];
 const wash = new THREE.Vector3();
 let time = 0;
+let storm = 0;
+/** the steady wind near the ground, m/s, and how far it has carried the eddies */
+let breeze = BREEZE;
+let carried = 0;
 
 /** rings on water: x, z, age (s), strength (0 = none, 1 = a big bomb). Shared by every water shader */
 export const WATER_RINGS = { value: Array.from({ length: RINGS }, () => new THREE.Vector4()) };
@@ -111,6 +118,11 @@ export const windField = {
 
   update(dt: number) {
     time += dt;
+    breeze = BREEZE * (1 + (GALE - 1) * storm);
+    carried += breeze * dt;
+    // the same wind for everything that hangs loose (sway.ts)
+    WIND_TIME.value = time;
+    WIND.value.set(DIR_X, DIR_Z, (1 + 5 * storm) * FX.air.wind, WIND.value.w + dt * (0.8 + 1.2 * storm));
     for (let i = blasts.length - 1; i >= 0; i--) {
       blasts[i].age += dt;
       if (blasts[i].age > BLAST_LIFE) blasts.splice(i, 1);
@@ -146,6 +158,18 @@ export const windField = {
     if (least < strength) best.set(x, z, 0, strength);
   },
 
+  /** how much of a storm blows, 0 (the breeze of every night) to 1. Whoever sets it eases it in and out */
+  get storm() {
+    return storm;
+  },
+  set storm(v: number) {
+    storm = v;
+  },
+  /** the steady wind, m/s: what falls through it drifts that way */
+  get steady() {
+    return { x: DIR_X * breeze * FX.air.wind, z: DIR_Z * breeze * FX.air.wind };
+  },
+
   clear() {
     blasts.length = 0;
     for (const r of WATER_RINGS.value) r.w = 0;
@@ -173,12 +197,12 @@ export const windField = {
   sample(x: number, y: number, z: number, out: THREE.Vector3, except?: object | null): THREE.Vector3 {
     const h = Math.max(0, y);
     const g = windField.gust(x, z);
-    const v = BREEZE * g * (0.45 + 0.4 * Math.log1p(h)) * FX.air.wind;
+    const v = breeze * g * (0.45 + 0.4 * Math.log1p(h)) * FX.air.wind;
     out.set(DIR_X * v, 0, DIR_Z * v);
     // eddies: big slow ones and small quick ones, carried by the breeze and slowly changing
-    const cx = x - DIR_X * BREEZE * time;
-    const cz = z - DIR_Z * BREEZE * time;
-    const swirl = (0.9 + 0.5 * g) * FX.air.turbulence;
+    const cx = x - DIR_X * carried;
+    const cz = z - DIR_Z * carried;
+    const swirl = (0.9 + 0.5 * g) * (1 + 1.2 * storm) * FX.air.turbulence;
     addCurl(cx * 0.16, h * 0.16 - time * 0.1, cz * 0.16, swirl * 1.7, out);
     addCurl(cx * 0.47 + 5.2, h * 0.47 - time * 0.24, cz * 0.47, swirl * 1.0, out);
     if (h < 0.6) out.y *= h / 0.6; // no wind through the ground

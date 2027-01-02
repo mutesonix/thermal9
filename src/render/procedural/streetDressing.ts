@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { ArenaLayout, Block, Rect } from '../../game/arena';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
+import { swayPaper, swayWire } from '../fx/sway';
 import { surfaceTexture } from './cityKit';
 import { MARK_KINDS, markLook, markSize, type GroundMark } from './fobTextures';
 import { addContainerTops, addFacadeDetail, addGableDetail, addGroundDetail, addRoofDetail, skin, type Face } from './streetDetail';
@@ -166,7 +167,7 @@ export function addLitter(B: DressingBuilder, areas: Rect[], R: () => number, ma
       }
     }
   }
-  B.instances(new THREE.PlaneGeometry(0.21, 0.297).rotateX(-Math.PI / 2), B.pair('paper', { temp: 0.23, nvgColor: 0xb8b8b2, side: THREE.DoubleSide, noiseAmp: 0.01 }), papers.slice(0, max));
+  B.instances(swayPaper(new THREE.PlaneGeometry(0.21, 0.297).rotateX(-Math.PI / 2)), B.pair('paper', { temp: 0.23, nvgColor: 0xb8b8b2, side: THREE.DoubleSide, noiseAmp: 0.01 }), papers.slice(0, max));
   B.instances(new THREE.BoxGeometry(1, 1, 1), B.pair('chunk', { temp: 0.21, nvgColor: 0x4a4b45, noiseScale: 0.4, noiseAmp: 0.04, solar: 0.04 }), chunks.slice(0, max));
 }
 
@@ -278,7 +279,7 @@ export function addPowerLines(B: DressingBuilder, rows: { x: number; z: number; 
       const t = k / n;
       pts.push(new THREE.Vector3().lerpVectors(a, b, t).setY(a.y + (b.y - a.y) * t - sag * 4 * t * (1 - t)));
     }
-    geos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n, WIRE_R, 3, false));
+    geos.push(swayWire(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n, WIRE_R, 3, false), sag));
   };
   for (const row of rows)
     for (let i = 1; i < row.length; i++) {

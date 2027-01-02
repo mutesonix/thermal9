@@ -4,6 +4,7 @@ import { rng } from '../../game/arena';
 import { NARROW, type FuelDrum } from '../../game/districts';
 import type { Alley } from '../../game/nav';
 import type { MaterialRegistry } from '../thermalShaders';
+import { swayWire } from '../fx/sway';
 import { arenaTextures, boxProjectUVs, detailedPair } from './arenaTextures';
 import { Stage, getDistrictKit } from './districtKit';
 import { skin } from './streetDetail';
@@ -202,7 +203,7 @@ export function buildNarrowStreet(seed: number, alleys: readonly Alley[], reg: M
       p.y -= sag * 4 * t * (1 - t);
       return p;
     });
-    wires.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n, r, 4, false));
+    wires.push(swayWire(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n, r, 4, false), sag));
   };
   const at = (p: THREE.Vector3, y: number, off = 0) => new THREE.Vector3(p.x + off, y, p.z);
   for (const side of [-1, 1]) {

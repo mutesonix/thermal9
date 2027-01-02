@@ -21,7 +21,8 @@ export class SightVeil {
     uDrift: { value: 0 },
   };
 
-  constructor(private fog: boolean) {
+  /** `fog`: pale mist instead of darkness; `rain`: a grey wall of water, darker than mist */
+  constructor(private fog: boolean, private rain = false) {
     const geo = new THREE.PlaneGeometry(600, 600);
     geo.rotateX(-Math.PI / 2);
     const mat = new THREE.ShaderMaterial({
@@ -67,14 +68,16 @@ export class SightVeil {
     this.mesh.frustumCulled = false;
   }
 
-  update(dt: number, nvg: boolean, center: { x: number; z: number }, team: { x: number; z: number }[], sight: number, flares: { x: number; z: number; r: number }[]) {
+  update(dt: number, nvg: boolean, center: { x: number; z: number }, team: { x: number; z: number }[], sight: number, flares: { x: number; z: number; r: number }[], level = 1) {
+    this.mesh.visible = level > 0.01;
     this.mesh.position.x = center.x;
     this.mesh.position.z = center.z;
     this.uniforms.uTime.value += dt;
     this.uniforms.uDrift.value = this.fog ? 1 : 0;
     this.uniforms.uBase.value = this.fog ? 0.3 : 0.42;
-    this.uniforms.uMax.value = this.fog ? 0.8 : 0.88;
-    if (this.fog) this.uniforms.uColor.value.setHex(nvg ? 0x2a3a2e : 0x565656);
+    this.uniforms.uMax.value = (this.fog ? 0.8 : 0.88) * level;
+    if (this.rain) this.uniforms.uColor.value.setHex(nvg ? 0x1a251d : 0x3a3a3a);
+    else if (this.fog) this.uniforms.uColor.value.setHex(nvg ? 0x2a3a2e : 0x565656);
     else this.uniforms.uColor.value.setHex(nvg ? 0x040805 : 0x050505);
     let n = 0;
     for (const o of team) if (n < MAX_LIGHTS) this.lights[n++].set(o.x, o.z, sight);

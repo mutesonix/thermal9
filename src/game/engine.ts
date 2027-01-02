@@ -192,6 +192,7 @@ import {
   pimCall,
   placeEvent,
   rollEvent,
+  stormLevel,
   tipSalvage,
   type EventId,
   type EventLine,
@@ -2617,6 +2618,11 @@ export class GameEngine {
     return !!this.sideOp?.conditions.includes(id);
   }
 
+  /** how hard the storm event blows, 0..1 (events.ts) */
+  public stormLevel() {
+    return stormLevel(this.sideOp?.event);
+  }
+
   /** knee-deep water slows the team down */
   private wading() {
     return this.hasCondition('flood') ? CONDITION_RULES.FLOOD_TEAM : 1;
@@ -2702,6 +2708,8 @@ export class GameEngine {
       if (e.slowTimer && e.slowTimer > 0) spd *= 0.4;
       if (isRunnerType(e.type)) spd *= this.runnerGait(e, dt);
       if (this.hasCondition('flood')) spd *= isRunnerType(e.type) ? CONDITION_RULES.FLOOD_RUNNER : CONDITION_RULES.FLOOD_WALKER;
+      const gale = this.stormLevel();
+      if (gale > 0) spd *= 1 - gale * (1 - (isRunnerType(e.type) ? EVENT_RULES.STORM_RUNNER : EVENT_RULES.STORM_WALKER));
       if (this.carNav) {
         // hurry while the player cannot see them, so starting out of sight costs the op no time
         e.seenCd = (e.seenCd ?? 0) - dt;
@@ -3041,6 +3049,18 @@ export class GameEngine {
   /** Sensor/accuracy modifiers from the current special night */
   public weatherMods(): { sensorRange: number; hitPenalty: number } {
     if (this.phase !== 'COMBAT') return { sensorRange: 999, hitPenalty: 0 };
+    const clear = this.groundMods();
+    const gale = this.stormLevel();
+    if (gale <= 0) return clear;
+    // the wall of rain closes in from the edge of what the guns reach
+    const far = Math.min(clear.sensorRange, 80);
+    return {
+      sensorRange: Math.min(far, Math.round(far + (EVENT_RULES.STORM_SIGHT - far) * gale)),
+      hitPenalty: clear.hitPenalty + Math.round(EVENT_RULES.STORM_HIT * gale),
+    };
+  }
+
+  private groundMods(): { sensorRange: number; hitPenalty: number } {
     const sky = this.skyMods();
     if (this.hasCondition('dark')) return { ...sky, sensorRange: CONDITION_RULES.DARK_SIGHT };
     if (this.hasCondition('fog')) return { sensorRange: CONDITION_RULES.FOG_SIGHT, hitPenalty: sky.hitPenalty + CONDITION_RULES.FOG_HIT };
@@ -4845,7 +4865,7 @@ export class GameEngine {
   }
 
   /** what an op started now meets on the way: the same after a reload, nothing on the first op of a run or campaign */
-  private sideOpEvent(id: SideOpId): EventId | null {
+  private sideOpEvent(id: SideOpId, extra = false): EventId | null {
     const c = this.campaign ? getCampaign() : null;
     if (this.campaign) {
       const m = this.campaignMissionFor(id);
@@ -4855,6 +4875,9 @@ export class GameEngine {
     const heard = c ? (c.pimCalls ?? 0) : this.pimCalls;
     // Endless tells no story, so nothing there has to be found out first
     const ban: EventId[] = pimCall(heard, c ? c.intelFound : 99) < 0 ? ['radio'] : [];
+    // where nobody sees far as it is, a storm would hide everything
+    const cond = this.sideOpConditions(id);
+    if (cond && [cond.forced, extra ? cond.extra : null].some((q) => q === 'dark' || q === 'fog')) ban.push('storm');
     return rollEvent(id, this.eventSeed(id), c ? (c.eventsSeen ?? []) : this.eventsSeen, ban);
   }
 
@@ -4909,7 +4932,7 @@ export class GameEngine {
 
     const mission = this.campaignMissionFor(id);
     const cond = this.sideOpConditions(id);
-    const met = this.sideOpEvent(id);
+    const met = this.sideOpEvent(id, extra || isGunRun(id));
     const conditions: ConditionId[] = cond ? (extra || isGunRun(id) ? [cond.forced, cond.extra] : [cond.forced]) : [];
     if (cond && this.campaign) noteCondition(cond.forced);
     if (!this.campaign) {
@@ -5553,6 +5576,21 @@ export class GameEngine {
     const e = s.event!;
     const R = EVENT_RULES;
     e.timer += dt;
+    if (e.id === 'storm') {
+      if (e.stage === 'wait' && (s.arena.routeLen > 0 ? s.progress >= e.at - 0.05 : s.elapsed >= e.at)) {
+        this.eventStage('storm', R.STORM_SECS);
+        this.lightning();
+      } else if (e.stage === 'storm') {
+        e.left = Math.max(0, e.left - dt);
+        // lightning now and then, never in quick succession
+        if (e.left > R.STORM_FALL && (this.boltIn -= dt) <= 0) this.lightning();
+        if (e.left <= 0) {
+          e.note = { text: 'พายุผ่านไปแล้ว', bad: false };
+          this.eventStage('done');
+        }
+      }
+      return false;
+    }
     if (e.stage === 'wait') {
       if (s.search && s.search.stage !== 'walk') return false;
       if (s.arena.routeLen > 0 ? s.progress < e.at - 0.05 : s.elapsed < e.at) return false;
@@ -5579,6 +5617,14 @@ export class GameEngine {
       if (e.left <= 0) this.eventHeld();
     } else if (e.follow && !e.follow.gone) this.updateFollower(dt);
     return eventHalts(e);
+  }
+
+  /** seconds to the next lightning */
+  private boltIn = 0;
+  private lightning() {
+    this.boltIn = 11 + Math.random() * 7;
+    this.agcWhiteoutPulse = Math.max(this.agcWhiteoutPulse, 0.3);
+    SoundEngine.playThunder(0.4 + Math.random() * 1.2);
   }
 
   /** the player's answer */
@@ -6011,7 +6057,10 @@ export class GameEngine {
     let text = e.note?.text ?? 'ภารกิจจบก่อนจะได้ช่วยอะไร';
     let bad = !!e.note?.bad;
     let quote: EventLine | null = null;
-    if (e.stage === 'passed') {
+    if (e.id === 'storm') {
+      text = home ? 'ทีมฝ่าพายุกลับมาได้' : 'ทีมไม่ได้กลับมาจากพายุ';
+      bad = !home;
+    } else if (e.stage === 'passed') {
       text = 'เดินผ่านไป';
       const sak = this.operators.some((o) => o.callsign === SAK_CALLSIGN);
       quote = sak ? (PASSED_SAK[e.id] ?? null) : null;

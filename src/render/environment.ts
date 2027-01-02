@@ -1,3 +1,4 @@
+import { swayWire } from './fx/sway';
 import * as THREE from 'three';
 import { WAVE_CONFIG } from '../config/balance';
 import { buildSedanV3 } from './assets/sedan';
@@ -274,7 +275,7 @@ export function buildEnvironment3D(scene: THREE.Scene, reg: MaterialRegistry): E
           new THREE.Vector3(poleX + offset, 7.6, midZ),
           new THREE.Vector3(poleX + offset, 8.8, nextZ),
         ]);
-        const wireGeo = new THREE.TubeGeometry(curve, 10, 0.035, 4, false);
+        const wireGeo = swayWire(new THREE.TubeGeometry(curve, 10, 0.035, 4, false), 1.2);
         const wMesh = new THREE.Mesh(wireGeo, wireMat.thermal);
         reg.bind(wMesh, wireMat);
         envGroup.add(wMesh);

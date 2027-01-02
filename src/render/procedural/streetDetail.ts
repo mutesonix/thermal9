@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { surfaceTexture } from './cityKit';
 import type { DualMaterialPair } from '../thermalShaders';
+import { swayHanging } from '../fx/sway';
 import type { DressingBuilder, Roof } from './streetDressing';
 
 // Second layer of street detail: everything that fills the bare roofs, plain walls, box containers and empty
@@ -235,7 +236,7 @@ export function addRoofDetail(B: DressingBuilder, roofs: Roof[], R: () => number
   B.instances(box, B.pair('junk', { temp: 0.17, nvgColor: 0x3a3b35, noiseScale: 2.2, noiseAmp: 0.14, solar: 0.06 }), junk, true);
   B.instances(box, B.pair('plank', { temp: 0.2, nvgColor: 0x4a4434, noiseScale: 1.6, noiseAmp: 0.12 }), planks);
   B.instances(box, B.pair('wire', { temp: 0.05, nvgColor: 0x050505 }), lines);
-  B.instances(new THREE.PlaneGeometry(1, 1), B.pair('cloth', { temp: 0.27, nvgColor: 0x7c7e78, noiseScale: 3, noiseAmp: 0.14, side: THREE.DoubleSide }), cloth, true);
+  B.instances(swayHanging(new THREE.PlaneGeometry(1, 1, 3, 4), 0.5, -0.5, 0.12, 0.07), B.pair('cloth', { temp: 0.27, nvgColor: 0x7c7e78, noiseScale: 3, noiseAmp: 0.14, side: THREE.DoubleSide }), cloth, true);
   // frame, back struts and face of the hoarding
   B.instances(
     shape([...[-2.8, -0.95, 0.95, 2.8].map((x) => [0.12, 3.9, 0.12, x, 1.95, 0]), ...[1, 3.8].map((y) => [6, 0.1, 0.1, 0, y, 0]), ...[-2.8, 0, 2.8].map((x) => [0.08, 0.08, 1.5, x, 1, -0.75])]),
@@ -303,7 +304,7 @@ export function addFacadeDetail(B: DressingBuilder, faces: Face[], R: () => numb
   B.instances(shape([...[-0.6, -0.3, 0, 0.3, 0.6].map((x) => [0.04, 1.5, 0.04, x, 0, 0.1]), ...[-0.7, 0, 0.7].map((y) => [1.3, 0.04, 0.04, 0, y, 0.1]), [1.4, 0.05, 0.3, 0, 0.8, 0]]), metal, cages);
   B.instances(new THREE.CylinderGeometry(0.06, 0.06, 1, 6), dim, pipes, true);
   B.instances(new THREE.BoxGeometry(1, 1, 1), B.pair('wire', { temp: 0.05, nvgColor: 0x050505 }), cables);
-  B.instances(new THREE.PlaneGeometry(1, 1), B.pair('cloth', { temp: 0.27, nvgColor: 0x7c7e78, noiseScale: 3, noiseAmp: 0.14, side: THREE.DoubleSide }), banners, true);
+  B.instances(swayHanging(new THREE.PlaneGeometry(1, 1, 3, 10), 0.5, -0.5, 0.06, 0.08), B.pair('cloth', { temp: 0.27, nvgColor: 0x7c7e78, noiseScale: 3, noiseAmp: 0.14, side: THREE.DoubleSide }), banners, true);
   B.instances(shape([[1, 2.4, 0.06, 0, 0, 0], ...Array.from({ length: 8 }, (_, i) => [1, 0.05, 0.1, 0, -1.05 + i * 0.3, 0]), [1.04, 0.24, 0.24, 0, 1.3, 0.04]]), skin(B.pair('shutter', { temp: 0.15, nvgColor: 0x34362f, noiseAmp: 0.06 }), 'metal_rust', 2.1, 0.22, 0.52), shutters);
   B.instances(new THREE.IcosahedronGeometry(0.6, 1), B.pair('bag', { temp: 0.16, nvgColor: 0x161815, roughness: 0.4, noiseScale: 3, noiseAmp: 0.14, solar: 0.07 }), bags, true);
   const m = B.instances(new THREE.PlaneGeometry(1, 1), B.pair('streak', { temp: 0.05, nvgColor: 0x0c0d0b, transparent: true, opacity: 0.5, solar: 0, alphaMap: surfaceTexture('decal_stain'), polygonOffset: true }), streaks);

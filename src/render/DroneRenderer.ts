@@ -91,6 +91,8 @@ import {
 } from './models';
 import { IS_PHONE, LITE_RENDER } from '../game/device';
 import { EventProps } from './eventProps';
+import { Rainfall } from './fx/rainfall';
+import { buildFobFlags } from './fob/fobFlags';
 import { GlbSoldierKit, driveSoldier } from './glbSoldier';
 import { addGun } from './glbWeapons';
 import { FallenBodies } from './fallen';
@@ -564,6 +566,9 @@ export class DroneRenderer {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x181818);
     this.scene.fog = new THREE.FogExp2(0x1b1b1b, 0.0026);
+
+    this.rain = new Rainfall(this.isSoftwareGl || IS_PHONE);
+    this.scene.add(this.rain.group);
 
     const rect = container.getBoundingClientRect();
     const aspect = Math.max(1, rect.width) / Math.max(1, rect.height);
@@ -1101,6 +1106,7 @@ export class DroneRenderer {
       }),
       soft(loadFobProps(this.scene, this.reg), 'fob props').then((p) => {
         if (p?.tents) this.envHandles.tent.forEach((m) => (m.visible = false));
+        this.scene.add(buildFobFlags(this.reg));
         return p;
       }),
       soft(this.heavies.load(), 'large infected'),
@@ -1299,8 +1305,7 @@ export class DroneRenderer {
           rig.flash.visible = true;
           bench.add(rig.root);
         }
-        if (!this.rain) this.buildRain();
-        this.rain!.visible = false;
+        this.rain.show(1);
         this.spawnCoolingDecal(0, -20, 1, 0.7, 0.2, 30, this.craterTex, 0, 0x14130f);
         this.spawnCoolingCorpse(0, -20, 1, 0, 1, false);
         const swatches = materialSwatches([...collectMaterials(this), ...(this.fobField?.materials ?? []), new PuffMaterial({ map: this.wispTex[0], transparent: true, depthWrite: false })]);
@@ -1454,8 +1459,7 @@ export class DroneRenderer {
 
   // ---------------------------------------------------------------- special nights
   private currentNight: 'CLEAR' | 'FOG' | 'RAIN' | 'BLACKOUT' | 'JAMMED' = 'CLEAR';
-  private rain: THREE.LineSegments | null = null;
-  private rainVel: Float32Array | null = null;
+  private rain!: Rainfall;
 
   private applyNight() {
     const night = this.engine.night;
@@ -1472,53 +1476,19 @@ export class DroneRenderer {
     }
     // FLIR materials ignore scene.fog: drive the shared thermal haze uniform instead
     THERMAL_HAZE.value.set(night === 'FOG' ? 0.032 : night === 'RAIN' ? 0.012 : 0, night === 'FOG' ? 0.46 : 0.28, night === 'RAIN' ? 0.28 : 0);
-    if (night === 'RAIN' && !this.rain) this.buildRain();
-    if (this.rain) this.rain.visible = night === 'RAIN';
-    if (this.rain) (this.rain.material as THREE.LineBasicMaterial).color.setHex(isNvg ? 0x7f9f84 : 0x9a9a9a);
   }
 
-  private buildRain() {
-    const N = this.isSoftwareGl ? 500 : 1600;
-    const pos = new Float32Array(N * 6);
-    this.rainVel = new Float32Array(N);
-    for (let i = 0; i < N; i++) {
-      const x = (Math.random() - 0.5) * 70;
-      const y = Math.random() * 26;
-      const z = -95 + Math.random() * 110;
-      pos.set([x, y, z, x + 0.18, y - 1.5, z + 0.08], i * 6);
-      this.rainVel[i] = 22 + Math.random() * 10;
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    // Lines are 1 px in the 640x512 sensor target (then upscaled), so "thinner" = half the coverage/opacity
-    const mat = new THREE.LineBasicMaterial({ color: 0x9a9a9a, transparent: true, opacity: 0.19, depthWrite: false, fog: false });
-    this.rain = new THREE.LineSegments(geo, mat);
-    this.rain.frustumCulled = false;
-    this.rain.renderOrder = 5;
-    this.scene.add(this.rain);
-  }
-
-  private updateRain(dt: number) {
-    if (!this.rain || !this.rain.visible || !this.rainVel) return;
-    const attr = this.rain.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const a = attr.array as Float32Array;
-    const n = this.rainVel.length;
-    for (let i = 0; i < n; i++) {
-      const o = i * 6;
-      const dy = this.rainVel[i] * dt;
-      a[o + 1] -= dy;
-      a[o + 4] -= dy;
-      a[o] += dy * 0.13;
-      a[o + 3] += dy * 0.13;
-      if (a[o + 4] < 0) {
-        // Splash-down: respawn at the top
-        const x = (Math.random() - 0.5) * 70;
-        const z = -95 + Math.random() * 110;
-        a[o] = x; a[o + 1] = 26; a[o + 2] = z;
-        a[o + 3] = x + 0.18; a[o + 4] = 24.5; a[o + 5] = z + 0.08;
-      }
-    }
-    attr.needsUpdate = true;
+  /** rain and wind follow the night and the storm event; eased, so a storm never snaps on */
+  private updateWeather(dt: number) {
+    const e = this.engine;
+    const paused = e.pausedByModal;
+    const night = e.night === 'RAIN' ? 1 : 0;
+    const gale = e.stormLevel();
+    const to = Math.max(gale, night * 0.55);
+    windField.storm = to > windField.storm ? Math.min(to, windField.storm + dt * 0.4) : Math.max(to, windField.storm - dt * 0.25);
+    const wet = Math.max(gale, night * 0.6);
+    this.rain.update(paused ? 0 : dt, wet, this.currentOptic === 'nvg', { x: this.targetX, z: this.targetZ });
+    SoundEngine.setWeather(paused ? wet * 0.35 : wet, paused ? 0 : windField.storm);
   }
 
   private applyQualityState(q: QualityMode) {
@@ -1759,7 +1729,7 @@ export class DroneRenderer {
     if (this.opticSel !== this.engine.optic || this.currentNight !== this.engine.night) {
       this.applyOpticState(this.engine.optic);
     }
-    this.updateRain(realDt);
+    this.updateWeather(realDt);
     if (this.currentQuality !== this.engine.quality) {
       this.applyQualityState(this.engine.quality);
     }
@@ -3384,7 +3354,8 @@ export class DroneRenderer {
     const water = this.engine.hasCondition('flood') ? new FloodWater(arena.bounds) : null;
     if (water) this.scene.add(water.mesh);
     const fog = this.engine.hasCondition('fog');
-    const veil = fog || this.engine.hasCondition('dark') ? new SightVeil(fog) : null;
+    const storm = this.engine.sideOp?.event?.id === 'storm';
+    const veil = fog || storm || this.engine.hasCondition('dark') ? new SightVeil(fog || storm, storm) : null;
     if (veil) this.scene.add(veil.mesh);
     return { seed: arena.seed, kind: arena.kind, theme: arena.theme, meshes, civ, decor, water, veil, kit: kitsIn() };
   }
@@ -3442,13 +3413,13 @@ export class DroneRenderer {
         spawnPuff: this.spawnDecorPuff,
       });
     }
-    if (ev) {
+    if (ev && ev.id !== 'storm') {
       this.eventProps ??= new EventProps(ev, this.reg, this.scene);
       this.eventProps.update(ev, this.engine.pausedByModal ? 0 : dt);
     }
     this.arenaView.meshes.dressing?.update({ dt: this.engine.pausedByModal ? 0 : dt, elapsed: this.elapsed, x: this.targetX, z: this.targetZ, spawnPuff: this.spawnDecorPuff });
     this.arenaView.water?.update(this.engine.pausedByModal ? 0 : dt, this.currentOptic === 'nvg', { x: this.targetX, z: this.targetZ }, this.waders());
-    this.arenaView.veil?.update(this.engine.pausedByModal ? 0 : dt, this.currentOptic === 'nvg', { x: this.targetX, z: this.targetZ }, this.engine.operators, this.engine.weatherMods().sensorRange, this.engine.litPatches());
+    this.arenaView.veil?.update(this.engine.pausedByModal ? 0 : dt, this.currentOptic === 'nvg', { x: this.targetX, z: this.targetZ }, this.engine.operators, this.engine.weatherMods().sensorRange, this.engine.litPatches(), ev?.id === 'storm' ? this.engine.stormLevel() : 1);
     const civView = this.arenaView.civ;
     if (civView && s.civ) {
       if (civView.kind === 'psx') {

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FOB_UPGRADES } from '../../config/fob';
 import type { StructId } from '../../game/fobState';
 import { UPGRADES } from '../../game/meta';
+import { markSway, swayFlag } from '../fx/sway';
 import { Draft, type FobAssets, type FobPart } from './fobParts';
 
 /**
@@ -90,6 +91,7 @@ function corrugated(w: number, len: number, rise: number) {
 }
 /** sagging cloth between poles: camouflage net or tarpaulin */
 function cloth(w: number, len: number, sag: number, bumps = 0) {
+  const [w2, l2] = [w / 2, len / 2];
   const g = new THREE.PlaneGeometry(w, len, 22, 22).rotateX(-H);
   const p = g.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < p.count; i++) {
@@ -98,7 +100,11 @@ function cloth(w: number, len: number, sag: number, bumps = 0) {
     p.setY(i, -sag * (1 - u * u) * (1 - v * v) - sag * 0.35 * ((1 - u * u) * v * v + (1 - v * v) * u * u) + Math.sin(u * 9 + v * 4) * Math.cos(v * 11 - u * 3) * bumps);
   }
   g.computeVertexNormals();
-  return g;
+  // tied at its corners and edges, the middle bellies in the wind
+  return markSway(g, (x, _y, z) => {
+    const w = Math.max(0, (1 - (x / (w2 + 0.01)) ** 2) * (1 - (z / (l2 + 0.01)) ** 2)) * Math.min(1, w2);
+    return [0.015 * w, -0.05 * w];
+  });
 }
 const cache = new Map<string, THREE.BufferGeometry>();
 const geo = (key: string, make: () => THREE.BufferGeometry) => cache.get(key) ?? (cache.set(key, make()), cache.get(key)!);
@@ -722,9 +728,9 @@ add('cmd:sq_cadre', '', 1.0, 21.6, 1.8, 5, 3, 0, (d) => {
     d.put(geo('flag', () => {
       const g = new THREE.PlaneGeometry(1.5, 0.95, 20, 8);
       const p = g.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin((p.getX(i) + 0.75) * 5) * 0.11 * (p.getX(i) + 0.75));
+      for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin((p.getX(i) + 0.75) * 5) * 0.05 * (p.getX(i) + 0.75));
       g.computeVertexNormals();
-      return g;
+      return swayFlag(g, -0.75, 0.75, 0.13);
     }), 'cloth', -1.12, 5.45, 0.3);
   });
 });

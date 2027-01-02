@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { MaterialRegistry } from '../thermalShaders';
+import { swayAbove } from '../fx/sway';
 import { Cell, type SiteMask } from '../siteMask';
 import { makeRng } from './fortifications';
 
@@ -122,7 +123,7 @@ function tuftGeometry() {
   // Up-facing normals: grass shades like the ground below it instead of flickering per card
   const n = merged.attributes.normal as THREE.BufferAttribute;
   for (let k = 0; k < n.count; k++) n.setXYZ(k, 0, 1, 0);
-  return merged;
+  return swayAbove(merged, 0, 1, 0.05, 0.015);
 }
 
 export function buildGrass(scene: THREE.Scene, reg: MaterialRegistry, site: SiteMask, opts: { count?: number; seed?: number } = {}) {

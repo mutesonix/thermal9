@@ -673,6 +673,95 @@ class SoundEngineImpl {
     }
   }
 
+  private weather: { rain: GainNode; wind: GainNode; howl: GainNode } | null = null;
+  private weatherLevel = { rain: -1, wind: -1 };
+
+  /** rain and wind in the drone's microphone, both 0..1. Called every frame; nothing is built before the first drop */
+  public setWeather(rain: number, wind: number) {
+    if (!this.ctx || this.ctx.state !== 'running' || !this.feedIn) return;
+    if (!this.weather) {
+      if (rain < 0.01 && wind < 0.01) return;
+      this.buildWeather();
+    }
+    const was = this.weatherLevel;
+    if (Math.abs(rain - was.rain) < 0.01 && Math.abs(wind - was.wind) < 0.01) return;
+    this.weatherLevel = { rain, wind };
+    const now = this.ctx.currentTime;
+    const w = this.weather!;
+    w.rain.gain.setTargetAtTime(rain * 0.05, now, 0.4);
+    w.wind.gain.setTargetAtTime(wind * 0.13, now, 0.6);
+    w.howl.gain.setTargetAtTime(wind * wind * 0.16, now, 0.6);
+  }
+
+  private buildWeather() {
+    const ctx = this.ctx!;
+    const buf = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const voice = (type: BiquadFilterType, freq: number, q: number, rate: number, gusts: [number, number][]) => {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.playbackRate.value = rate;
+      const f = ctx.createBiquadFilter();
+      f.type = type;
+      f.frequency.value = freq;
+      f.Q.value = q;
+      const swell = ctx.createGain();
+      swell.gain.value = 0.7;
+      const level = ctx.createGain();
+      level.gain.value = 0;
+      // gusts: slow waves that never line up, on the loudness and a little on the pitch
+      for (const [hz, depth] of gusts) {
+        const lfo = ctx.createOscillator();
+        lfo.frequency.value = hz;
+        const g = ctx.createGain();
+        g.gain.value = depth;
+        const bend = ctx.createGain();
+        bend.gain.value = freq * depth * 0.5;
+        lfo.connect(g).connect(swell.gain);
+        lfo.connect(bend).connect(f.frequency);
+        lfo.start();
+      }
+      src.connect(f).connect(swell).connect(level).connect(this.feedIn!);
+      src.start();
+      return level;
+    };
+    this.weather = {
+      rain: voice('highpass', 1400, 0.4, 1, [[0.13, 0.12]]),
+      wind: voice('lowpass', 480, 0.6, 0.8, [[0.09, 0.3], [0.23, 0.18]]),
+      howl: voice('bandpass', 430, 7, 0.9, [[0.07, 0.35], [0.19, 0.25]]),
+    };
+  }
+
+  /** a roll of thunder, `delay` seconds after the flash */
+  public playThunder(delay = 0.8) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running' || !this.sfxBus) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime + delay;
+    const len = 4.2;
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * len), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    // a crack, then the same rumble coming back from further and further away
+    const claps = [[0, 1, 0.5], [0.35, 0.7, 0.9], [1.1, 0.55, 1.1], [2, 0.3, 1]].map(([at, k, tail]) => [at + Math.random() * 0.15, k, tail]);
+    for (let i = 0; i < d.length; i++) {
+      const t = i / ctx.sampleRate;
+      let a = 0;
+      for (const [at, k, tail] of claps) if (t > at) a += k * Math.min(1, (t - at) * 30) * Math.exp(-(t - at) / (tail * 0.45));
+      d[i] = (Math.random() * 2 - 1) * a * Math.min(1, (len - t) * 2);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(900, t0);
+    f.frequency.exponentialRampToValueAtTime(130, t0 + 1.6);
+    const g = ctx.createGain();
+    g.gain.value = 1.1;
+    src.connect(f).connect(g).connect(this.sfxBus);
+    src.start(t0);
+  }
+
   public playA10Brrrt() {
     // skip the file's first 0.5 s and fade in 0.1 s so the BRRRT lands immediately (as in wwz_project)
     if (this.playSample('a10', 1.2, { offset: 0.5, fadeIn: 0.1, echo: 0.5 })) return;

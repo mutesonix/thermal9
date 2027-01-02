@@ -129,7 +129,7 @@ export function squadEffects(snap: UISnapshot, engine: GameEngine): StatusEffect
   if (rule) out.push({ id: 'district', icon: 'map', label: DISTRICT_RULES[rule].th, detail: `${DISTRICT_RULES[rule].effect} · ${DISTRICT_RULES[rule].tip}`, tone: 'info' });
   const wx = engine.weatherMods();
   if (wx.hitPenalty > 0) {
-    const label = snap.optic === 'cctv' ? 'กล้องถูกกวน' : snap.night === 'FOG' ? 'หมอก' : snap.night === 'RAIN' ? 'ฝน' : 'กล้อง NVG';
+    const label = engine.stormLevel() > 0 ? 'พายุฝน' : snap.optic === 'cctv' ? 'กล้องถูกกวน' : snap.night === 'FOG' ? 'หมอก' : snap.night === 'RAIN' ? 'ฝน' : 'กล้อง NVG';
     out.push({
       id: 'weather',
       icon: 'cloud',

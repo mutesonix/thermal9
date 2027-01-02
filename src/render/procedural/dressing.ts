@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WAVE_CONFIG } from '../../config/balance';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
+import { swayWire } from '../fx/sway';
 import { makeRng } from './fortifications';
 
 // ============================================================================
@@ -268,7 +269,7 @@ export function buildSceneDressing(scene: THREE.Scene, reg: MaterialRegistry, se
     const mid = a.clone().add(b).multiplyScalar(0.5);
     mid.y -= sag;
     const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
-    const geo = new THREE.TubeGeometry(curve, 20, 0.022, 4, false);
+    const geo = swayWire(new THREE.TubeGeometry(curve, 20, 0.022, 4, false), sag * 0.5);
     const m = new THREE.Mesh(geo, wireMat.thermal);
     m.castShadow = true;
     reg.bind(m, wireMat);
