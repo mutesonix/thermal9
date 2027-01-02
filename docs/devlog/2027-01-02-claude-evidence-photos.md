@@ -1,7 +1,7 @@
 # The 14 evidence photos are in the game
 - Date: 2027-01-02
 - Agent: claude
-- Branch / PR: claude/project-thread-df5imp · #PRNUM
+- Branch / PR: claude/project-thread-df5imp · #122
 - สรุป (Thai): ใส่ภาพหลักฐานที่ Tawan เจนครบ 14 ภาพ ขึ้นในฉากและใน Comms
 
 ## What changed
