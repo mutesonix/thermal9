@@ -14,7 +14,7 @@ export const CREDITS = {
   claims: [
     'This is a work of fiction. Characters, units and events are fictional; real Bangkok locations are used fictitiously.',
     'Not affiliated with or endorsed by any military, government or agency.',
-    'Intro imagery made with generative AI.',
+    'Intro imagery and story photos made with generative AI.',
     // required by the MiSans font licence: keep while the game ships MiSans Thai
     'Thai text set in the MiSans font by Xiaomi.',
   ],

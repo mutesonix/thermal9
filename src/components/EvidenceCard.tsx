@@ -21,7 +21,7 @@ export function EvidenceCard({ item }: { item: Evidence }) {
     const url = evidenceUrl(item);
     return (
       <figure className="w-full max-w-[460px] border" style={{ borderColor: 'var(--border-hair)', background: '#0b0c0e' }}>
-        {url && <img src={url} alt={item.title} draggable={false} className="block w-full aspect-[3/2] object-cover" />}
+        {url && <img src={url} alt={item.title} draggable={false} className="block w-full aspect-[4/3] object-cover" />}
         <figcaption className="px-3 py-2.5">
           <div className="text-[14px] font-semibold" style={{ color: 'var(--text-main)' }}>
             {item.title}
