@@ -53,6 +53,7 @@ import { createMission0Decor, type Mission0Decor } from './procedural/mission0De
 import { rotorWash } from './fx/rotorWash';
 import { airLight } from './fx/airLight';
 import { AirPass, BlastFronts } from './fx/airPass';
+import { WetPass, wetness } from './fx/wetPass';
 import { BlastRubble } from './fx/blastRubble';
 import { VolumeBlasts, VolumePass } from './fx/volumeBlast';
 import { PuffMaterial } from './fx/puffMaterial';
@@ -419,6 +420,7 @@ export class DroneRenderer {
   private nvgAir!: AirPass;
   private volumes = new VolumeBlasts();
   private volumePasses: VolumePass[] = [];
+  private wetPasses: WetPass[] = [];
   private rubble!: BlastRubble;
   /** blasts of this moment: whoever dies in one is thrown by it */
   private throwing: { x: number; z: number; r: number; until: number }[] = [];
@@ -837,6 +839,9 @@ export class DroneRenderer {
       aoSkipTransparent(this.thermalAo);
       this.thermalComposer.addPass(this.thermalAo);
     }
+    const thermalWet = new WetPass(thermalScene, this.camera, true, LITE_RENDER || IS_PHONE);
+    this.wetPasses.push(thermalWet);
+    this.thermalComposer.addPass(thermalWet);
     if (!this.isSoftwareGl && !IS_PHONE) {
       const pass = new VolumePass(this.volumes, thermalScene, this.camera, true, 640, 512);
       this.volumePasses.push(pass);
@@ -871,6 +876,9 @@ export class DroneRenderer {
       aoSkipTransparent(this.nvgAo);
       this.nvgComposer.addPass(this.nvgAo);
     }
+    const nvgWet = new WetPass(nvgScene, this.camera, false, LITE_RENDER || IS_PHONE);
+    this.wetPasses.push(nvgWet);
+    this.nvgComposer.addPass(nvgWet);
     if (!this.isSoftwareGl && !IS_PHONE) {
       const pass = new VolumePass(this.volumes, nvgScene, this.camera, false, 640, 512);
       this.volumePasses.push(pass);
@@ -1376,6 +1384,7 @@ export class DroneRenderer {
     const comp = mode === 'nvg' ? this.nvgComposer : this.thermalComposer;
     this.applyOpticState(mode);
     this.thermalAir.enabled = this.nvgAir.enabled = true; // off when nothing burns, but it has to link now
+    for (const p of this.wetPasses) p.enabled = true; // off when it is dry
     for (const p of this.volumePasses) {
       p.warm = true;
       p.update();
@@ -1488,6 +1497,12 @@ export class DroneRenderer {
     windField.storm = to > windField.storm ? Math.min(to, windField.storm + dt * 0.4) : Math.max(to, windField.storm - dt * 0.25);
     const wet = Math.max(gale, night * 0.6);
     this.rain.update(paused ? 0 : dt, wet, this.currentOptic === 'nvg', { x: this.targetX, z: this.targetZ });
+    if (!paused) wetness.update(dt, wet);
+    const team = e.operators;
+    if (gale > 0 && team.length) {
+      const mid = (k: 'x' | 'z') => team.reduce((sum, o) => sum + o[k], 0) / team.length;
+      wetness.seen.set(mid('x'), mid('z'), e.weatherMods().sensorRange);
+    } else wetness.seen.set(0, 0, 1e4);
     SoundEngine.setWeather(paused ? wet * 0.35 : wet, paused ? 0 : windField.storm);
   }
 
@@ -1812,6 +1827,7 @@ export class DroneRenderer {
     this.updateCameraAndSensors(realDt);
     (this.currentOptic === 'nvg' ? this.nvgAir : this.thermalAir).update(this.elapsed, this.blastFronts.live, this.currentOptic !== 'nvg');
     for (const p of this.volumePasses) p.update();
+    for (const p of this.wetPasses) p.update(this.elapsed);
 
     if (this.isSoftwareGl) {
       this.renderer.render(this.scene, this.camera);
@@ -4097,6 +4113,7 @@ export class DroneRenderer {
     for (const p of [this.thermalAir, this.nvgAir]) p.dispose();
     this.blastFronts.dispose();
     for (const p of this.volumePasses) p.dispose();
+    for (const p of this.wetPasses) p.dispose();
     this.volumes.dispose();
     this.rubble.dispose();
     windField.clear();

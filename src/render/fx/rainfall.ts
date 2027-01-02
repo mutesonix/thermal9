@@ -108,8 +108,8 @@ export class Rainfall {
     u.uCenter.value.set(center.x, 0, center.z);
     u.uTime.value = (u.uTime.value + dt) % 500;
     u.uLevel.value = level;
-    u.uColor.value.setHex(nvg ? 0x8fb096 : 0xb4b4b4);
-    u.uOpacity.value = 0.34 + 0.16 * windField.storm;
+    u.uColor.value.setHex(nvg ? 0x8fb096 : 0xd8d8d8);
+    u.uOpacity.value = (nvg ? 0.34 : 0.5) + 0.16 * windField.storm;
   }
 
   /** everything drawn once, for the shader warm-up */

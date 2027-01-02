@@ -76,7 +76,8 @@ export class SightVeil {
     this.uniforms.uDrift.value = this.fog ? 1 : 0;
     this.uniforms.uBase.value = this.fog ? 0.3 : 0.42;
     this.uniforms.uMax.value = (this.fog ? 0.8 : 0.88) * level;
-    if (this.rain) this.uniforms.uColor.value.setHex(nvg ? 0x1a251d : 0x3a3a3a);
+    // heat as the sensor reads it: under about 0.1 the screen is black, and rain is a grey wall
+    if (this.rain) nvg ? this.uniforms.uColor.value.setRGB(0.05, 0.068, 0.055, THREE.LinearSRGBColorSpace) : this.uniforms.uColor.value.setScalar(0.25);
     else if (this.fog) this.uniforms.uColor.value.setHex(nvg ? 0x2a3a2e : 0x565656);
     else this.uniforms.uColor.value.setHex(nvg ? 0x040805 : 0x050505);
     let n = 0;
