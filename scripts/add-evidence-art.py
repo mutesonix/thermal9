@@ -1,4 +1,4 @@
-"""Put Tawan's evidence pictures into the game: <id>.png/.jpg -> public/assets/evidence/<id>.webp (3:2, greyscale).
+"""Put Tawan's evidence pictures into the game: <id>.png/.jpg -> public/assets/evidence/<id>.webp (4:3, greyscale).
 
 Usage: python -I scripts/add-evidence-art.py <folder with pictures>   (ids: docs/EVIDENCE_ART_PROMPTS.md)
 """
@@ -22,7 +22,7 @@ for f in sorted(Path(sys.argv[1]).iterdir()):
         print("skipped, unknown id:", f.name)
         continue
     im = ImageOps.exif_transpose(Image.open(f)).convert("L")
-    ImageOps.fit(im, (1200, 800), Image.LANCZOS).save(out / f"{f.stem}.webp", quality=86)
+    ImageOps.fit(im, (1152, 864), Image.LANCZOS).save(out / f"{f.stem}.webp", quality=86)
     listed.add(f.stem)
     print("added", f.stem)
 manifest.write_text(json.dumps(sorted(listed), indent=2) + "\n", "utf8")
