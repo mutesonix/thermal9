@@ -3,6 +3,7 @@
 // laid out from that kit gets them. A file that is missing leaves the old shape standing.
 import * as THREE from 'three';
 import { loadOptionalGlb } from '../glbWorld';
+import { swayTent } from '../fx/sway';
 import type { FortificationKit } from '../procedural/fortifications';
 import { bakePiece, type StreetPiece } from '../procedural/streetKit';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
@@ -36,6 +37,7 @@ export function loadFobModels(): Promise<FobModels> {
         return nodes.map((o) => bakePiece(o, new THREE.Matrix4()));
       })
     );
+    for (const t of sets[names.indexOf('tents')]) for (const p of t.parts) swayTent(p.geometry);
     return Object.fromEntries(names.map((n, i) => [n, sets[i]])) as unknown as FobModels;
   })();
   return loading;

@@ -23,6 +23,7 @@ export function EventPanel({ snap, engine }: { snap: UISnapshot; engine: GameEng
   if (!e) return null;
   if (e.stage === 'ask') return <Ask snap={snap} engine={engine} e={e} />;
   if (e.stage === 'tell') return <Call engine={engine} e={e} />;
+  if (e.id === 'storm') return e.stage === 'storm' && e.timer < 7 ? <StormWarning snap={snap} /> : null;
   if (e.stage !== 'work' && e.stage !== 'hold') return null;
   return (
     <div className="fixed left-1/2 -translate-x-1/2 bottom-[205px] short:bottom-[92px] z-30 w-[min(320px,88vw)] hud-panel px-3 py-2.5 pointer-events-none">
@@ -34,6 +35,45 @@ export function EventPanel({ snap, engine }: { snap: UISnapshot; engine: GameEng
       </div>
       <div className="h-[5px] mt-2" style={{ background: 'rgba(255,255,255,0.13)' }}>
         <div className="h-full" style={{ width: `${Math.min(100, (1 - e.left / Math.max(0.1, e.total)) * 100)}%`, background: AMBER }} />
+      </div>
+    </div>
+  );
+}
+
+/** Sak (or the first of the squad) and his portrait, for whoever speaks for the team */
+function speaker(snap: UISnapshot, mood: (typeof EVENTS)[keyof typeof EVENTS]['mood']) {
+  const sak = snap.operators.some((o) => o.callsign === SAK_CALLSIGN);
+  const op = snap.operators[0];
+  return { op, face: sak ? storyPortraitUrl('sak', mood) : null, name: sak ? SPEAKER_META.sak.name : op ? soldierName(op.callsign).short : '' };
+}
+
+/** the storm is here: what it does to both sides. The fight goes on behind it, nothing to press.
+ *  A phone held sideways has no room for it: there the line in the op panel says the same */
+function StormWarning({ snap }: { snap: UISnapshot }) {
+  const def = EVENTS.storm;
+  const { op, face, name } = speaker(snap, def.mood);
+  return (
+    <div className={`${PLACE} short:hidden`}>
+      <div role="status" className={FRAME.replace('pointer-events-auto', 'pointer-events-none').replace('max-w-[620px]', 'max-w-[520px]')} style={frameStyle}>
+        <div className="px-4 py-3 flex items-center gap-4">
+          <span className="shrink-0 w-[56px] h-[56px] flex items-center justify-center border overflow-hidden" style={{ borderColor: 'var(--border-strong)', color: AMBER }}>
+            {face ? <img src={face} alt="" className="w-full h-full object-cover object-top" /> : op ? <ClassIcon cls={op.unitClass} size={28} /> : <OpIcon name={def.icon} size={28} />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-[18px] leading-tight flex items-center gap-2">
+              <span style={{ color: AMBER }}>
+                <OpIcon name={def.icon} size={20} />
+              </span>
+              {def.th}
+              <span className="text-[13px]" style={{ color: 'var(--text-muted)' }}>
+                {def.busy}
+              </span>
+            </div>
+            <div className="text-[14px] mt-1 leading-snug">
+              <span style={{ color: 'var(--text-muted)' }}>{name}</span> {def.line}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -53,10 +93,11 @@ function Ask({ snap, engine, e }: { snap: UISnapshot; engine: GameEngine; e: Eve
     window.addEventListener('keydown', k, true);
     return () => window.removeEventListener('keydown', k, true);
   }, [engine, noKit]);
-  const sak = snap.operators.some((o) => o.callsign === SAK_CALLSIGN);
-  const op = snap.operators[0];
-  const face = def.who === 'team' && sak ? storyPortraitUrl('sak', def.mood) : null;
-  const name = def.who === 'civ' ? 'พลเรือน' : sak ? SPEAKER_META.sak.name : op ? soldierName(op.callsign).short : '';
+  const team = speaker(snap, def.mood);
+  const op = team.op;
+  const face = def.who === 'team' ? team.face : null;
+  const name = def.who === 'civ' ? 'พลเรือน' : team.name;
+  if (!def.go || !def.pass) return null;
   return (
     <div className={PLACE}>
       <div role="dialog" aria-label={def.th} className={FRAME} style={frameStyle}>
@@ -148,10 +189,11 @@ function Call({ engine, e }: { engine: GameEngine; e: EventState }) {
 /** the op panel's line about it: what is going on, then what came of it */
 export function EventLineHud({ e }: { e: EventState }) {
   const going = e.id === 'bitten' && e.follow && !e.follow.gone && e.left > 0;
-  const text = going ? EVENTS.bitten.busy : e.note?.text;
+  const blowing = e.stage === 'storm';
+  const text = going ? EVENTS.bitten.busy : blowing ? `พายุฝน อีก ${Math.ceil(e.left)} วิ ${EVENTS.storm.busy}` : e.note?.text;
   if (!text || eventHalts(e)) return null;
   return (
-    <div key={text} className="tac-drop px-3 pt-2 text-[12px] leading-snug" style={{ color: going ? AMBER : e.note?.bad ? 'var(--signal-danger)' : 'var(--signal-ok)' }}>
+    <div key={blowing ? 'storm' : text} className="tac-drop px-3 pt-2 text-[12px] leading-snug" style={{ color: going || blowing ? AMBER : e.note?.bad ? 'var(--signal-danger)' : 'var(--signal-ok)' }}>
       {text}
     </div>
   );

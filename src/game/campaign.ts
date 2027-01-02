@@ -222,7 +222,7 @@ export interface CampaignState {
   guns?: GunState;
   /** forced condition of the last mission played: the next one gets another */
   lastCondition?: ConditionId | null;
-  /** mid-mission events met in this round of the six, and how many of Dr. Pim's calls were heard (events.ts) */
+  /** mid-mission events met in this round of them all, and how many of Dr. Pim's calls were heard (events.ts) */
   eventsSeen?: EventId[];
   pimCalls?: number;
   /** Story scene ids already seen in this campaign (migrated to [] for old saves) */

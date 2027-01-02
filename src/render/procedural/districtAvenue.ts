@@ -9,6 +9,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, type MapTheme } from '../../game/arena';
 import type { Alley } from '../../game/nav';
 import type { MaterialRegistry } from '../thermalShaders';
+import { swayWire } from '../fx/sway';
 import { buildWater, type Shore } from './harborWater';
 import { buildNarrowStreet, clearAvenue, STRIP, type NarrowStreet } from './districtScene';
 import { DETAIL, getDistrictKit, putBuilding, putVehicle, Stage, THEMES, type Look, type Style } from './districtKit';
@@ -214,7 +215,7 @@ class Avenue {
     const wire = (a: THREE.Vector3, b: THREE.Vector3, sag: number, r: number) => {
       const n = Math.max(6, Math.ceil(a.distanceTo(b) / 1.5));
       const pts = Array.from({ length: n + 1 }, (_, k) => new THREE.Vector3().lerpVectors(a, b, k / n).setY(a.y + ((b.y - a.y) * k) / n - (sag * 4 * k * (n - k)) / (n * n)));
-      geos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n, r, 4, false));
+      geos.push(swayWire(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n, r, 4, false), sag));
     };
     let last: number | null = null;
     for (let z = from; z > STRIP.z0; z -= every + R.range(-1.5, 1.5)) {

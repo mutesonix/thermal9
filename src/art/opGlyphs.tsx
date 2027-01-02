@@ -163,7 +163,7 @@ export function OpGlyph({ id, size = 48, className, strokeWidth = 1.8 }: { id: S
 
 export type OpIconName =
   | 'clock' | 'crate' | 'exfil' | 'walk' | 'guard' | 'skull' | 'jug' | 'flood' | 'fire' | 'fog' | 'vault' | 'weak' | 'dayMinus' | 'recruit' | 'less' | 'more' | 'coin'
-  | 'dark' | 'frenzy' | 'ammo' | 'gunLost' | 'half' | 'blast' | 'doc' | 'insert' | 'none' | 'sweep' | 'star' | 'home' | 'kit' | 'signal';
+  | 'storm' | 'dark' | 'frenzy' | 'ammo' | 'gunLost' | 'half' | 'blast' | 'doc' | 'insert' | 'none' | 'sweep' | 'star' | 'home' | 'kit' | 'signal';
 
 /** Small 24×24 pictograms: steps, rewards and losses on the board and the pins on its map */
 const I: Record<OpIconName, ReactNode> = {
@@ -178,6 +178,7 @@ const I: Record<OpIconName, ReactNode> = {
   jug: <><path d="M4 20 L5 12 L9 9 H15 L19 12 L20 20 M9 9 V5.5 L12 3.5 L15 5.5 V9 M8 20 V15 M16 20 V15 M10 12.5 H14" /></>,
   flood: <><path d="M2.5 9 Q5 6.5 7.5 9 T12.5 9 T17.5 9 T22 9 M2.5 14 Q5 11.5 7.5 14 T12.5 14 T17.5 14 T22 14 M2.5 19 Q5 16.5 7.5 19 T12.5 19 T17.5 19 T22 19" /></>,
   fire: <><path d="M12 2.5 Q13 7 16.5 10 Q19 12.5 19 15.5 Q19 21.5 12 21.5 Q5 21.5 5 15.5 Q5 12 8 9.5 Q8.5 12 10.5 12.5 Q9.5 7 12 2.5 Z" /></>,
+  storm: <><path d="M6 11 A4 4 0 0 1 7 3.5 A5 5 0 0 1 16.5 4.5 A3.5 3.5 0 0 1 18 11 Z M8 14 L6 19 M13 14 L11 19 M18 14 L16 19" /></>,
   fog: <><path d="M3 7 H15 M18 7 H21 M3 12 H6 M9 12 H21 M3 17 H13 M16 17 H21" /></>,
   vault: <><path d="M3.5 4 H20.5 V19 H3.5 Z M6 19 V21.5 M18 19 V21.5" /><circle cx="12" cy="11.5" r="4" /><path d="M12 7.5 V5.5 M12 15.5 V17.5 M8 11.5 H6 M16 11.5 H18" /></>,
   weak: <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="3" fill="currentColor" /><path d="M12 1.5 V6 M12 18 V22.5 M1.5 12 H6 M18 12 H22.5" /></>,

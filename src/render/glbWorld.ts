@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { heatPair, splitShards } from './heavyInfected';
 import type { DebrisField, ShardShape } from './fx/debris';
+import { markSway } from './fx/sway';
 import { cutBody, tearApart, type Gib, type Tear } from './fx/gore';
 import { Ragdoll } from './fx/ragdoll';
 import type { FallenBodies } from './fallen';
@@ -137,6 +138,7 @@ export function pairWithOriginal(thermalPair: DualMaterialPair, original: THREE.
     let cached = perBase.get(original);
     if (!cached) {
       cached = thermalPair.thermal.clone();
+      cached.defaultAttributeValues = thermalPair.thermal.defaultAttributeValues;
       // clone() deep-copies every uniform. Share the base material's uniform objects instead (except the
       // per-texture detail ones), otherwise the clone never sees the shared fog/rain haze (THERMAL_HAZE),
       // the sun direction or temperature changes: that is why some GLB models showed straight through fog.
@@ -1141,6 +1143,19 @@ export async function loadForest(scene: THREE.Scene, reg: MaterialRegistry): Pro
   const foliage = reg.createDualMaterial({ temp: 0.16, nvgColor: 0x1b2b1c, noiseScale: 0.4, noiseAmp: 0.06 });
   const bark = reg.createDualMaterial({ temp: 0.19, nvgColor: 0x2b2923 });
   const rock = reg.createDualMaterial({ temp: 0.22, nvgColor: 0x3a3d38, noiseScale: 0.6, noiseAmp: 0.05 });
+  // crowns sway, trunks hardly, rocks not at all: by how high a vertex ends up in the placed tree
+  const v = new THREE.Vector3();
+  const marked = new Set<THREE.BufferGeometry>();
+  for (const t of templates)
+    for (const p of t.parts) {
+      if (marked.has(p.geometry) || /rock|stone|cliff|boulder/i.test(p.material.name || '')) continue;
+      marked.add(p.geometry);
+      markSway(p.geometry, (x, y, z) => {
+        const up = Math.max(0, v.set(x, y, z).applyMatrix4(p.rel).y * unit);
+        const w = Math.min(1, (up / 11) ** 1.4);
+        return [0.2 * w, -0.06 * w];
+      });
+    }
   const thermalFor = (mat: THREE.Material): DualMaterialPair => {
     const std = mat as THREE.MeshStandardMaterial;
     const n = (mat.name || '').toLowerCase();

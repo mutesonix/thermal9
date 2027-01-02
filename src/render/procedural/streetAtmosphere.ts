@@ -32,11 +32,14 @@ export interface AtmosphereOptions {
 const FOG_N = 40;
 const FOG_W = 92;
 const FOG_D = 112;
-const FLY = 26;
+/** loose sheets; most of them only in a storm */
+const FLY = 110;
+const FLY_CALM = 26;
 const FLY_W = 44;
 /** columns further than this from the look point are off screen: no puffs spent on them */
 const COLUMN_RANGE = 75;
 
+const GONE = new THREE.Matrix4().makeScale(0, 0, 0);
 const wrap = (v: number, centre: number, size: number) => v - Math.floor((v - centre) / size + 0.5) * size;
 
 export interface Atmosphere {
@@ -89,10 +92,13 @@ export function createAtmosphere(reg: MaterialRegistry, opts: AtmosphereOptions,
     group,
     update(f) {
       const { dt, elapsed } = f;
+      const gale = windField.storm;
+      const steady = windField.steady;
+      const carry = Math.hypot(steady.x, steady.z);
       for (let i = 0; i < FOG_N; i++) {
         const b = banks[i];
-        b.x = wrap(b.x + b.v * dt, f.x, FOG_W);
-        b.z = wrap(b.z - b.v * 0.35 * dt, f.z - 12, FOG_D);
+        b.x = wrap(b.x + b.v * (1 + 5 * gale) * dt, f.x, FOG_W);
+        b.z = wrap(b.z - b.v * 0.35 * (1 + 5 * gale) * dt, f.z - 12, FOG_D);
         if (windField.pushed) {
           // a blast or a rotor shoves the mist aside
           windField.push(b.x, 0.6, b.z, air);
@@ -114,13 +120,20 @@ export function createAtmosphere(reg: MaterialRegistry, opts: AtmosphereOptions,
 
       for (let i = 0; i < FLY; i++) {
         const p = sheets[i];
+        const loose = i < FLY_CALM ? 1 : THREE.MathUtils.clamp(gale * 1.3 - (i - FLY_CALM) / (FLY - FLY_CALM), 0, 0.2) * 5;
+        if (loose <= 0) {
+          flyMesh.setMatrixAt(i, GONE);
+          continue;
+        }
         // paper lies still in a lull, slides in a gust and flies when a blast or a rotor gets under it
         windField.sample(p.x, p.y + 0.3, p.z, air);
         const v = Math.hypot(air.x, air.z);
         const grip = p.y > 0.05 ? 1 : THREE.MathUtils.smoothstep(v, 0.35, 0.8);
         p.vx += (air.x * grip - p.vx) * Math.min(1, dt * 2.2);
         p.vz += (air.z * grip - p.vz) * Math.min(1, dt * 2.2);
-        p.vy += (Math.min(9, (v - 0.75) * 1.6) + air.y - p.vy * 0.6) * dt + Math.sin(elapsed * 3 + p.phase) * 0.4 * dt;
+        // the storm's own wind tumbles it along the street; only what comes on top throws it up
+        const lift = v - 0.75 - Math.max(0, carry - 0.75) * 0.95;
+        p.vy += (Math.min(9, lift * 1.6) + air.y - p.vy * 0.6) * dt + Math.sin(elapsed * 3 + p.phase) * (0.4 + 5 * gale) * dt;
         p.x = wrap(p.x + p.vx * dt, f.x, FLY_W);
         p.z = wrap(p.z + p.vz * dt, f.z, FLY_W);
         p.y = Math.max(0.03, Math.min(4, p.y + p.vy * dt));
@@ -132,7 +145,7 @@ export function createAtmosphere(reg: MaterialRegistry, opts: AtmosphereOptions,
         }
         d.position.set(p.x, p.y, p.z);
         d.rotation.set(flying ? p.rx : -Math.PI / 2, p.ry, flying ? p.rx * 0.5 : 0);
-        d.scale.setScalar(opts.open(p.x, p.z) ? 1 : 0);
+        d.scale.setScalar(opts.open(p.x, p.z) ? loose : 0);
         d.updateMatrix();
         flyMesh.setMatrixAt(i, d.matrix);
       }

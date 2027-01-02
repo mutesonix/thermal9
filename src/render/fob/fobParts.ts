@@ -114,12 +114,13 @@ export class Draft {
 
 /** One mesh worth of parts: same attributes, one index, world transforms baked in */
 export function mergeParts(parts: FobPart[]): THREE.BufferGeometry | null {
+  const swings = parts.some((p) => p.geo.hasAttribute('aSway'));
   const list = parts.map((p) => {
     const g = new THREE.BufferGeometry();
     const n = p.geo.getAttribute('position').count;
-    for (const k of ['position', 'normal', 'uv'] as const) {
+    for (const k of swings ? ['position', 'normal', 'uv', 'aSway'] : ['position', 'normal', 'uv']) {
       const src = p.geo.getAttribute(k);
-      const size = k === 'uv' ? 2 : 3;
+      const size = k === 'uv' || k === 'aSway' ? 2 : 3;
       const arr = new Float32Array(n * size);
       if (src) for (let i = 0; i < n; i++) for (let c = 0; c < size; c++) arr[i * size + c] = src.getComponent(i, c);
       g.setAttribute(k, new THREE.BufferAttribute(arr, size));

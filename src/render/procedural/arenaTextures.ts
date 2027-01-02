@@ -216,6 +216,7 @@ export function arenaTextures() {
  */
 export function detailedPair(pair: DualMaterialPair, tex: THREE.Texture, amp: number, mid: number): DualMaterialPair {
   const thermal = pair.thermal.clone();
+  thermal.defaultAttributeValues = pair.thermal.defaultAttributeValues;
   for (const key of Object.keys(thermal.uniforms)) {
     if (key.startsWith('uDetail')) continue;
     thermal.uniforms[key] = pair.thermal.uniforms[key];

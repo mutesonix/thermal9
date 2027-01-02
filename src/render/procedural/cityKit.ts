@@ -386,6 +386,7 @@ export function worldDetail(pair: DualMaterialPair, mat: THREE.Material, tex: st
   if (!out) {
     const base = pairWithOriginal(pair, mat, 0);
     const thermal = pair.thermal.clone();
+    thermal.defaultAttributeValues = pair.thermal.defaultAttributeValues;
     for (const key of Object.keys(thermal.uniforms)) if (!key.startsWith('uDetail')) thermal.uniforms[key] = pair.thermal.uniforms[key];
     thermal.uniforms.uDetailMap.value = surfaceTexture(tex);
     thermal.uniforms.uDetailAmp.value = amp;

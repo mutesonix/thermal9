@@ -36,7 +36,7 @@ const ok = (yes: boolean, msg: string) => {
   if (!yes && !errors.includes(msg)) errors.push(msg);
 };
 for (const o of ALL) SIDE_OPS[o].unlockWave = 1;
-for (const [k, d] of Object.entries(E.EVENTS)) ok([d.th, d.line, d.go.th, d.go.effect(5), d.pass.th, d.pass.effect, d.busy].every((t) => /[ก-๙]/.test(t) && !/[—→]/.test(t)), `${k}: text`);
+for (const [k, d] of Object.entries(E.EVENTS)) ok([d.th, d.line, ...(k === 'storm' ? [] : [d.go?.th, d.go?.effect(5), d.pass?.th, d.pass?.effect]), d.busy].every((t) => !!t && /[ก-๙]/.test(t) && !/[—→]/.test(t)), `${k}: text`);
 
 function start(id: Op, day: number, ev: Ev | null, go: boolean, guns = ['M4', 'M4', 'M9A4'], level = 3, mk = 1) {
   const e: any = new GameEngine();
@@ -59,7 +59,7 @@ function start(id: Op, day: number, ev: Ev | null, go: boolean, guns = ['M4', 'M
 }
 
 if (what !== 'balance') {
-  // ---- rolls: the same after a reload, the six come round before any is met again, about 6 in 10
+  // ---- rolls: the same after a reload, they all come round before any is met again, about 6 in 10
   const count: Record<string, number> = {};
   let ops = 0, met = 0, early = 0;
   for (let run = 0; run < 400; run++) {
@@ -79,7 +79,7 @@ if (what !== 'balance') {
       ok(a !== last, `${a} twice in a row`);
       if (round.has(a)) early++;
       round.add(a);
-      if (round.size === 6) round.clear();
+      if (round.size === E.EVENT_ORDER.length) round.clear();
       last = a;
       seen = E.noteSeen(seen, a);
     }
@@ -92,7 +92,7 @@ if (what !== 'balance') {
   // ---- every event on many maps: it opens, both answers play out, nothing hangs, the thing is in reach
   for (const op of OPS)
     for (const ev of E.eventsFor(op))
-      for (const go of [true, false]) {
+      for (const go of ev === 'storm' ? [true] : [true, false]) {
         let opened = 0, turned = 0, told = 0, joined = 0, guests = 0;
         const runs = 6;
         for (let i = 0; i < runs; i++) {
@@ -132,6 +132,70 @@ if (what !== 'balance') {
         if (go && ev === 'stray') ok(guests > 0, 'the wounded soldier never fights');
         if (!go) ok(!joined, `${ev}: passed by, and somebody joined`);
       }
+
+  // ---- the storm: slows them, blinds us, never stops the team, and everything is as before once it is over
+  {
+    const walk = (op: Op, storm: boolean) => {
+      const e = start(op, 6, 'storm', true);
+      const v = e.sideOp.event;
+      e.spawnQueue = [];
+      if (storm) {
+        v.stage = 'storm';
+        v.timer = 10;
+        v.left = 30;
+      } else v.at = 1e9;
+      const L = e.sideOp.arena;
+      const far = L.route[Math.min(1, L.route.length - 1)];
+      const out: Record<string, number> = {};
+      for (const type of ['SHAM', 'RUN'] as const) {
+        e.enemies = [];
+        e.spawnEnemy(type, far.x, far.z - (L.routeLen ? 0 : 18));
+        const q = e.enemies[0];
+        q.hp = q.maxHp = 1e6;
+        q.route = [];
+        let sum = 0;
+        for (let i = 0; i < 45; i++) {
+          e.sideOpEnemyStep(q, DT);
+          if (i >= 15) sum += Math.hypot(q.vx, q.vz);
+        }
+        out[type] = sum / 30;
+      }
+      return { ...out, sight: e.weatherMods().sensorRange, hit: e.weatherMods().hitPenalty } as Record<string, number>;
+    };
+    const dry = walk('hunt', false);
+    const wet = walk('hunt', true);
+    console.log(`storm: walker ${dry.SHAM.toFixed(2)} -> ${wet.SHAM.toFixed(2)} m/s, runner ${dry.RUN.toFixed(2)} -> ${wet.RUN.toFixed(2)} m/s, sight ${dry.sight} -> ${wet.sight} m, hit -${wet.hit - dry.hit}`);
+    ok(wet.SHAM < dry.SHAM * 0.85 && wet.RUN < dry.RUN * 0.8, 'storm: the infected are not slower');
+    ok(wet.sight === E.EVENT_RULES.STORM_SIGHT && wet.hit === dry.hit + E.EVENT_RULES.STORM_HIT, 'storm: we see as far as ever');
+    const e = start('convoy', 6, 'storm', true);
+    let halted = 0, blew = 0, peak = 0;
+    for (let t = 0; t < 400 && e.sideOp && e.sideOp.event.stage !== 'done'; t += DT) {
+      for (const o of e.operators) o.hp = 100;
+      e.sideOp.convoyHp = 1000;
+      if (e.sideOp.event.stage === 'storm') e.sideOp.progress = Math.min(e.sideOp.progress, e.sideOp.arena.routeLen - 6);
+      e.advanceFrame(DT);
+      if (!e.sideOp) break;
+      if (E.eventHalts(e.sideOp.event)) halted++;
+      if (e.sideOp.event.stage === 'storm') blew += DT;
+      peak = Math.max(peak, e.stormLevel());
+    }
+    ok(!halted && peak === 1 && Math.abs(blew - E.EVENT_RULES.STORM_SECS) < 1, `storm: halted ${halted}, blew ${blew.toFixed(0)} s, peak ${peak}`);
+    ok(!!e.sideOp && e.stormLevel() === 0 && e.weatherMods().sensorRange > 100, 'storm: still blind after it');
+    const g: any = new GameEngine();
+    g.sideOpsRun = 3;
+    let storms = 0;
+    for (let s = 0; s < 3000; s++) {
+      g.runSeed = s * 7919;
+      const op = ALL[s % 3];
+      const c = g.sideOpConditions(op);
+      for (const extra of [false, true]) {
+        if (g.sideOpEvent(op, extra) !== 'storm') continue;
+        storms++;
+        ok(!['dark', 'fog'].some((q) => c.forced === q || (extra && c.extra === q)), 'storm: in the dark or the fog');
+      }
+    }
+    ok(storms > 200, `storm: only ${storms} of 6000`);
+  }
 
   // ---- what each answer hands over
   {

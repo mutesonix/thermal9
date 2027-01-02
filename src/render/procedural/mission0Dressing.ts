@@ -11,6 +11,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ARENA_X, type Block } from '../../game/arena';
 import { M0, buildMission0Arena, mission0Furniture, pushOutOfMission0Obstacles } from '../../game/mission0';
 import type { DualMaterialPair, MaterialRegistry } from '../thermalShaders';
+import { swayWire } from '../fx/sway';
 import { surfaceTexture } from './cityKit';
 import { MARK_KINDS, markLook, markSize } from './fobTextures';
 import { getDistrictKit } from './districtKit';
@@ -156,7 +157,7 @@ export function createMission0Dressing(reg: MaterialRegistry, root: THREE.Object
       const t = k / 14;
       pts.push(new THREE.Vector3().lerpVectors(a, b, t).setY(a.y + (b.y - a.y) * t - sag * 4 * t * (1 - t)));
     }
-    wires.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, r, 3, false));
+    wires.push(swayWire(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, r, 3, false), sag));
   };
   const linkTo = (a: THREE.Vector3, b: THREE.Vector3, strands: number) => {
     for (let s = 0; s < strands; s++) {

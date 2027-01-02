@@ -4,6 +4,7 @@
 // (districtAvenue.ts) and by the side-op maps (arenaMesh.ts, streetDressing.ts).
 import * as THREE from 'three';
 import { rng, type MapTheme } from '../../game/arena';
+import { swayPiece } from '../fx/sway';
 import { loadOptionalGlb } from '../glbWorld';
 import { addRoofDetail, skin } from './streetDetail';
 import { hoarding, signBuilding } from './signs';
@@ -25,7 +26,11 @@ export function loadDistrictKit(): Promise<Map<string, StreetPiece> | null> {
   loading ??= (async () => {
     const files = await Promise.all([...SETS, 'signs'].map((s) => loadOptionalGlb(`districts/${s}.glb`)));
     const out = new Map<string, StreetPiece>();
-    for (const g of files) for (const o of g ? [...g.scene.children] : []) out.set(o.name, weather(bakePiece(o, new THREE.Matrix4())));
+    for (const g of files) for (const o of g ? [...g.scene.children] : []) {
+      const piece = weather(bakePiece(o, new THREE.Matrix4()));
+      swayPiece(o.name, piece.parts.map((p) => p.geometry));
+      out.set(o.name, piece);
+    }
     for (const name of SEE_THROUGH) if (out.has(name)) out.get(name)!.seeThrough = true;
     if (out.has('shop_a') && out.has('r_slope')) kit = out;
     return kit;

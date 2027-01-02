@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { OpticMode } from '../config/balance';
+import { SWAY_DEFAULTS, SWAY_GLSL, WIND, WIND_TIME, windy } from './fx/sway';
 
 export interface DualMaterialPair {
   thermal: THREE.ShaderMaterial;
@@ -15,7 +16,7 @@ const THERMAL_VERT = /* glsl */ `
   varying vec3 vWorldPos;
   varying vec3 vWorldNormal;
   varying vec2 vUv;
-
+${SWAY_GLSL}
   void main() {
     vUv = uv;
     // Skinned GLB support (zombie walk cycles): deform before thermal shading
@@ -33,8 +34,9 @@ const THERMAL_VERT = /* glsl */ `
     #endif
 
     vec4 worldPos = modelMatrix * localPos;
-    vWorldPos = worldPos.xyz;
     vWorldNormal = normalize(mat3(modelMatrix) * localNormal);
+    sway(worldPos.xyz, vWorldNormal);
+    vWorldPos = worldPos.xyz;
     gl_Position = projectionMatrix * viewMatrix * worldPos;
 
     // Sun shadow-map coordinates (thermal "solar shadows": shaded ground hasn't been heated)
@@ -234,6 +236,8 @@ export class MaterialRegistry {
         uTopCool: { value: 0.0 },
         uHaze: THERMAL_HAZE,
         uFlash: THERMAL_FLASH,
+        uWind: WIND,
+        uWindTime: WIND_TIME,
       },
       vertexShader: THERMAL_VERT,
       fragmentShader: THERMAL_FRAG,
@@ -244,6 +248,8 @@ export class MaterialRegistry {
       polygonOffsetFactor: opts.polygonOffset ? -1 : 0,
       polygonOffsetUnits: opts.polygonOffset ? -1 : 0,
     });
+
+    Object.assign(thermal.defaultAttributeValues, SWAY_DEFAULTS);
 
     const nvg = new THREE.MeshStandardMaterial({
       color: opts.nvgColor,
@@ -277,6 +283,7 @@ export class MaterialRegistry {
   }
 
   public bind(mesh: THREE.Mesh, pair: DualMaterialPair) {
+    if (mesh.geometry.hasAttribute('aSway')) windy(pair.nvg);
     mesh.material = this.currentMode === 'nvg' || this.currentMode === 'cctv' ? pair.nvg : pair.thermal;
     this.entries.push({ mesh, pair });
   }
@@ -286,6 +293,7 @@ export class MaterialRegistry {
     const entry = this.entries.find((e) => e.mesh === mesh);
     if (!entry) return this.bind(mesh, pair);
     entry.pair = pair;
+    if (mesh.geometry.hasAttribute('aSway')) windy(pair.nvg);
     const useNvg = this.currentMode === 'nvg' || this.currentMode === 'cctv';
     mesh.material = useNvg ? pair.nvg : pair.thermal;
   }
