@@ -2,7 +2,7 @@
 
 - Date: 2027-01-02
 - Agent: claude
-- Branch / PR: claude/project-thread-akw5mq · #PRNUM
+- Branch / PR: claude/project-thread-akw5mq · #121
 - สรุป: เกมวาดเฉพาะของที่กล้องเห็น (รวมของนอกภาพที่ทอดเงาเข้ามา) จำนวนสามเหลี่ยมต่อเฟรมลดลงราว 40–90% แล้วแต่ฉาก ภาพเหมือนเดิมทุกพิกเซล ยังไม่ได้วัด FPS บนการ์ดจอจริง
 
 ## What changed
